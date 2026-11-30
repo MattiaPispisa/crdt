@@ -28,7 +28,7 @@ class _PNCounterAddOperation extends Operation {
     Uint8List body,
   ) {
     final units = _readSigned(body, 0, 'PN-counter add');
-    if (units.abs() > _maxSafeUnits) {
+    if (!_isSafeUnits(units)) {
       throw const FormatException('PN-counter add out of the safe range');
     }
     return _PNCounterAddOperation.fromHandler(handler, units: units);
@@ -52,6 +52,12 @@ class _PNCounterAddOperation extends Operation {
 
 /// The largest whole number a web build holds exactly (2^53 − 1).
 const int _maxSafeUnits = 9007199254740991;
+
+bool _isSafeUnits(int units) =>
+    units >= -_maxSafeUnits && units <= _maxSafeUnits;
+
+/// The longest magnitude a VM `int` holds without wrapping: 9 × 7 = 63 bits.
+const int _maxMagnitudeBytes = 9;
 
 /// Writes [value] as a sign byte (`1` when negative), then the magnitude as a
 /// uvarint.
@@ -78,6 +84,9 @@ int _readSigned(
   final magnitude = UVarint.read(bytes, offset: offset + 1);
   if (sign > 1 || (sign == 1 && magnitude.value == 0)) {
     throw FormatException('Bad sign in $what');
+  }
+  if (magnitude.nextOffset - offset - 1 > _maxMagnitudeBytes) {
+    throw FormatException('$what out of range');
   }
   if (magnitude.nextOffset != bytes.length) {
     throw FormatException('Trailing bytes after $what');

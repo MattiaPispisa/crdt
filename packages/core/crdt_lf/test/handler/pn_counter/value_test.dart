@@ -10,6 +10,7 @@ void main() {
       expect(const PNCounterValue(1250, 2).toDouble(), 12.5);
       expect(const PNCounterValue(-5, 3).toDouble(), -0.005);
       expect(const PNCounterValue(7, 0).toDouble(), 7);
+      expect(const PNCounterValue(1, 19).toDouble(), closeTo(1e-19, 1e-30));
     });
 
     test('toString writes every digit of the scale', () {

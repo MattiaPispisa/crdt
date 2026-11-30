@@ -72,6 +72,48 @@ void main() {
       expect(envelope.kind, greaterThan(OperationType.kindMove));
     });
 
+    group('another scale', () {
+      test('is another format to the handshake', () {
+        counter(doc, id: 'cents', scale: 2);
+        final other = CRDTDocument(peerId: PeerId.generate());
+        counter(other, id: 'cents');
+
+        expect(
+          doc.describeBuildCapabilities()['counter'],
+          isNot(other.describeBuildCapabilities()['counter']),
+        );
+      });
+
+      test('cannot read a change written in it', () {
+        counter(doc, scale: 2).increment(1250);
+        final other = CRDTDocument(peerId: PeerId.generate());
+        final remote = counter(other);
+        other.importChanges(doc.exportChanges());
+
+        expect(
+          () => remote.value,
+          throwsA(isA<UnknownOperationKindException>()),
+        );
+      });
+
+      test('cannot read a snapshot written in it', () {
+        counter(doc, scale: 2).increment(1250);
+        final other = CRDTDocument(peerId: PeerId.generate())
+          ..importSnapshot(doc.takeSnapshot());
+
+        expect(
+          () => counter(other).value,
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              'PN-counter snapshot in scale 2, counter in scale 0',
+            ),
+          ),
+        );
+      });
+    });
+
     test('a decrement and a large value travel to another peer', () {
       counter(doc)
         ..decrement(1000)
@@ -139,8 +181,30 @@ void main() {
         ..decrement(9007199254740991);
 
       expect(() => big.increment(9007199254740992), throwsRangeError);
-      expect(() => big.decrement(9007199254740992), throwsRangeError);
+      expect(
+        () => big.decrement(9007199254740992),
+        throwsA(
+          isA<RangeError>()
+              .having((e) => e.invalidValue, 'invalidValue', 9007199254740992),
+        ),
+      );
       expect(big.operations(), hasLength(2));
+    });
+
+    test('a transaction past the safe range stays readable everywhere', () {
+      final big = counter(doc);
+      doc.runInTransaction(() {
+        big
+          ..increment(9007199254740991)
+          ..increment();
+      });
+
+      final other = CRDTDocument(peerId: PeerId.generate());
+      final remote = counter(other);
+      other.importChanges(doc.exportChanges());
+
+      expect(big.operations(), hasLength(2));
+      expect(remote.operations(), hasLength(2));
     });
 
     test('an undo of zero units writes nothing', () {
@@ -160,6 +224,11 @@ void main() {
           'bytes after the units',
           [0, 5, 0xFF],
           'Trailing bytes after PN-counter add',
+        ),
+        (
+          'a magnitude that wraps a 64-bit int',
+          [0, ...List.filled(9, 0x80), 0x01],
+          'PN-counter add out of range',
         ),
         (
           'units past 2^53 - 1',
@@ -209,11 +278,18 @@ void main() {
       );
     });
 
-    test('refuses a negative scale', () {
+    test('refuses a scale outside 0..maxScale', () {
       expect(() => counter(doc, scale: -1), throwsRangeError);
       expect(
-        () => CRDTPNCounterHandler.spec('counter', scale: -1),
+        () => CRDTPNCounterHandler.spec(
+          'counter',
+          scale: CRDTPNCounterHandler.maxScale + 1,
+        ),
         throwsRangeError,
+      );
+      expect(
+        counter(doc, scale: CRDTPNCounterHandler.maxScale).scale,
+        CRDTPNCounterHandler.maxScale,
       );
     });
   });

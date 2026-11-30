@@ -25,7 +25,7 @@ final class PNCounterValue {
   /// The value as a [double]: [units] / 10^[scale].
   ///
   /// It can lose precision: keep [units] and [scale] for exact arithmetic.
-  double toDouble() => units / math.pow(10, scale);
+  double toDouble() => units / math.pow(10.0, scale);
 
   @override
   bool operator ==(Object other) =>

@@ -135,6 +135,11 @@ final class _HandlerRegistry {
     final existing = _byId[id];
     if (existing != null) {
       if (existing is T && existing.handlerType == spec.type) {
+        assert(
+          existing._instanceSpec == spec,
+          'Handler $id is open as a ${spec.type} that reads '
+          '${existing._instanceSpec.formats}, not ${spec.formats}.',
+        );
         return existing;
       }
       throw HandlerAlreadyRegisteredException(

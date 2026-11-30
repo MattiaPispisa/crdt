@@ -26,7 +26,8 @@ part 'operation.dart';
 /// whatever order the changes arrive in.
 ///
 /// The value stays exact up to ±2^53 − 1 units, the largest whole number a
-/// web build holds exactly. Past it, peers on the web can diverge.
+/// web build holds exactly. Past it, the value is no longer exact, and peers
+/// can diverge.
 ///
 /// ## Example
 /// ```dart
@@ -65,19 +66,27 @@ base class CRDTPNCounterHandler extends Handler<int>
     super.doc,
     this._id, {
     required super.spec,
-    required int scale,
-  }) : scale = RangeError.checkNotNegative(scale, 'scale');
+    required this.scale,
+  });
 
   final String _id;
 
   /// The number of decimal digits of one unit: [value] is units × 10^-scale.
   ///
-  /// It does not travel on the wire, so every peer opens the counter with the
-  /// same scale.
+  /// Every change and snapshot carries it. A counter refuses those written in
+  /// another scale: the sync handshake refuses the peer, and a read throws.
   final int scale;
 
+  /// The largest [scale] a counter takes.
+  static const int maxScale = OperationType.maxKind - _firstAddKind;
+
   /// The first kind past the four conventional ones: an add is none of them.
-  static const int _addKind = 4;
+  static const int _firstAddKind = 4;
+
+  // The scale picks the kind, so two scales are two formats to the handshake.
+  static int _addKindFor(int scale) => _firstAddKind + scale;
+
+  int get _addKind => _addKindFor(scale);
 
   @override
   String get id => _id;
@@ -100,14 +109,33 @@ base class CRDTPNCounterHandler extends Handler<int>
   ///
   /// Throws a [RangeError] when [units] is past ±2^53 − 1.
   void increment([int units = 1]) {
-    RangeError.checkValueInInterval(units, -_maxSafeUnits, _maxSafeUnits);
+    RangeError.checkValueInInterval(
+      units,
+      -_maxSafeUnits,
+      _maxSafeUnits,
+      'units',
+    );
+    _add(units);
+  }
+
+  /// Subtracts [units] from the counter; a negative [units] adds.
+  ///
+  /// Throws a [RangeError] when [units] is past ±2^53 − 1.
+  void decrement([int units = 1]) {
+    RangeError.checkValueInInterval(
+      units,
+      -_maxSafeUnits,
+      _maxSafeUnits,
+      'units',
+    );
+    _add(-units);
+  }
+
+  void _add(int units) {
     doc.registerOperation(
       _PNCounterAddOperation.fromHandler(this, units: units),
     );
   }
-
-  /// Subtracts [units] from the counter.
-  void decrement([int units = 1]) => increment(-units);
 
   /// The sum of every increment and decrement, in [scale]; zero before any.
   @override
@@ -146,14 +174,16 @@ base class CRDTPNCounterHandler extends Handler<int>
 
   @override
   Operation? compound(Operation accumulator, Operation current) {
-    if (accumulator is _PNCounterAddOperation &&
-        current is _PNCounterAddOperation) {
-      return _PNCounterAddOperation.fromHandler(
-        this,
-        units: accumulator.units + current.units,
-      );
+    if (accumulator is! _PNCounterAddOperation ||
+        current is! _PNCounterAddOperation) {
+      return null;
     }
-    return null;
+    final units = accumulator.units + current.units;
+    // An add past the safe range is refused when decoded: keep the two apart.
+    if (!_isSafeUnits(units)) {
+      return null;
+    }
+    return _PNCounterAddOperation.fromHandler(this, units: units);
   }
 
   /// An increment is undone by the opposite increment, so every step can be
@@ -171,12 +201,15 @@ base class CRDTPNCounterHandler extends Handler<int>
 
   /// {@macro generic_handler_spec}
   ///
-  /// Every counter of this kind uses [scale].
+  /// Every counter of this kind uses [scale], from 0 to [maxScale]. Specs with
+  /// different scales are different kinds.
+  ///
+  /// Throws a [RangeError] when [scale] is outside that range.
   static HandlerSpec<CRDTPNCounterHandler> spec(
     String type, {
     int scale = 0,
   }) {
-    RangeError.checkNotNegative(scale, 'scale');
+    RangeError.checkValueInInterval(scale, 0, maxScale, 'scale');
     return HandlerSpec<CRDTPNCounterHandler>(
       type,
       (doc, id) => CRDTPNCounterHandler(
@@ -185,20 +218,17 @@ base class CRDTPNCounterHandler extends Handler<int>
         handlerType: type,
         scale: scale,
       ),
-      formats: _formats,
+      formats: HandlerFormats(
+        operationKinds: {_addKindFor(scale)},
+        blobVersions: const BlobVersionRange.single(_blobVersion),
+      ),
     );
   }
 
-  /// What this build reads for this handler type.
-  static const HandlerFormats _formats = HandlerFormats(
-    operationKinds: {_addKind},
-    blobVersions: BlobVersionRange.single(_blobVersion),
-  );
-
   /// The version of the snapshot blob this build writes and reads.
   ///
-  /// Layout: `version: u8`, then the units as a signed number (see
-  /// `_writeSigned`).
+  /// Layout: `version: u8`, `scale: u8`, then the units as a signed number
+  /// (see `_writeSigned`).
   static const int _blobVersion = 1;
 
   @override
@@ -206,7 +236,7 @@ base class CRDTPNCounterHandler extends Handler<int>
 
   @override
   Uint8List getSnapshotState() {
-    final out = snapshotHeader();
+    final out = snapshotHeader()..addByte(scale);
     _writeSigned(_units(), out);
     return out.toBytes();
   }
@@ -217,7 +247,16 @@ base class CRDTPNCounterHandler extends Handler<int>
       return 0;
     }
     final offset = readSnapshotHeader(snapshot).offset;
-    return _readSigned(snapshot, offset, 'PN-counter snapshot');
+    if (offset >= snapshot.length) {
+      throw const FormatException('Truncated PN-counter snapshot');
+    }
+    final written = snapshot[offset];
+    if (written != scale) {
+      throw FormatException(
+        'PN-counter snapshot in scale $written, counter in scale $scale',
+      );
+    }
+    return _readSigned(snapshot, offset + 1, 'PN-counter snapshot');
   }
 
   @override

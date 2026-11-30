@@ -131,14 +131,16 @@ would keep one of the two writes.
 <RecipeSnippet id="shared-counter" file="main.dart" region="counter" />
 
 The value is a whole number of **units** in a fixed **scale**: `1500` units in
-scale `2` is `15.00`. The scale stays out of the changes, so every peer opens
-the counter with the same one: put it in the spec you share.
+scale `2` is `15.00`. Every change carries its scale, and a counter refuses
+another one: the sync handshake refuses a peer that opens the counter in
+another scale, and reading such a change throws. Put the scale in the spec you
+share, and keep it: a new scale needs a new `handlerType`.
 
 A counter has no set and no reset, and it enforces no bound: a decrement can
 take it below zero. The value stays exact up to ±2^53 − 1 units, the largest
 whole number a web build holds exactly: `increment` refuses more units than
-that in one call, and past it in total, peers on the web can diverge. Every
-increment can be undone.
+that in one call. Past it in total, the value is no longer exact, and peers can
+diverge. Every increment can be undone.
 
 ## Reading a map or a set
 

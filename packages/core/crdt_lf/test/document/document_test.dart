@@ -1053,6 +1053,20 @@ void main() {
         );
       });
 
+      test('opening an open id with other formats fails an assert', () {
+        TestHandler(doc, id: 'h', handlerType: 'kind');
+        final other = HandlerSpec<TestHandler>(
+          'kind',
+          (doc, id) => TestHandler(doc, id: id, handlerType: 'kind'),
+          formats: const HandlerFormats(
+            operationKinds: {OperationType.kindDelete},
+            blobVersions: BlobVersionRange.single(1),
+          ),
+        );
+
+        expect(() => doc.handler(other, 'h'), throwsA(isA<AssertionError>()));
+      });
+
       test('should throw on double registration', () {
         expect(doc.registeredHandlers, contains('test-handler'));
         expect(
