@@ -61,18 +61,38 @@ final class _HandlerRegistry {
         'one tag has to mean one wire format',
       );
     }
-    _byId[handler.id] = handler;
-    _publicView = null;
-    (_byPrefix[fnv1a32(handler._envelopePrefix)] ??= []).add(handler);
-
     assert(
       HandlerFormats.of(handler) == spec.formats,
       '${spec.type} declares ${spec.formats} but reads '
       '${HandlerFormats.of(handler)}. A peer is told this build reads '
       'something it cannot decode, and sends it.',
     );
+    _byId[handler.id] = handler;
+    _publicView = null;
+    (_byPrefix[fnv1a32(handler._envelopePrefix)] ??= []).add(handler);
     // `putIfAbsent`: an explicit `register` made earlier wins.
     specs.putIfAbsent(spec.type, () => spec);
+  }
+
+  /// Declares [spec] for its tag, replacing what was there.
+  ///
+  /// Throws [HandlerAlreadyRegisteredException] when a handler of that tag is
+  /// open with other formats.
+  void declare(HandlerSpec<Handler<dynamic>> spec) {
+    final declared = specs[spec.type];
+    // Every open handler holds a spec equal to the one declared for its tag,
+    // so only a change of formats can clash with one.
+    if (declared != null && declared != spec) {
+      for (final open in _byId.values) {
+        if (open.handlerType == spec.type) {
+          throw HandlerAlreadyRegisteredException(
+            'Handler with ID ${open.id} is a ${spec.type} that reads '
+            '${open._instanceSpec.formats}, not ${spec.formats}',
+          );
+        }
+      }
+    }
+    specs[spec.type] = spec;
   }
 
   Handler<dynamic>? remove(String id) {

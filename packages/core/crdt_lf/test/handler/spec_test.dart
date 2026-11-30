@@ -134,6 +134,7 @@ void main() {
         () => _WrongFormats<int>(doc, 'x'),
         throwsA(isA<AssertionError>()),
       );
+      expect(doc.registeredHandlers, isEmpty);
     });
 
     test('a spec that builds another kind is caught', () {
@@ -162,24 +163,20 @@ void main() {
       expect(doc.resolveHandler(const HandlerRef('x', doneType)), isNotNull);
     });
 
-    test('reads the formats off a handler instead of restating them', () {
-      // Derived, so they cannot drift from the decoders that dispatch.
-      final doc = CRDTDocument(peerId: PeerId.generate())
-        ..register(CRDTPNCounterHandler.spec('PNCounterHandler'));
+    test('refuses other formats for the tag of an open handler', () {
+      final doc = CRDTDocument(peerId: PeerId.generate());
+      CRDTPNCounterHandler(doc, 'a', handlerType: 'money', scale: 2);
 
-      // The tag comes off the probe too, so it is the one the handler carries.
       expect(
-        doc.describeBuildCapabilities()['PNCounterHandler']?.operationKinds,
-        {4},
+        () => doc.register(CRDTPNCounterHandler.spec('money')),
+        throwsA(isA<HandlerAlreadyRegisteredException>()),
       );
-    });
-
-    test('the probe does not land on this document', () {
-      final doc = CRDTDocument(peerId: PeerId.generate())..register(doneSpec);
-
-      expect(doc.registeredHandlers, isEmpty);
-      expect(doc.exportChanges(), isEmpty);
-      expect(doc.version, isEmpty);
+      expect(
+        doc.describeBuildCapabilities()['money']?.operationKinds,
+        {6},
+      );
+      // The same formats replace what was there.
+      doc.register(CRDTPNCounterHandler.spec('money', scale: 2));
     });
 
     test('refuses a disposed document', () {

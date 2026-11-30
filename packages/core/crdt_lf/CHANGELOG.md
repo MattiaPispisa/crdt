@@ -11,9 +11,9 @@
 
 ### Changed
 
-- A handler whose tag is already declared with other formats now throws
-  `HandlerAlreadyRegisteredException`, in its constructor and in `doc.handler`. Before, a release
-  build accepted it, or `doc.handler` returned the handler already open.
+- One tag, one format: a constructor or `doc.handler` that brings other formats for a declared tag,
+  or `doc.register` that brings them while a handler of that tag is open, throws
+  `HandlerAlreadyRegisteredException`. Before, only a debug build caught the constructor case.
 
 ## [5.5.0](https://github.com/MattiaPispisa/crdt/tree/crdt_lf-v5.5.0/packages/core/crdt_lf)
 

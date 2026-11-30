@@ -60,7 +60,7 @@ doc.register(doneKind); // declare the kind, open nothing
 - **Constructors.** A handler passes its spec to `Handler`, so constructing one
   also declares its kind on the document.
 - **`doc.handler(spec, id)`** returns the handler open under `id`, or builds
-  one. It throws when `id` is open as another kind.
+  one. It throws when `id` is open as another kind, or with other formats.
 - **A container's `child(key, spec)` and `insertChild(index, spec)`** create
   the child and write a `HandlerRef` that carries the tag.
 - **`doc.register(spec)`** declares a kind this peer never opens itself.
@@ -103,7 +103,12 @@ peer creates, registers the specs it will need at startup.
 - **A kind, not an id.** Many handlers share one tag: every todo's `done`
   register is a `todo.done`, under a different id.
 - **One tag, one shape.** Two specs of one tag must read the same data. Give a
-  register of `bool` and a register of `String` two different tags.
+  register of `bool` and a register of `String` two different tags. The
+  document checks the part it can see, the formats (operation kinds, blob
+  versions): a constructor or `doc.handler` that brings other formats for a
+  declared tag throws `HandlerAlreadyRegisteredException`, and so does
+  `doc.register` while a handler of that tag is open. A different codec stays
+  your responsibility.
 - **The codec belongs to the spec.** A generic handler that stores your own
   class takes a `valueCodec` (see
   [Your own value types](../use-cases/custom-value-types.mdx)). A peer that

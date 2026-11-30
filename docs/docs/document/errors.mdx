@@ -30,7 +30,7 @@ what to wait for.
 | Exception | When | What to do |
 | --- | --- | --- |
 | `CausallyNotReadyException` | `applyChange` gets a change whose dependencies the document does not have | apply the missing changes first, or use `importChanges` (see below) |
-| `HandlerAlreadyRegisteredException` | a handler constructor runs for an id that is already open, or `doc.handler(spec, id)` finds the id open as another kind | open a handler once and keep it, or use `doc.handler`, which returns the open one ([Handlers](./handlers.mdx)) |
+| `HandlerAlreadyRegisteredException` | a handler constructor runs for an id that is already open; `doc.handler(spec, id)` finds the id open as another kind; a constructor or `doc.handler` brings other formats for a tag already declared; `doc.register` brings other formats for the tag of an open handler | open a handler once and keep it, or use `doc.handler`, which returns the open one ([Handlers](./handlers.mdx)). Give each format its own tag: one per counter scale, one per aggregate version |
 | `HandlerDeletedException` | a write to, or an open of, a handler that was deleted with `deleteHandler`; it carries the `handlerId` | check `doc.isDeleted(id)` before you open the id again |
 | `DocumentDisposedException` | any call on a document after `dispose()` | stop using the document, and the handlers built on it, once it is disposed |
 | `ReadOnlyDocumentException` | a write on the read-only copy that `toTimeTravel()` returns | write on the live document, not on the history copy ([History](../use-cases/history.mdx)) |
