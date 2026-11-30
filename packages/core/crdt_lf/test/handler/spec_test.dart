@@ -10,9 +10,6 @@ const doneType = 'todo.done';
 
 final doneSpec = CRDTRegisterHandler.spec<bool>(doneType);
 
-final _counterKinds =
-    CRDTPNCounterHandler.spec('PNCounterHandler').formats.operationKinds;
-
 void main() {
   group('a handler names its own kind', () {
     test('so the document can rebuild it under another id', () {
@@ -173,7 +170,7 @@ void main() {
       // The tag comes off the probe too, so it is the one the handler carries.
       expect(
         doc.describeBuildCapabilities()['PNCounterHandler']?.operationKinds,
-        _counterKinds,
+        {4},
       );
     });
 

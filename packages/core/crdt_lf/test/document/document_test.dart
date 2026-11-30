@@ -1053,7 +1053,7 @@ void main() {
         );
       });
 
-      test('opening an open id with other formats fails an assert', () {
+      test('opening an open id with other formats throws', () {
         TestHandler(doc, id: 'h', handlerType: 'kind');
         final other = HandlerSpec<TestHandler>(
           'kind',
@@ -1064,7 +1064,10 @@ void main() {
           ),
         );
 
-        expect(() => doc.handler(other, 'h'), throwsA(isA<AssertionError>()));
+        expect(
+          () => doc.handler(other, 'h'),
+          throwsA(isA<HandlerAlreadyRegisteredException>()),
+        );
       });
 
       test('should throw on double registration', () {

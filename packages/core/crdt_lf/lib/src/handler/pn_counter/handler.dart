@@ -73,12 +73,16 @@ base class CRDTPNCounterHandler extends Handler<int>
 
   /// The number of decimal digits of one unit: [value] is units × 10^-scale.
   ///
-  /// Every change and snapshot carries it. A counter refuses those written in
-  /// another scale: the sync handshake refuses the peer, and a read throws.
+  /// Every change and snapshot carries it, and a read of one written in
+  /// another scale throws. A sync server refuses a client that cannot read the
+  /// scale its document holds; see
+  /// [Versions and compatibility](https://mattiapispisa.it/crdt/docs/connectors/sync/compatibility)
+  /// for what that check leaves out.
   final int scale;
 
-  /// The largest [scale] a counter takes.
-  static const int maxScale = OperationType.maxKind - _firstAddKind;
+  /// The largest [scale] a counter takes: one whole unit, 10^15 units, is
+  /// still exact on the web.
+  static const int maxScale = 15;
 
   /// The first kind past the four conventional ones: an add is none of them.
   static const int _firstAddKind = 4;
@@ -108,28 +112,19 @@ base class CRDTPNCounterHandler extends Handler<int>
   /// stored as one.
   ///
   /// Throws a [RangeError] when [units] is past ±2^53 − 1.
-  void increment([int units = 1]) {
-    RangeError.checkValueInInterval(
-      units,
-      -_maxSafeUnits,
-      _maxSafeUnits,
-      'units',
-    );
-    _add(units);
-  }
+  void increment([int units = 1]) => _add(_checkUnits(units));
 
   /// Subtracts [units] from the counter; a negative [units] adds.
   ///
   /// Throws a [RangeError] when [units] is past ±2^53 − 1.
-  void decrement([int units = 1]) {
-    RangeError.checkValueInInterval(
-      units,
-      -_maxSafeUnits,
-      _maxSafeUnits,
-      'units',
-    );
-    _add(-units);
-  }
+  void decrement([int units = 1]) => _add(-_checkUnits(units));
+
+  static int _checkUnits(int units) => RangeError.checkValueInInterval(
+        units,
+        -_maxSafeUnits,
+        _maxSafeUnits,
+        'units',
+      );
 
   void _add(int units) {
     doc.registerOperation(
@@ -201,8 +196,8 @@ base class CRDTPNCounterHandler extends Handler<int>
 
   /// {@macro generic_handler_spec}
   ///
-  /// Every counter of this kind uses [scale], from 0 to [maxScale]. Specs with
-  /// different scales are different kinds.
+  /// Every counter of this kind uses [scale], from 0 to [maxScale]. A tag
+  /// holds one scale: a counter in another scale needs another `type`.
   ///
   /// Throws a [RangeError] when [scale] is outside that range.
   static HandlerSpec<CRDTPNCounterHandler> spec(
@@ -210,12 +205,14 @@ base class CRDTPNCounterHandler extends Handler<int>
     int scale = 0,
   }) {
     RangeError.checkValueInInterval(scale, 0, maxScale, 'scale');
-    return HandlerSpec<CRDTPNCounterHandler>(
+    // The builder hands every counter this spec, instead of making its own.
+    late final HandlerSpec<CRDTPNCounterHandler> built;
+    return built = HandlerSpec<CRDTPNCounterHandler>(
       type,
-      (doc, id) => CRDTPNCounterHandler(
+      (doc, id) => CRDTPNCounterHandler._fromSpec(
         doc,
         id,
-        handlerType: type,
+        spec: built,
         scale: scale,
       ),
       formats: HandlerFormats(

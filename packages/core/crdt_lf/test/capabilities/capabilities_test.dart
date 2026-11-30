@@ -61,9 +61,6 @@ final _handlers = <(
   (CRDTORSetRefHandler.spec, (doc) => CRDTORSetRefHandler(doc, 'or_set_ref')),
 ];
 
-final _counterKinds =
-    CRDTPNCounterHandler.spec('PNCounterHandler').formats.operationKinds;
-
 void main() {
   group('a handler declares what it reads', () {
     for (final (declared, build) in _handlers) {
@@ -116,7 +113,7 @@ void main() {
       final capabilities = doc.describeBuildCapabilities();
       expect(
         capabilities['PNCounterHandler']?.operationKinds,
-        _counterKinds,
+        {4},
       );
       expect(capabilities['NeverSetUp'], isNull);
     });
@@ -132,9 +129,9 @@ void main() {
           built += 1;
           return CRDTPNCounterHandler(doc, id, handlerType: 'counter');
         },
-        formats: HandlerFormats(
-          operationKinds: _counterKinds,
-          blobVersions: const BlobVersionRange.single(1),
+        formats: const HandlerFormats(
+          operationKinds: {4},
+          blobVersions: BlobVersionRange.single(1),
         ),
       );
 

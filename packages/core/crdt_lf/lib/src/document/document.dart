@@ -230,7 +230,8 @@ abstract class BaseCRDTDocument {
   /// ```
   ///
   /// Throws [HandlerAlreadyRegisteredException] when [id] is taken by a handler
-  /// of another kind, and [HandlerDeletedException] when [id] was deleted.
+  /// of another kind, or of the same kind with other formats, and
+  /// [HandlerDeletedException] when [id] was deleted.
   /// Throws an [ArgumentError] for `crdt_lf/deleted-handlers`, the id the
   /// document keeps its deletes under.
   T handler<T extends Handler<dynamic>>(HandlerSpec<T> spec, String id) {

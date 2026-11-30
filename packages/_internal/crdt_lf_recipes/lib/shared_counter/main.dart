@@ -29,7 +29,7 @@ import 'package:crdt_lf/crdt_lf.dart';
   bob.importChanges(alice.exportChanges());
   alice.importChanges(bob.exportChanges());
 
-  // Every increment counts: both read 15.00.
+  // Every increment counts: both read 15.00, or 15.0 as a double.
   stdout
     ..writeln(aliceTotal.value)
     ..writeln(bobTotal.value.toDouble());

@@ -131,10 +131,12 @@ would keep one of the two writes.
 <RecipeSnippet id="shared-counter" file="main.dart" region="counter" />
 
 The value is a whole number of **units** in a fixed **scale**: `1500` units in
-scale `2` is `15.00`. Every change carries its scale, and a counter refuses
-another one: the sync handshake refuses a peer that opens the counter in
-another scale, and reading such a change throws. Put the scale in the spec you
-share, and keep it: a new scale needs a new `handlerType`.
+scale `2` is `15.00`. Every change carries its scale, and reading a change
+written in another scale throws. A sync server refuses a client that cannot
+read the scale its document holds, with the limits that
+[Versions and compatibility](../connectors/sync/compatibility.mdx#what-the-handshake-does-not-cover)
+lists. Put the scale in the spec you share, and keep it: another scale needs
+another `handlerType`. The scale goes from 0 to 15.
 
 A counter has no set and no reset, and it enforces no bound: a decrement can
 take it below zero. The value stays exact up to ±2^53 − 1 units, the largest

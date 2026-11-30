@@ -126,7 +126,7 @@ final class _HandlerRegistry {
   /// open there.
   ///
   /// Throws [HandlerAlreadyRegisteredException] when [id] is open as another
-  /// kind.
+  /// kind, or as the same kind with other formats.
   T open<T extends Handler<dynamic>>(
     BaseCRDTDocument document,
     HandlerSpec<T> spec,
@@ -135,11 +135,12 @@ final class _HandlerRegistry {
     final existing = _byId[id];
     if (existing != null) {
       if (existing is T && existing.handlerType == spec.type) {
-        assert(
-          existing._instanceSpec == spec,
-          'Handler $id is open as a ${spec.type} that reads '
-          '${existing._instanceSpec.formats}, not ${spec.formats}.',
-        );
+        if (existing._instanceSpec != spec) {
+          throw HandlerAlreadyRegisteredException(
+            'Handler with ID $id is a ${spec.type} that reads '
+            '${existing._instanceSpec.formats}, not ${spec.formats}',
+          );
+        }
         return existing;
       }
       throw HandlerAlreadyRegisteredException(

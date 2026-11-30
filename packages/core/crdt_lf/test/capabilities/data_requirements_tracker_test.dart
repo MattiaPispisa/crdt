@@ -17,9 +17,6 @@ CRDTDocument _documentWithChanges() {
   return doc;
 }
 
-final _counterKinds =
-    CRDTPNCounterHandler.spec('PNCounterHandler').formats.operationKinds;
-
 void main() {
   group('CRDTDocument.describeDataRequirements', () {
     test('reads the kinds from the changes, with no handler registered', () {
@@ -39,7 +36,7 @@ void main() {
       );
       expect(
         capabilities['PNCounterHandler']?.operationKinds,
-        _counterKinds,
+        {4},
       );
       // A change envelope says nothing about snapshots.
       expect(capabilities['PNCounterHandler']?.blobVersions, isNull);
@@ -57,7 +54,7 @@ void main() {
 
       expect(
         doc.describeDataRequirements()['PNCounterHandler']?.operationKinds,
-        _counterKinds,
+        {4},
       );
     });
 
@@ -75,7 +72,7 @@ void main() {
       expect(doc.exportChanges(), isEmpty);
       expect(
         doc.describeDataRequirements()['PNCounterHandler']?.operationKinds,
-        _counterKinds,
+        {4},
       );
     });
 
@@ -151,7 +148,7 @@ void main() {
 
       expect(
         reloaded.describeDataRequirements()['PNCounterHandler']?.operationKinds,
-        _counterKinds,
+        {4},
       );
       // The relay copied the blobs it could not rewrite, with their version.
       expect(
