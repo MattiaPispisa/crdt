@@ -117,13 +117,13 @@ void main() {
     test('a decrement and a large value travel to another peer', () {
       counter(doc)
         ..decrement(1000)
-        ..increment(1 << 40);
+        ..increment(1099511627776);
 
       final other = CRDTDocument(peerId: PeerId.generate());
       final remote = counter(other);
       other.importChanges(doc.exportChanges());
 
-      expect(remote.value, const PNCounterValue((1 << 40) - 1000, 0));
+      expect(remote.value, const PNCounterValue(1099511627776 - 1000, 0));
     });
 
     test('a negative value survives a snapshot', () {

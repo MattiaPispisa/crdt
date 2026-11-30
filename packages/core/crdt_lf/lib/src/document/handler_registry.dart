@@ -45,28 +45,31 @@ final class _HandlerRegistry {
 
   /// Opens [handler], and declares its kind when none is declared yet.
   ///
-  /// Throws [HandlerAlreadyRegisteredException] when its id is open.
+  /// Throws [HandlerAlreadyRegisteredException] when its id is open, or when
+  /// its kind is declared with other formats.
   void add(Handler<dynamic> handler) {
     if (_byId.containsKey(handler.id)) {
       throw HandlerAlreadyRegisteredException(
         'Handler with ID ${handler.id} already registered',
       );
     }
+    final spec = handler._instanceSpec;
+    final declared = specs[spec.type];
+    if (declared != null && declared != spec) {
+      throw HandlerAlreadyRegisteredException(
+        'The tag ${spec.type} reads ${declared.formats}, not ${spec.formats}: '
+        'one tag has to mean one wire format',
+      );
+    }
     _byId[handler.id] = handler;
     _publicView = null;
     (_byPrefix[fnv1a32(handler._envelopePrefix)] ??= []).add(handler);
 
-    final spec = handler._instanceSpec;
     assert(
       HandlerFormats.of(handler) == spec.formats,
       '${spec.type} declares ${spec.formats} but reads '
       '${HandlerFormats.of(handler)}. A peer is told this build reads '
       'something it cannot decode, and sends it.',
-    );
-    assert(
-      specs[spec.type] == null || specs[spec.type] == spec,
-      'Two specs claim the tag ${spec.type} and read different formats. '
-      'One tag has to mean one wire format.',
     );
     // `putIfAbsent`: an explicit `register` made earlier wins.
     specs.putIfAbsent(spec.type, () => spec);
