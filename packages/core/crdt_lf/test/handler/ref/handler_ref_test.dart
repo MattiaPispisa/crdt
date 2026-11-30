@@ -5,7 +5,6 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:test/test.dart';
 
 import '../../helpers/handler.dart';
-import '../../helpers/pn_counter_handler.dart';
 
 void main() {
   group('HandlerRef', () {
@@ -27,16 +26,6 @@ void main() {
   });
 
   group('nestedValueOf', () {
-    test('resolves a custom handler through its value', () {
-      final doc = CRDTDocument();
-      final root = CRDTMapRefHandler(doc, 'root');
-      final counter = PNCounterHandler(doc, doc.newHandlerId())..increment(3);
-
-      root.setRef('counter', counter);
-
-      expect(root.resolved, {'counter': 3});
-    });
-
     test('resolves every built-in leaf handler type', () {
       final doc = CRDTDocument();
       final root = CRDTMapRefHandler(doc, 'root');
@@ -76,6 +65,12 @@ void main() {
         doc.newHandlerId(),
         handlerType: 'CRDTMapHandler<String>',
       )..set('m', 'w');
+      final counter = CRDTPNCounterHandler(
+        doc,
+        doc.newHandlerId(),
+        handlerType: 'CRDTPNCounterHandler',
+        scale: 1,
+      )..increment(3);
 
       root
         ..setRef('text', text)
@@ -86,7 +81,8 @@ void main() {
         ..setRef('orMap', orMap)
         ..setRef('fugueText', fugueText)
         ..setRef('richText', richText)
-        ..setRef('map', map);
+        ..setRef('map', map)
+        ..setRef('counter', counter);
 
       expect(root.resolved, {
         'text': 'text',
@@ -100,6 +96,7 @@ void main() {
           RichTextSpan('rt', {'bold': true}),
         ],
         'map': {'m': 'w'},
+        'counter': const PNCounterValue(3, 1),
       });
     });
 

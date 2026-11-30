@@ -6,11 +6,12 @@ import 'dart:typed_data';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:test/test.dart';
 
-import '../helpers/pn_counter_handler.dart';
-
 const doneType = 'todo.done';
 
 final doneSpec = CRDTRegisterHandler.spec<bool>(doneType);
+
+final _counterKinds =
+    CRDTPNCounterHandler.spec('PNCounterHandler').formats.operationKinds;
 
 void main() {
   group('a handler names its own kind', () {
@@ -167,12 +168,12 @@ void main() {
     test('reads the formats off a handler instead of restating them', () {
       // Derived, so they cannot drift from the decoders that dispatch.
       final doc = CRDTDocument(peerId: PeerId.generate())
-        ..register(PNCounterHandler.spec('PNCounterHandler'));
+        ..register(CRDTPNCounterHandler.spec('PNCounterHandler'));
 
       // The tag comes off the probe too, so it is the one the handler carries.
       expect(
         doc.describeBuildCapabilities()['PNCounterHandler']?.operationKinds,
-        {PNCounterHandler.incrementKind},
+        _counterKinds,
       );
     });
 

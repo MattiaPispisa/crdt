@@ -1,0 +1,176 @@
+// Copyright 2025 Mattia Pispisa
+// SPDX-License-Identifier: MIT
+
+import 'dart:typed_data';
+
+import 'package:crdt_lf/crdt_lf.dart';
+import 'package:test/test.dart';
+
+import '../conformance/handler_conformance.dart';
+
+void main() {
+  runHandlerConformanceTests(
+    spec: CRDTPNCounterHandler.spec('counter', scale: 2),
+    read: (counter) => counter.value,
+    edit: (counter, random, token) {
+      final units = random.nextInt(50) + 1;
+      if (random.nextBool()) {
+        counter.increment(units);
+      } else {
+        counter.decrement(units);
+      }
+    },
+  );
+
+  group('CRDTPNCounterHandler', () {
+    late CRDTDocument doc;
+
+    setUp(() {
+      doc = CRDTDocument(peerId: PeerId.generate());
+    });
+
+    CRDTPNCounterHandler counter(
+      BaseCRDTDocument doc, {
+      String id = 'counter',
+      int scale = 0,
+    }) =>
+        CRDTPNCounterHandler(doc, id, handlerType: 'counter', scale: scale);
+
+    test('reads zero in its scale before any write', () {
+      expect(counter(doc, scale: 2).value, const PNCounterValue(0, 2));
+    });
+
+    test('sums the increments and the decrements', () {
+      final votes = counter(doc)
+        ..increment(3)
+        ..increment()
+        ..decrement(2)
+        ..decrement();
+
+      expect(votes.value, const PNCounterValue(1, 0));
+    });
+
+    test('keeps every concurrent increment', () {
+      final other = CRDTDocument(peerId: PeerId.generate());
+      final a = counter(doc)..increment(10);
+      final b = counter(other)
+        ..increment(4)
+        ..decrement();
+
+      other.importChanges(doc.exportChanges());
+      doc.importChanges(other.exportChanges());
+
+      expect(a.value, const PNCounterValue(13, 0));
+      expect(b.value, const PNCounterValue(13, 0));
+    });
+
+    test('writes an increment under a kind of its own', () {
+      counter(doc).increment(300);
+
+      final change = doc.exportChanges().single;
+      final envelope = OperationEnvelopeCodec.decode(change.payloadBytes());
+      expect(envelope.kind, greaterThan(OperationType.kindMove));
+    });
+
+    test('a decrement and a large value travel to another peer', () {
+      counter(doc)
+        ..decrement(1000)
+        ..increment(1 << 40);
+
+      final other = CRDTDocument(peerId: PeerId.generate());
+      final remote = counter(other);
+      other.importChanges(doc.exportChanges());
+
+      expect(remote.value, const PNCounterValue((1 << 40) - 1000, 0));
+    });
+
+    test('a negative value survives a snapshot', () {
+      counter(doc).decrement(42);
+      final snapshot = doc.takeSnapshot();
+
+      final other = CRDTDocument(peerId: PeerId.generate())
+        ..importSnapshot(snapshot);
+
+      expect(counter(other).value, const PNCounterValue(-42, 0));
+    });
+
+    test('a transaction stores its increments as one operation', () {
+      final cart = counter(doc);
+      doc.runInTransaction(() {
+        cart
+          ..increment(5)
+          ..decrement(2)
+          ..increment(10);
+      });
+
+      expect(cart.operations(), hasLength(1));
+      expect(cart.value, const PNCounterValue(13, 0));
+    });
+
+    test('an undo takes back its own increment only', () {
+      final other = CRDTDocument(peerId: PeerId.generate());
+      final local = counter(doc);
+      final undo = CRDTUndoManager(doc)..track(local);
+      local.increment(7);
+      counter(other).increment(5);
+      doc.importChanges(other.exportChanges());
+
+      undo.undo();
+
+      expect(local.value, const PNCounterValue(5, 0));
+    });
+
+    test('a counter in a container keeps its scale on another peer', () {
+      final spec = CRDTPNCounterHandler.spec('price', scale: 2);
+      CRDTORMapRefHandler(doc, 'cart').child('total', spec).increment(1250);
+
+      final other = CRDTDocument(peerId: PeerId.generate())..register(spec);
+      final cart = CRDTORMapRefHandler(other, 'cart');
+      other.importChanges(doc.exportChanges());
+
+      final total = cart.getRefAs<CRDTPNCounterHandler>('total');
+      expect(total?.value, const PNCounterValue(1250, 2));
+      expect(total?.value.toDouble(), 12.5);
+    });
+
+    test('refuses a value past the safe integer range', () {
+      final big = counter(doc)..increment(9007199254740991);
+
+      expect(big.increment, throwsA(isA<AssertionError>()));
+    });
+
+    test('refuses a snapshot cut short', () {
+      counter(doc).increment();
+      final whole = doc.takeSnapshot();
+      // The blob version byte, and nothing after it.
+      final cut = Snapshot(
+        id: whole.id,
+        versionVector: whole.versionVector,
+        data: {
+          'counter': Uint8List.fromList([1]),
+        },
+      );
+
+      final other = CRDTDocument(peerId: PeerId.generate())
+        ..importSnapshot(cut);
+
+      expect(
+        () => counter(other).value,
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('Truncated PN-counter snapshot'),
+          ),
+        ),
+      );
+    });
+
+    test('refuses a negative scale', () {
+      expect(
+        () => counter(doc, scale: -1),
+        throwsA(isA<AssertionError>()),
+      );
+    });
+  });
+}

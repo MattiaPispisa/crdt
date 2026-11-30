@@ -7,16 +7,18 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf/src/snapshot/records.dart';
 import 'package:test/test.dart';
 
-import '../helpers/pn_counter_handler.dart';
-
 /// A document holding one text handler and one counter, with a change for
 /// each, and no snapshot.
 CRDTDocument _documentWithChanges() {
   final doc = CRDTDocument(peerId: PeerId.generate());
   CRDTFugueTextHandler(doc, 'text').insert(0, 'hi');
-  PNCounterHandler(doc, 'counter').increment(2);
+  CRDTPNCounterHandler(doc, 'counter', handlerType: 'PNCounterHandler')
+      .increment(2);
   return doc;
 }
+
+final _counterKinds =
+    CRDTPNCounterHandler.spec('PNCounterHandler').formats.operationKinds;
 
 void main() {
   group('CRDTDocument.describeDataRequirements', () {
@@ -37,7 +39,7 @@ void main() {
       );
       expect(
         capabilities['PNCounterHandler']?.operationKinds,
-        {PNCounterHandler.incrementKind},
+        _counterKinds,
       );
       // A change envelope says nothing about snapshots.
       expect(capabilities['PNCounterHandler']?.blobVersions, isNull);
@@ -49,12 +51,13 @@ void main() {
 
       expect(doc.describeDataRequirements()['PNCounterHandler'], isNull);
 
-      PNCounterHandler(doc, 'counter').increment();
+      CRDTPNCounterHandler(doc, 'counter', handlerType: 'PNCounterHandler')
+          .increment();
       text.insert(0, 'x');
 
       expect(
         doc.describeDataRequirements()['PNCounterHandler']?.operationKinds,
-        {PNCounterHandler.incrementKind},
+        _counterKinds,
       );
     });
 
@@ -72,7 +75,7 @@ void main() {
       expect(doc.exportChanges(), isEmpty);
       expect(
         doc.describeDataRequirements()['PNCounterHandler']?.operationKinds,
-        {PNCounterHandler.incrementKind},
+        _counterKinds,
       );
     });
 
@@ -148,7 +151,7 @@ void main() {
 
       expect(
         reloaded.describeDataRequirements()['PNCounterHandler']?.operationKinds,
-        {PNCounterHandler.incrementKind},
+        _counterKinds,
       );
       // The relay copied the blobs it could not rewrite, with their version.
       expect(
@@ -197,14 +200,14 @@ void main() {
       final server = CRDTDocument(peerId: PeerId.generate())
         ..importSnapshot(writer.takeSnapshot());
       writer
-          .handler(PNCounterHandler.spec('PNCounterHandler'), 'counter')
+          .handler(CRDTPNCounterHandler.spec('PNCounterHandler'), 'counter')
           .increment();
       server.importChanges(writer.exportChanges());
       final carried = server.takeSnapshot();
 
       // It folds the counter and copies the text blob it cannot read.
       final folder = CRDTDocument(peerId: PeerId.generate())
-        ..register(PNCounterHandler.spec('PNCounterHandler'))
+        ..register(CRDTPNCounterHandler.spec('PNCounterHandler'))
         ..importSnapshot(carried)
         ..takeSnapshot();
 
@@ -223,7 +226,7 @@ void main() {
       final carried = server.takeSnapshot();
       final folder = CRDTDocument(peerId: PeerId.generate())
         ..register(CRDTFugueTextHandler.spec)
-        ..register(PNCounterHandler.spec('PNCounterHandler'))
+        ..register(CRDTPNCounterHandler.spec('PNCounterHandler'))
         ..importSnapshot(carried)
         ..takeSnapshot();
 
@@ -250,7 +253,8 @@ void main() {
       final peerA = CRDTDocument(peerId: PeerId.generate());
       CRDTFugueTextHandler(peerA, 'text').insert(0, 'hi');
       final peerB = CRDTDocument(peerId: PeerId.generate());
-      PNCounterHandler(peerB, 'counter').increment(2);
+      CRDTPNCounterHandler(peerB, 'counter', handlerType: 'PNCounterHandler')
+          .increment(2);
 
       final server = CRDTDocument(peerId: PeerId.generate());
       final persisted = <Snapshot>[];
@@ -385,7 +389,8 @@ void main() {
       // would miss a change that lands out of order.
       final author = CRDTDocument(peerId: PeerId.generate());
       CRDTFugueTextHandler(author, 'text').insert(0, 'hi');
-      PNCounterHandler(author, 'counter').increment(2);
+      CRDTPNCounterHandler(author, 'counter', handlerType: 'PNCounterHandler')
+          .increment(2);
       final changes = author.exportChanges().reversed.toList();
 
       final target = CRDTDocument(peerId: PeerId.generate())

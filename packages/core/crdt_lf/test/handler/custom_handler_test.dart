@@ -7,72 +7,15 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:test/test.dart';
 
 import '../helpers/handler.dart';
-import '../helpers/pn_counter_handler.dart';
-import 'conformance/handler_conformance.dart';
 
 void main() {
-  runHandlerConformanceTests(
-    spec: PNCounterHandler.spec('PNCounterHandler'),
-    read: (counter) => counter.value,
-    edit: (counter, random, token) => counter.increment(random.nextInt(5) + 1),
-  );
-
   group('a handler that declares its own operation kind', () {
-    test('sums the deltas it is given', () {
-      final doc = CRDTDocument(peerId: PeerId.generate());
-      final counter = PNCounterHandler(doc, 'counter')
-        ..increment(3)
-        ..increment()
-        ..decrement(2);
-
-      expect(counter.value, equals(2));
-    });
-
-    test('writes its kind into the envelope and reads it back', () {
-      final doc = CRDTDocument(peerId: PeerId.generate());
-      final counter = PNCounterHandler(doc, 'counter')..increment(300);
-
-      final change = doc.exportChanges().single;
-      final envelope = OperationEnvelopeCodec.decode(change.payloadBytes());
-      expect(envelope.kind, equals(PNCounterHandler.incrementKind));
-      expect(envelope.kind, greaterThan(OperationType.kindMove));
-
-      final operation = counter.operations().single;
-      expect(operation, isA<PNCounterIncrementOperation>());
-      expect((operation as PNCounterIncrementOperation).delta, equals(300));
-    });
-
-    test('round-trips a negative delta', () {
-      final doc = CRDTDocument(peerId: PeerId.generate());
-      final counter = PNCounterHandler(doc, 'counter')..decrement(1000);
-
-      final operation =
-          counter.operations().single as PNCounterIncrementOperation;
-
-      expect(operation.delta, equals(-1000));
-    });
-
-    test('concurrent increments from two peers all survive', () {
-      final a = CRDTDocument(peerId: PeerId.generate());
-      final b = CRDTDocument(peerId: PeerId.generate());
-      final counterA = PNCounterHandler(a, 'counter');
-      final counterB = PNCounterHandler(b, 'counter');
-
-      counterA.increment(10);
-      counterB
-        ..increment(4)
-        ..decrement();
-
-      b.importChanges(a.exportChanges());
-      a.importChanges(b.exportChanges());
-
-      expect(counterA.value, equals(13));
-      expect(counterB.value, equals(13));
-    });
+    CRDTPNCounterHandler counter(BaseCRDTDocument doc, String id) =>
+        CRDTPNCounterHandler(doc, id, handlerType: 'PNCounterHandler');
 
     test('two handlers may give the same kind two meanings', () {
       final doc = CRDTDocument(peerId: PeerId.generate());
-      final counter = PNCounterHandler(doc, 'counter')
+      final votes = counter(doc, 'counter')
         ..increment(5)
         ..increment(3);
       final marker = _MarkerHandler(doc, 'marker')
@@ -82,9 +25,9 @@ void main() {
       // Same byte on the wire, read through the handler type that precedes it.
       expect(
         _MarkerHandler.setKind,
-        equals(PNCounterHandler.incrementKind),
+        equals(votes.operationDecoders.keys.single),
       );
-      expect(counter.value, equals(8));
+      expect(votes.value, equals(const PNCounterValue(8, 0)));
       expect(marker.value, equals(3));
     });
 
@@ -109,11 +52,11 @@ void main() {
       // byte, so only the handler type tells the two apart. Being declined is
       // the right answer; reading it would be the wrong one.
       final counterDoc = CRDTDocument(peerId: PeerId.generate());
-      final counter = PNCounterHandler(counterDoc, 'shared');
+      final shared = counter(counterDoc, 'shared');
       counterDoc.importChanges(markerDoc.exportChanges());
 
-      expect(counter.operations(), isEmpty);
-      expect(counter.value, equals(0));
+      expect(shared.operations(), isEmpty);
+      expect(shared.value, equals(const PNCounterValue(0, 0)));
     });
   });
 }

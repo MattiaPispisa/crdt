@@ -1,3 +1,14 @@
+## [5.6.0](https://github.com/MattiaPispisa/crdt/tree/crdt_lf-v5.6.0/packages/core/crdt_lf)
+
+**Date:** --
+
+[compare to previous release](https://github.com/MattiaPispisa/crdt/compare/crdt_lf-v5.5.0...crdt_lf-v5.6.0)
+
+### Added
+
+- `CRDTPNCounterHandler`: a counter whose concurrent increments and decrements all count, in a
+  fixed decimal scale. See [Maps, sets and values](https://mattiapispisa.it/crdt/docs/use-cases/maps-sets-values#a-counter). [126](https://github.com/MattiaPispisa/crdt/issues/126)
+
 ## [5.5.0](https://github.com/MattiaPispisa/crdt/tree/crdt_lf-v5.5.0/packages/core/crdt_lf)
 
 **Date:** 2026-11-28

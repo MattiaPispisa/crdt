@@ -11,11 +11,9 @@ import NextSteps from '@site/src/components/NextSteps';
 the same document, transaction system and sync path as the built-in ones.
 
 :::tip[Ask first]
-A new kind of data that others could use too (a counter, a tree, a table) is
-worth an [issue](https://github.com/MattiaPispisa/crdt/issues/new/choose): a
-handler in `crdt_lf` runs the shared handler conformance suite and serves every
-user. A published PN-counter, for example, is tracked by
-[issue #126](https://github.com/MattiaPispisa/crdt/issues/126).
+A new kind of data that others could use too (a tree, a table) is worth an
+[issue](https://github.com/MattiaPispisa/crdt/issues/new/choose): a handler in
+`crdt_lf` runs the shared handler conformance suite and serves every user.
 :::
 
 ## The class and its spec
@@ -181,17 +179,10 @@ List<Operation> invert(Operation operation) {
 
 ## A complete example
 
-A full worked example, a PN-counter with its own `increment` kind, lives in
-[`test/helpers/pn_counter_handler.dart`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf/test/helpers/pn_counter_handler.dart).
-It is test-only. Using one looks like any built-in handler:
-
-```dart
-final doc = CRDTDocument(peerId: PeerId.generate());
-final votes = PNCounterHandler(doc, 'votes')
-  ..increment(3)
-  ..decrement();
-print(votes.value); // 2
-```
+`CRDTPNCounterHandler` is a small handler written with this API alone: its own
+`increment` kind, an order-independent cache, a delta stream and undo. Read it
+in
+[`lib/src/handler/pn_counter/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf/lib/src/handler/pn_counter).
 
 <NextSteps
   items={[

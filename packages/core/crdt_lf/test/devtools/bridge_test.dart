@@ -12,7 +12,7 @@ import 'package:hlc_dart/hlc_dart.dart';
 import 'package:test/test.dart';
 
 import '../helpers/asset_aggregate.dart';
-import '../helpers/pn_counter_handler.dart';
+import '../helpers/handler.dart';
 
 void main() {
   group('DevToolsBridge', () {
@@ -1192,12 +1192,12 @@ void main() {
 
     test('watch checks the handler', () {
       final doc = CRDTDocument();
-      PNCounterHandler(doc, 'counter');
+      TestHandler(doc, id: 'plain');
       final id = trackedId(doc);
       for (final params in [
         {'doc': '$id'},
         {'doc': '$id', 'handler': 'missing'},
-        {'doc': '$id', 'handler': 'counter'},
+        {'doc': '$id', 'handler': 'plain'},
       ]) {
         expect(
           () => DevToolsBridge.call('watchStart', params),

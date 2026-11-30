@@ -62,6 +62,7 @@ typedef CrdtDeltaResetCallback<V> = void Function(
 /// | `CRDTORMapHandler<K, V>` | `Map<K, V>` | `MapDelta<K, V>` |
 /// | `CRDTORSetHandler<T>` | `Set<T>` | `SetDelta<T>` |
 /// | `CRDTRegisterHandler<T>` | `T?` | `RegisterDelta<T>` |
+/// | `CRDTPNCounterHandler` | `PNCounterValue` | `PNCounterDelta` |
 class CrdtHandlerDeltaListener<V, D extends ComposableDelta<D>>
     extends StatefulWidget {
   /// Creates a listener over the deltas of the handler [id].
