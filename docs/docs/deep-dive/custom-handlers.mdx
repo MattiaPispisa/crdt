@@ -22,7 +22,7 @@ A new kind of data that others could use too (a tree, a table) is worth an
 your own handler says `base`, `final` or `sealed` in turn:
 
 ```dart
-final class PNCounterHandler extends Handler<int> { … }
+final class MyCounterHandler extends Handler<int> { … }
 ```
 
 Its constructor passes a **`HandlerSpec`** to `super`. The spec names the kind on
@@ -30,15 +30,17 @@ the wire and tells the document how to build one: what a peer that receives a
 reference needs (see [Handler specs](./handler-specs.mdx)).
 
 ```dart
-final class PNCounterHandler extends Handler<int> {
-  PNCounterHandler(super.doc, this.id) : super(spec: PNCounterHandler.spec);
+final class MyCounterHandler extends Handler<int> {
+  MyCounterHandler(super.doc, this.id) : super(spec: MyCounterHandler.spec);
+
+  static const int addKind = 4;
 
   /// The kind this handler is.
-  static const HandlerSpec<PNCounterHandler> spec = HandlerSpec(
-    'pn-counter',
-    PNCounterHandler.new,
+  static const HandlerSpec<MyCounterHandler> spec = HandlerSpec(
+    'my-counter',
+    MyCounterHandler.new,
     formats: HandlerFormats(
-      operationKinds: {OperationType.kindUpdate},
+      operationKinds: {addKind},
       blobVersions: BlobVersionRange.single(1),
     ),
   );
@@ -46,9 +48,12 @@ final class PNCounterHandler extends Handler<int> {
   @override
   final String id;
 
+  late final OperationType addType =
+      OperationType.custom(this, kind: addKind, name: 'increment');
+
   @override
   late final OperationDecoders operationDecoders = {
-    OperationType.kindUpdate: PNCounterOperation.fromBytes,
+    addKind: (body) => AddOperation.fromBody(this, body),
   };
   …
 }
@@ -105,6 +110,9 @@ factory OperationType.custom(
 - `name` labels the kind in `toPayload` and in debug output. Only `kind` is
   written on the wire.
 
+The counter above declares its `increment` this way: an add is neither an
+insert nor an update.
+
 A change that carries a kind this build does not know for that handler type
 throws `UnknownOperationKindException` instead of being dropped in silence. That
 is why a decoder in `operationDecoders` never returns `null`.
@@ -156,12 +164,10 @@ bool get invertible => true;
 
 @override
 List<Operation> invert(Operation operation) {
-  if (operation is! PNCounterIncrementOperation) {
+  if (operation is! AddOperation || operation.units == 0) {
     return const [];
   }
-  return [
-    PNCounterIncrementOperation.fromHandler(this, by: -operation.by),
-  ];
+  return [AddOperation(id: id, type: addType, units: -operation.units)];
 }
 ```
 
@@ -179,9 +185,9 @@ List<Operation> invert(Operation operation) {
 
 ## A complete example
 
-`CRDTPNCounterHandler` is a small handler written with this API alone: its own
-`increment` kind, an order-independent cache, a delta stream and undo. Read it
-in
+`CRDTPNCounterHandler` is a finished version of this counter, written with this
+API alone: its own `increment` kind, an order-independent cache, a delta stream
+and undo. Read it in
 [`lib/src/handler/pn_counter/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf/lib/src/handler/pn_counter).
 
 <NextSteps

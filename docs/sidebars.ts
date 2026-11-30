@@ -33,6 +33,7 @@ const sidebars: SidebarsConfig = {
       'recipes/notes-list',
       'recipes/todo-list',
       'recipes/todo-aggregate',
+      'recipes/shared-counter',
       'recipes/note-history',
       'recipes/quill-editor',
       'recipes/server-client-sync',

@@ -169,7 +169,7 @@
 
 | Benchmark | RunTime (us) | RunTime (ms) | RunTime (s) |
 | --- | --- | --- | --- |
-| CRDTPNCounterHandler do 1000 operations and get value (incremental cache update: true) | 1346.1234 | 1.3461 | 0.001346 |
+| CRDTPNCounterHandler do 1000 operations and get value (incremental cache update: true) | 1359.6225 | 1.3596 | 0.001360 |
 
 ### remote_apply_benchmark.dart
 
@@ -189,8 +189,8 @@
 | OR-map remote put from the past + read on 5000 keys | 245.7650 | 0.2458 | 0.000246 |
 | Movable list remote move from the past + read on 1000 items | 51.0100 | 0.0510 | 0.000051 |
 | Movable list remote move from the past + read on 5000 items | 186.5400 | 0.1865 | 0.000187 |
-| PN-counter remote increment from the past + read on 1000 increments | 4.0400 | 0.0040 | 0.000004 |
-| PN-counter remote increment from the past + read on 5000 increments | 6.6600 | 0.0067 | 0.000007 |
+| PN-counter remote increment from the past + read on 1000 increments | 4.1250 | 0.0041 | 0.000004 |
+| PN-counter remote increment from the past + read on 5000 increments | 6.1550 | 0.0062 | 0.000006 |
 
 ### rich_text_handler_benchmark.dart
 

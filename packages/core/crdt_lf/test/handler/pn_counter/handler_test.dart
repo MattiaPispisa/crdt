@@ -133,10 +133,53 @@ void main() {
       expect(total?.value.toDouble(), 12.5);
     });
 
-    test('refuses a value past the safe integer range', () {
-      final big = counter(doc)..increment(9007199254740991);
+    test('refuses units past the safe integer range', () {
+      final big = counter(doc)
+        ..increment(9007199254740991)
+        ..decrement(9007199254740991);
 
-      expect(big.increment, throwsA(isA<AssertionError>()));
+      expect(() => big.increment(9007199254740992), throwsRangeError);
+      expect(() => big.decrement(9007199254740992), throwsRangeError);
+      expect(big.operations(), hasLength(2));
+    });
+
+    test('an undo of zero units writes nothing', () {
+      final idle = counter(doc)..increment(0);
+
+      expect(idle.invert(idle.operations().single), isEmpty);
+    });
+
+    group('decoding refuses a broken add', () {
+      final outOfRange = BytesBuilder()..addByte(0);
+      UVarint.write(9007199254740992, outOfRange);
+      final cases = <(String, List<int>, String)>[
+        ('an empty body', [], 'Truncated PN-counter add'),
+        ('a sign byte past 1', [2, 5], 'Bad sign in PN-counter add'),
+        ('minus zero', [1, 0], 'Bad sign in PN-counter add'),
+        (
+          'bytes after the units',
+          [0, 5, 0xFF],
+          'Trailing bytes after PN-counter add',
+        ),
+        (
+          'units past 2^53 - 1',
+          outOfRange.toBytes(),
+          'PN-counter add out of the safe range',
+        ),
+      ];
+      for (final (name, body, message) in cases) {
+        test(name, () {
+          final decode = counter(doc).operationDecoders.values.single;
+
+          expect(
+            () => decode(Uint8List.fromList(body)),
+            throwsA(
+              isA<FormatException>()
+                  .having((e) => e.message, 'message', message),
+            ),
+          );
+        });
+      }
     });
 
     test('refuses a snapshot cut short', () {
@@ -167,9 +210,10 @@ void main() {
     });
 
     test('refuses a negative scale', () {
+      expect(() => counter(doc, scale: -1), throwsRangeError);
       expect(
-        () => counter(doc, scale: -1),
-        throwsA(isA<AssertionError>()),
+        () => CRDTPNCounterHandler.spec('counter', scale: -1),
+        throwsRangeError,
       );
     });
   });

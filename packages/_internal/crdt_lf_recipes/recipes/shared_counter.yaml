@@ -1,0 +1,25 @@
+# A recipe: what the docs site shows for it. Paths are relative to the
+# repository root, so a recipe can show any tested file of the repository.
+id: shared-counter
+title: A shared counter
+description: >-
+  Two peers change one cart total offline, one adds and the other adds and
+  takes away. They exchange their changes, and both read a total where every
+  increment counts.
+platforms: [Dart VM, Flutter native]
+# Shown as the install command: names only, `pub add` picks the versions.
+dependencies: [crdt_lf]
+files:
+  - path: packages/_internal/crdt_lf_recipes/lib/shared_counter/main.dart
+    label: main.dart
+test: packages/_internal/crdt_lf_recipes/test/shared_counter_test.dart
+keyPoints:
+  - "Concurrent increments and decrements all count: a register would keep only one of them."
+  - "The value is a whole number of units in a fixed scale: `1500` units in scale `2` is `15.00`."
+  - "The scale stays out of the changes. Share one spec, so every peer opens the counter with the same scale."
+  - "A counter has no set and no reset, and no bound: a decrement can take it below zero."
+related:
+  - title: Maps, sets and values
+    to: /docs/use-cases/maps-sets-values#a-counter
+  - title: Undo and redo
+    to: /docs/use-cases/undo-redo

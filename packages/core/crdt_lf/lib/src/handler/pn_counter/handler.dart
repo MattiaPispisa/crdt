@@ -65,22 +65,19 @@ base class CRDTPNCounterHandler extends Handler<int>
     super.doc,
     this._id, {
     required super.spec,
-    required this.scale,
-  }) : assert(scale >= 0, 'scale must not be negative');
+    required int scale,
+  }) : scale = RangeError.checkNotNegative(scale, 'scale');
 
   final String _id;
 
   /// The number of decimal digits of one unit: [value] is units × 10^-scale.
   ///
   /// It does not travel on the wire, so every peer opens the counter with the
-  /// same scale. Always zero or more.
+  /// same scale.
   final int scale;
 
   /// The first kind past the four conventional ones: an add is none of them.
   static const int _addKind = 4;
-
-  /// The largest whole number a web build holds exactly (2^53 − 1).
-  static const int _maxSafeUnits = 9007199254740991;
 
   @override
   String get id => _id;
@@ -100,11 +97,10 @@ base class CRDTPNCounterHandler extends Handler<int>
   ///
   /// Consecutive increments inside a [CRDTDocument.runInTransaction] are
   /// stored as one.
+  ///
+  /// Throws a [RangeError] when [units] is past ±2^53 − 1.
   void increment([int units = 1]) {
-    assert(
-      units.abs() <= _maxSafeUnits && (_units() + units).abs() <= _maxSafeUnits,
-      'A PN-counter holds at most ±$_maxSafeUnits units',
-    );
+    RangeError.checkValueInInterval(units, -_maxSafeUnits, _maxSafeUnits);
     doc.registerOperation(
       _PNCounterAddOperation.fromHandler(this, units: units),
     );
@@ -167,7 +163,7 @@ base class CRDTPNCounterHandler extends Handler<int>
 
   @override
   List<Operation> invert(Operation operation) {
-    if (operation is! _PNCounterAddOperation) {
+    if (operation is! _PNCounterAddOperation || operation.units == 0) {
       return const [];
     }
     return [_PNCounterAddOperation.fromHandler(this, units: -operation.units)];
@@ -179,17 +175,19 @@ base class CRDTPNCounterHandler extends Handler<int>
   static HandlerSpec<CRDTPNCounterHandler> spec(
     String type, {
     int scale = 0,
-  }) =>
-      HandlerSpec<CRDTPNCounterHandler>(
-        type,
-        (doc, id) => CRDTPNCounterHandler(
-          doc,
-          id,
-          handlerType: type,
-          scale: scale,
-        ),
-        formats: _formats,
-      );
+  }) {
+    RangeError.checkNotNegative(scale, 'scale');
+    return HandlerSpec<CRDTPNCounterHandler>(
+      type,
+      (doc, id) => CRDTPNCounterHandler(
+        doc,
+        id,
+        handlerType: type,
+        scale: scale,
+      ),
+      formats: _formats,
+    );
+  }
 
   /// What this build reads for this handler type.
   static const HandlerFormats _formats = HandlerFormats(

@@ -27,10 +27,11 @@ class _PNCounterAddOperation extends Operation {
     CRDTPNCounterHandler handler,
     Uint8List body,
   ) {
-    return _PNCounterAddOperation.fromHandler(
-      handler,
-      units: _readSigned(body, 0, 'PN-counter add'),
-    );
+    final units = _readSigned(body, 0, 'PN-counter add');
+    if (units.abs() > _maxSafeUnits) {
+      throw const FormatException('PN-counter add out of the safe range');
+    }
+    return _PNCounterAddOperation.fromHandler(handler, units: units);
   }
 
   final int units;
@@ -49,6 +50,9 @@ class _PNCounterAddOperation extends Operation {
       };
 }
 
+/// The largest whole number a web build holds exactly (2^53 − 1).
+const int _maxSafeUnits = 9007199254740991;
+
 /// Writes [value] as a sign byte (`1` when negative), then the magnitude as a
 /// uvarint.
 void _writeSigned(int value, BytesBuilder out) {
@@ -57,9 +61,11 @@ void _writeSigned(int value, BytesBuilder out) {
   UVarint.write(value.abs(), out);
 }
 
-/// Reads a number [_writeSigned] wrote at [offset] of [bytes].
+/// Reads the number [_writeSigned] wrote at [offset] of [bytes], which must
+/// end there.
 ///
-/// Throws a [FormatException] naming [what] when [bytes] ends too early.
+/// Throws a [FormatException] naming [what] when the bytes hold anything
+/// else.
 int _readSigned(
   Uint8List bytes,
   int offset,
@@ -68,7 +74,13 @@ int _readSigned(
   if (offset >= bytes.length) {
     throw FormatException('Truncated $what');
   }
-  final negative = bytes[offset] != 0;
-  final magnitude = UVarint.read(bytes, offset: offset + 1).value;
-  return negative ? -magnitude : magnitude;
+  final sign = bytes[offset];
+  final magnitude = UVarint.read(bytes, offset: offset + 1);
+  if (sign > 1 || (sign == 1 && magnitude.value == 0)) {
+    throw FormatException('Bad sign in $what');
+  }
+  if (magnitude.nextOffset != bytes.length) {
+    throw FormatException('Trailing bytes after $what');
+  }
+  return sign == 1 ? -magnitude.value : magnitude.value;
 }

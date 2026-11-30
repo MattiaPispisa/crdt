@@ -19,6 +19,10 @@ void main() {
       expect(const PNCounterValue(-42, 0).toString(), '-42');
     });
 
+    test('refuses a negative scale', () {
+      expect(() => PNCounterValue(5, -1), throwsA(isA<AssertionError>()));
+    });
+
     test('equal units in another scale are another value', () {
       expect(const PNCounterValue(1, 0), isNot(const PNCounterValue(1, 1)));
       expect(

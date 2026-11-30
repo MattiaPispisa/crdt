@@ -11,7 +11,10 @@ import 'package:crdt_lf/src/handler/pn_counter/handler.dart';
 /// `PNCounterValue(1, 0)` and `PNCounterValue(10, 1)` are different values.
 final class PNCounterValue {
   /// Creates the value [units] × 10^-[scale].
-  const PNCounterValue(this.units, this.scale);
+  ///
+  /// [scale] is zero or more.
+  const PNCounterValue(this.units, this.scale)
+      : assert(scale >= 0, 'scale must not be negative');
 
   /// The whole number of units.
   final int units;

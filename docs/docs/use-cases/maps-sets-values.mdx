@@ -5,6 +5,7 @@ description: Keys and values, sets of items, single values and counters — and 
 
 import MergeTrace from '@site/src/components/MergeTrace';
 import NextSteps from '@site/src/components/NextSteps';
+import RecipeSnippet from '@site/src/components/RecipeSnippet';
 
 # Maps, sets and values
 
@@ -127,29 +128,17 @@ time: likes, stock, a cart total. Every increment and decrement counts, so
 `+10` on one peer and `+4` on another merge to `+14`. A register in its place
 would keep one of the two writes.
 
-```dart
-final total = CRDTPNCounterHandler(
-  doc,
-  'total',
-  handlerType: 'cart.total',
-  scale: 2,
-);
+<RecipeSnippet id="shared-counter" file="main.dart" region="counter" />
 
-total
-  ..increment(1250)
-  ..decrement(300);
-print(total.value); // 9.50
-print(total.value.toDouble()); // 9.5
-```
-
-The value is a whole number of **units** in a fixed **scale**: `950` units in
-scale `2` is `9.50`. The scale stays out of the changes, so every peer opens the
-counter with the same one. Put it in the spec you share
-(`CRDTPNCounterHandler.spec('cart.total', scale: 2)`).
+The value is a whole number of **units** in a fixed **scale**: `1500` units in
+scale `2` is `15.00`. The scale stays out of the changes, so every peer opens
+the counter with the same one: put it in the spec you share.
 
 A counter has no set and no reset, and it enforces no bound: a decrement can
 take it below zero. The value stays exact up to ±2^53 − 1 units, the largest
-whole number a web build holds exactly. Every increment can be undone.
+whole number a web build holds exactly: `increment` refuses more units than
+that in one call, and past it in total, peers on the web can diverge. Every
+increment can be undone.
 
 ## Reading a map or a set
 
