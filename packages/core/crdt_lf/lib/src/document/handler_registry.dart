@@ -54,13 +54,7 @@ final class _HandlerRegistry {
       );
     }
     final spec = handler._instanceSpec;
-    final declared = specs[spec.type];
-    if (declared != null && declared != spec) {
-      throw HandlerAlreadyRegisteredException(
-        'The tag ${spec.type} reads ${declared.formats}, not ${spec.formats}: '
-        'one tag has to mean one wire format',
-      );
-    }
+    _checkFormats(specs[spec.type], spec);
     assert(
       HandlerFormats.of(handler) == spec.formats,
       '${spec.type} declares ${spec.formats} but reads '
@@ -85,14 +79,25 @@ final class _HandlerRegistry {
     if (declared != null && declared != spec) {
       for (final open in _byId.values) {
         if (open.handlerType == spec.type) {
-          throw HandlerAlreadyRegisteredException(
-            'Handler with ID ${open.id} is a ${spec.type} that reads '
-            '${open._instanceSpec.formats}, not ${spec.formats}',
-          );
+          _checkFormats(open._instanceSpec, spec);
         }
       }
     }
     specs[spec.type] = spec;
+  }
+
+  /// Throws [HandlerAlreadyRegisteredException] when [spec] reads other
+  /// formats than [declared], the spec its tag already stands for.
+  static void _checkFormats(
+    HandlerSpec<Handler<dynamic>>? declared,
+    HandlerSpec<Handler<dynamic>> spec,
+  ) {
+    if (declared != null && declared != spec) {
+      throw HandlerAlreadyRegisteredException(
+        'The tag ${spec.type} reads ${declared.formats}, not ${spec.formats}: '
+        'one tag has to mean one wire format',
+      );
+    }
   }
 
   Handler<dynamic>? remove(String id) {
@@ -158,12 +163,7 @@ final class _HandlerRegistry {
     final existing = _byId[id];
     if (existing != null) {
       if (existing is T && existing.handlerType == spec.type) {
-        if (existing._instanceSpec != spec) {
-          throw HandlerAlreadyRegisteredException(
-            'Handler with ID $id is a ${spec.type} that reads '
-            '${existing._instanceSpec.formats}, not ${spec.formats}',
-          );
-        }
+        _checkFormats(existing._instanceSpec, spec);
         return existing;
       }
       throw HandlerAlreadyRegisteredException(
