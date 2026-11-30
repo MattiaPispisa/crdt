@@ -106,13 +106,12 @@ graph TD
 A child is named by a **spec**: every handler class exposes one, and it says
 which kind the child is, so the document knows how to build it.
 
-A handler with a single format fixes its own tag, so its spec takes no
-argument: `CRDTFugueTextHandler.spec`. A **generic** handler must be given a
-tag: its default would carry the type argument (`CRDTRegisterHandler<bool>`),
-and dart2js minifies type names in a Flutter web `--release` build. So the tag
-is **required**, on the constructor and on `spec` alike. `CRDTPNCounterHandler`
-needs one too: each scale is another format, so each scale needs its own tag.
-Write the tag once, in the spec you pass around:
+When a handler's `spec` takes no argument, the handler fixes its own tag:
+`CRDTFugueTextHandler.spec`. When it takes a tag, the tag is **required**, on
+the constructor and on `spec` alike. A **generic** handler is one: its default
+would carry the type argument (`CRDTRegisterHandler<bool>`), and dart2js
+minifies type names in a Flutter web `--release` build. Write the tag once, in
+the spec you pass around:
 
 ```dart
 final doneKind = CRDTRegisterHandler.spec<bool>('todo.done');

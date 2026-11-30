@@ -21,8 +21,8 @@ still be folded in when one of two things is true:
 
 - the handler's state is the **same whatever the order** causally ready
   operations are applied in. The handler declares this with
-  `stateIsOrderIndependent`. The Fugue sequence handlers (they address elements
-  by id), the OR handlers (they pick winners by tag) and the PN-counter (a sum)
+  `stateIsOrderIndependent`. The Fugue sequence handlers, for example,
+  address elements by id, and the OR handlers pick winners by tag, so both
   do;
 - or the change is the **newest one so far**, so folding it on top is the same
   as replaying with it at the end. This holds for every handler, and covers the

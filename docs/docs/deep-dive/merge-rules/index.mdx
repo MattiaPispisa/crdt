@@ -64,7 +64,8 @@ edits, in a shape a person expects:
 | an add and a remove of the same value in a set, or key in a map | the value: the add wins | [OR](./or.mdx) |
 | two moves of the same list item | one place for the item: the later move wins | [Move](./move.mdx) |
 
-A register and a last-writer-wins map keep the later write: see
+A register and a last-writer-wins map keep the later write, and a PN-counter
+keeps every increment: see
 [Maps, sets and values](../../use-cases/maps-sets-values.mdx).
 
 ## Reading a merge trace

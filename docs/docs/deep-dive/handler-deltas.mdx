@@ -70,11 +70,11 @@ value **and** the point of the stream it reflects, and `applyDelta` to move that
 value by each delta that follows. The one rule that keeps the two in step: drop
 every event whose `seq` the last read already covers.
 
-Five vocabularies cover the built-in handlers, by shape rather than by
-handler: `SequenceDelta<T>` (retain / insert / delete, plus a move for the
-movable list), `MapDelta<K, V>`, `SetDelta<T>`, `RegisterDelta<T>` and
-`PNCounterDelta`. The rich text handler and the aggregate have their own,
-`RichTextDelta` and `AggregateDelta`.
+A handler states its delta type in `DeltaProvider<V, D>`: `D` is what each
+event carries, `V` the value it moves. A delta type follows the shape of the
+data rather than the handler, so several handlers share one: every text and
+list handler, for example, publishes a `SequenceDelta<T>` (retain / insert /
+delete).
 
 **A reset is not an error.** It is the honest answer when the base the deltas
 described has been replaced: a snapshot arrived, or the handler dropped its
