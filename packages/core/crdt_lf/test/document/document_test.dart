@@ -1032,7 +1032,7 @@ void main() {
     });
 
     group('handlers', () {
-      test('a tag declared with other formats fails an assert', () {
+      test('a tag declared with other formats throws', () {
         doc.register(
           HandlerSpec<TestHandler>(
             'kind',
@@ -1049,7 +1049,25 @@ void main() {
 
         expect(
           () => TestHandler(doc, id: 'h', handlerType: 'kind'),
-          throwsA(isA<AssertionError>()),
+          throwsA(isA<HandlerAlreadyRegisteredException>()),
+        );
+        expect(doc.registeredHandlers, isNot(contains('h')));
+      });
+
+      test('opening an open id with other formats throws', () {
+        TestHandler(doc, id: 'h', handlerType: 'kind');
+        final other = HandlerSpec<TestHandler>(
+          'kind',
+          (doc, id) => TestHandler(doc, id: id, handlerType: 'kind'),
+          formats: const HandlerFormats(
+            operationKinds: {OperationType.kindDelete},
+            blobVersions: BlobVersionRange.single(1),
+          ),
+        );
+
+        expect(
+          () => doc.handler(other, 'h'),
+          throwsA(isA<HandlerAlreadyRegisteredException>()),
         );
       });
 

@@ -13,6 +13,7 @@ export 'src/dag/node.dart';
 export 'src/delta/aggregate_delta.dart';
 export 'src/delta/handler_update.dart';
 export 'src/delta/map_delta.dart';
+export 'src/delta/pn_counter_delta.dart';
 export 'src/delta/register_delta.dart';
 export 'src/delta/rich_text_delta.dart';
 export 'src/delta/sequence_delta.dart';
@@ -39,6 +40,8 @@ export 'src/handler/or_map/handler.dart'
 export 'src/handler/or_map_ref/handler.dart';
 export 'src/handler/or_set/handler.dart';
 export 'src/handler/or_set_ref/handler.dart';
+export 'src/handler/pn_counter/handler.dart';
+export 'src/handler/pn_counter/value.dart';
 export 'src/handler/rebuilt_identities.dart';
 export 'src/handler/ref/handler_ref.dart';
 export 'src/handler/register/handler.dart';

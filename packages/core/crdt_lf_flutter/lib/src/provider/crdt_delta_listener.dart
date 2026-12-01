@@ -51,17 +51,9 @@ typedef CrdtDeltaResetCallback<V> = void Function(
 /// );
 /// ```
 ///
-/// [V] is the handler's value type and [D] its delta type. The pairs the
-/// built-in handlers use:
-///
-/// | Handler | [V] | [D] |
-/// |---|---|---|
-/// | the two text handlers | `String` | `SequenceDelta<String>` |
-/// | the three list handlers | `List<T>` | `SequenceDelta<T>` |
-/// | `CRDTMapHandler<T>` | `Map<String, T>` | `MapDelta<String, T>` |
-/// | `CRDTORMapHandler<K, V>` | `Map<K, V>` | `MapDelta<K, V>` |
-/// | `CRDTORSetHandler<T>` | `Set<T>` | `SetDelta<T>` |
-/// | `CRDTRegisterHandler<T>` | `T?` | `RegisterDelta<T>` |
+/// [V] and [D] are the type arguments of the handler's `DeltaProvider<V, D>`.
+/// For example, `CRDTORSetHandler<T>` publishes a `SetDelta<T>` on a
+/// `Set<T>`.
 class CrdtHandlerDeltaListener<V, D extends ComposableDelta<D>>
     extends StatefulWidget {
   /// Creates a listener over the deltas of the handler [id].

@@ -11,11 +11,9 @@ import NextSteps from '@site/src/components/NextSteps';
 the same document, transaction system and sync path as the built-in ones.
 
 :::tip[Ask first]
-A new kind of data that others could use too (a counter, a tree, a table) is
-worth an [issue](https://github.com/MattiaPispisa/crdt/issues/new/choose): a
-handler in `crdt_lf` runs the shared handler conformance suite and serves every
-user. A published PN-counter, for example, is tracked by
-[issue #126](https://github.com/MattiaPispisa/crdt/issues/126).
+A new kind of data that others could use too (a tree, a table) is worth an
+[issue](https://github.com/MattiaPispisa/crdt/issues/new/choose): a handler in
+`crdt_lf` runs the shared handler conformance suite and serves every user.
 :::
 
 ## The class and its spec
@@ -24,7 +22,7 @@ user. A published PN-counter, for example, is tracked by
 your own handler says `base`, `final` or `sealed` in turn:
 
 ```dart
-final class PNCounterHandler extends Handler<int> { … }
+final class MyCounterHandler extends Handler<int> { … }
 ```
 
 Its constructor passes a **`HandlerSpec`** to `super`. The spec names the kind on
@@ -32,15 +30,17 @@ the wire and tells the document how to build one: what a peer that receives a
 reference needs (see [Handler specs](./handler-specs.mdx)).
 
 ```dart
-final class PNCounterHandler extends Handler<int> {
-  PNCounterHandler(super.doc, this.id) : super(spec: PNCounterHandler.spec);
+final class MyCounterHandler extends Handler<int> {
+  MyCounterHandler(super.doc, this.id) : super(spec: MyCounterHandler.spec);
+
+  static const int addKind = 4;
 
   /// The kind this handler is.
-  static const HandlerSpec<PNCounterHandler> spec = HandlerSpec(
-    'pn-counter',
-    PNCounterHandler.new,
+  static const HandlerSpec<MyCounterHandler> spec = HandlerSpec(
+    'my-counter',
+    MyCounterHandler.new,
     formats: HandlerFormats(
-      operationKinds: {OperationType.kindUpdate},
+      operationKinds: {addKind},
       blobVersions: BlobVersionRange.single(1),
     ),
   );
@@ -48,9 +48,12 @@ final class PNCounterHandler extends Handler<int> {
   @override
   final String id;
 
+  late final OperationType addType =
+      OperationType.custom(this, kind: addKind, name: 'increment');
+
   @override
   late final OperationDecoders operationDecoders = {
-    OperationType.kindUpdate: PNCounterOperation.fromBytes,
+    addKind: (body) => AddOperation.fromBody(this, body),
   };
   …
 }
@@ -107,6 +110,9 @@ factory OperationType.custom(
 - `name` labels the kind in `toPayload` and in debug output. Only `kind` is
   written on the wire.
 
+The counter above declares its `increment` this way: an add is neither an
+insert nor an update.
+
 A change that carries a kind this build does not know for that handler type
 throws `UnknownOperationKindException` instead of being dropped in silence. That
 is why a decoder in `operationDecoders` never returns `null`.
@@ -118,7 +124,7 @@ operation travels in. **Every** operation carries one, declared or not: the
 document mints it when the operation is registered, and a remote one reads it
 off the change. So the flag is not about reaching the stamp. **It says that this
 kind's conflict resolution reads it, which is something two peers have to agree
-on.** The built-in handlers use it for two different things:
+on.** The built-in handlers use it for two different things, for example:
 
 | Use | Who | What the handler does |
 | --- | --- | --- |
@@ -158,12 +164,10 @@ bool get invertible => true;
 
 @override
 List<Operation> invert(Operation operation) {
-  if (operation is! PNCounterIncrementOperation) {
+  if (operation is! AddOperation || operation.units == 0) {
     return const [];
   }
-  return [
-    PNCounterIncrementOperation.fromHandler(this, by: -operation.by),
-  ];
+  return [AddOperation(id: id, type: addType, units: -operation.units)];
 }
 ```
 
@@ -181,17 +185,10 @@ List<Operation> invert(Operation operation) {
 
 ## A complete example
 
-A full worked example, a PN-counter with its own `increment` kind, lives in
-[`test/helpers/pn_counter_handler.dart`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf/test/helpers/pn_counter_handler.dart).
-It is test-only. Using one looks like any built-in handler:
-
-```dart
-final doc = CRDTDocument(peerId: PeerId.generate());
-final votes = PNCounterHandler(doc, 'votes')
-  ..increment(3)
-  ..decrement();
-print(votes.value); // 2
-```
+`CRDTPNCounterHandler` is a finished version of this counter, written with this
+API alone: its own `increment` kind, an order-independent cache, a delta stream
+and undo. Read it in
+[`lib/src/handler/pn_counter/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf/lib/src/handler/pn_counter).
 
 <NextSteps
   items={[

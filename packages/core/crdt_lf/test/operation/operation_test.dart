@@ -5,16 +5,16 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:hlc_dart/hlc_dart.dart';
 import 'package:test/test.dart';
 
-import '../helpers/pn_counter_handler.dart';
+import '../helpers/handler.dart';
 
 void main() {
   group('Operation', () {
     late CRDTDocument doc;
-    late PNCounterHandler counter;
+    late CRDTPNCounterHandler counter;
 
     setUp(() {
       doc = CRDTDocument(peerId: PeerId.generate());
-      counter = PNCounterHandler(doc, 'counter');
+      counter = CRDTPNCounterHandler(doc, 'counter', handlerType: 'counter');
     });
 
     OperationId stamp(int clock) =>
@@ -22,11 +22,7 @@ void main() {
 
     group('stamp', () {
       test('starts unset and takes the first value written', () {
-        final operation = PNCounterIncrementOperation(
-          id: counter.id,
-          type: counter.incrementType,
-          delta: 1,
-        );
+        final operation = TestOperation.fromHandler(counter);
 
         expect(operation.stamp, isNull);
 
@@ -40,11 +36,7 @@ void main() {
       // minted in `registerOperation`, remote ones are read off the change
       // that carried them, and a compound is a fresh operation.
       test('refuses a second write', () {
-        final operation = PNCounterIncrementOperation(
-          id: counter.id,
-          type: counter.incrementType,
-          delta: 1,
-        )..stamp = stamp(1);
+        final operation = TestOperation.fromHandler(counter)..stamp = stamp(1);
 
         expect(() => operation.stamp = stamp(2), throwsStateError);
         expect(() => operation.stamp = null, throwsStateError);
@@ -58,7 +50,7 @@ void main() {
         counter.increment(2);
 
         final operation = counter.operations().single;
-        expect(counter.incrementType.stamped, isFalse);
+        expect(operation.type.stamped, isFalse);
         expect(operation.stamp, isNotNull);
         expect(
           operation.stamp,

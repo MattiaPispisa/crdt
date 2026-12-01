@@ -45,31 +45,59 @@ final class _HandlerRegistry {
 
   /// Opens [handler], and declares its kind when none is declared yet.
   ///
-  /// Throws [HandlerAlreadyRegisteredException] when its id is open.
+  /// Throws [HandlerAlreadyRegisteredException] when its id is open, or when
+  /// its kind is declared with other formats.
   void add(Handler<dynamic> handler) {
     if (_byId.containsKey(handler.id)) {
       throw HandlerAlreadyRegisteredException(
         'Handler with ID ${handler.id} already registered',
       );
     }
-    _byId[handler.id] = handler;
-    _publicView = null;
-    (_byPrefix[fnv1a32(handler._envelopePrefix)] ??= []).add(handler);
-
     final spec = handler._instanceSpec;
+    _checkFormats(specs[spec.type], spec);
     assert(
       HandlerFormats.of(handler) == spec.formats,
       '${spec.type} declares ${spec.formats} but reads '
       '${HandlerFormats.of(handler)}. A peer is told this build reads '
       'something it cannot decode, and sends it.',
     );
-    assert(
-      specs[spec.type] == null || specs[spec.type] == spec,
-      'Two specs claim the tag ${spec.type} and read different formats. '
-      'One tag has to mean one wire format.',
-    );
+    _byId[handler.id] = handler;
+    _publicView = null;
+    (_byPrefix[fnv1a32(handler._envelopePrefix)] ??= []).add(handler);
     // `putIfAbsent`: an explicit `register` made earlier wins.
     specs.putIfAbsent(spec.type, () => spec);
+  }
+
+  /// Declares [spec] for its tag, replacing what was there.
+  ///
+  /// Throws [HandlerAlreadyRegisteredException] when a handler of that tag is
+  /// open with other formats.
+  void declare(HandlerSpec<Handler<dynamic>> spec) {
+    final declared = specs[spec.type];
+    // Every open handler holds a spec equal to the one declared for its tag,
+    // so only a change of formats can clash with one.
+    if (declared != null && declared != spec) {
+      for (final open in _byId.values) {
+        if (open.handlerType == spec.type) {
+          _checkFormats(open._instanceSpec, spec);
+        }
+      }
+    }
+    specs[spec.type] = spec;
+  }
+
+  /// Throws [HandlerAlreadyRegisteredException] when [spec] reads other
+  /// formats than [declared], the spec its tag already stands for.
+  static void _checkFormats(
+    HandlerSpec<Handler<dynamic>>? declared,
+    HandlerSpec<Handler<dynamic>> spec,
+  ) {
+    if (declared != null && declared != spec) {
+      throw HandlerAlreadyRegisteredException(
+        'The tag ${spec.type} reads ${declared.formats}, not ${spec.formats}: '
+        'one tag has to mean one wire format',
+      );
+    }
   }
 
   Handler<dynamic>? remove(String id) {
@@ -126,7 +154,7 @@ final class _HandlerRegistry {
   /// open there.
   ///
   /// Throws [HandlerAlreadyRegisteredException] when [id] is open as another
-  /// kind.
+  /// kind, or as the same kind with other formats.
   T open<T extends Handler<dynamic>>(
     BaseCRDTDocument document,
     HandlerSpec<T> spec,
@@ -135,6 +163,7 @@ final class _HandlerRegistry {
     final existing = _byId[id];
     if (existing != null) {
       if (existing is T && existing.handlerType == spec.type) {
+        _checkFormats(existing._instanceSpec, spec);
         return existing;
       }
       throw HandlerAlreadyRegisteredException(

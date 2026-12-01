@@ -25,7 +25,7 @@ copy converges to the same state.
 - ✍️ **Collaborative text**: the Fugue algorithm keeps concurrent typing readable
 - 🅱️ **Rich text**: formats, links, headings, images and videos, merged with Peritext
 - 📋 **Lists**: ordered and movable lists; concurrent moves never duplicate an item
-- 🏷️ **Maps, sets and registers**: observed-removed (add-wins) and last-writer-wins
+- 🏷️ **Maps, sets, registers and counters**: observed-removed (add-wins), last-writer-wins and PN-counters
 - 🌳 **Nested data**: trees of handlers, through containers and references
 - 📦 **Aggregates**: domain objects built from events, with versions and migrations
 - ↩️ **Undo and redo**: takes back your own edits, and leaves everyone else's alone

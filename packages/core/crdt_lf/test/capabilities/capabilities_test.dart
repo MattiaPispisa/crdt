@@ -4,8 +4,6 @@
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:test/test.dart';
 
-import '../helpers/pn_counter_handler.dart';
-
 /// Every built-in handler, built once so its declaration can be compared with
 /// the decoders it dispatches on.
 ///
@@ -89,7 +87,8 @@ void main() {
   group('CRDTDocument.describeBuildCapabilities', () {
     test('covers a handler that is already open', () {
       final doc = CRDTDocument(peerId: PeerId.generate());
-      final counter = PNCounterHandler(doc, 'counter');
+      final counter =
+          CRDTPNCounterHandler(doc, 'counter', handlerType: 'PNCounterHandler');
 
       expect(
         doc.describeBuildCapabilities()['PNCounterHandler'],
@@ -108,13 +107,13 @@ void main() {
       // reading the handler registry alone would report nothing here. Silence
       // still means nobody set the type up, not that this build cannot read it.
       final doc = CRDTDocument(peerId: PeerId.generate())
-        ..register(PNCounterHandler.spec('PNCounterHandler'));
+        ..register(CRDTPNCounterHandler.spec('PNCounterHandler'));
 
       expect(doc.registeredHandlers, isEmpty);
       final capabilities = doc.describeBuildCapabilities();
       expect(
         capabilities['PNCounterHandler']?.operationKinds,
-        {PNCounterHandler.incrementKind},
+        {4},
       );
       expect(capabilities['NeverSetUp'], isNull);
     });
@@ -124,14 +123,14 @@ void main() {
       // here or anywhere: the builder it holds runs only when a reference has
       // to be resolved.
       var built = 0;
-      final counted = HandlerSpec<PNCounterHandler>(
+      final counted = HandlerSpec<CRDTPNCounterHandler>(
         'counter',
         (doc, id) {
           built += 1;
-          return PNCounterHandler(doc, id, handlerType: 'counter');
+          return CRDTPNCounterHandler(doc, id, handlerType: 'counter');
         },
         formats: const HandlerFormats(
-          operationKinds: {PNCounterHandler.incrementKind},
+          operationKinds: {4},
           blobVersions: BlobVersionRange.single(1),
         ),
       );
@@ -151,7 +150,7 @@ void main() {
       // The envelope carries the handler's own tag, so that is the one that
       // has to match the other peer — not the id it was opened under.
       final doc = CRDTDocument(peerId: PeerId.generate());
-      PNCounterHandler(doc, 'some-id', handlerType: 'declared-as-this');
+      CRDTPNCounterHandler(doc, 'some-id', handlerType: 'declared-as-this');
 
       expect(
         doc.describeBuildCapabilities()['declared-as-this'],
@@ -177,7 +176,7 @@ void main() {
 
     test('is read-only: the maps it hands out cannot be edited', () {
       final doc = CRDTDocument(peerId: PeerId.generate());
-      PNCounterHandler(doc, 'counter');
+      CRDTPNCounterHandler(doc, 'counter', handlerType: 'PNCounterHandler');
       final capabilities = doc.describeBuildCapabilities();
 
       expect(capabilities.byHandlerType.clear, throwsUnsupportedError);

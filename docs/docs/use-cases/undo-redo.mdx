@@ -142,14 +142,14 @@ compacts on its own: you choose when.
 
 ## Which handlers
 
-A handler can be tracked when `handler.invertible` is `true`. That holds for
-every built-in handler whose elements have an identity, and for a
-`CRDTAggregateHandler` whose definition is an `InvertibleAggregateDefinition`.
+A handler can be tracked when `handler.invertible` is `true`; `track` refuses
+the others. Most built-in handlers are invertible. Two are not:
+`CRDTTextHandler` and `CRDTListHandler` are indexed by position alone, so they
+have no element identity to anchor an inverse to. A `CRDTAggregateHandler` is
+invertible when its definition is an `InvertibleAggregateDefinition`.
 
-`CRDTTextHandler` and `CRDTListHandler` are indexed by position alone. They have
-no element identity to anchor an inverse to, so `Handler.invertible` is `false`
-for them and `track` refuses them. A handler of your own can be undoable too:
-see [Custom handlers](../deep-dive/custom-handlers.mdx#making-a-handler-undoable).
+A handler of your own can be undoable too: see
+[Custom handlers](../deep-dive/custom-handlers.mdx#making-a-handler-undoable).
 
 <Greyhound source="client/lib/src/widgets/markdown_shortcuts.dart">
 

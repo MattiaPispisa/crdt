@@ -7,8 +7,8 @@ import NextSteps from '@site/src/components/NextSteps';
 
 # Your own value types
 
-The list, map, set and register handlers can hold your own classes:
-`CRDTListHandler<MyData>`, `CRDTORMapHandler<String, Todo>`. The value is
+Every handler with a type parameter can hold your own classes:
+`CRDTListHandler<MyData>`, `CRDTORMapHandler<String, Todo>`, …. The value is
 stored **inside the change**, so two things matter: how it becomes bytes, and
 that it does not change after it is written.
 

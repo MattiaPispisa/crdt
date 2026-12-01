@@ -209,6 +209,9 @@ abstract class BaseCRDTDocument {
   /// a kind that arrives without being opened here. Declaring the same kind
   /// twice replaces what was there.
   ///
+  /// Throws [HandlerAlreadyRegisteredException] when a handler of this kind is
+  /// open with other formats.
+  ///
   /// ```dart
   /// document.register(CRDTFugueTextHandler.spec);
   /// document.register(CRDTListHandler.spec<Todo>('todo-list'));
@@ -218,7 +221,7 @@ abstract class BaseCRDTDocument {
   void register<T extends Handler<dynamic>>(HandlerSpec<T> spec) {
     _ensureNotDisposed('register');
 
-    _registry.specs[spec.type] = spec;
+    _registry.declare(spec);
   }
 
   /// The handler [spec] describes under [id], or the one already open there.
@@ -230,7 +233,8 @@ abstract class BaseCRDTDocument {
   /// ```
   ///
   /// Throws [HandlerAlreadyRegisteredException] when [id] is taken by a handler
-  /// of another kind, and [HandlerDeletedException] when [id] was deleted.
+  /// of another kind, or of the same kind with other formats, and
+  /// [HandlerDeletedException] when [id] was deleted.
   /// Throws an [ArgumentError] for `crdt_lf/deleted-handlers`, the id the
   /// document keeps its deletes under.
   T handler<T extends Handler<dynamic>>(HandlerSpec<T> spec, String id) {

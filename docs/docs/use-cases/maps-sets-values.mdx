@@ -1,10 +1,11 @@
 ---
 title: Maps, sets and values
-description: Keys and values, sets of items and single values — and what happens when an add and a remove meet.
+description: Keys and values, sets of items, single values and counters — and what happens when an add and a remove meet.
 ---
 
 import MergeTrace from '@site/src/components/MergeTrace';
 import NextSteps from '@site/src/components/NextSteps';
+import RecipeSnippet from '@site/src/components/RecipeSnippet';
 
 # Maps, sets and values
 
@@ -14,9 +15,10 @@ import NextSteps from '@site/src/components/NextSteps';
 | `CRDTORSetHandler<T>` | a set | **the add wins** |
 | `CRDTMapHandler<T>` | a map, `String` keys | the later one wins (last-writer-wins) |
 | `CRDTRegisterHandler<T>` | one value | the later write wins |
+| `CRDTPNCounterHandler` | a number | **both count** |
 
-All four are generic, so they need a **`handlerType`**: a name you choose for
-the kind (see [Naming a generic handler](./containers.mdx#naming-a-generic-handler)).
+All five need a **`handlerType`**: a name you choose for the kind (see
+[Naming a generic handler](./containers.mdx#naming-a-generic-handler)).
 
 ## The conflict that matters: add and remove at the same time
 
@@ -119,6 +121,29 @@ For a text that peers **type into** together, use a
 [text handler](./collaborative-text.mdx) instead: a register keeps one of two
 concurrent strings, a text handler merges them.
 
+## A counter
+
+`CRDTPNCounterHandler` holds a number that several peers change at the same
+time: likes, stock, a cart total. Every increment and decrement counts, so
+`+10` on one peer and `+4` on another merge to `+14`. A register in its place
+would keep one of the two writes.
+
+<RecipeSnippet id="shared-counter" file="main.dart" region="counter" />
+
+The value is a whole number of **units** in a fixed **scale**: `1500` units in
+scale `2` is `15.00`. Every change carries its scale, and reading a change
+written in another scale throws. A sync server refuses a client that cannot
+read the scale its document holds, with the limits that
+[Versions and compatibility](../connectors/sync/compatibility.mdx#what-the-handshake-does-not-cover)
+lists. Put the scale in the spec you share, and keep it: another scale needs
+another `handlerType`. The scale goes from 0 to 15.
+
+A counter has no set and no reset, and it enforces no bound: a decrement can
+take it below zero. The value stays exact up to ±2^53 − 1 units, the largest
+whole number a web build holds exactly: `increment` refuses more units than
+that in one call. Past it in total, the value is no longer exact, and peers can
+diverge. Every increment can be undone.
+
 ## Reading a map or a set
 
 The `value` is **unmodifiable**, and it stays the same object until the next
@@ -136,6 +161,7 @@ hand out a new object on each change, and an old value keeps what it held.
 - A map where only the newest value counts (settings, last known position):
   **`CRDTMapHandler`**.
 - One value: **register**.
+- A number that peers add to and take from: **PN-counter**.
 - Values that are themselves edited by several peers (a map of documents): a
   map of **references**, `CRDTORMapRefHandler` or `CRDTMapRefHandler` (see
   [Nested data](./containers.mdx)).
