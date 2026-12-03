@@ -198,22 +198,30 @@ final class _HandlerRegistry {
     }
 
     // A child with no data yet is named only by the reference its parent holds.
-    final queue = Queue<Handler<dynamic>>.of(_byId.values);
-    final seen = <String>{};
+    reachableIds(document, [for (final h in _byId.values) HandlerRef.of(h)]);
+  }
+
+  /// The ids of [roots] and of every handler reachable from them.
+  ///
+  /// Opens on [document] every handler it reaches and can build.
+  static Set<String> reachableIds(
+    BaseCRDTDocument document,
+    Iterable<HandlerRef> roots,
+  ) {
+    final ids = {for (final root in roots) root.id};
+    final queue = Queue<HandlerRef>.of(roots);
     while (queue.isNotEmpty) {
-      final handler = queue.removeFirst();
-      if (!seen.add(handler.id)) {
+      final handler = document.resolveHandler(queue.removeFirst());
+      if (handler == null || handler is! ContainerHandler) {
         continue;
       }
-      if (handler is ContainerHandler) {
-        for (final ref in (handler as ContainerHandler).childRefs()) {
-          final child = document.resolveHandler(ref);
-          if (child != null && !seen.contains(child.id)) {
-            queue.add(child);
-          }
+      for (final ref in (handler as ContainerHandler).childRefs()) {
+        if (ids.add(ref.id)) {
+          queue.add(ref);
         }
       }
     }
+    return ids;
   }
 
   /// The handlers of [publicView] no open container references.
