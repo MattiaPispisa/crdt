@@ -39,7 +39,7 @@ for, open or not, so a prune never loses what another peer can still read:
 
 - an open handler writes its blob;
 - a closed handler of a kind the document knows (see `register`) is built for
-  the time of the snapshot, and writes its blob;
+  the time of the snapshot, writes its blob, and stays closed;
 - a handler with no change since the last snapshot keeps the blob it had;
 - a handler of a kind the document does not know keeps its blob, and the
   changes it got since ride inside the reserved unfolded-changes entry (see

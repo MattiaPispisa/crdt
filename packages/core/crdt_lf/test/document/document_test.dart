@@ -1567,6 +1567,38 @@ void main() {
       expect(readOn(CRDTDocument()..importSnapshot(snapshot)), ['a', 'b']);
     });
 
+    test('children of an open container are written and stay closed', () {
+      CRDTDocument treeReader() => CRDTDocument()
+        ..register(listSpec)
+        ..register(CRDTMapRefHandler.spec)
+        ..register(CRDTListRefHandler.spec)
+        ..register(CRDTFugueTextHandler.spec);
+      final root = CRDTMapRefHandler(writer, 'root');
+      final chapters = root.child('chapters', CRDTListRefHandler.spec);
+      final title = root.child('title', CRDTFugueTextHandler.spec)
+        ..insert(0, 'Doc');
+      final intro = chapters.insertChild(0, CRDTFugueTextHandler.spec)
+        ..insert(0, 'Intro');
+      root.child('empty', CRDTFugueTextHandler.spec);
+      final peer = treeReader()..importChanges(writer.exportChanges());
+      peer.handler(CRDTMapRefHandler.spec, 'root').value;
+
+      final snapshot = peer.takeSnapshot();
+
+      expect(peer.registeredHandlers.keys, ['root']);
+      expect(
+        snapshot.data.keys,
+        containsAll([chapters.id, title.id, intro.id]),
+      );
+      expect(snapshot.data, isNot(contains(SnapshotRecords.unfoldedKey)));
+      expect(
+        (treeReader()..importSnapshot(snapshot))
+            .handler(CRDTMapRefHandler.spec, 'root')
+            .resolved,
+        root.resolved,
+      );
+    });
+
     test('changes it cannot fold ride on, until a peer that can folds them',
         () {
       final relay = CRDTDocument()

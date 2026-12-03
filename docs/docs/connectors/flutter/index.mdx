@@ -92,7 +92,7 @@ CrdtHandlerSelector<CRDTListHandler<String>, int>(
   builder: (context, count) => Text('$count'),
 );
 
-// Also rebuild when a nested (descendant) handler changes.
+// Also rebuild when an open descendant handler changes.
 CrdtHandlerBuilder<CRDTMapRefHandler>(
   id: 'root',
   nested: true,
@@ -111,8 +111,8 @@ What a rebuild check costs:
 
 - `CrdtHandlerBuilder` and `CrdtHandlerListener` compare one number, the
   handler's **revision**: `O(1)`, whatever the size of the value.
-- With `nested: true` they read the revision of every descendant handler:
-  the cost grows with the number of descendants.
+- With `nested: true` they read the revision of every descendant handler an
+  open container references: the cost grows with the number of descendants.
 - `CrdtHandlerSelector` runs your `selector` on every document update and
   compares the result with `==`: keep the selector cheap.
 

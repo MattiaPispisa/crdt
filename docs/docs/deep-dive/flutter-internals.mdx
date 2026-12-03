@@ -19,13 +19,15 @@ local edit, applied remote change or snapshot import (see
 
 Handler-scoped widgets rebuild only when a per-handler signal changes: the `O(1)`
 `CRDTDocument.revisionForHandler(id)`, a monotonic revision that grows on every
-applied change that targets the handler (local or imported), and on snapshot
-imports carrying its state.
+change applied to the open handler (local or imported), and on snapshot imports
+carrying its state. The widgets find the handler among the open ones, so open
+it before you build them.
 
-With `nested: true`, the ids and revisions of the handler and of its
-descendants (`ContainerHandler.childRefs`) are folded into one hash, so
-structural changes (a child added or removed) are detected too. This check
-visits every descendant, so its cost grows with the tree.
+With `nested: true`, the ids and revisions of the handler and of the
+descendants its open containers reference (`ContainerHandler.childRefs`) are
+folded into one hash, so structural changes (a child added or removed) are
+detected too. This check visits every descendant it reaches, so its cost grows
+with the tree.
 
 `CrdtHandlerSelector` does not use the revision. It runs its `selector` on every
 document update and rebuilds when the result changes (`==`), so its cost is the

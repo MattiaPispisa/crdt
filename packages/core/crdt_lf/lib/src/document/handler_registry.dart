@@ -184,8 +184,8 @@ final class _HandlerRegistry {
     return specs[ref.type]?.create(document, ref.id);
   }
 
-  /// Builds on [document] every handler that [changes] or [manifest] name and
-  /// this registry can build, then [materializeReachable].
+  /// Builds on [document] every handler that [changes] or [manifest] name, or
+  /// that an open container references, and this registry can build.
   void reconstruct(
     BaseCRDTDocument document, {
     required Iterable<Change> changes,
@@ -197,7 +197,31 @@ final class _HandlerRegistry {
       }
     }
 
-    materializeReachable(document);
+    // A child with no data yet is named only by the reference its parent holds.
+    reachableIds(document, [for (final h in _byId.values) HandlerRef.of(h)]);
+  }
+
+  /// The ids of [roots] and of every handler reachable from them.
+  ///
+  /// Opens on [document] every handler it reaches and can build.
+  static Set<String> reachableIds(
+    BaseCRDTDocument document,
+    Iterable<HandlerRef> roots,
+  ) {
+    final ids = {for (final root in roots) root.id};
+    final queue = Queue<HandlerRef>.of(roots);
+    while (queue.isNotEmpty) {
+      final handler = document.resolveHandler(queue.removeFirst());
+      if (handler == null || handler is! ContainerHandler) {
+        continue;
+      }
+      for (final ref in (handler as ContainerHandler).childRefs()) {
+        if (ids.add(ref.id)) {
+          queue.add(ref);
+        }
+      }
+    }
+    return ids;
   }
 
   /// The handlers of [publicView] no open container references.
@@ -212,30 +236,6 @@ final class _HandlerRegistry {
       }
     }
     return open.where((handler) => !referenced.contains(handler.id)).toList();
-  }
-
-  /// Builds on [document] every handler reachable from the open containers,
-  /// following their references to a fixed point.
-  ///
-  /// A child is built only when something reads it, so an open handler can
-  /// reference one that is not open yet — and that a snapshot would miss.
-  void materializeReachable(BaseCRDTDocument document) {
-    final queue = Queue<Handler<dynamic>>.of(_byId.values);
-    final seen = <String>{};
-    while (queue.isNotEmpty) {
-      final handler = queue.removeFirst();
-      if (!seen.add(handler.id)) {
-        continue;
-      }
-      if (handler is ContainerHandler) {
-        for (final ref in (handler as ContainerHandler).childRefs()) {
-          final child = document.resolveHandler(ref);
-          if (child != null && !seen.contains(child.id)) {
-            queue.add(child);
-          }
-        }
-      }
-    }
   }
 
   /// The `{id: type}` of every handler [changes] or [manifest] name.
