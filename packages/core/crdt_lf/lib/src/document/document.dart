@@ -153,14 +153,17 @@ abstract class BaseCRDTDocument {
   ///
   /// It increases (at least once per [CRDTDocument.updates] event) every time
   /// the observable state of the handler **may have changed**:
-  /// changes targeting it are applied (local or imported),
+  /// a change is applied to it while it is open (local or imported),
   /// a snapshot carrying its state is imported/merged,
   /// or it or a handler it references is deleted.
   ///
+  /// An imported change to a closed handler leaves its revision as it is:
+  /// open the handler before you watch it.
+  ///
   /// **It never decreases** — in particular, history pruning
-  /// does not affect it — so two equal readings guarantee the handler state
-  /// did not change in between. **This is the signal reactive bindings should
-  /// watch.**
+  /// does not affect it — so two equal readings of an open handler guarantee
+  /// its state did not change in between. **This is the signal reactive
+  /// bindings should watch.**
   int revisionForHandler(String handlerId);
 
   /// Prepares the system to perform a mutation.
@@ -679,8 +682,9 @@ class CRDTDocument extends BaseCRDTDocument {
   ///
   /// For a peer that received only changes or a snapshot and does not know the
   /// structure in advance. Only kinds this document knows are rebuilt — see
-  /// [register]. Reading from a known root with `getRef` or `resolved` works
-  /// without this.
+  /// [register]. Every handler it rebuilds stays open, in memory. Reading from
+  /// a known root with `child`, `getRef` or `resolved` works without this, and
+  /// opens only what it reads.
   void reconstruct() {
     _ensureNotDisposed('reconstruct');
 
@@ -1104,15 +1108,9 @@ class CRDTDocument extends BaseCRDTDocument {
   /// state at the current version.
   ///
   /// It holds the state of every handler the document holds data for, open or
-  /// not. A closed handler of a kind this document knows is built for the time
-  /// of the snapshot. The changes of a kind it does not know ride inside the
-  /// reserved `crdt_lf/unfolded-changes` entry, so the prune that follows
-  /// loses nothing another peer can read. The deletions registry
-  /// (`crdt_lf/deleted-handlers`) is a handler like any other and follows the
-  /// same rules; two more reserved entries, `crdt_lf/handler-manifest` (the
-  /// type of every handler the snapshot names) and `crdt_lf/capabilities`
-  /// (the operation kinds and blob versions this build read or wrote), round
-  /// out what [Snapshot.data] can hold.
+  /// not, so the prune that follows loses nothing another peer can read. A
+  /// closed handler stays closed. See
+  /// [Snapshots](https://mattiapispisa.it/crdt/docs/deep-dive/snapshots).
   ///
   /// Throws a [FormatException] when a handler got new changes on top of
   /// carried changes this build cannot read.
@@ -1170,10 +1168,6 @@ class CRDTDocument extends BaseCRDTDocument {
 
   Snapshot _takeSnapshot(bool pruneHistory) {
     _deletions.deleteLateChildren();
-    // Make sure every reachable nested handler is instantiated before
-    // snapshotting, otherwise children never resolved on this peer would be
-    // missing from the snapshot and lost on prune.
-    _registry.materializeReachable(this);
 
     final draft = _SnapshotWriter(this).write();
     final state = draft.data;

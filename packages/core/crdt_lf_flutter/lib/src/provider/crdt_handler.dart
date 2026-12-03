@@ -39,8 +39,8 @@ const Object _deleted = Object();
 /// [CRDTDocument.revisionForHandler].
 ///
 /// When [nested], the ids **and** revisions of the handler and every
-/// descendant reachable through [ContainerHandler.childRefs] are folded
-/// into one hash.
+/// descendant reachable through open containers
+/// ([ContainerHandler.childRefs]) are folded into one hash.
 int _signatureOf(
   BaseCRDTDocument document,
   String id, {

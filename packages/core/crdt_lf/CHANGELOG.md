@@ -14,6 +14,8 @@
 - One tag, one format: a constructor or `doc.handler` that brings other formats for a declared tag,
   or `doc.register` that brings them while a handler of that tag is open, throws
   `HandlerAlreadyRegisteredException`. Before, only a debug build caught the constructor case.
+- `takeSnapshot` no longer opens the children of open containers, so they stay out of memory.
+  Open a child with `child`, `getRef` or `reconstruct` before reading it by id.
 
 ## [5.5.0](https://github.com/MattiaPispisa/crdt/tree/crdt_lf-v5.5.0/packages/core/crdt_lf)
 

@@ -22,11 +22,15 @@ None of them replays history to answer, so polling any of them is cheap.
 
 `document.revisionForHandler(handlerId)` is a per-handler, monotonically
 increasing `int`. It moves every time the observable state of that handler
-**may have changed**: a local or imported change targets it, a snapshot carrying
-its state is imported or merged, or it (or a handler it references) is deleted.
+**may have changed**: a local or imported change is applied to it while it is
+open, a snapshot carrying its state is imported or merged, or it (or a handler
+it references) is deleted.
 
-It never decreases, pruning included, so two equal readings guarantee the
-handler's state did not change in between. **This is the signal a reactive
+An imported change to a **closed** handler leaves its revision as it is. Open
+the handler (`doc.handler`, `child`, `getRef`) before you watch it.
+
+It never decreases, pruning included, so two equal readings of an open handler
+guarantee its state did not change in between. **This is the signal a reactive
 binding should watch.**
 
 Deleting a handler that a container references bumps the container's revision

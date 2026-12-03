@@ -184,8 +184,8 @@ final class _HandlerRegistry {
     return specs[ref.type]?.create(document, ref.id);
   }
 
-  /// Builds on [document] every handler that [changes] or [manifest] name and
-  /// this registry can build, then [materializeReachable].
+  /// Builds on [document] every handler that [changes] or [manifest] name, or
+  /// that an open container references, and this registry can build.
   void reconstruct(
     BaseCRDTDocument document, {
     required Iterable<Change> changes,
@@ -197,29 +197,7 @@ final class _HandlerRegistry {
       }
     }
 
-    materializeReachable(document);
-  }
-
-  /// The handlers of [publicView] no open container references.
-  List<Handler<dynamic>> roots() {
-    final referenced = <String>{};
-    final open = publicView.values;
-    for (final handler in open) {
-      if (handler is ContainerHandler) {
-        for (final ref in (handler as ContainerHandler).childRefs()) {
-          referenced.add(ref.id);
-        }
-      }
-    }
-    return open.where((handler) => !referenced.contains(handler.id)).toList();
-  }
-
-  /// Builds on [document] every handler reachable from the open containers,
-  /// following their references to a fixed point.
-  ///
-  /// A child is built only when something reads it, so an open handler can
-  /// reference one that is not open yet — and that a snapshot would miss.
-  void materializeReachable(BaseCRDTDocument document) {
+    // A child with no data yet is named only by the reference its parent holds.
     final queue = Queue<Handler<dynamic>>.of(_byId.values);
     final seen = <String>{};
     while (queue.isNotEmpty) {
@@ -236,6 +214,20 @@ final class _HandlerRegistry {
         }
       }
     }
+  }
+
+  /// The handlers of [publicView] no open container references.
+  List<Handler<dynamic>> roots() {
+    final referenced = <String>{};
+    final open = publicView.values;
+    for (final handler in open) {
+      if (handler is ContainerHandler) {
+        for (final ref in (handler as ContainerHandler).childRefs()) {
+          referenced.add(ref.id);
+        }
+      }
+    }
+    return open.where((handler) => !referenced.contains(handler.id)).toList();
   }
 
   /// The `{id: type}` of every handler [changes] or [manifest] name.

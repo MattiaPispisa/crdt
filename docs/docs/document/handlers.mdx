@@ -67,8 +67,9 @@ doc.reconstruct(); // opens every handler the data names, of a known kind
   that only stores and forwards, or that waits for a subtree another peer
   creates.
 - `reconstruct()` opens every handler of a known kind that the changes and the
-  snapshot name. Reading a tree from a known root, with `child` or `resolved`,
-  works without it (see [Nested data](../use-cases/containers.mdx)).
+  snapshot name, and they all stay in memory. Reading a tree from a known
+  root, with `child` or `resolved`, works without it and opens only what it
+  reads (see [Nested data](../use-cases/containers.mdx)).
 
 ## Delete a handler
 
