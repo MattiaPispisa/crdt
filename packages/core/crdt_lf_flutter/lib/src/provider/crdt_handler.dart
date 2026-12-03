@@ -76,7 +76,7 @@ int _signatureOf(
 
 /// Rebuilds [builder] with the handler registered under [id], **only when that
 /// handler changes** — a change applied to it (local or remote), a snapshot
-/// import, or (when [nested]) a change to a descendant handler.
+/// import, or (when [nested]) a change to an open descendant handler.
 ///
 /// Unlike [CrdtBuilder], **unrelated handlers' changes do not rebuild this
 /// widget**. It hands you the concrete typed [H] so you can read its `value`
@@ -106,7 +106,7 @@ class CrdtHandlerBuilder<H extends Handler<dynamic>> extends StatelessWidget {
   /// The id of the handler to observe (as registered on the document).
   final String id;
 
-  /// Whether a change to a descendant handler also triggers a rebuild.
+  /// Whether a change to an open descendant handler also triggers a rebuild.
   final bool nested;
 
   /// Called with the resolved handler whenever it changes.
@@ -186,7 +186,7 @@ class CrdtHandlerSelector<H extends Handler<dynamic>, R>
 
 /// Invokes [listener] as a **side effect** (not a rebuild) whenever the handler
 /// registered under [id] changes — a change applied to it, a snapshot import,
-/// or (when [nested]) a descendant change.
+/// or (when [nested]) a change to an open descendant.
 ///
 /// Use it for navigation, snackbar, etc.
 /// **It renders [child] unchanged.** [listener] is not called once the handler
@@ -204,7 +204,7 @@ class CrdtHandlerListener<H extends Handler<dynamic>> extends StatefulWidget {
   /// The id of the handler to observe.
   final String id;
 
-  /// Whether a change to a descendant handler also fires [listener].
+  /// Whether a change to an open descendant handler also fires [listener].
   final bool nested;
 
   /// Called (post-frame) whenever the handler changes.

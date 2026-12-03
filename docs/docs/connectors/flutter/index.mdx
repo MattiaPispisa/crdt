@@ -92,7 +92,7 @@ CrdtHandlerSelector<CRDTListHandler<String>, int>(
   builder: (context, count) => Text('$count'),
 );
 
-// Also rebuild when a nested (descendant) handler changes.
+// Also rebuild when an open descendant handler changes.
 CrdtHandlerBuilder<CRDTMapRefHandler>(
   id: 'root',
   nested: true,
