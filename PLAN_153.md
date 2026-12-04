@@ -183,6 +183,60 @@ new topology). See "Peer-to-peer notes": 153 must only keep those doors open.
   `document_session_host.dart`, `relay_session_host.dart`,
   `session_host.dart` (and the assert text `(see IoWebSocketHost)` there).
 
+### Notes from step 3
+
+- `crdt_lf_sync/test` (same relative paths as before): 44 `git mv`ed files,
+  38 tests and 6 helpers (`awareness.dart`, `fake_connection.dart`,
+  `mock_handler.dart`, `mock_operation.dart`, `mock_relay_client.dart`,
+  `mock_socket_client.dart`). The 4 client tests are renamed `web_socket_*`
+  → `transport_*`, `url:` dropped, classes switched to `TransportClient` /
+  `TransportRelayClient`. `utils_test.dart` moved
+  without its `frameToBytes` group: that group is now
+  `crdt_socket_sync/test/src/common/frame_test.dart` (new file, imports
+  `src/common/common/frame.dart`).
+- `hlc_dart: ^1.0.0` added to `crdt_lf_sync` **dev** dependencies: 4 moved
+  tests import `package:hlc_dart/hlc_dart.dart` (`crdt_lf` does not re-export
+  it). Lockfile: one line changed (`direct overridden` → dev).
+- `@TestOn('vm')` dropped from `common/event_test.dart`,
+  `server_client/server/document_session_host_test.dart`,
+  `relay/server/relay_session_host_test.dart` (they now import the portable
+  `server.dart` / `relay_server.dart`; green on chrome). Still VM only:
+  `common/server/session_host_test.dart` (throws `SocketException`) and
+  `test/barrel_portability_test.dart` (reads files).
+- **In-memory transport** (`test/src/utils/in_memory_transport.dart`), the
+  base for P2P tests:
+  - `InMemoryLink({onLocalSend, onRemoteSend})`: two linked
+    `InMemoryConnection`s, `local` (the dialing side) and `remote` (handed to
+    the acceptor). `send` on one end = one `incoming` event on the other
+    (broadcast controllers, async delivery, message boundaries kept);
+    `onSend` taps every frame an end sends. `close()` on either end ends
+    both (`isConnected` false, both `incoming` streams done), like a peer
+    hang-up. `breakLink([error])` puts an error on `local.incoming` and keeps
+    the link open (the old `MockWebSocket.simulateError`). `drop()` closes
+    the link. `InMemoryConnection.receive(bytes)` / `receiveError(e)`
+    inject a raw frame / error into that end's `incoming` (no tap).
+  - `InMemoryConnector({required accept, onLocalSend, onRemoteSend})`
+    implements `TransportConnector`: each `connect()` makes a new
+    `InMemoryLink`, adds it to `links`, calls `accept(link.remote)` (pass
+    `host.acceptConnection`), returns `link.local`. `reachable = false`
+    makes `connect()` throw `StateError`. `goOffline()` = `reachable =
+    false` + `lastLink.drop()` (the old `simulateDisconnection`).
+  - The e2e ports use the **main** constructors
+    (`TransportClient(connector: …)`, `TransportRelayClient(connector: …)`),
+    which is what covers them; `.test` stays for the fake-transport tests.
+- Behavior difference from the mocked `dart:io` setup, no assertion changed:
+  every reconnect opens a new link, so the server gets a **new session**
+  (the old mock reused the same server socket and session). The old
+  session ends when the client closes its transport on the next
+  `connect()`. The "socket count + 1" assertions became "`connector.links`
+  + 1" checks after `connect()`.
+- Coverage moved out with `crdt_socket_sync/test/src/server_client/server/web_socket_server_test.dart`
+  (stays there per step 4): out-of-sync events (`document_session_host.dart`
+  115–121, 275–292), broadcast to healthy clients when one send fails
+  (`session_host.dart` 424–429), registry close error (89–92), the missing
+  transport hooks (180–187). Not re-added (total is ≥ 90 without them). See
+  the open point in the progress log.
+
 ### File map
 
 Move with `git mv` (keeps history), same relative path under
@@ -554,3 +608,4 @@ results of step 11, open points for the P2P issue. Ask before committing.
 | 2026-12-04 | 0 | Worktree `.claude/worktrees/issues-153` on `issues/153` from `main` @ 4cc49233; plan moved in. `fvm install`, `fvm dart pub get`, `melos bootstrap`: OK, no tracked file changed. `crdt_socket_sync` tests: VM 446 passed, 0 failed, 0 skipped; chrome 372 passed, 0 failed, 0 skipped (8 files are `@TestOn('vm')`). Coverage: **90.2%** (2323/2574). Files under 90%: `transformer.dart` 0.0 (0/4), `web_socket_channel_connection.dart` 0.0 (0/9), `sync_fault.dart` 33.3 (1/3), `protocol.dart` 50.0 (2/4), `web_socket_relay_server.dart` 63.6 (7/11), `incompatibility.dart` 75.0 (6/8), `client_session.dart` 77.8 (105/135), `io_connection.dart` 77.8 (7/9), `capabilities.dart` 78.2 (61/78), `channel_connector.dart` 80.0 (4/5), `web_socket_server.dart` 83.3 (10/12), `relay/common/message.dart` 84.0 (121/144), `document_session_host.dart` 84.0 (79/94), `awareness/common/model.dart` 84.5 (49/58), `io_host.dart` 88.2 (15/17), `awareness/client/awareness.dart` 88.2 (60/68), `session_host.dart` 88.6 (147/166), `document_client_session.dart` 89.0 (113/127), `web_socket_relay_client.dart` 89.2 (181/203), `persistent_server_registry.dart` 89.5 (85/95). Files that will move (all but the 7 WebSocket/`dart:io` files), with today's tests: ~90.9% (2280/2507). API baseline in `/tmp/issue153_api/` (see "Shared memory"): `baseline.txt` (names per library: client 52, relay_client 50, relay_server 71, replica 1, server 71, web_socket_client 53, web_socket_relay_client 51, web_socket_relay_server 76, web_socket_server 76), `baseline_serverpod.txt` (sync 6, relay 7), `baseline_dart_frog.txt` (sync 7, relay 8). | Coverage of `crdt_lf_sync` will sit close to 90 (~90.9 before the e2e port): measure right after step 3. |
 | 2026-12-04 | 1 | `packages/core/crdt_lf_sync/` created (new-package skill part 1 only), deps as planned, no `hlc_dart` (melos still overrides it, it is transitive). `fvm dart run melos bootstrap`: SUCCESS, 31 packages, `crdt_lf_sync` bootstrapped; no other tracked file changed (no other `pubspec.lock`). `fvm dart run melos list` shows `crdt_lf_sync`. `fvm dart analyze` in the package: "No issues found!". | Skill items left out on purpose: `lib/<name>.dart` barrel (decision: no barrel), `example/` (decision: no quick start / recipe). `CLAUDE.md` files are gitignored (see "Notes from step 1"): step 8 must decide where they go. |
 | 2026-12-04 | 2 | Code moved with `git mv` (61 files, git sees renames, incl. `web_socket_client.dart` → `transport_client.dart`, `web_socket_relay_client.dart` → `transport_relay_client.dart`); imports rewritten to `package:crdt_lf_sync/…`; `TransportClient` / `TransportRelayClient` with `TransportConnector connector` + `.test`; 5 libraries written; `utils.dart` split (`frameToBytes` → `crdt_socket_sync/lib/src/common/common/frame.dart`). `fvm dart analyze` in `crdt_lf_sync`: "No issues found!" (no `public_member_api_docs` info: the old `/// Constructor` docs were kept). `dart format --output=none` on `crdt_lf_sync/lib`: 0 changed. Grep for `dart:io`, `dart:html`, `package:web/`, `web_socket_channel`, `package:flutter` in `crdt_lf_sync/lib`: no import, only 3 doc comments that mention `dart:io`. Not committed. `crdt_socket_sync` analyze: broken as expected (2018 issues). | See "Notes from step 2". `crdt_socket_sync` stays broken until step 4. |
+| 2026-12-04 | 3 | 44 test files `git mv`ed to `crdt_lf_sync/test` (see "Notes from step 3"); `frameToBytes` group → `crdt_socket_sync/test/src/common/frame_test.dart`; `hlc_dart` dev dependency added. New: `test/src/utils/in_memory_transport.dart`, `test/src/sync_test.dart` (port of `web_socket_test.dart`, 17 tests), `test/src/relay/relay_test.dart` (port of `relay/web_socket_relay_test.dart`, 7 tests), `test/barrel_portability_test.dart` (5 libraries vs `dart:io` / `package:web_socket_channel`, + guard on a generated temp package that reaches both through a relative and a `package:crdt_lf_sync/` import; 6 tests). No other new test. `fvm dart test`: 431 passed, 0 failed, 0 skipped. `caffeinate -d -i fvm dart test -p chrome`: 407 passed, 0 failed, 0 skipped (2 VM-only files, 24 tests). Coverage **90.3%** (2259/2502). Files under 90%: `sync_fault.dart` 33.3 (1/3), `protocol.dart` 50.0 (2/4), `incompatibility.dart` 75.0 (6/8), `document_session_host.dart` 76.6 (72/94), `capabilities.dart` 78.2 (61/78), `client_session.dart` 78.5 (106/135), `relay/common/message.dart` 84.0 (121/144), `document_client_session.dart` 84.3 (107/127), `awareness/common/model.dart` 84.5 (49/58), `session_host.dart` 85.5 (142/166), `awareness/client/awareness.dart` 88.2 (60/68), `persistent_server_registry.dart` 89.5 (85/95). `fvm dart analyze`: "No issues found!". `fvm dart format --line-length 80 --set-exit-if-changed lib test`: 0 changed. `melos run add_license_check`: SUCCESS. `crdt_lf_sync/lib` untouched. Not committed. | (1) Left in `crdt_socket_sync/test` for step 4: `web_socket_test.dart`, `relay/web_socket_relay_test.dart` (both now also import the moved `utils/awareness.dart`: broken until step 4 shortens them), `server_client/server/web_socket_server_test.dart`, `common/client/web_socket/channel_connector_test.dart`, `common/server/barrel_portability_test.dart`, `utils/stub.dart`, new `common/frame_test.dart`. (2) Coverage margin is thin (90.3). Several `web_socket_server_test.dart` cases test `DocumentSessionHost` / `SessionHostServer` behavior (out of sync on a causally-not-ready change, snapshot + prune when aligned, broadcast survives one failing client, close sessions on stop): step 4 could move them to `crdt_lf_sync` (host tests over `FakeTransportConnection`) instead of keeping them on mocked `dart:io` — a decision for the user. |

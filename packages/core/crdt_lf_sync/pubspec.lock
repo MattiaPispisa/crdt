@@ -160,7 +160,7 @@ packages:
     source: hosted
     version: "2.2.0"
   hlc_dart:
-    dependency: "direct overridden"
+    dependency: "direct dev"
     description:
       path: "../hlc"
       relative: true
