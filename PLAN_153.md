@@ -145,6 +145,44 @@ new topology). See "Peer-to-peer notes": 153 must only keep those doors open.
   writes the bullet), `README.md` placeholder. No `lib/`, `test/`,
   `example/` or `devtools_options.yaml` yet.
 
+### Notes from step 2
+
+- `crdt_lf_sync/lib`: 61 `git mv`ed files under `src/` (59 same path + the
+  two renamed clients) and 5 new libraries (copies of the old ones, without
+  the `web_socket_channel_connection.dart` export; `client.dart` +
+  `transport_client.dart`, `relay_client.dart` + `transport_relay_client.dart`).
+  Its only external imports: `crdt_lf`, `crdt_lf_persistence`, `meta`,
+  `dart:async|collection|convert|math`.
+- `TransportClient`: main constructor takes `required TransportConnector
+  connector` (first parameter) and builds `_transportFactory =
+  () => Transport.create(connector)`; `.test` is today's `.test` minus `url`.
+  `TransportRelayClient`: the private `_` constructor now takes a non-null
+  `transportFactory`; the main one passes `() => Transport.create(connector)`.
+  Error/assert texts now start with `[TransportClient]` /
+  `[TransportRelayClient]` (no test asserts on the old text: checked with
+  grep).
+- Left in `crdt_socket_sync/lib` (broken until step 4: it still imports
+  `package:crdt_socket_sync/src/…` paths that moved): the 9 libraries
+  (untouched), the 7 WebSocket/`dart:io` src files (untouched, their
+  imports point to moved files and to `utils.dart` for `frameToBytes`), and
+  the new `lib/src/common/common/frame.dart` (`frameToBytes`, not imported
+  yet). The thin `web_socket_client.dart` / `web_socket_relay_client.dart`
+  src files do not exist yet (step 4 writes them at the old paths).
+- `implementation_imports` check (done ahead for step 4): the 7 WebSocket
+  files need only exported symbols (`TransportConnector`,
+  `TransportConnection`, `Transport`, `SessionHostServer` + its `@protected`
+  members, `ClientSession`, `DocumentSessionHost`, `DocumentClientSession`,
+  `RelaySessionHost`, `RelayClientSession`, `RelayStore`), plus
+  `frameToBytes` (now in `frame.dart`). Nothing new to export.
+- For step 10 (texts still about WebSocket in `crdt_lf_sync`): class docs of
+  both clients ("implementation using web socket"), "The WebSocket transport
+  preserves message boundaries" in both clients, the `{@template
+  web_socket_relay_client}` name, the library docs ("CRDT Socket Sync"),
+  `WebSocketClient` in the code sample of `src/common/client/replica.dart`,
+  `WebSocketServer` / `WebSocketRelayServer` / `dart:io` in the docs of
+  `document_session_host.dart`, `relay_session_host.dart`,
+  `session_host.dart` (and the assert text `(see IoWebSocketHost)` there).
+
 ### File map
 
 Move with `git mv` (keeps history), same relative path under
@@ -515,3 +553,4 @@ results of step 11, open points for the P2P issue. Ask before committing.
 | 2026-12-04 | plan | Plan written, decisions taken with the user | — |
 | 2026-12-04 | 0 | Worktree `.claude/worktrees/issues-153` on `issues/153` from `main` @ 4cc49233; plan moved in. `fvm install`, `fvm dart pub get`, `melos bootstrap`: OK, no tracked file changed. `crdt_socket_sync` tests: VM 446 passed, 0 failed, 0 skipped; chrome 372 passed, 0 failed, 0 skipped (8 files are `@TestOn('vm')`). Coverage: **90.2%** (2323/2574). Files under 90%: `transformer.dart` 0.0 (0/4), `web_socket_channel_connection.dart` 0.0 (0/9), `sync_fault.dart` 33.3 (1/3), `protocol.dart` 50.0 (2/4), `web_socket_relay_server.dart` 63.6 (7/11), `incompatibility.dart` 75.0 (6/8), `client_session.dart` 77.8 (105/135), `io_connection.dart` 77.8 (7/9), `capabilities.dart` 78.2 (61/78), `channel_connector.dart` 80.0 (4/5), `web_socket_server.dart` 83.3 (10/12), `relay/common/message.dart` 84.0 (121/144), `document_session_host.dart` 84.0 (79/94), `awareness/common/model.dart` 84.5 (49/58), `io_host.dart` 88.2 (15/17), `awareness/client/awareness.dart` 88.2 (60/68), `session_host.dart` 88.6 (147/166), `document_client_session.dart` 89.0 (113/127), `web_socket_relay_client.dart` 89.2 (181/203), `persistent_server_registry.dart` 89.5 (85/95). Files that will move (all but the 7 WebSocket/`dart:io` files), with today's tests: ~90.9% (2280/2507). API baseline in `/tmp/issue153_api/` (see "Shared memory"): `baseline.txt` (names per library: client 52, relay_client 50, relay_server 71, replica 1, server 71, web_socket_client 53, web_socket_relay_client 51, web_socket_relay_server 76, web_socket_server 76), `baseline_serverpod.txt` (sync 6, relay 7), `baseline_dart_frog.txt` (sync 7, relay 8). | Coverage of `crdt_lf_sync` will sit close to 90 (~90.9 before the e2e port): measure right after step 3. |
 | 2026-12-04 | 1 | `packages/core/crdt_lf_sync/` created (new-package skill part 1 only), deps as planned, no `hlc_dart` (melos still overrides it, it is transitive). `fvm dart run melos bootstrap`: SUCCESS, 31 packages, `crdt_lf_sync` bootstrapped; no other tracked file changed (no other `pubspec.lock`). `fvm dart run melos list` shows `crdt_lf_sync`. `fvm dart analyze` in the package: "No issues found!". | Skill items left out on purpose: `lib/<name>.dart` barrel (decision: no barrel), `example/` (decision: no quick start / recipe). `CLAUDE.md` files are gitignored (see "Notes from step 1"): step 8 must decide where they go. |
+| 2026-12-04 | 2 | Code moved with `git mv` (61 files, git sees renames, incl. `web_socket_client.dart` → `transport_client.dart`, `web_socket_relay_client.dart` → `transport_relay_client.dart`); imports rewritten to `package:crdt_lf_sync/…`; `TransportClient` / `TransportRelayClient` with `TransportConnector connector` + `.test`; 5 libraries written; `utils.dart` split (`frameToBytes` → `crdt_socket_sync/lib/src/common/common/frame.dart`). `fvm dart analyze` in `crdt_lf_sync`: "No issues found!" (no `public_member_api_docs` info: the old `/// Constructor` docs were kept). `dart format --output=none` on `crdt_lf_sync/lib`: 0 changed. Grep for `dart:io`, `dart:html`, `package:web/`, `web_socket_channel`, `package:flutter` in `crdt_lf_sync/lib`: no import, only 3 doc comments that mention `dart:io`. Not committed. `crdt_socket_sync` analyze: broken as expected (2018 issues). | See "Notes from step 2". `crdt_socket_sync` stays broken until step 4. |
