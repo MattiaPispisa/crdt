@@ -321,6 +321,71 @@ new topology). See "Peer-to-peer notes": 153 must only keep those doors open.
   `after6_dart_frog.txt`, `after6b_serverpod.txt` (after the follow-up,
   identical to `after6_serverpod.txt`).
 
+### Notes from step 7 (shared client lifecycle = base of the P2P link)
+
+- Component: `LinkDriver` in `crdt_lf_sync/lib/src/common/client/link_driver.dart`.
+  Not exported by any library (like `HandshakeGate`); no `@protected`, no
+  inheritance. Each client holds it as `late final LinkDriver _link`, built in
+  the constructor body (it needs `this`, like `_syncManager`). Both clients now
+  have one private generative constructor `_` (`TransportClient` too: its main
+  and `.test` constructors redirect to it, same parameters and types).
+- Constructor inputs (all `required` unless noted):
+  - `name`: the `[name]` prefix of the assert texts (`TransportClient` /
+    `TransportRelayClient`, fixed strings).
+  - `client` (`CRDTSocketClient`): read only, for `connectionStatusValue`,
+    `isUnsupported`, `plugins` (`onConnected` / `onDisconnected`).
+  - `handshake` (the client's `HandshakeGate`) and `updateStatus` (tear-off of
+    `updateConnectionStatus`): the two `@protected` members, handed over by
+    the client itself.
+  - `transportFactory`, `codec` (`CompressedCodec<Message>`, built by the
+    client with its own default JSON codec), `pingInterval`, `pingTimeout`,
+    `maxBufferSize`.
+  - `openingType`: the one type (besides pong) that may be sent before the
+    handshake completes (`MessageType.handshakeRequest` /
+    `RelayMessageType.relayHello`).
+  - `open`: `Future<bool> Function()`, the opening exchange
+    (`_performHandshake` / `_performJoin`).
+  - `reconnect`: `Future<bool> Function()`, what the reconnect loop calls.
+    Each client passes its own `connect` tear-off, so a subclass that
+    overrides `connect` still sees every reconnect (as at `main`).
+  - `ping`: `Future<void> Function()`, builds and sends one ping through the
+    client's `sendMessage` (with / without version vector). The driver owns
+    the timer and the pong-timeout check.
+  - `reconnectDelay`: `Duration Function(int attempts)` (fixed
+    `Protocol.reconnectInterval` / `RelayProtocol.reconnectDelay` with the
+    client's backoff fields), `maxReconnectAttempts`: `int?`
+    (`Protocol.maxReconnectAttempts` / the relay field, `null` = forever).
+  - `onConnectionLost` (optional): runs on `disconnect` (after the "no
+    transport" check) and on every transport error (after the handshake
+    reset). Relay: `_syncManager.onConnectionLost`; server–client: none.
+- Owns: transport, outbound queue, messages controller, reconnect counters,
+  `_wantsConnection`, connect generation, ping timer, `_lastPongAt`, and
+  `sessionId` (public mutable field: the client sets it on the
+  handshake response / welcome, `disconnect` clears it).
+- Methods: `connect()`, `disconnect()`, `send(message, {required
+  attemptReconnect})`, `recordPong()`, `dispose()` (closes `messages`),
+  `messages` getter. Private: incoming frame decode, transport error,
+  reconnect loop, ping timer.
+- The clients keep: constructors, `document` / `author`, sync manager,
+  `messages.listen(_handleMessage)` and the whole dispatch (incl. the pong
+  reply to a ping), opening frame, ping message, reconnect delay policy,
+  `sendChange` / `requestSync`, `dispose` order (disconnect, plugins,
+  `closeClientStreams`, `_link.dispose()`, sync manager). `connect`,
+  `disconnect`, `sendMessage` are one-line delegations.
+- For P2P: a per-link driver can reuse it as is with its own `open` /
+  `ping` / `reconnectDelay`. It still takes one `CRDTSocketClient` (status
+  and plugins are the client's): N links on one client need per-link status
+  and plugin calls, a change for the P2P issue.
+- Virtual calls kept as at `main`: the reconnect calls the client's
+  `connect` (callback above); `dispose` calls the client's `disconnect`;
+  ping, pong reply and handshake send go through the client's
+  `sendMessage`; `updateStatus` is a tear-off (dispatches to an override).
+  `handshake` is read once, when the client builds the driver.
+- No own test file: every line the client tests leave uncovered in
+  `link_driver.dart` (100, 219–220, 286, 290–291, 294: joining an in-flight
+  handshake, the two encode/decode asserts) was uncovered in **both** clients
+  before the step. The union of the two clients' tests covers the rest.
+
 ### File map
 
 Move with `git mv` (keeps history), same relative path under
@@ -696,3 +761,4 @@ results of step 11, open points for the P2P issue. Ask before committing.
 | 2026-12-04 | 4 | `crdt_socket_sync` 0.10.3 rewired (see "Notes from step 4"): pubspec, thin `WebSocketClient extends TransportClient` / `WebSocketRelayClient extends TransportRelayClient`, 9 libraries re-export `crdt_lf_sync` (+ `WebSocketChannelConnection` in `server.dart` / `relay_server.dart`), src imports only public `crdt_lf_sync` libraries + `frame.dart`. Bootstrap: SUCCESS on the second run; changed lockfiles: `crdt_socket_sync` (+ `example`, `client_example`), `crdt_socket_sync_dart_frog` (+ `example`, `relay_example`), `crdt_socket_sync_serverpod` (+ `example`, `relay_example`), `crdt_lf_recipes`, `apps/greyhound_markdown/client`, `server_dart_frog`, `server_serverpod` (+ their `pubspec_overrides.yaml`, and `client_example/lib/generated.dart` version string). `crdt_socket_sync`: `fvm dart test` 22 passed, 0 failed; `caffeinate -d -i fvm dart test -p chrome` 5 passed, 0 failed; coverage **92.5%** (74/80), under 85%: `io_connection.dart` 77.8 (7/9), `web_socket_relay_server.dart` 81.8 (9/11), `web_socket_server.dart` 83.3 (10/12); analyze "No issues found!"; format 0 changed. `crdt_lf_sync` (2 moved host tests): VM 433 passed, chrome 409 passed, coverage **91.0%** (2277/2502), analyze clean, format 0 changed. `melos run add_license_check`: SUCCESS. API script: only `TransportClient` / `TransportRelayClient` added, nothing lost. Not committed. | Deviation: real loopback round-trip tests added (one per mode) + one "400 on a non-upgrade request" test, to reach 85% (see notes). |
 | 2026-12-04 | 5 | **Non-breaking check: passed.** API script on `crdt_socket_sync` (`after_step5.txt`): `cut -f1,2` diff vs `baseline.txt` = only 4 added lines, `TransportClient` (class) in `client.dart` and `web_socket_client.dart`, `TransportRelayClient` (class) in `relay_client.dart` and `web_socket_relay_client.dart`; nothing lost, no kind changed, nothing else pulled in. Totals 501 → 505 names (489 now defined in `crdt_lf_sync`, 16 in `crdt_socket_sync`). The 16 entries (9 names) still defined in `crdt_socket_sync` (`WebSocketChannelConnection`, `WebSocketClient`, `WebSocketRelayClient`, `WebSocketServer`, `WebSocketRelayServer`, `IoWebSocketConnection`, `IoWebSocketHost`, `WebSocketServerTransformer`, `DefaultWebSocketServerTransformer`): library + name + kind + defining URI identical to the baseline. Extra: adapters' `sync.dart` / `relay.dart` identical to their baselines (name + kind, normalized URI). Dependents, unchanged, `fvm dart test` / `fvm flutter test` + `fvm dart analyze --fatal-infos .` / `fvm flutter analyze --fatal-infos .` (whole folder, incl. `routes`, `bin`, `main.dart`): `crdt_socket_sync_dart_frog` 8 passed, `example` 6, `relay_example` 2; `crdt_socket_sync_serverpod` 9, `example` 6, `relay_example` 2; `crdt_lf_recipes` 41; `greyhound_markdown/client` 114 passed + 1 skipped (e2e, needs `-DE2E=true`); `server_dart_frog` 1; `server_serverpod` 1; `crdt_socket_sync/example` 8; `client_example` 1. 0 failed everywhere; analyze "No issues found!" on all 12. `fvm dart run melos run recipes_check`: SUCCESS ("Every README and copy matches its recipes"). `git status`: clean before the plan edit (no lockfile changed). Not committed. | Chrome runs of the dependents not done (not asked by the step; the adapters' chrome suite is only `no_op_test.dart`). |
 | 2026-12-04 | 6 | **Adapters done.** `crdt_socket_sync_serverpod` 0.2.0 on `crdt_lf_sync ^0.1.0`, no `crdt_socket_sync` dependency (main or dev): 6 lib files + 3 test files (import line only) → `package:crdt_lf_sync/server.dart` / `relay_server.dart`. `crdt_socket_sync_dart_frog` 0.1.1, `crdt_socket_sync: ^0.10.3`, `lib/sync.dart` imports `server.dart`. Examples and apps untouched. `fvm dart run melos bootstrap`: SUCCESS (twice: after the bumps, and after dropping the serverpod dev dependency). Changed: `serverpod/pubspec.lock` (`crdt_lf_sync` direct overridden → direct main, `crdt_socket_sync` entry removed, version), `serverpod/pubspec_overrides.yaml` (`crdt_socket_sync` override removed); version string only in the lockfiles of `serverpod/example`, `serverpod/relay_example`, `dart_frog/example`, `dart_frog/relay_example`, `apps/greyhound_markdown/server_serverpod`, `server_dart_frog`. `fvm dart test` + `fvm dart analyze --fatal-infos .`: serverpod 9 passed, `example` 6, `relay_example` 2, `server_serverpod` 1 (re-run after the follow-up); dart_frog 8, `example` 6, `relay_example` 2, `server_dart_frog` 1; 0 failed, analyze "No issues found!" on all 8. Chrome (`caffeinate -d -i`, before the follow-up): serverpod 1, dart_frog 1 passed. Format (`--line-length 80`, lib/test/bin/routes/main.dart): 0 changed in the 6 package folders. Coverage: serverpod **100.0%** (29/29, re-run after the follow-up), dart_frog **100.0%** (12/12), `min_coverage` 90 both. API script: both adapters' `sync.dart` / `relay.dart` identical to the baselines (name + kind, and normalized defining URI). Not committed. | `web_socket_channel` is still transitive in serverpod (via `relic_core`): the step 10 CHANGELOG text in the plan must change (see notes). |
+| 2026-12-04 | 7 | **Shared lifecycle extracted** into the private `LinkDriver` (see "Notes from step 7"). `transport_client.dart` 666 → 331 lines, `transport_relay_client.dart` 729 → 370, new `link_driver.dart` 394 (after the follow-up). No library changed (`git diff --stat -- lib/*.dart` empty); the 4 client test files unchanged (`git diff --stat` empty). `crdt_lf_sync`: `fvm dart test` 433 passed, 0 failed; `caffeinate -d -i fvm dart test -p chrome` 409 passed, 0 failed; coverage **91.2%** (2197/2410 after the follow-up; was 91.0%, 2277/2502); `fvm dart analyze` "No issues found!"; format 0 changed. `crdt_socket_sync`: VM 22 passed, chrome 5 passed, analyze "No issues found!", format 0 changed. `melos run add_license_check`: SUCCESS. API script (`/tmp/issue153_api/after_step7.txt`): `cut -f1,2` diff vs `baseline.txt` = the same 4 added `Transport*Client` lines; file identical to `after_step5.txt`. `crdt_lf_sync` 5 libraries (`after_step7_lf_sync.txt`): no `LinkDriver` / `HandshakeGate`. Not committed. | (1) RESOLVED (follow-up, same day): the first version made the reconnect loop call `LinkDriver.connect()` directly, skipping a subclass override of `connect`. Now `LinkDriver` takes a `reconnect` callback and each client passes its `connect` tear-off. Re-checked against `git show main:` of both WebSocket clients: `connect`, `disconnect` (from `dispose`), `sendMessage` (ping, pong, handshake, `sendChange`), `requestSync` are virtual calls as at `main`. A scratch probe (subclass overriding `connect`, failing transport, `fake_async`; deleted after the run) saw more than one `connect` call for both clients. Re-run after the fix: `crdt_lf_sync` VM 433 passed, chrome 409 passed, coverage 91.2% (2197/2410), analyze clean, format 0 changed; `crdt_socket_sync` VM 22, chrome 5, analyze clean; 4 client test files unchanged; API script output identical to `after_step5.txt`. (2) `TransportClient` constructors now redirect to a private `_` (like the relay client); public parameters and types unchanged. (3) `LinkDriver` has minimal dartdoc (needed by `public_member_api_docs`); step 10 polishes it. |

@@ -5,9 +5,11 @@ import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/client/client.dart';
+import 'package:crdt_lf_sync/src/common/client/link_driver.dart';
 import 'package:crdt_lf_sync/src/common/client/status.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
+import 'package:crdt_lf_sync/src/plugins/client/client.dart';
 import 'package:crdt_lf_sync/src/plugins/common/common.dart';
 import 'package:crdt_lf_sync/src/server_client/client/sync_manager.dart';
 import 'package:crdt_lf_sync/src/server_client/common/common.dart';
@@ -21,39 +23,54 @@ class TransportClient extends CRDTSocketClient {
   /// Constructor
   TransportClient({
     required TransportConnector connector,
-    required this.document,
-    required this.author,
+    required CRDTDocument document,
+    required PeerId author,
     Compressor? compressor,
     MessageCodec<Message>? messageCodec,
     Duration? pingInterval,
     Duration? pingTimeout,
     int? maxBufferSize,
-    super.plugins,
-    super.capabilities,
-  })  : _messageController = StreamController<Message>.broadcast(),
-        _pingInterval = pingInterval ?? Protocol.pingInterval,
-        _pingTimeout = pingTimeout ?? Protocol.pingTimeout,
-        _maxBufferSize = maxBufferSize ?? Protocol.maxBufferSize,
-        _transportFactory = (() => Transport.create(connector)) {
-    _syncManager = SyncManager(document: document, client: this);
-    _messageCodec = CompressedCodec<Message>(
-      PluginAwareMessageCodec.fromPlugins(
-        plugins: plugins,
-        defaultCodec: messageCodec ??
-            JsonMessageCodec<Message>(
-              toJson: (message) => message.toJson(),
-              fromJson: (json) =>
-                  SyncMessage.fromJson(json) ?? Message.fromJson(json),
-            ),
-      ),
-      compressor: compressor ?? NoCompression.instance,
-    );
-
-    messages.listen(_handleMessage);
-  }
+    List<ClientSyncPlugin>? plugins,
+    DocumentCapabilities? capabilities,
+  }) : this._(
+          document: document,
+          author: author,
+          transportFactory: () => Transport.create(connector),
+          compressor: compressor,
+          messageCodec: messageCodec,
+          pingInterval: pingInterval,
+          pingTimeout: pingTimeout,
+          maxBufferSize: maxBufferSize,
+          plugins: plugins,
+          capabilities: capabilities,
+        );
 
   /// Constructor for testing
   TransportClient.test({
+    required CRDTDocument document,
+    required PeerId author,
+    required Transport Function() transportFactory,
+    Compressor? compressor,
+    MessageCodec<Message>? messageCodec,
+    Duration? pingInterval,
+    Duration? pingTimeout,
+    int? maxBufferSize,
+    List<ClientSyncPlugin>? plugins,
+    DocumentCapabilities? capabilities,
+  }) : this._(
+          document: document,
+          author: author,
+          transportFactory: transportFactory,
+          compressor: compressor,
+          messageCodec: messageCodec,
+          pingInterval: pingInterval,
+          pingTimeout: pingTimeout,
+          maxBufferSize: maxBufferSize,
+          plugins: plugins,
+          capabilities: capabilities,
+        );
+
+  TransportClient._({
     required this.document,
     required this.author,
     required Transport Function() transportFactory,
@@ -64,23 +81,35 @@ class TransportClient extends CRDTSocketClient {
     int? maxBufferSize,
     super.plugins,
     super.capabilities,
-  })  : _messageController = StreamController<Message>.broadcast(),
-        _pingInterval = pingInterval ?? Protocol.pingInterval,
-        _pingTimeout = pingTimeout ?? Protocol.pingTimeout,
-        _maxBufferSize = maxBufferSize ?? Protocol.maxBufferSize,
-        _transportFactory = transportFactory {
+  }) {
     _syncManager = SyncManager(document: document, client: this);
-    _messageCodec = CompressedCodec<Message>(
-      PluginAwareMessageCodec.fromPlugins(
-        plugins: plugins,
-        defaultCodec: messageCodec ??
-            JsonMessageCodec<Message>(
-              toJson: (message) => message.toJson(),
-              fromJson: (json) =>
-                  SyncMessage.fromJson(json) ?? Message.fromJson(json),
-            ),
+    _link = LinkDriver(
+      name: 'TransportClient',
+      client: this,
+      handshake: handshake,
+      updateStatus: updateConnectionStatus,
+      transportFactory: transportFactory,
+      codec: CompressedCodec<Message>(
+        PluginAwareMessageCodec.fromPlugins(
+          plugins: plugins,
+          defaultCodec: messageCodec ??
+              JsonMessageCodec<Message>(
+                toJson: (message) => message.toJson(),
+                fromJson: (json) =>
+                    SyncMessage.fromJson(json) ?? Message.fromJson(json),
+              ),
+        ),
+        compressor: compressor ?? NoCompression.instance,
       ),
-      compressor: compressor ?? NoCompression.instance,
+      openingType: MessageType.handshakeRequest,
+      open: _performHandshake,
+      reconnect: connect,
+      ping: _sendPing,
+      reconnectDelay: (_) => Protocol.reconnectInterval,
+      maxReconnectAttempts: Protocol.maxReconnectAttempts,
+      pingInterval: pingInterval ?? Protocol.pingInterval,
+      pingTimeout: pingTimeout ?? Protocol.pingTimeout,
+      maxBufferSize: maxBufferSize ?? Protocol.maxBufferSize,
     );
 
     messages.listen(_handleMessage);
@@ -93,66 +122,16 @@ class TransportClient extends CRDTSocketClient {
   @override
   final PeerId author;
 
-  /// Session ID
-  String? _sessionId;
-
   @override
-  String? get sessionId => _sessionId;
+  String? get sessionId => _link.sessionId;
 
   /// Sync manager
   late final SyncManager _syncManager;
 
-  /// Transport for communication
-  Transport? _transport;
-
-  /// Incoming (transporter) messages controller
-  final StreamController<Message> _messageController;
-
-  final Transport Function() _transportFactory;
-
-  /// Number of reconnect attempts
-  int _reconnectAttempts = 0;
-
-  /// If client is reconnecting
-  bool _isReconnecting = false;
-
-  /// Whether the app wants this client connected: set by [connect], cleared
-  /// by [disconnect]. A reconnect runs only while it is set.
-  bool _wantsConnection = false;
-
-  /// Bumped by [disconnect]. A [connect] that started under an older value
-  /// has been cancelled.
-  int _connectGeneration = 0;
-
-  /// Timer for periodic ping
-  Timer? _pingTimer;
-
-  /// Interval between outgoing pings
-  final Duration _pingInterval;
-
-  /// Maximum time to wait for a pong before considering the connection dead
-  final Duration _pingTimeout;
-
-  /// Maximum outbound buffer size (bytes) before the connection is torn down
-  final int _maxBufferSize;
-
-  /// Bounded, serialized outbound send queue for the current connection.
-  ///
-  /// Recreated on each [connect] (the transport is recreated too) and cleared
-  /// on [disconnect].
-  OutboundQueue? _outboundQueue;
-
-  /// Timestamp of the last pong received from the server.
-  ///
-  /// Reset on connect and cleared on disconnect. Used to detect a half-open
-  /// connection (one where sends still appear to succeed but the peer is gone).
-  DateTime? _lastPongAt;
-
-  /// Codec for messages
-  late final CompressedCodec<Message> _messageCodec;
+  late final LinkDriver _link;
 
   @override
-  Stream<Message> get messages => _messageController.stream;
+  Stream<Message> get messages => _link.messages;
 
   /// Connect to the server
   ///
@@ -168,117 +147,10 @@ class TransportClient extends CRDTSocketClient {
   ///
   /// If the handshake fails then the client will attempt to reconnect
   @override
-  Future<bool> connect() async {
-    _wantsConnection = true;
-
-    if (connectionStatusValue.isConnected) {
-      return true;
-    }
-
-    // The server has already refused this build. Connecting again would only
-    // earn the same refusal.
-    if (isUnsupported) {
-      return false;
-    }
-
-    if (handshake.inProgress) {
-      // already under connection
-      return handshake.pending!;
-    }
-
-    final generation = _connectGeneration;
-    try {
-      await tryCatchIgnore(() async {
-        await _transport?.close();
-      });
-      if (generation != _connectGeneration) {
-        return false;
-      }
-
-      _transport = _transportFactory();
-      _outboundQueue = OutboundQueue(
-        onSend: (data) => _transport!.send(data),
-        maxBufferSize: _maxBufferSize,
-      );
-
-      updateConnectionStatus(
-        connectionStatusValue.isDisconnected
-            ? ConnectionStatus.connecting
-            : ConnectionStatus.reconnecting,
-      );
-
-      _transport!.incoming.listen(
-        _handleIncomingData,
-        onError: (dynamic error, _) {
-          _handleTransportError(error);
-        },
-      );
-
-      final connected = await _performHandshake();
-      // `disconnect` or `dispose` ran during the handshake and closed this
-      // transport.
-      if (generation != _connectGeneration) {
-        return false;
-      }
-      if (connected) {
-        // Seed liveness so a fresh connection is not immediately judged dead.
-        _lastPongAt = DateTime.now();
-        _startPingTimer();
-        updateConnectionStatus(ConnectionStatus.connected);
-        for (final plugin in plugins) {
-          plugin.onConnected();
-        }
-      } else {
-        _retryFailedConnect();
-      }
-
-      return connected;
-    } catch (e) {
-      if (generation != _connectGeneration) {
-        return false;
-      }
-      updateConnectionStatus(ConnectionStatus.error);
-      _retryFailedConnect();
-      return false;
-    }
-  }
-
-  /// Starts the reconnect loop after a failed [connect], if it is not running.
-  void _retryFailedConnect() {
-    if (_isReconnecting || !_wantsConnection || isUnsupported) {
-      return;
-    }
-    unawaited(_attemptReconnect());
-  }
+  Future<bool> connect() => _link.connect();
 
   @override
-  Future<void> disconnect() async {
-    _wantsConnection = false;
-    _connectGeneration++;
-    _stopPingTimer();
-
-    if (_transport == null) {
-      // No transport was ever opened, but a failed first connect can have
-      // left the status on reconnecting.
-      updateConnectionStatus(ConnectionStatus.disconnected);
-      return;
-    }
-
-    await tryCatchIgnore(() async {
-      await _transport!.close();
-    });
-    _transport = null;
-    _sessionId = null;
-    _lastPongAt = null;
-    _outboundQueue?.close();
-    _outboundQueue = null;
-
-    for (final plugin in plugins) {
-      plugin.onDisconnected();
-    }
-
-    updateConnectionStatus(ConnectionStatus.disconnected);
-  }
+  Future<void> disconnect() => _link.disconnect();
 
   /// Send a message to the server
   ///
@@ -288,54 +160,8 @@ class TransportClient extends CRDTSocketClient {
   Future<void> sendMessage(
     Message message, {
     bool attemptReconnect = true,
-  }) async {
-    if (connectionStatusValue.isDisconnected || _transport == null) {
-      throw StateError('Client not connected');
-    }
-
-    // Only allow handshake and pong messages to be sent
-    // before handshake is completed
-    final isHandshakeOrPong = message.type == MessageType.handshakeRequest ||
-        message.type == MessageType.pong;
-
-    if (!isHandshakeOrPong && !await handshake.completed) {
-      // If handshake is not completed, wait or skip the message
-      throw StateError('Handshake not completed');
-    }
-
-    final data = _messageCodec.encode(message);
-
-    // ignore: prefer_asserts_with_message assert function
-    assert(() {
-      if (data == null) {
-        throw StateError(
-          '[TransportClient] cannot send a message of type ${message.type}'
-          ' that cannot be encoded.'
-          ' Have you added the plugin to the client?'
-          '\nMessage: $message',
-        );
-      }
-      return true;
-    }());
-
-    if (data == null) {
-      return;
-    }
-
-    try {
-      await (_outboundQueue?.add(data) ?? _transport!.send(data));
-
-      if (await handshake.completed) {
-        updateConnectionStatus(ConnectionStatus.connected);
-      }
-    } catch (e) {
-      _handleTransportError(
-        e,
-        attemptReconnect: attemptReconnect,
-      );
-      rethrow;
-    }
-  }
+  }) =>
+      _link.send(message, attemptReconnect: attemptReconnect);
 
   @override
   Future<void> sendChange(Change change) async {
@@ -355,171 +181,15 @@ class TransportClient extends CRDTSocketClient {
     });
   }
 
-  /// Handle a single incoming transport frame.
-  ///
-  /// The WebSocket transport preserves message boundaries: each frame is
-  /// exactly one encoded [Message]. We therefore decode each frame
-  /// independently. A frame that cannot be decoded (malformed, or a plugin
-  /// message this client does not understand) is dropped — it must never
-  /// poison the decoding of subsequent frames.
-  void _handleIncomingData(List<int> data) {
-    // The client may be disposed (or reconnecting) while a frame is still in
-    // flight from the transport. Dropping it is expected teardown behavior,
-    // not an error, so bail out before decoding or asserting.
-    if (_messageController.isClosed) {
-      return;
-    }
-
-    Message? message;
-    try {
-      message = _messageCodec.decode(data);
-    } catch (_) {
-      // Undecodable frame: drop it and keep processing later frames.
-      return;
-    }
-
-    // ignore: prefer_asserts_with_message assert function
-    assert(() {
-      if (message == null) {
-        // Read from the frame, not from `data`: the type is a JSON field, and
-        // a compressed frame hides it exactly when this message is needed.
-        final frame = _messageCodec.tryFrameOf(data);
-        final type = Message.getTypeOrNull(frame);
-
-        // Quiet for a frame this build was never meant to read: one from a
-        // plugin it does not have, or bytes with no type to read at all. The
-        // server answers those with silence too — a peer set up differently
-        // is not a fault. What is left is a frame of the protocol itself.
-        if (type == null || type >= MessageTypeValue.firstPluginValue) {
-          return true;
-        }
-
-        throw StateError(
-          '[TransportClient] received a message'
-          '${' of type $type'}'
-          ' that cannot be decoded.'
-          ' Have you added the plugin to the client?'
-          '\nFrame: ${frame.join(', ')}',
-        );
-      }
-      return true;
-    }());
-
-    if (message != null) {
-      _messageController.add(message);
-    }
-  }
-
-  /// set status with [ConnectionStatus.error]
-  /// and attempt to reconnect ([_attemptReconnect])
-  void _handleTransportError(
-    dynamic error, {
-    bool attemptReconnect = true,
-  }) {
-    if (handshake.isActive) {
-      handshake.reset();
-    }
-
-    // on reconnecting if an error occurs do not update the status
-    // to error, because the reconnect will handle it.
-    if (!_isReconnecting) {
-      updateConnectionStatus(ConnectionStatus.error);
-    }
-    if (attemptReconnect && !isUnsupported) {
-      unawaited(_attemptReconnect());
-    }
-  }
-
-  /// Attempt to reconnect calling with [Protocol.reconnectInterval] interval
-  /// the [connect] method
-  Future<void> _attemptReconnect() async {
-    if (_isReconnecting || !_wantsConnection || isUnsupported) {
-      return;
-    }
-
-    _isReconnecting = true;
-
-    if (_reconnectAttempts >= Protocol.maxReconnectAttempts) {
-      updateConnectionStatus(ConnectionStatus.error);
-      _isReconnecting = false;
-      return;
-    }
-
-    _reconnectAttempts++;
-    updateConnectionStatus(ConnectionStatus.reconnecting);
-
-    await Future<void>.delayed(Protocol.reconnectInterval);
-
-    // `disconnect` or `dispose` ran while this waited.
-    if (!_wantsConnection) {
-      _isReconnecting = false;
-      return;
-    }
-
-    try {
-      final success = await connect();
-      if (success) {
-        _reconnectAttempts = 0;
-      }
-    } finally {
-      _isReconnecting = false;
-    }
-
-    if (!connectionStatusValue.isConnected) {
-      unawaited(_attemptReconnect());
-    }
-  }
-
-  /// Start the periodic ping [_sendPing] with [_pingInterval] interval
-  void _startPingTimer() {
-    _stopPingTimer();
-    _pingTimer = Timer.periodic(
-      _pingInterval,
-      (_) => _sendPing(),
-    );
-  }
-
-  /// Stop the periodic ping.
-  ///
-  /// Note: this only cancels the timer. The liveness timestamp
-  /// ([_lastPongAt]) is owned by [connect]/[disconnect] so that restarting the
-  /// timer does not wipe a freshly seeded value.
-  void _stopPingTimer() {
-    _pingTimer?.cancel();
-    _pingTimer = null;
-  }
-
-  /// Send a ping message to the server.
-  ///
-  /// Before sending, detect a dead (half-open) connection: if no pong has been
-  /// received within [_pingTimeout], the peer is gone even though sends may
-  /// still appear to succeed. Route this through [_handleTransportError] so the
-  /// existing reconnect machinery (status transitions, [Protocol
-  /// .maxReconnectAttempts]) is reused.
   Future<void> _sendPing() async {
-    if (connectionStatusValue.isDisconnected) {
-      return;
-    }
-
-    final lastPongAt = _lastPongAt;
-    if (lastPongAt != null &&
-        DateTime.now().difference(lastPongAt) > _pingTimeout) {
-      _handleTransportError(
-        TimeoutException('No pong received within $_pingTimeout'),
-      );
-      return;
-    }
-
-    await tryCatchIgnore(() async {
-      final pingMessage = Message.ping(
-        documentId: document.documentId,
-        timestamp: DateTime.now().millisecondsSinceEpoch,
-        // Report our version vector so the server can coordinate snapshots
-        // once every client has confirmed a common frontier.
-        versionVector: document.getVersionVector(),
-      );
-      await sendMessage(pingMessage);
-    });
+    final pingMessage = Message.ping(
+      documentId: document.documentId,
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      // Report our version vector so the server can coordinate snapshots
+      // once every client has confirmed a common frontier.
+      versionVector: document.getVersionVector(),
+    );
+    await sendMessage(pingMessage);
   }
 
   /// Performs the handshake with the server
@@ -577,17 +247,12 @@ class TransportClient extends CRDTSocketClient {
         _handleErrorMessage(message as ErrorMessage);
 
       case MessageType.pong:
-        _handlePongMessage(message as PongMessage);
+        _link.recordPong();
 
       case MessageType.handshakeRequest:
       case MessageType.documentStatusRequest:
         break;
     }
-  }
-
-  /// Records that the server is alive.
-  void _handlePongMessage(PongMessage message) {
-    _lastPongAt = DateTime.now();
   }
 
   /// Handles the handshake response
@@ -599,7 +264,7 @@ class TransportClient extends CRDTSocketClient {
       return;
     }
 
-    _sessionId = message.sessionId;
+    _link.sessionId = message.sessionId;
 
     // Complete the handshake first so that merge can send messages
     handshake.succeed();
@@ -660,7 +325,7 @@ class TransportClient extends CRDTSocketClient {
     }
 
     closeClientStreams();
-    unawaited(_messageController.close());
+    _link.dispose();
     _syncManager.dispose();
   }
 }
