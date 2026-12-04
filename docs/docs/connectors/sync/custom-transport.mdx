@@ -1,13 +1,18 @@
 ---
 title: Custom transport
-description: Put the sync protocol on a transport you do not own, or on one the host binds itself.
+description: Put the sync protocol on a transport you do not own, on one the host binds itself, or under a client of your own.
 ---
 
 import NextSteps from '@site/src/components/NextSteps';
 
 # Custom transport
 
-Every server in this package has two parts:
+The sync protocol does not need WebSocket. Its session hosts and its
+transport-free clients live in
+[`crdt_lf_sync`](https://pub.dev/packages/crdt_lf_sync), a package with no
+transport inside. `crdt_socket_sync` adds the WebSocket transport on top of it.
+
+Every server has two parts:
 
 - a **session host**: `DocumentSessionHost` (server–client) or
   `RelaySessionHost` (relay). It keeps the registry or the store, the sessions,
@@ -19,8 +24,9 @@ Every server in this package has two parts:
 `WebSocketServer` and `WebSocketRelayServer` are those hosts plus
 `IoWebSocketHost`, a mixin that owns a `dart:io` `HttpServer`. The
 [Dart Frog and Serverpod adapters](./server-frameworks.mdx) are the hosts plus
-the framework's own sockets. There are two ways to put the protocol on a
-different transport.
+the framework's own sockets. There are two ways to put the server on a
+different transport. For the client side, see
+[A client on your own transport](#a-client-on-your-own-transport).
 
 ## A transport you do not own
 
@@ -60,8 +66,10 @@ Two things worth knowing:
   what gates the snapshot coordinator, so a stopped host takes no snapshot even
   with every client aligned.
 
-`server.dart` and `relay_server.dart` are free of `dart:io` and stay that way: a
-test in this package walks their imports and fails if one creeps in. Only
+The five libraries of `crdt_lf_sync` reach neither `dart:io` nor
+`web_socket_channel`, and stay that way: a test in that package walks their
+imports and fails if one creeps in. In `crdt_socket_sync`, `server.dart` and
+`relay_server.dart` stay free of `dart:io` too, checked the same way. Only
 `web_socket_server.dart` and `web_socket_relay_server.dart` pull it in.
 
 ## A transport the host owns
@@ -125,6 +133,46 @@ class MyDocumentServer extends DocumentSessionHost
 `debugLabel` names the host in diagnostics. `startedMessage`,
 `stoppedMessage` and `startFailureMessage` are the other strings you can
 override.
+
+## A client on your own transport
+
+[`TransportClient`](https://pub.dev/documentation/crdt_lf_sync/latest/client/TransportClient-class.html)
+(server–client) and
+[`TransportRelayClient`](https://pub.dev/documentation/crdt_lf_sync/latest/relay_client/TransportRelayClient-class.html)
+(relay) are the clients of `crdt_lf_sync`. They take a `TransportConnector`
+where the WebSocket clients take a `url`. `WebSocketClient` and
+`WebSocketRelayClient` are these two clients with a WebSocket connector, so
+every other parameter is the same.
+
+A `TransportConnector` has one method, `connect()`, that opens a
+`TransportConnection`: the same four members as on the server side, with the
+same rule on message boundaries.
+
+```dart
+import 'package:crdt_lf_sync/client.dart';
+
+class MyConnector implements TransportConnector {
+  @override
+  Future<TransportConnection> connect() async {
+    final socket = await MySocket.open();
+    return MyConnection(socket);
+  }
+}
+
+final client = TransportClient(
+  connector: MyConnector(),
+  document: document,
+  author: document.peerId,
+);
+await client.connect();
+```
+
+Each `connect` of the client, and each reconnect, opens a new connection
+through `connect()`. When `connect()` throws, the client retries with its
+reconnect policy (see [connection and errors](./connection.mdx)).
+`TransportRelayClient` takes the same `connector`, and imports from
+`package:crdt_lf_sync/relay_client.dart`. A [replica](../replica.mdx) takes
+either client in `sync`, like the WebSocket ones.
 
 <NextSteps
   items={[

@@ -138,6 +138,20 @@ import 'package:crdt_socket_sync/relay_server.dart'; // RelayStore, RelaySession
 import 'package:crdt_socket_sync/web_socket_relay_server.dart'; // WebSocket relay server (dart:io)
 ```
 
+`crdt_socket_sync` is built on
+[`crdt_lf_sync`](https://pub.dev/packages/crdt_lf_sync), the same sync with no
+transport inside. Its libraries have the same names, and `crdt_socket_sync`
+re-exports each of them. Import them from `crdt_lf_sync` when you bring your
+[own transport](./custom-transport.mdx) and do not want WebSocket:
+
+```dart
+import 'package:crdt_lf_sync/replica.dart'; // CRDTReplica
+import 'package:crdt_lf_sync/client.dart'; // TransportClient
+import 'package:crdt_lf_sync/server.dart'; // DocumentSessionHost
+import 'package:crdt_lf_sync/relay_client.dart'; // TransportRelayClient
+import 'package:crdt_lf_sync/relay_server.dart'; // RelaySessionHost
+```
+
 Runnable Dart Frog and Serverpod servers, one per mode, are listed in
 [Server frameworks](./server-frameworks.mdx#examples).
 
