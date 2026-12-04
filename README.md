@@ -38,6 +38,7 @@
 
 - [hlc](./packages/core/hlc/README.md)
 - [crdt_lf](./packages/core/crdt_lf/README.md)
+- [crdt_lf_sync](./packages/core/crdt_lf_sync/README.md)
 - [crdt_socket_sync](./packages/core/crdt_socket_sync/README.md)
 - [crdt_lf_flutter](./packages/core/crdt_lf_flutter/README.md)
 - [crdt_lf_persistence](./packages/core/crdt_lf_persistence/README.md)
@@ -118,7 +119,7 @@ workspace/
 │   │   │   ├── crdt_lf_drift/
 │   │   │   ├── crdt_lf_hive/
 │   │   │   └── crdt_lf_sqlite/
-│   │   ├── sync/ # server runtimes for crdt_socket_sync
+│   │   ├── sync/ # server runtimes for crdt_lf_sync and crdt_socket_sync
 │   │   │   ├── dart_frog/
 │   │   │   └── serverpod/
 │   │   └── text/ # rich text editor bindings
