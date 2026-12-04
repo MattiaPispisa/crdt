@@ -8,9 +8,9 @@
 /// never interprets CRDT data.
 library;
 
-import 'package:crdt_socket_sync/relay_server.dart';
+import 'package:crdt_lf_sync/relay_server.dart';
 
-export 'package:crdt_socket_sync/relay_server.dart'
+export 'package:crdt_lf_sync/relay_server.dart'
     show
         RelayCompactionCoordinator,
         RelaySessionHost,

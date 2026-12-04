@@ -5,7 +5,7 @@
 library;
 
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_socket_sync/relay_server.dart';
+import 'package:crdt_lf_sync/relay_server.dart';
 import 'package:crdt_socket_sync_serverpod/relay.dart';
 import 'package:serverpod/serverpod.dart' show Serverpod;
 import 'package:test/test.dart';

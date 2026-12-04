@@ -8,9 +8,9 @@
 /// snapshots.
 library;
 
-import 'package:crdt_socket_sync/server.dart';
+import 'package:crdt_lf_sync/server.dart';
 
-export 'package:crdt_socket_sync/server.dart'
+export 'package:crdt_lf_sync/server.dart'
     show
         CRDTServerRegistry,
         DocumentSessionHost,
