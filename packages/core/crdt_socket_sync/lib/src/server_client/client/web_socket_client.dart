@@ -4,9 +4,9 @@
 import 'package:crdt_lf_sync/client.dart';
 import 'package:crdt_socket_sync/src/common/client/web_socket/channel_connector.dart';
 
-/// [TransportClient] over a WebSocket.
+/// A [TransportClient] that connects to the WebSocket server at [url].
 class WebSocketClient extends TransportClient {
-  /// Constructor
+  /// Syncs [document] as [author] with the server at [url].
   WebSocketClient({
     required this.url,
     required super.document,
@@ -20,7 +20,8 @@ class WebSocketClient extends TransportClient {
     super.capabilities,
   }) : super(connector: WebSocketChannelConnector(url));
 
-  /// Constructor for testing
+  /// Syncs [document] over the [Transport]s that [transportFactory] builds;
+  /// [url] is only stored.
   WebSocketClient.test({
     required this.url,
     required super.document,
@@ -35,6 +36,6 @@ class WebSocketClient extends TransportClient {
     super.capabilities,
   }) : super.test();
 
-  /// WebSocket server URL
+  /// The WebSocket server URL, such as `ws://localhost:8080`.
   final String url;
 }

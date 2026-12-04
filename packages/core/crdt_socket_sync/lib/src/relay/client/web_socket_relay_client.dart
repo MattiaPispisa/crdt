@@ -4,9 +4,9 @@
 import 'package:crdt_lf_sync/relay_client.dart';
 import 'package:crdt_socket_sync/src/common/client/web_socket/channel_connector.dart';
 
-/// [TransportRelayClient] over a WebSocket.
+/// A [TransportRelayClient] that connects to the WebSocket relay at [url].
 class WebSocketRelayClient extends TransportRelayClient {
-  /// Constructor
+  /// Syncs [document] as [author] through the relay at [url].
   WebSocketRelayClient({
     required this.url,
     required super.document,
@@ -24,7 +24,8 @@ class WebSocketRelayClient extends TransportRelayClient {
     super.plugins,
   }) : super(connector: WebSocketChannelConnector(url));
 
-  /// Constructor for testing
+  /// Syncs [document] over the [Transport]s that [transportFactory] builds;
+  /// [url] is only stored. [random] drives the reconnect jitter.
   WebSocketRelayClient.test({
     required this.url,
     required super.document,
@@ -44,6 +45,6 @@ class WebSocketRelayClient extends TransportRelayClient {
     super.plugins,
   }) : super.test();
 
-  /// WebSocket relay server URL
+  /// The WebSocket relay URL, such as `ws://localhost:8080`.
   final String url;
 }

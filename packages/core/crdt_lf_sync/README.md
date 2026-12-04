@@ -1,3 +1,94 @@
 # CRDT LF Sync
 
-Transport-independent sync for [`crdt_lf`](https://pub.dev/packages/crdt_lf) documents.
+[![crdt_lf_sync_badge][crdt_lf_sync_badge]](https://pub.dev/packages/crdt_lf_sync)
+[![pub points][pub_points]][pub_link]
+[![pub likes][pub_likes]][pub_link]
+[![codecov][codecov_badge]][codecov_link]
+[![ci_badge][ci_badge]][ci_link]
+[![License: MIT][license_badge]][license_link]
+[![pub publisher][pub_publisher]][pub_publisher_link]
+
+**Transport-independent sync for [`crdt_lf`](https://pub.dev/packages/crdt_lf)
+documents.** The sync protocol, its two modes, its plugins and its session
+hosts, with no transport inside: you bring the connection.
+
+<div align="center">
+
+[![Read the full documentation][docs_badge]][docs_link]
+
+</div>
+
+> **📖 How to put the sync on your own transport is on [mattiapispisa.it/crdt](https://mattiapispisa.it/crdt/docs/connectors/sync/custom-transport).**
+
+## Who it is for
+
+- **You sync over WebSocket?** Use [`crdt_socket_sync`](https://pub.dev/packages/crdt_socket_sync):
+  it is built on this package and re-exports all of it.
+- **You sync over something else** (a WebRTC data channel, an isolate port, the
+  sockets of your framework), or you write a transport adapter? Use this
+  package.
+
+## Features
+
+- 🔌 **Any transport**: a connection is four members (`TransportConnection`), a client opens it with one method (`TransportConnector`)
+- 🔄 **Two modes**: a server that understands the documents (`DocumentSessionHost` + `TransportClient`), or a **relay** that only stores and forwards (`RelaySessionHost` + `TransportRelayClient`)
+- 🌐 **Pure Dart**: no `dart:io`, no `web_socket_channel`; runs on the VM and on the web
+- 💾 **Offline first**: `CRDTReplica` opens the document, its storage and its client in the right order
+- 📡 **Automatic reconnection**, with ping/pong liveness checks and backpressure
+- 👥 **Plugins**: awareness (presence and remote cursors), or your own
+- ➕ **…and more**: everything else is in the [documentation][docs_link]
+
+## Documentation
+
+- [Custom transport](https://mattiapispisa.it/crdt/docs/connectors/sync/custom-transport): a server or a
+  client on a transport of your own
+- [Sync overview](https://mattiapispisa.it/crdt/docs/connectors/sync): the two modes, compared
+
+## Roadmap
+
+<div align="center">
+
+[![Roadmap: done, in progress, to do][roadmap_badge]][roadmap_link]
+
+</div>
+
+🗺️ The [project board](https://github.com/users/MattiaPispisa/projects/1) shows what is done, what is in progress and
+what comes next, for this package and the rest of the workspace. Missing something?
+[Open an issue](https://github.com/MattiaPispisa/crdt/issues/new/choose): requests go on the board too.
+
+## Apps
+
+- [greyhound_markdown](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown) — Real-time collaborative markdown editor built on crdt_lf
+
+## Packages
+
+Other bricks of the crdt "system" are:
+
+- [crdt_lf](https://pub.dev/packages/crdt_lf)
+- [crdt_socket_sync](https://pub.dev/packages/crdt_socket_sync)
+- [crdt_lf_flutter](https://pub.dev/packages/crdt_lf_flutter)
+- [crdt_lf_persistence](https://pub.dev/packages/crdt_lf_persistence)
+- [hlc_dart](https://pub.dev/packages/hlc_dart)
+- [crdt_lf_drift](https://pub.dev/packages/crdt_lf_drift)
+- [crdt_lf_hive](https://pub.dev/packages/crdt_lf_hive)
+- [crdt_lf_sqlite](https://pub.dev/packages/crdt_lf_sqlite)
+- [crdt_socket_sync_dart_frog](https://pub.dev/packages/crdt_socket_sync_dart_frog)
+- [crdt_socket_sync_serverpod](https://pub.dev/packages/crdt_socket_sync_serverpod)
+- [crdt_lf_quill](https://pub.dev/packages/crdt_lf_quill)
+
+[crdt_lf_sync_badge]: https://img.shields.io/pub/v/crdt_lf_sync.svg
+[license_badge]: https://img.shields.io/badge/license-MIT-blue.svg
+[license_link]: https://opensource.org/licenses/MIT
+[codecov_badge]: https://img.shields.io/codecov/c/github/MattiaPispisa/crdt/main?flag=crdt_lf_sync&logo=codecov
+[codecov_link]: https://app.codecov.io/gh/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf_sync
+[pub_link]: https://pub.dev/packages/crdt_lf_sync
+[pub_points]: https://img.shields.io/pub/points/crdt_lf_sync
+[pub_likes]: https://img.shields.io/pub/likes/crdt_lf_sync
+[ci_badge]: https://img.shields.io/github/actions/workflow/status/MattiaPispisa/crdt/main.yaml
+[ci_link]: https://github.com/MattiaPispisa/crdt/actions/workflows/main.yaml
+[pub_publisher]: https://img.shields.io/pub/publisher/crdt_lf_sync
+[pub_publisher_link]: https://pub.dev/packages?q=publisher%3Amattiapispisa.it
+[docs_badge]: https://img.shields.io/badge/%F0%9F%93%96%20Read%20the%20full%20documentation-mattiapispisa.it%2Fcrdt-d04848?style=for-the-badge
+[docs_link]: https://mattiapispisa.it/crdt/docs/connectors/sync/custom-transport
+[roadmap_badge]: https://img.shields.io/badge/%F0%9F%97%BA%EF%B8%8F%20Roadmap-done%20%C2%B7%20in%20progress%20%C2%B7%20to%20do-d04848?style=for-the-badge
+[roadmap_link]: https://github.com/users/MattiaPispisa/projects/1

@@ -1,7 +1,7 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
-/// Relay client library for CRDT Socket Sync.
+/// Client side of the relay mode, with `TransportRelayClient`.
 ///
 /// A relay client syncs a document through a relay server that never
 /// interprets CRDT data (see `relay_server.dart`): the relay persists and

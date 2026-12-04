@@ -25,7 +25,8 @@ import 'package:meta/meta.dart';
 /// keyed by document id.
 ///
 /// Feed it connections with [SessionHostServer.acceptConnection]. For a host
-/// that owns its own `dart:io` socket, use `WebSocketRelayServer` instead.
+/// that owns its own `dart:io` socket, use `WebSocketRelayServer` of
+/// `crdt_socket_sync` instead.
 /// {@endtemplate}
 class RelaySessionHost extends SessionHostServer<RelayClientSession> {
   /// {@macro relay_session_host}

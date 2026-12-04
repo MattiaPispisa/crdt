@@ -1,7 +1,7 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
-/// Server library for CRDT Socket Sync
+/// Server side of the server–client mode, with `DocumentSessionHost`.
 library;
 
 export 'src/common/common/common.dart';

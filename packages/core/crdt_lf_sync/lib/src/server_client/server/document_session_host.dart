@@ -26,7 +26,8 @@ import 'package:meta/meta.dart';
 /// to the clients of that document.
 ///
 /// Feed it connections with [SessionHostServer.acceptConnection]. For a host
-/// that owns its own `dart:io` socket, use `WebSocketServer` instead.
+/// that owns its own `dart:io` socket, use `WebSocketServer` of
+/// `crdt_socket_sync` instead.
 /// {@endtemplate}
 class DocumentSessionHost extends SessionHostServer<DocumentClientSession> {
   /// {@macro document_session_host}

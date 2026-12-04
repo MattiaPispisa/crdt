@@ -1,7 +1,7 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
-/// Relay server library for CRDT Socket Sync.
+/// Server side of the relay mode, with `RelaySessionHost`.
 ///
 /// A relay server rebroadcasts opaque CRDT change blobs to the other clients
 /// of a room and persists them in a `RelayStore`, without ever interpreting

@@ -9,10 +9,20 @@ import 'package:crdt_lf_sync/src/common/client/status.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 
-/// The connection lifecycle of a client over one [Transport]: connect,
-/// disconnect, send, ping, transport errors and reconnect.
+/// The connection lifecycle of a client: connect, disconnect, send, ping,
+/// transport errors and reconnect.
+///
+/// Each connect builds a new [Transport]. A transport error or a missed pong
+/// starts the reconnect loop, which stops on [disconnect].
 class LinkDriver {
   /// Drives the connection of [client].
+  ///
+  /// [name] prefixes the assert texts. [open] runs the opening exchange, and
+  /// only messages of [openingType] and pongs are sent before it completes.
+  /// The reconnect loop calls [reconnect], waits [reconnectDelay] before each
+  /// attempt, and gives up after [maxReconnectAttempts]; `null` for no limit.
+  /// [ping] sends one ping. [onConnectionLost] runs on [disconnect] and on
+  /// every transport error.
   LinkDriver({
     required String name,
     required CRDTSocketClient client,
@@ -81,7 +91,9 @@ class LinkDriver {
   /// The decoded incoming messages.
   Stream<Message> get messages => _messages.stream;
 
-  /// Opens the transport and runs the open exchange.
+  /// Opens a new transport and runs the opening exchange.
+  ///
+  /// Returns `true` once connected. A failure starts the reconnect loop.
   Future<bool> connect() async {
     _wantsConnection = true;
 
@@ -96,7 +108,6 @@ class LinkDriver {
     }
 
     if (_handshake.inProgress) {
-      // already under connection
       return _handshake.pending!;
     }
 
@@ -164,7 +175,7 @@ class LinkDriver {
     unawaited(_attemptReconnect());
   }
 
-  /// Closes the transport and stops the reconnect.
+  /// Closes the transport and stops the reconnect loop.
   Future<void> disconnect() async {
     _wantsConnection = false;
     _connectGeneration++;
@@ -196,6 +207,11 @@ class LinkDriver {
   }
 
   /// Encodes [message] and queues it on the transport.
+  ///
+  /// Throws [StateError] when disconnected, or when the opening exchange is
+  /// not done and [message] is neither of the opening type nor a pong. A
+  /// failed send is rethrown, after it starts the reconnect loop when
+  /// [attemptReconnect] is `true`.
   Future<void> send(
     Message message, {
     required bool attemptReconnect,

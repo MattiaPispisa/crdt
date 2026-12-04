@@ -2,4 +2,9 @@
 
 **Date:** --
 
-First release.
+### Initial Release
+
+- The transport-independent sync of `crdt_lf`, split from `crdt_socket_sync`: protocol, both modes,
+  plugins, session hosts and `CRDTReplica`. [153](https://github.com/MattiaPispisa/crdt/issues/153)
+- `TransportClient` and `TransportRelayClient`: the two clients on a `TransportConnector` of your own.
+  See [Custom transport](https://mattiapispisa.it/crdt/docs/connectors/sync/custom-transport). [153](https://github.com/MattiaPispisa/crdt/issues/153)

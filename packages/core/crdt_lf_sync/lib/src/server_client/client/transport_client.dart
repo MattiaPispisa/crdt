@@ -14,13 +14,17 @@ import 'package:crdt_lf_sync/src/plugins/common/common.dart';
 import 'package:crdt_lf_sync/src/server_client/client/sync_manager.dart';
 import 'package:crdt_lf_sync/src/server_client/common/common.dart';
 
-/// [CRDTSocketClient] implementation using web socket
+/// The client of the server–client mode, on any transport.
+///
+/// Every [connect], and every reconnect, opens a new [TransportConnection]
+/// through the [TransportConnector]. See
+/// [Custom transport](https://mattiapispisa.it/crdt/docs/connectors/sync/custom-transport).
 ///
 /// Retries a failed connection up to [Protocol.maxReconnectAttempts] times,
 /// [Protocol.reconnectInterval] apart. A first [connect] that fails retries the
 /// same way. [disconnect] and [dispose] stop the retries.
 class TransportClient extends CRDTSocketClient {
-  /// Constructor
+  /// Syncs [document] as [author] over the connections [connector] opens.
   TransportClient({
     required TransportConnector connector,
     required CRDTDocument document,
@@ -45,7 +49,8 @@ class TransportClient extends CRDTSocketClient {
           capabilities: capabilities,
         );
 
-  /// Constructor for testing
+  /// Syncs [document] over the [Transport]s that [transportFactory] builds,
+  /// one per connect.
   TransportClient.test({
     required CRDTDocument document,
     required PeerId author,

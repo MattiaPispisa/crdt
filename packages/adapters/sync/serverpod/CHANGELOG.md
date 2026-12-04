@@ -1,3 +1,14 @@
+## [0.2.0](https://github.com/MattiaPispisa/crdt/tree/crdt_socket_sync_serverpod-v0.2.0/packages/adapters/sync/serverpod)
+
+**Date:** --
+
+[compare to previous release](https://github.com/MattiaPispisa/crdt/compare/crdt_socket_sync_serverpod-v0.1.0+1...crdt_socket_sync_serverpod-v0.2.0)
+
+### Changed
+
+- Depends on `crdt_lf_sync` and no longer on `crdt_socket_sync`. If you also import
+  `crdt_socket_sync`, use `>=0.10.3`. [153](https://github.com/MattiaPispisa/crdt/issues/153)
+
 ## [0.1.0+1](https://github.com/MattiaPispisa/crdt/tree/crdt_socket_sync_serverpod-v0.1.0+1/packages/adapters/sync/serverpod)
 
 **Date:** 2026-11-14

@@ -1,7 +1,7 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
-/// Relay mode of `crdt_socket_sync` on a Serverpod web server.
+/// Relay mode of `crdt_lf_sync` on a Serverpod web server.
 ///
 /// The HTTP server stays Serverpod's; each upgraded socket is handed to a
 /// [RelaySessionHost], which rebroadcasts opaque change blobs per room and
