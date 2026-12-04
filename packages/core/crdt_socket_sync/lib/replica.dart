@@ -5,4 +5,4 @@
 /// opened and closed in the order that keeps its data.
 library;
 
-export 'src/common/client/replica.dart';
+export 'package:crdt_lf_sync/replica.dart';

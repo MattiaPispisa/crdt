@@ -51,8 +51,11 @@ void main() {
     }
 
     /// Accepts a connection and completes the handshake on it.
-    Future<FakeTransportConnection> addClient(String documentId) async {
-      final connection = FakeTransportConnection();
+    Future<FakeTransportConnection> addClient(
+      String documentId, {
+      FakeTransportConnection? connection,
+    }) async {
+      connection ??= FakeTransportConnection();
       host.acceptConnection(connection);
       await Future<void>.delayed(Duration.zero);
 
@@ -87,6 +90,51 @@ void main() {
         ]),
       );
     });
+
+    test(
+      'should tell the client it is out of sync on a causally-not-ready change',
+      () async {
+        final documentId = PeerId.generate().id;
+        await registry.addDocument(documentId);
+        await host.start();
+
+        // Build two causally dependent changes; only the second is sent to the
+        // server, whose document has neither — so it is not causally ready.
+        final authorDoc = CRDTDocument(peerId: PeerId.generate());
+        CRDTListHandler<String>(
+          authorDoc,
+          'list',
+          handlerType: 'CRDTListHandler<String>',
+        )
+          ..insert(0, 'a')
+          ..insert(1, 'b');
+        final orphanChange = authorDoc.exportChanges()[1];
+
+        final connection = await addClient(documentId);
+
+        connection.receive(
+          codec.encode(
+            ChangeMessage(change: orphanChange, documentId: documentId),
+          )!,
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        // Regression: the registry used to swallow CausallyNotReadyException
+        // and return false, so the server never emitted OUT_OF_SYNC and the
+        // client never re-synced.
+        final outOfSyncErrors = connection.sent
+            .map(codec.decode)
+            .whereType<ErrorMessage>()
+            .where((m) => m.code == Protocol.errorOutOfSync)
+            .toList();
+        expect(outOfSyncErrors, hasLength(1));
+
+        expect(
+          events.where((e) => e.type == ServerEventType.clientOutOfSync),
+          hasLength(1),
+        );
+      },
+    );
 
     test('snapshots and prunes once every client confirms the state', () async {
       final documentId = PeerId.generate().id;
@@ -209,6 +257,52 @@ void main() {
       );
     });
 
+    test(
+      'should broadcast to healthy clients even when one client send fails',
+      () async {
+        final documentId = PeerId.generate().id;
+        await registry.addDocument(documentId);
+        await host.start();
+
+        // Build a change to broadcast.
+        final clientDoc = CRDTDocument(peerId: PeerId.generate());
+        CRDTListHandler<String>(
+          clientDoc,
+          'list',
+          handlerType: 'CRDTListHandler<String>',
+        ).insert(0, 'Hi');
+        final change = clientDoc.exportChanges().first;
+
+        final failing = _FailingConnection();
+        await addClient(documentId, connection: failing);
+        final healthy = [
+          await addClient(documentId),
+          await addClient(documentId),
+        ];
+
+        // Make the first session's connection fail on every send.
+        failing.failSends = true;
+
+        // Regression: a failing first client used to abort the whole
+        // broadcast, so the healthy clients never received the message.
+        await expectLater(
+          host.broadcastMessage(
+            SyncMessage.change(documentId: documentId, change: change),
+          ),
+          completes,
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        // The two healthy clients each received the broadcast.
+        for (final connection in healthy) {
+          expect(
+            connection.sent.map(codec.decode).whereType<ChangeMessage>(),
+            hasLength(1),
+          );
+        }
+      },
+    );
+
     test('sends each snapshot a document takes to its clients', () async {
       final documentId = PeerId.generate().id;
       await registry.addDocument(documentId);
@@ -251,4 +345,17 @@ void main() {
       expect(await registry.documentCount, 0);
     });
   });
+}
+
+/// A connection whose sends fail once [failSends] is set.
+class _FailingConnection extends FakeTransportConnection {
+  bool failSends = false;
+
+  @override
+  Future<void> send(List<int> data) async {
+    if (failSends) {
+      throw Exception('dead socket');
+    }
+    await super.send(data);
+  }
 }
