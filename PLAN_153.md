@@ -1,0 +1,503 @@
+# Plan — issue 153: split `crdt_socket_sync` into `crdt_lf_sync` + `crdt_socket_sync`
+
+Issue: https://github.com/MattiaPispisa/crdt/issues/153
+
+## How to use this file
+
+- A new conversation reads this whole file first. Every decision is already
+  taken (see "Decisions"). Do not re-open a decision. If a step shows that a
+  decision cannot work, stop and ask the user.
+- Work the steps in order. After each step, add a line to the "Progress log"
+  (date, step, result, open points) and update "Shared memory" when you learn
+  something the next step needs.
+- This file is temporary. Step 12 deletes it before the merge.
+- Commit, push or open a PR only when the user asks.
+
+## Goal
+
+A new package, `crdt_lf_sync` (`packages/core/crdt_lf_sync/`), holds the
+transport-independent sync: protocol, messages, codecs, plugins, hosts,
+registries, relay store, sync managers, `CRDTReplica`, and two new clients
+that take a `TransportConnector`. It has no `web_socket_channel` and no
+`dart:io`. `crdt_socket_sync` depends on it and keeps only the WebSocket
+part. Users of `crdt_socket_sync` see no change.
+
+Out of scope: peer-to-peer itself (signaling, WebRTC, new message types,
+new topology). See "Peer-to-peer notes": 153 must only keep those doors open.
+
+## Decisions (final)
+
+| Topic | Decision |
+| --- | --- |
+| New client names | `TransportClient` (server–client) and `TransportRelayClient` (relay). |
+| Their constructors | Main: `TransportClient({required TransportConnector connector, ...})`. Test: `TransportClient.test({required Transport Function() transportFactory, ...})`, same as the `.test` convention of today. `TransportRelayClient.test` also takes `Random? random`. The other parameters are the ones `WebSocketClient` / `WebSocketRelayClient` take today, minus `url`. |
+| Thin WebSocket clients | `WebSocketClient extends TransportClient`, `WebSocketRelayClient extends TransportRelayClient`. They keep `url`, both constructors and every parameter, and pass `WebSocketChannelConnector(url)` (or the test `transportFactory`) to `super`. |
+| Symbol sets | Each of the 9 libraries of `crdt_socket_sync` exports a **superset** of its 0.10.2 symbols: nothing removed, same types. The new clients appear in `client.dart` / `relay_client.dart` (and so in `web_socket_*client.dart`). No `hide`. |
+| Shared client lifecycle | Step 7, after the move: extract what the two clients share (connect, disconnect, ping, send, transport errors, reconnect skeleton) into one private component in `crdt_lf_sync`. Internal only: no new public API. |
+| Versions | `crdt_lf_sync` 0.1.0 (new). `crdt_socket_sync` 0.10.3. `crdt_socket_sync_serverpod` 0.2.0, with a CHANGELOG note: "if you also import `crdt_socket_sync`, use `>=0.10.3`". `crdt_socket_sync_dart_frog` 0.1.1. CHANGELOG dates are `--`. Do not run `update_references`. |
+| CI coverage | `crdt_lf_sync`: `min_coverage: 90`. `crdt_socket_sync`: stays 85. |
+| Issue templates | Reuse the `[sync]` templates (`crdt_socket_sync_bug.yml`, `crdt_socket_sync_en.yml`): add a required "Package" dropdown (`crdt_lf_sync`, `crdt_socket_sync`). No new label. |
+| README of `crdt_lf_sync` | No quick start and no new recipe. Short README: features, who it is for, links to the docs pages "Custom transport" and "Sync". |
+| Docs site | Minimal: `packages.mdx` (table + graph), `introduction.mdx`, the "Imports" section of `connectors/sync/index.mdx`, and `connectors/sync/custom-transport.mdx` (client side + imports from `crdt_lf_sync`). Other pages stay on `crdt_socket_sync`. No migration page (non-breaking). |
+| API check | A throwaway script with `package:analyzer`, outside the repo. It prints "library → exported names" for the 9 libraries at `main` (baseline) and after the change. Compare the two. Nothing is committed. |
+| End-to-end tests | `test/src/web_socket_test.dart` and `test/src/relay/web_socket_relay_test.dart` are ported to `crdt_lf_sync` over an in-memory `TransportConnection` pair (a test helper). `crdt_socket_sync` keeps a short WebSocket test per mode: connect, one change round trip, reconnect. |
+| Where to work | Worktree `.claude/worktrees/issues-153`, branch `issues/153` from `main`. |
+| Apps, recipes, examples | Unchanged. They import `crdt_socket_sync` and act as the non-breaking check. |
+| Main barrel | `crdt_lf_sync` has no `lib/crdt_lf_sync.dart`, like `crdt_socket_sync` today. Libraries: `client.dart`, `server.dart`, `relay_client.dart`, `relay_server.dart`, `replica.dart`. |
+
+## Shared memory
+
+### State of `crdt_socket_sync` at the start (main @ 4cc49233, 0.10.2+1)
+
+- Deps: `crdt_lf ^5.2.0`, `crdt_lf_persistence ^0.2.0`, `hlc_dart ^1.0.0`,
+  `meta`, `web_socket_channel ^3.0.0`. Lint: `include: package:ws_lint/dart.yaml`
+  (it turns on `implementation_imports`, so a package can only import the
+  public libraries of another one).
+- 9 libraries in `lib/`. `server.dart` and `relay_server.dart` export
+  `WebSocketChannelConnection` (the only `web_socket_channel` symbol they
+  reach). `web_socket_server.dart` / `web_socket_relay_server.dart` re-export
+  `server.dart` / `relay_server.dart` plus the `dart:io` host.
+  `web_socket_relay_client.dart` re-exports `relay_client.dart`.
+  `web_socket_client.dart` lists its exports by hand (same as `client.dart` +
+  `web_socket_client.dart` src file).
+- Files that import `web_socket_channel` or `dart:io` (they stay in
+  `crdt_socket_sync`):
+  - `lib/src/common/client/web_socket/channel_connector.dart` (`WebSocketChannelConnector`)
+  - `lib/src/common/common/web_socket_channel_connection.dart` (`WebSocketChannelConnection`)
+  - `lib/src/common/server/web_socket/io_connection.dart`, `io_host.dart`, `transformer.dart`
+  - `lib/src/server_client/server/web_socket_server.dart`
+  - `lib/src/relay/server/web_socket_relay_server.dart`
+- The two clients hold all the client logic and differ from a transport
+  client only in `url` and in the default `_transportFactory`
+  (`() => Transport.create(WebSocketChannelConnector(url))`):
+  - `lib/src/server_client/client/web_socket_client.dart` (672 lines)
+  - `lib/src/relay/client/web_socket_relay_client.dart` (739 lines)
+  - They share ~80% of the code: `connect`, `_retryFailedConnect`,
+    `disconnect`, `sendMessage`, `_handleIncomingData`,
+    `_handleTransportError`, `_attemptReconnect`, ping timer, `_sendPing`,
+    `_handlePongMessage`, `_handlePingMessage`, `dispose`. They differ in:
+    handshake vs relay join/welcome, message dispatch, reconnect policy
+    (fixed `Protocol.reconnectInterval` up to `Protocol.maxReconnectAttempts`
+    vs exponential backoff + jitter, unbounded by default), sync manager.
+  - Error and assert texts start with `[WebSocketClient]` /
+    `[WebSocketRelayClient]`. In the core clients use `[TransportClient]` /
+    `[TransportRelayClient]` as fixed strings. Never `runtimeType`
+    (dart2js minifies it).
+- `lib/src/common/common/utils.dart` holds `generateSessionId`,
+  `tryCatchIgnore` and `frameToBytes`. It is not exported. `frameToBytes` is
+  used only by the two WebSocket connections: it moves to `crdt_socket_sync`
+  (new file `lib/src/common/common/frame.dart`). The rest moves to
+  `crdt_lf_sync`.
+- The WebSocket files need from the core only public symbols
+  (`TransportConnection`, `TransportConnector`, `Transport`,
+  `SessionHostServer`, `ClientSession`, `DocumentSessionHost`,
+  `DocumentClientSession`, `RelaySessionHost`, `RelayClientSession`,
+  `RelayStore`, …) plus `frameToBytes`. Check each one is exported by a
+  `crdt_lf_sync` library; `HandshakeGate` is not exported, and only the core
+  clients use it.
+- Server side is already transport-free: `SessionHostServer.acceptConnection(TransportConnection)`
+  (`lib/src/common/server/session_host.dart:220`), and `IoWebSocketHost` is a
+  mixin on top. Docs: `docs/docs/connectors/sync/custom-transport.mdx`.
+- `Transport.create(connector)` connects lazily on the first `send`
+  (`lib/src/common/common/transporter.dart`). The contract keeps message
+  boundaries: one `send` = one `incoming` event.
+- Test guard: `test/src/common/server/barrel_portability_test.dart` walks the
+  imports of `server.dart` / `relay_server.dart` and fails on `dart:io`.
+- Tests that use `.test` constructors with fake transports:
+  `web_socket_client_test.dart`, `web_socket_client_timers_test.dart`,
+  `web_socket_relay_client_test.dart`, `web_socket_relay_client_timers_test.dart`.
+  The two big end-to-end files use **mocked** `dart:io` (`test/src/utils/stub.dart`:
+  `MockHttpServer`, `MockWebSocket`, `MockTransportConnector`) through
+  `WebSocketServer.test` + `WebSocketClient.test`.
+  `test/src/common/event_test.dart` imports `web_socket_server.dart` (switch
+  to `server.dart`). `test/src/common/server/session_host_test.dart` imports
+  `dart:io` (check why when moving; keep `@TestOn('vm')` if needed).
+  `test/src/utils/fake_connection.dart` has `FakeTransportConnection`.
+
+### Who uses `crdt_socket_sync` (all must stay green, unchanged)
+
+- `packages/adapters/sync/serverpod` (lib uses only `server.dart` /
+  `relay_server.dart`, has its own `RelicWebSocketConnection`; tests use
+  `WebSocketChannel` from its dev dependency). Its `example/` and
+  `relay_example/` use `web_socket_client.dart` / `web_socket_relay_client.dart`
+  → they keep `crdt_socket_sync`.
+- `packages/adapters/sync/dart_frog` (uses `WebSocketChannelConnection` in
+  `lib/src/common/web_socket_handler.dart`; `lib/sync.dart` imports
+  `web_socket_server.dart` but uses only `server.dart` symbols, and
+  re-exports `WebSocketChannelConnection` from `server.dart`). Plus its two
+  examples.
+- `packages/_internal/crdt_lf_recipes` (`web_socket_*`, `replica.dart`, `client.dart`).
+- `apps/greyhound_markdown/client`, `server_dart_frog`, `server_serverpod`.
+  The TypeScript relay in `apps/greyhound_markdown/server/` is not touched:
+  the wire format does not change.
+- `packages/core/crdt_socket_sync/example` and `client_example`.
+
+### File map
+
+Move with `git mv` (keeps history), same relative path under
+`packages/core/crdt_lf_sync/`, then rewrite `package:crdt_socket_sync/src/…`
+to `package:crdt_lf_sync/src/…`.
+
+- Move: everything in `lib/src/` **except** the 7 WebSocket/`dart:io` files
+  listed above and the two WebSocket clients.
+- Move + rename (logic becomes the core client):
+  - `lib/src/server_client/client/web_socket_client.dart` →
+    `crdt_lf_sync/lib/src/server_client/client/transport_client.dart`
+  - `lib/src/relay/client/web_socket_relay_client.dart` →
+    `crdt_lf_sync/lib/src/relay/client/transport_relay_client.dart`
+  - Then write new thin `web_socket_client.dart` / `web_socket_relay_client.dart`
+    in `crdt_socket_sync` at the old paths.
+- Split: `utils.dart` → `frameToBytes` goes to
+  `crdt_socket_sync/lib/src/common/common/frame.dart`; the rest moves.
+- Libraries of `crdt_lf_sync`: copies of today's `client.dart`,
+  `server.dart`, `relay_client.dart`, `relay_server.dart`, `replica.dart`
+  without `web_socket_channel_connection.dart`, plus the new clients
+  (`client.dart` exports `transport_client.dart`, `relay_client.dart` exports
+  `transport_relay_client.dart`).
+- Libraries of `crdt_socket_sync` (same 9 URIs):
+  - `client.dart`, `relay_client.dart`, `replica.dart`: `export 'package:crdt_lf_sync/<same>.dart';`
+  - `server.dart`, `relay_server.dart`: export the `crdt_lf_sync` library +
+    `src/common/common/web_socket_channel_connection.dart`.
+  - `web_socket_*.dart`: same shape as today, on top of the above.
+- Tests mirror `lib/` one to one (one test file per lib file). Rename
+  `web_socket_client_test.dart` → `transport_client_test.dart` (and the
+  `_timers_` and relay ones). The `frameToBytes` group of `utils_test.dart`
+  → `crdt_socket_sync/test/src/common/frame_test.dart`.
+
+### Rules to keep in mind
+
+- Non-breaking: same 9 URIs, superset of symbols, same types, same wire
+  format, same behavior (reconnect, ping, buffer).
+- `crdt_lf_sync` never imports `dart:io`, `dart:html`, `package:web`,
+  `web_socket_channel` or Flutter. Its tests also run with `-p chrome`.
+- No new public API besides `TransportClient` and `TransportRelayClient`.
+  No new `@protected` hooks. Fields are initialised in the constructor
+  initializer list, not inline. No side effects added to constructors
+  (existing `messages.listen(_handleMessage)` stays as it is).
+- No redundant tests: move tests, do not copy them. New tests only for new
+  behavior (the thin wiring).
+- Docs and comments come last (step 10), with the `writing-dartdoc` and
+  `writing-comments` skills. Code first, bare.
+- `pubspec.lock` files are committed. After a version bump: re-run
+  `fvm dart run melos bootstrap` and commit the lockfiles.
+- Run tools through fvm. `melos run test` needs
+  `MELOS_PACKAGES=… fvm dart run melos run test --no-select`.
+- `dart test -p chrome` fails with "Connection closed" when the Mac sleeps:
+  run it under `caffeinate -d -i`.
+
+### API script (step 0)
+
+- Folder `/tmp/issue153_api/` (outside the repo): `pubspec.yaml`
+  (`analyzer: 14.7.0`, `path`), `bin/api.dart`. Output: one `== <library uri>`
+  block per library, one line per name: `<name>\t<kind>\t<defining library uri>`.
+- Run it with the fvm SDK (no `.fvmrc` in `/tmp`, so call the SDK binary):
+
+  ```sh
+  D=/Users/mattiapispisa/fvm/versions/3.47.5/bin/dart
+  W=/Users/mattiapispisa/Documents/code/dart/my_projects/crdt/.claude/worktrees/issues-153
+  cd /tmp/issue153_api
+  $D run bin/api.dart $W/packages/core/crdt_socket_sync > after.txt   # all lib/*.dart
+  $D run bin/api.dart $W/packages/adapters/sync/serverpod lib/sync.dart lib/relay.dart > after_serverpod.txt
+  $D run bin/api.dart $W/packages/adapters/sync/dart_frog lib/sync.dart lib/relay.dart > after_dart_frog.txt
+  ```
+
+  The package must be resolved first (`melos bootstrap`).
+- Baselines: `baseline.txt`, `baseline_serverpod.txt`,
+  `baseline_dart_frog.txt`. In the baseline every name of `crdt_socket_sync`
+  is defined under `package:crdt_socket_sync/src/…`. After the move the
+  defining URI of the moved names becomes `package:crdt_lf_sync/src/…`: that
+  is expected. Compare name + kind per exporting library, for example
+  `diff <(cut -f1,2 baseline.txt) <(cut -f1,2 after.txt)`, and check the
+  third column only for the names that stay in `crdt_socket_sync`.
+- `/tmp` can be wiped on reboot: if lost, recreate the script and run it on
+  the main checkout (`main` @ 4cc49233) for the baseline.
+
+### Peer-to-peer notes (next issue, do not build now)
+
+What 153 must keep possible, and what the P2P work will meet:
+
+- **Transport**: a WebRTC DataChannel (reliable, ordered) keeps message
+  boundaries, so it fits `TransportConnection` as is. A WebRTC
+  `TransportConnector.connect()` would run the signaling + ICE negotiation;
+  a reconnect calls `connect()` again, so it renegotiates for free. The
+  answering peer hands its end to `host.acceptConnection(...)`.
+- **Package**: a WebRTC adapter depends on `crdt_lf_sync` only. This is the
+  main reason the core must stay free of `web_socket_channel`, `dart:io`
+  and Flutter (`flutter_webrtc` is a Flutter plugin → separate adapter
+  package, like the server adapters).
+- **Shared lifecycle (step 7)** becomes the per-link driver: handshake,
+  ping, outbound queue, reconnect for each peer link. Keep it private but
+  shaped so a third client can use it.
+- **In-memory transport pair (step 3 test helper)** is the base for P2P
+  tests (N peers in one process).
+- **Signaling** is pluggable (the user's framework). A default over the
+  existing relay could be a plugin (message codes `100+`). Open design
+  point: `PluginAwareMessageCodec` is first-wins inside the plugin range,
+  deferred until a second plugin exists — a signaling plugin would be that
+  second plugin.
+- **Topology**: the protocol is asymmetric (handshake → response, join →
+  welcome). Two peers: one runs a host, the other a `TransportClient`. But
+  `CRDTServerRegistry.addDocument(documentId, {author})`
+  (`lib/src/server_client/server/registry.dart:15`) creates its own
+  document, so a peer that hosts its existing local document needs a
+  registry that wraps it. N peers need a new design (mesh or star).
+- **One client per replica**: `CRDTReplica.open(sync: CRDTSocketClient Function(CRDTDocument))`
+  takes one client. Many links need an aggregate client or a replica change.
+- **Plugins bind to one client** (`plugin._client = this` in
+  `lib/src/common/client/client.dart`). Awareness over many links needs a
+  per-link or per-mesh answer.
+- A browser cannot listen on a port: a web peer can only connect, or accept
+  through WebRTC.
+
+### Risks
+
+- **Type identity** (serverpod): an app with `crdt_socket_sync` locked at
+  0.10.2 and serverpod 0.2.0 gets two different `DocumentSessionHost` types.
+  Covered by the 0.10.3 patch (picked up by `^0.10.0`) and the serverpod
+  CHANGELOG note.
+- **Coverage** of `crdt_lf_sync` at 90 depends on the end-to-end port
+  (step 3). Measure early.
+- **`implementation_imports`**: if `crdt_socket_sync` needs a symbol that no
+  `crdt_lf_sync` library exports, stop and ask before exporting something
+  new (it would be new public API).
+- Timing: the mocked `dart:io` tests and the in-memory port may behave
+  differently with `fake_async`. Keep the same awaits/ticks as the original.
+
+### Commands
+
+```sh
+# in the worktree root
+fvm dart run melos bootstrap
+# one package
+(cd packages/core/crdt_lf_sync && fvm dart test && caffeinate -d -i fvm dart test -p chrome)
+# coverage (pure Dart), see root CLAUDE.md
+fvm dart test --coverage=coverage
+fvm dart pub global run coverage:format_coverage --lcov --in=coverage \
+  --out=coverage/lcov.info --packages=.dart_tool/package_config.json \
+  --report-on=lib --check-ignore
+awk -F: '/^LF:/{t+=$2} /^LH:/{h+=$2} END{printf "%.1f%%\n",100*h/t}' coverage/lcov.info
+```
+
+## Steps
+
+### Step 0 — Setup and baselines
+
+1. Create the worktree from `main`: `.claude/worktrees/issues-153`, branch
+   `issues/153`. Move this file into the worktree root. In the worktree:
+   `fvm install`, `fvm dart pub get`, `fvm dart run melos bootstrap`.
+2. Baseline tests: in `crdt_socket_sync`, `fvm dart test` and
+   `dart test -p chrome`. Write the counts in the progress log.
+3. Baseline coverage of `crdt_socket_sync` (total and per file). Write the
+   total, and the files under 90%, in the progress log.
+4. API baseline: in a scratch folder **outside the repo** (for example
+   `/tmp/issue153_api/`), a small Dart package with `analyzer` as a
+   dependency and a script that takes a package root and prints, for each of
+   the 9 libraries, its export namespace (names, sorted) and the library URI
+   that defines each name. Run it on `packages/core/crdt_socket_sync` and
+   save `baseline.txt`. Also save the namespaces of
+   `crdt_socket_sync_serverpod` `sync.dart`/`relay.dart` and
+   `crdt_socket_sync_dart_frog` `sync.dart`/`relay.dart`. If the folder is
+   lost later, regenerate the baseline from the main checkout.
+
+Done when: worktree builds, baselines are in the progress log.
+
+### Step 1 — Package skeleton `crdt_lf_sync`
+
+Use the `new-package` skill, part 1 only (folder). Copy from
+`crdt_socket_sync`.
+
+- `packages/core/crdt_lf_sync/pubspec.yaml`: version `0.1.0`, sdk
+  `">=3.3.0 <4.0.0"`, deps `crdt_lf ^5.2.0`, `crdt_lf_persistence ^0.2.0`,
+  `meta ^1.9.0` (add `hlc_dart` only if a moved file imports it; today none
+  does). Dev deps: `fake_async`, `mocktail 1.0.4`, `path`, `test`,
+  `persistence_conformance` (path), `ws_lint` (path). Topics:
+  `[crdt, sync, transport, fugue, hlc]`.
+- `analysis_options.yaml` (`include: package:ws_lint/dart.yaml`), `LICENSE`,
+  `CHANGELOG.md` (one `0.1.0` entry, date `--`), README placeholder.
+- `fvm dart run melos bootstrap`; `fvm dart run melos list` shows it.
+
+Done when: the empty package resolves.
+
+### Step 2 — Move the code
+
+1. `git mv` the files of the "File map" into `crdt_lf_sync`. Rename the two
+   clients as listed. Rewrite imports.
+2. In `transport_client.dart` / `transport_relay_client.dart`: rename the
+   classes to `TransportClient` / `TransportRelayClient`, drop `url`, take
+   `TransportConnector connector` in the main constructor, keep the `.test`
+   constructors (see "Decisions"). `TransportRelayClient` extends
+   `RelaySocketClient` like today.
+3. Write the 5 libraries of `crdt_lf_sync`.
+4. Split `utils.dart` (`frameToBytes` stays behind).
+5. `fvm dart analyze` on `crdt_lf_sync`: clean (ignore missing dartdoc
+   infos until step 10 only if `public_member_api_docs` fires on the new
+   constructors; note them).
+
+Done when: `crdt_lf_sync` analyzes with no errors. `crdt_socket_sync` may be
+broken until step 4.
+
+### Step 3 — Tests of `crdt_lf_sync`
+
+1. `git mv` the tests that follow the moved files (mirror of `lib/`), and
+   the helpers they need (`fake_connection.dart`, `mock_*.dart`,
+   `awareness.dart`). Leave `stub.dart` in `crdt_socket_sync`.
+2. Rename the client tests (`transport_client_test.dart`,
+   `transport_client_timers_test.dart`, `transport_relay_client_test.dart`,
+   `transport_relay_client_timers_test.dart`) and switch them to the core
+   classes.
+3. Add a test helper `test/src/utils/in_memory_transport.dart`: a linked
+   pair of `TransportConnection`s and a `TransportConnector` whose
+   `connect()` creates a pair and hands the far end to a host's
+   `acceptConnection`.
+4. Port `web_socket_test.dart` and `relay/web_socket_relay_test.dart` to it:
+   `DocumentSessionHost` / `RelaySessionHost` + `TransportClient` /
+   `TransportRelayClient`. Same scenarios, same assertions. Name the files
+   after what they test (for example `test/src/sync_test.dart`,
+   `test/src/relay/relay_test.dart`) — they are integration tests, like the
+   originals.
+5. Portability test in `crdt_lf_sync`: walk the 5 libraries and fail on
+   `dart:io` **or** `package:web_socket_channel`. Keep the guard-on-the-guard
+   (a fake entry that does import it).
+6. Run `fvm dart test`, `-p chrome`, coverage. Target ≥ 90%. If lower,
+   find the uncovered lines and add tests only for real behavior that lost
+   its coverage in the move.
+
+Done when: all green on VM and chrome, coverage ≥ 90%.
+
+### Step 4 — Rewire `crdt_socket_sync`
+
+1. `pubspec.yaml`: version `0.10.3`, deps `crdt_lf_sync ^0.1.0`, `crdt_lf`,
+   `meta`, `web_socket_channel`. Drop `crdt_lf_persistence` and `hlc_dart`
+   if no remaining `lib/` file imports them (keep what dev tests need in
+   `dev_dependencies`). Bootstrap.
+2. New thin `web_socket_client.dart` / `web_socket_relay_client.dart`
+   (extends, see "Decisions").
+3. `frame.dart` with `frameToBytes`; fix imports of the two WebSocket
+   connections. All other imports go to public `crdt_lf_sync` libraries.
+4. Rewrite the 9 libraries (see "File map").
+5. Tests left here: `channel_connector_test.dart`, `frame_test.dart`,
+   `web_socket_server_test.dart`, `barrel_portability_test.dart` (still on
+   `server.dart` / `relay_server.dart`), the timers or wiring tests that are
+   about `url` / the connector only, and a short `web_socket_test.dart` +
+   `relay/web_socket_relay_test.dart`: per mode, connect, one change round
+   trip, reconnect (keep the existing mocked `dart:io` setup of
+   `stub.dart`).
+6. Run tests VM + chrome, coverage ≥ 85%.
+
+Done when: `crdt_socket_sync` green, coverage ≥ 85%.
+
+### Step 5 — Non-breaking check
+
+1. Run the API script again on `crdt_socket_sync`. Every baseline name is
+   still exported by the same library URI. New names allowed: only
+   `TransportClient` / `TransportRelayClient` (and what they pull in, if
+   anything — list it in the progress log and ask if it is more than these).
+2. Run the tests of every dependent, unchanged: `crdt_socket_sync_dart_frog`
+   (+ `example`, `relay_example`), `crdt_socket_sync_serverpod`
+   (+ `example`, `relay_example`), `crdt_lf_recipes` (`flutter test`),
+   `apps/greyhound_markdown/client`, `server_dart_frog`, `server_serverpod`,
+   `crdt_socket_sync/example`, `client_example`.
+3. `fvm dart run melos run recipes_check`.
+
+Done when: no name lost, all dependents green.
+
+### Step 6 — Adapters
+
+1. `crdt_socket_sync_serverpod`: version `0.2.0`, depend on
+   `crdt_lf_sync ^0.1.0` instead of `crdt_socket_sync`. Imports →
+   `package:crdt_lf_sync/server.dart` / `relay_server.dart`. Its re-exported
+   names must keep the same types (compare with the step 0 namespaces). Its
+   examples keep `crdt_socket_sync`. Check the app
+   `apps/greyhound_markdown/server_serverpod` (imports both).
+2. `crdt_socket_sync_dart_frog`: version `0.1.1`, constraint
+   `crdt_socket_sync: ^0.10.3`. `lib/sync.dart` imports `server.dart`
+   instead of `web_socket_server.dart`.
+3. Bootstrap, run both adapters and their examples, and the API script on
+   their `sync.dart` / `relay.dart`.
+
+Done when: both adapters green, no lost or changed re-export.
+
+### Step 7 — Shared client lifecycle (internal)
+
+1. In `crdt_lf_sync`, extract what `TransportClient` and
+   `TransportRelayClient` share into one private component (composition, a
+   private field in each client; no `@protected` hooks, no public type).
+   The differences stay in the clients: opening frame (handshake vs join),
+   message dispatch, reconnect delay policy, sync manager.
+2. Behavior is the same: the moved client and timers tests pass unchanged.
+   Coverage stays ≥ 90%.
+3. Record the shape of the component in "Shared memory" (it is the base of
+   the P2P link).
+
+Done when: tests unchanged and green, no public API change (API script).
+
+### Step 8 — Repository wiring
+
+Follow the `new-package` skill, parts 2–7, with the decisions above:
+
+- `.github/workflows/main.yaml`: output + filter `crdt_lf_sync`; job
+  `crdt_lf_sync` (`dart_package.yaml`, `min_coverage: 90`,
+  `package_name: crdt_lf_sync`, `if:` global, hlc, crdt_lf,
+  crdt_lf_persistence, crdt_lf_sync); add `crdt_lf_sync` to the `if:` of
+  `crdt_socket_sync`, the two adapters, the two example jobs and
+  `crdt_lf_recipes`; add the job to `ci-success.needs`.
+- `.github/codecov.yml` flag, `.github/dependabot.yml` directory.
+- Issue templates: "Package" dropdown in the two `[sync]` templates.
+- Root `README.md` "Packages" list and "Organization" tree (by hand).
+- `CLAUDE.md`: root ("Packages", "Who uses whom"); new
+  `packages/core/crdt_lf_sync/CLAUDE.md` (sibling shape, min coverage 90,
+  gotchas: no `dart:io`/`web_socket_channel`, message code ranges, TS relay
+  mirror); update `crdt_socket_sync/CLAUDE.md` (now only WebSocket) and
+  `serverpod/CLAUDE.md`; the `fix-issue` skill row for `[sync]`.
+- `.vscode/settings.json` cSpell words if needed.
+
+Done when: every point of the skill is done or marked "not needed".
+
+### Step 9 — Docs site (minimal)
+
+`docs/docs/packages.mdx` (table + mermaid graph: `pers --> lfsync`,
+`lfsync --> sync`, `lfsync --> pod`, `sync --> frog`), `introduction.mdx`,
+"Imports" of `connectors/sync/index.mdx` (add the `crdt_lf_sync` libraries),
+`connectors/sync/custom-transport.mdx` (new section: a client on your own
+transport with `TransportClient` / `TransportRelayClient` and a
+`TransportConnector`; imports from `crdt_lf_sync`; the portability guard now
+covers `crdt_lf_sync`). `fvm dart run melos run docs_bs` and `docs_build`.
+
+### Step 10 — Docs and comments pass
+
+Load `writing-dartdoc` and `writing-comments`. Dartdoc for the new public
+members (`TransportClient`, `TransportRelayClient`, their constructors) and
+for the thin WebSocket clients; fix texts that still say "web socket" in
+moved files when they are wrong now. CHANGELOGs (one bullet per change,
+date `--`, issue link 153):
+
+- `crdt_lf_sync` 0.1.0: first release, transport-independent core split from
+  `crdt_socket_sync`; `TransportClient` / `TransportRelayClient`.
+- `crdt_socket_sync` 0.10.3: built on `crdt_lf_sync`, no change for users;
+  new clients re-exported.
+- `crdt_socket_sync_serverpod` 0.2.0: depends on `crdt_lf_sync`, no longer
+  pulls `web_socket_channel`; note about `>=0.10.3`.
+- `crdt_socket_sync_dart_frog` 0.1.1: needs `crdt_socket_sync` 0.10.3.
+
+README of `crdt_lf_sync` (no quick start), README of `crdt_socket_sync`
+(one line: built on `crdt_lf_sync`).
+
+### Step 11 — Quality gate
+
+As in the root `CLAUDE.md`: tests (VM + chrome) of `crdt_lf_sync`,
+`crdt_socket_sync`, both adapters + examples, `crdt_lf_recipes`, the app;
+coverage (90 / 85 / adapters' own); `fvm dart run melos run format`, then
+`analyze`; `add_license_check`; `recipes_check`; `skills_check`. Report the
+output as it is.
+
+### Step 12 — Close
+
+Delete `PLAN_153.md`. Summarize for the user: what changed, versions,
+results of step 11, open points for the P2P issue. Ask before committing.
+
+## Progress log
+
+| Date | Step | Result | Open points |
+| --- | --- | --- | --- |
+| 2026-12-04 | plan | Plan written, decisions taken with the user | — |
+| 2026-12-04 | 0 | Worktree `.claude/worktrees/issues-153` on `issues/153` from `main` @ 4cc49233; plan moved in. `fvm install`, `fvm dart pub get`, `melos bootstrap`: OK, no tracked file changed. `crdt_socket_sync` tests: VM 446 passed, 0 failed, 0 skipped; chrome 372 passed, 0 failed, 0 skipped (8 files are `@TestOn('vm')`). Coverage: **90.2%** (2323/2574). Files under 90%: `transformer.dart` 0.0 (0/4), `web_socket_channel_connection.dart` 0.0 (0/9), `sync_fault.dart` 33.3 (1/3), `protocol.dart` 50.0 (2/4), `web_socket_relay_server.dart` 63.6 (7/11), `incompatibility.dart` 75.0 (6/8), `client_session.dart` 77.8 (105/135), `io_connection.dart` 77.8 (7/9), `capabilities.dart` 78.2 (61/78), `channel_connector.dart` 80.0 (4/5), `web_socket_server.dart` 83.3 (10/12), `relay/common/message.dart` 84.0 (121/144), `document_session_host.dart` 84.0 (79/94), `awareness/common/model.dart` 84.5 (49/58), `io_host.dart` 88.2 (15/17), `awareness/client/awareness.dart` 88.2 (60/68), `session_host.dart` 88.6 (147/166), `document_client_session.dart` 89.0 (113/127), `web_socket_relay_client.dart` 89.2 (181/203), `persistent_server_registry.dart` 89.5 (85/95). Files that will move (all but the 7 WebSocket/`dart:io` files), with today's tests: ~90.9% (2280/2507). API baseline in `/tmp/issue153_api/` (see "Shared memory"): `baseline.txt` (names per library: client 52, relay_client 50, relay_server 71, replica 1, server 71, web_socket_client 53, web_socket_relay_client 51, web_socket_relay_server 76, web_socket_server 76), `baseline_serverpod.txt` (sync 6, relay 7), `baseline_dart_frog.txt` (sync 7, relay 8). | Coverage of `crdt_lf_sync` will sit close to 90 (~90.9 before the e2e port): measure right after step 3. |
