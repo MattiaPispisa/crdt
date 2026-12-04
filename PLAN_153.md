@@ -132,6 +132,19 @@ new topology). See "Peer-to-peer notes": 153 must only keep those doors open.
   the wire format does not change.
 - `packages/core/crdt_socket_sync/example` and `client_example`.
 
+### Notes from step 1
+
+- `CLAUDE.md` files are gitignored (root `.gitignore:180`): the worktree has
+  none. Read them from the main checkout. Step 8 writes the new and changed
+  `CLAUDE.md` files there (they are local only, nothing to commit), or asks
+  the user where.
+- `crdt_lf_sync` skeleton: `pubspec.yaml`, `pubspec.lock`,
+  `pubspec_overrides.yaml` (melos: `crdt_lf`, `crdt_lf_persistence`,
+  `hlc_dart`, `persistence_conformance`), `analysis_options.yaml`, `LICENSE`,
+  `CHANGELOG.md` (`0.1.0`, date `--`, "First release." placeholder: step 10
+  writes the bullet), `README.md` placeholder. No `lib/`, `test/`,
+  `example/` or `devtools_options.yaml` yet.
+
 ### File map
 
 Move with `git mv` (keeps history), same relative path under
@@ -501,3 +514,4 @@ results of step 11, open points for the P2P issue. Ask before committing.
 | --- | --- | --- | --- |
 | 2026-12-04 | plan | Plan written, decisions taken with the user | — |
 | 2026-12-04 | 0 | Worktree `.claude/worktrees/issues-153` on `issues/153` from `main` @ 4cc49233; plan moved in. `fvm install`, `fvm dart pub get`, `melos bootstrap`: OK, no tracked file changed. `crdt_socket_sync` tests: VM 446 passed, 0 failed, 0 skipped; chrome 372 passed, 0 failed, 0 skipped (8 files are `@TestOn('vm')`). Coverage: **90.2%** (2323/2574). Files under 90%: `transformer.dart` 0.0 (0/4), `web_socket_channel_connection.dart` 0.0 (0/9), `sync_fault.dart` 33.3 (1/3), `protocol.dart` 50.0 (2/4), `web_socket_relay_server.dart` 63.6 (7/11), `incompatibility.dart` 75.0 (6/8), `client_session.dart` 77.8 (105/135), `io_connection.dart` 77.8 (7/9), `capabilities.dart` 78.2 (61/78), `channel_connector.dart` 80.0 (4/5), `web_socket_server.dart` 83.3 (10/12), `relay/common/message.dart` 84.0 (121/144), `document_session_host.dart` 84.0 (79/94), `awareness/common/model.dart` 84.5 (49/58), `io_host.dart` 88.2 (15/17), `awareness/client/awareness.dart` 88.2 (60/68), `session_host.dart` 88.6 (147/166), `document_client_session.dart` 89.0 (113/127), `web_socket_relay_client.dart` 89.2 (181/203), `persistent_server_registry.dart` 89.5 (85/95). Files that will move (all but the 7 WebSocket/`dart:io` files), with today's tests: ~90.9% (2280/2507). API baseline in `/tmp/issue153_api/` (see "Shared memory"): `baseline.txt` (names per library: client 52, relay_client 50, relay_server 71, replica 1, server 71, web_socket_client 53, web_socket_relay_client 51, web_socket_relay_server 76, web_socket_server 76), `baseline_serverpod.txt` (sync 6, relay 7), `baseline_dart_frog.txt` (sync 7, relay 8). | Coverage of `crdt_lf_sync` will sit close to 90 (~90.9 before the e2e port): measure right after step 3. |
+| 2026-12-04 | 1 | `packages/core/crdt_lf_sync/` created (new-package skill part 1 only), deps as planned, no `hlc_dart` (melos still overrides it, it is transitive). `fvm dart run melos bootstrap`: SUCCESS, 31 packages, `crdt_lf_sync` bootstrapped; no other tracked file changed (no other `pubspec.lock`). `fvm dart run melos list` shows `crdt_lf_sync`. `fvm dart analyze` in the package: "No issues found!". | Skill items left out on purpose: `lib/<name>.dart` barrel (decision: no barrel), `example/` (decision: no quick start / recipe). `CLAUDE.md` files are gitignored (see "Notes from step 1"): step 8 must decide where they go. |
