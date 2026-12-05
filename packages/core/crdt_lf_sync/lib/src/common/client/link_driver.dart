@@ -3,7 +3,6 @@
 
 import 'dart:async';
 
-import 'package:crdt_lf_sync/src/common/client/client.dart';
 import 'package:crdt_lf_sync/src/common/client/handshake_gate.dart';
 import 'package:crdt_lf_sync/src/common/client/status.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
@@ -15,8 +14,12 @@ import 'package:crdt_lf_sync/src/common/common/utils.dart';
 /// Each connect builds a new [Transport]. A transport error or a missed pong
 /// starts the reconnect loop, which stops on [disconnect].
 class LinkDriver {
-  /// Drives the connection of [client].
+  /// Drives one connection.
   ///
+  /// [status] reads the current status, and [updateStatus] sets it.
+  /// [isUnsupported] tells whether the peer refused this build: no connect or
+  /// reconnect runs while it is `true`. [onConnected] runs once a connect
+  /// succeeds, and [onDisconnected] once [disconnect] closes the transport.
   /// [name] prefixes the assert texts. [open] runs the opening exchange, and
   /// only messages of [openingType] and pongs are sent before it completes.
   /// The reconnect loop calls [reconnect], waits [reconnectDelay] before each
@@ -25,15 +28,18 @@ class LinkDriver {
   /// every transport error.
   LinkDriver({
     required String name,
-    required CRDTSocketClient client,
     required HandshakeGate handshake,
+    required ConnectionStatus Function() status,
     required void Function(ConnectionStatus status) updateStatus,
+    required bool Function() isUnsupported,
     required Transport Function() transportFactory,
     required CompressedCodec<Message> codec,
     required MessageTypeValue openingType,
     required Future<bool> Function() open,
     required Future<bool> Function() reconnect,
     required Future<void> Function() ping,
+    required void Function() onConnected,
+    required void Function() onDisconnected,
     required Duration Function(int attempts) reconnectDelay,
     required int? maxReconnectAttempts,
     required Duration pingInterval,
@@ -41,15 +47,18 @@ class LinkDriver {
     required int maxBufferSize,
     void Function()? onConnectionLost,
   })  : _name = name,
-        _client = client,
         _handshake = handshake,
+        _status = status,
         _updateStatus = updateStatus,
+        _isUnsupported = isUnsupported,
         _transportFactory = transportFactory,
         _codec = codec,
         _openingType = openingType,
         _open = open,
         _reconnect = reconnect,
         _ping = ping,
+        _onConnected = onConnected,
+        _onDisconnected = onDisconnected,
         _reconnectDelay = reconnectDelay,
         _maxReconnectAttempts = maxReconnectAttempts,
         _pingInterval = pingInterval,
@@ -59,15 +68,18 @@ class LinkDriver {
         _messages = StreamController<Message>.broadcast();
 
   final String _name;
-  final CRDTSocketClient _client;
   final HandshakeGate _handshake;
+  final ConnectionStatus Function() _status;
   final void Function(ConnectionStatus status) _updateStatus;
+  final bool Function() _isUnsupported;
   final Transport Function() _transportFactory;
   final CompressedCodec<Message> _codec;
   final MessageTypeValue _openingType;
   final Future<bool> Function() _open;
   final Future<bool> Function() _reconnect;
   final Future<void> Function() _ping;
+  final void Function() _onConnected;
+  final void Function() _onDisconnected;
   final Duration Function(int attempts) _reconnectDelay;
   final int? _maxReconnectAttempts;
   final Duration _pingInterval;
@@ -97,13 +109,13 @@ class LinkDriver {
   Future<bool> connect() async {
     _wantsConnection = true;
 
-    if (_client.connectionStatusValue.isConnected) {
+    if (_status().isConnected) {
       return true;
     }
 
     // The server has already refused this build. Connecting again would only
     // earn the same refusal.
-    if (_client.isUnsupported) {
+    if (_isUnsupported()) {
       return false;
     }
 
@@ -127,7 +139,7 @@ class LinkDriver {
       );
 
       _updateStatus(
-        _client.connectionStatusValue.isDisconnected
+        _status().isDisconnected
             ? ConnectionStatus.connecting
             : ConnectionStatus.reconnecting,
       );
@@ -150,9 +162,7 @@ class LinkDriver {
         _lastPongAt = DateTime.now();
         _startPingTimer();
         _updateStatus(ConnectionStatus.connected);
-        for (final plugin in _client.plugins) {
-          plugin.onConnected();
-        }
+        _onConnected();
       } else {
         _retryFailedConnect();
       }
@@ -169,7 +179,7 @@ class LinkDriver {
   }
 
   void _retryFailedConnect() {
-    if (_isReconnecting || !_wantsConnection || _client.isUnsupported) {
+    if (_isReconnecting || !_wantsConnection || _isUnsupported()) {
       return;
     }
     unawaited(_attemptReconnect());
@@ -199,9 +209,7 @@ class LinkDriver {
     _outboundQueue?.close();
     _outboundQueue = null;
 
-    for (final plugin in _client.plugins) {
-      plugin.onDisconnected();
-    }
+    _onDisconnected();
 
     _updateStatus(ConnectionStatus.disconnected);
   }
@@ -216,7 +224,7 @@ class LinkDriver {
     Message message, {
     required bool attemptReconnect,
   }) async {
-    if (_client.connectionStatusValue.isDisconnected || _transport == null) {
+    if (_status().isDisconnected || _transport == null) {
       throw StateError('Client not connected');
     }
 
@@ -333,13 +341,13 @@ class LinkDriver {
     if (!_isReconnecting) {
       _updateStatus(ConnectionStatus.error);
     }
-    if (attemptReconnect && !_client.isUnsupported) {
+    if (attemptReconnect && !_isUnsupported()) {
       unawaited(_attemptReconnect());
     }
   }
 
   Future<void> _attemptReconnect() async {
-    if (_isReconnecting || !_wantsConnection || _client.isUnsupported) {
+    if (_isReconnecting || !_wantsConnection || _isUnsupported()) {
       return;
     }
 
@@ -373,7 +381,7 @@ class LinkDriver {
       _isReconnecting = false;
     }
 
-    if (!_client.connectionStatusValue.isConnected) {
+    if (!_status().isConnected) {
       unawaited(_attemptReconnect());
     }
   }
@@ -392,7 +400,7 @@ class LinkDriver {
   }
 
   Future<void> _sendPing() async {
-    if (_client.connectionStatusValue.isDisconnected) {
+    if (_status().isDisconnected) {
       return;
     }
 

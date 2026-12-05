@@ -90,9 +90,10 @@ class TransportClient extends CRDTSocketClient {
     _syncManager = SyncManager(document: document, client: this);
     _link = LinkDriver(
       name: 'TransportClient',
-      client: this,
       handshake: handshake,
+      status: () => connectionStatusValue,
       updateStatus: updateConnectionStatus,
+      isUnsupported: () => isUnsupported,
       transportFactory: transportFactory,
       codec: CompressedCodec<Message>(
         PluginAwareMessageCodec.fromPlugins(
@@ -110,6 +111,16 @@ class TransportClient extends CRDTSocketClient {
       open: _performHandshake,
       reconnect: connect,
       ping: _sendPing,
+      onConnected: () {
+        for (final plugin in plugins) {
+          plugin.onConnected();
+        }
+      },
+      onDisconnected: () {
+        for (final plugin in plugins) {
+          plugin.onDisconnected();
+        }
+      },
       reconnectDelay: (_) => Protocol.reconnectInterval,
       maxReconnectAttempts: Protocol.maxReconnectAttempts,
       pingInterval: pingInterval ?? Protocol.pingInterval,

@@ -123,9 +123,10 @@ class TransportRelayClient extends RelaySocketClient {
     _syncManager = RelaySyncManager(document: document, client: this);
     _link = LinkDriver(
       name: 'TransportRelayClient',
-      client: this,
       handshake: handshake,
+      status: () => connectionStatusValue,
       updateStatus: updateConnectionStatus,
+      isUnsupported: () => isUnsupported,
       transportFactory: transportFactory,
       codec: CompressedCodec<Message>(
         PluginAwareMessageCodec.fromPlugins(
@@ -143,6 +144,16 @@ class TransportRelayClient extends RelaySocketClient {
       open: _performJoin,
       reconnect: connect,
       ping: _sendPing,
+      onConnected: () {
+        for (final plugin in plugins) {
+          plugin.onConnected();
+        }
+      },
+      onDisconnected: () {
+        for (final plugin in plugins) {
+          plugin.onDisconnected();
+        }
+      },
       reconnectDelay: _reconnectDelay,
       maxReconnectAttempts: maxReconnectAttempts,
       pingInterval: pingInterval ?? Protocol.pingInterval,
