@@ -1,10 +1,10 @@
-# melos_managed_dependency_overrides: crdt_lf,crdt_lf_persistence,crdt_socket_sync,hlc_dart
+# melos_managed_dependency_overrides: crdt_lf,crdt_lf_persistence,hlc_dart,crdt_lf_sync
 dependency_overrides:
   crdt_lf:
     path: ../../../core/crdt_lf
   crdt_lf_persistence:
     path: ../../../core/crdt_lf_persistence
-  crdt_socket_sync:
-    path: ../../../core/crdt_socket_sync
+  crdt_lf_sync:
+    path: ../../../core/crdt_lf_sync
   hlc_dart:
     path: ../../../core/hlc

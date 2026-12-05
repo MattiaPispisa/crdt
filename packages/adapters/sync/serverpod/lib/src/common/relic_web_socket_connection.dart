@@ -4,7 +4,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:crdt_socket_sync/server.dart';
+import 'package:crdt_lf_sync/server.dart';
 import 'package:serverpod/serverpod.dart';
 
 const _normalClosure = 1000;

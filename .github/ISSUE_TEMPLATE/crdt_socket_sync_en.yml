@@ -1,5 +1,5 @@
 name: crdt_socket_sync enhancement
-description: Create a new enhancement issue for crdt_socket_sync
+description: Create a new enhancement issue for crdt_lf_sync or crdt_socket_sync
 title: "[sync] "
 labels: ["p:2", "pkg:crdt_socket_sync","enhancement"]
 projects: ["MattiaPispisa/1"]
@@ -7,6 +7,18 @@ assignees:
   - MattiaPispisa
 
 body:
+  - type: dropdown
+    id: package
+    attributes:
+      label: Package
+      description: Which package is it about?
+      multiple: false
+      options:
+        - crdt_lf_sync
+        - crdt_socket_sync
+    validations:
+      required: true
+
   - type: textarea
     id: description
     attributes:
