@@ -36,7 +36,8 @@ build.
 A status is about the connection. **`client.faults` is about one piece of
 data**: a change or a state the client received on a working connection and
 could not fold into the document. For example a blob it cannot read, or a
-document already disposed.
+document already disposed. It also reports a message of the client that the
+server refused as too large: see [Large messages](#large-messages).
 
 ```dart
 client.faults.listen((fault) {
@@ -60,10 +61,8 @@ failure a re-sync fixes.
 
 A big message passes in both modes: a change with an image, or the first sync
 of a long history. The sender splits a message larger than `maxFrameSize` into
-pieces, and the other side joins them back. While a large message is on the
-way, pings still go through, so it does not look like a dead connection. The
-send queue holds one piece at a time, so the message can be larger than
-`maxBufferSize`.
+pieces, and the other side joins them back. The send queue holds one piece at a
+time, so the message can be larger than `maxBufferSize`.
 
 Both limits are parameters of the clients and of the servers:
 
@@ -89,6 +88,36 @@ final client = WebSocketClient(
 `Protocol.maxMessageSize`. Both sides say in their first message that they can
 join pieces. A side that does not say it, such as an older version or a relay
 on another runtime, gets every message whole, as before.
+
+**Use the same `maxMessageSize` on the clients and on the server.** The relay
+client sends its pending changes in batches under its own `maxMessageSize`, so
+a client that comes back after a long time offline stays under the server's
+limit too.
+
+### A long upload
+
+A WebSocket takes a large message at once and uploads it in the background.
+The client's next ping waits behind it, and so does the pong. So after a large
+message the client waits longer for a pong: the time the message takes at
+64 KiB per second, and at most ten ping timeouts in all. On a slower link, or
+for a longer upload, raise `pingTimeout`.
+
+### A message the other side refuses
+
+A side drops a message that grows past its `maxMessageSize`, and the connection
+stays up. The client reports a [fault](#faults-data-that-did-not-make-it-in) in
+both directions:
+
+- **The server dropped a message of the client.** `fault.error` is the server's
+  `ErrorMessage`, with the code `Protocol.errorMessageTooLarge`. The change did
+  not reach the server. The client sends it again on the next re-sync or
+  reconnect, and the same fault comes back until the limits change.
+- **The client dropped a message of the server.** `fault.error` is a
+  `FragmentReassemblyException`.
+
+Every later edit of the same client builds on the refused change, so the other
+clients cannot apply them until it arrives. To get it through, raise
+`maxMessageSize` on both sides.
 
 <NextSteps
   items={[

@@ -79,6 +79,7 @@ void main() {
       Duration? pingInterval,
       int? maxBufferSize,
       int? maxFrameSize,
+      int? maxMessageSize,
     }) async {
       void Function(List<int>)? collect(List<Message>? messages) =>
           messages == null
@@ -114,6 +115,7 @@ void main() {
         pingInterval: pingInterval,
         maxBufferSize: maxBufferSize,
         maxFrameSize: maxFrameSize,
+        maxMessageSize: maxMessageSize,
       );
       clients.add(client);
 
@@ -435,7 +437,7 @@ void main() {
         expect(reader.client.connectionStatusValue, ConnectionStatus.connected);
       });
 
-      test('a fragmented message over maxMessageSize is dropped with an error',
+      test('a message over the relay maxMessageSize is refused with a fault',
           () async {
         await startServer(maxMessageSize: 4096);
         final events = <ServerEvent>[];
@@ -445,14 +447,24 @@ void main() {
           documentId: roomId,
           received: received,
         );
+        final faults = <SyncFault>[];
+        writer.client.faults.listen(faults.add);
 
         CRDTFugueTextHandler(writer.client.document, handlerId)
             .insert(0, 'x' * 5000);
-        await waitUntil(() => received.whereType<ErrorMessage>().isNotEmpty);
+        await waitUntil(() => faults.isNotEmpty);
 
         expect(
           received.whereType<ErrorMessage>().single.code,
-          Protocol.errorInvalidMessage,
+          Protocol.errorMessageTooLarge,
+        );
+        expect(
+          faults.single.error,
+          isA<ErrorMessage>().having(
+            (e) => e.code,
+            'code',
+            Protocol.errorMessageTooLarge,
+          ),
         );
         expect(
           events.map((e) => e.message),
@@ -460,6 +472,33 @@ void main() {
         );
         expect(await store.logLength(roomId), 0);
         expect(writer.client.pendingChangesCount, greaterThan(0));
+        expect(writer.client.connectionStatusValue, ConnectionStatus.connected);
+      });
+
+      test('pending changes larger than maxMessageSize go in several pushes',
+          () async {
+        const limit = 64 * 1024;
+        await startServer(maxMessageSize: limit);
+        final offline = CRDTDocument(documentId: roomId);
+        final offlineText = CRDTFugueTextHandler(offline, handlerId);
+        // About 28 KB of base64 each: together past the limit.
+        for (var i = 0; i < 4; i++) {
+          offlineText.insert(0, '$i' * 1000);
+        }
+
+        final sent = <Message>[];
+        await setupClient(
+          documentId: roomId,
+          restored: offline,
+          sent: sent,
+          maxMessageSize: limit,
+        );
+        final reader = await setupClient(documentId: roomId);
+        final readerText =
+            CRDTFugueTextHandler(reader.client.document, handlerId);
+
+        await waitUntil(() => readerText.value == offlineText.value);
+        expect(sent.whereType<RelayPushMessage>(), hasLength(2));
       });
     });
 

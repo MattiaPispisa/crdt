@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/common/fragment.dart';
 
 /// Base64-encodes the binary representation of [change].
 String _encodeChange(Change change) => base64Encode(change.toBytes());
@@ -109,7 +110,7 @@ abstract class SyncMessage extends Message {
 }
 
 /// Handshake request message sent from client to server.
-class HandshakeRequestMessage extends SyncMessage {
+class HandshakeRequestMessage extends SyncMessage implements OpeningMessage {
   /// Constructor
   const HandshakeRequestMessage({
     required this.versionVector,
@@ -161,6 +162,7 @@ class HandshakeRequestMessage extends SyncMessage {
 
   /// Whether the client joins [FragmentMessage]s; absent on the wire means
   /// `false`.
+  @override
   final bool acceptsFragments;
 
   @override
@@ -191,7 +193,7 @@ class HandshakeRequestMessage extends SyncMessage {
 }
 
 /// Handshake response message sent from server to client.
-class HandshakeResponseMessage extends SyncMessage {
+class HandshakeResponseMessage extends SyncMessage implements OpeningMessage {
   /// Constructor
   const HandshakeResponseMessage({
     required String documentId,
@@ -243,6 +245,7 @@ class HandshakeResponseMessage extends SyncMessage {
 
   /// Whether the server joins [FragmentMessage]s; absent on the wire means
   /// `false`.
+  @override
   final bool acceptsFragments;
 
   @override

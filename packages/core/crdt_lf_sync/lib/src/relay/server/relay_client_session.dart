@@ -133,7 +133,6 @@ class RelayClientSession extends ClientSession {
     }
 
     _clientAuthor = message.author;
-    peerAcceptsFragments = message.acceptsFragments;
     registerDocument(documentId);
 
     await _sendRoomState(documentId);

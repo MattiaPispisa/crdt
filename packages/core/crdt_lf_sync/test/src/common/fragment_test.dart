@@ -123,7 +123,8 @@ void main() {
       expect(sent.map(_codec.decode), everyElement(isA<FragmentMessage>()));
     });
 
-    test('enqueue fails when the codec cannot encode a fragment', () async {
+    test('a codec that cannot encode a fragment gets the frame whole',
+        () async {
       final codec = JsonMessageCodec<Message>(
         toJson: (message) =>
             message is FragmentMessage ? null : message.toJson(),
@@ -134,23 +135,21 @@ void main() {
         code: 'code',
         message: 'x' * 5000,
       );
+      final frame = codec.encode(message)!;
+      final sent = <List<int>>[];
 
-      await expectLater(
-        Fragmenter(maxFrameSize: Fragmenter.minFrameSize).enqueue(
-          OutboundQueue(onSend: (_) async {}, maxBufferSize: 1 << 20),
-          message: message,
-          frame: codec.encode(message)!,
-          codec: codec,
-          peerAcceptsFragments: true,
+      await Fragmenter(maxFrameSize: Fragmenter.minFrameSize).enqueue(
+        OutboundQueue(
+          onSend: (data) async => sent.add(data),
+          maxBufferSize: 1 << 20,
         ),
-        throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            startsWith('[Fragmenter]'),
-          ),
-        ),
+        message: message,
+        frame: frame,
+        codec: codec,
+        peerAcceptsFragments: true,
       );
+
+      expect(sent, [frame]);
     });
   });
 

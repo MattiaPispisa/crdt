@@ -104,6 +104,24 @@ class _FakeTransport implements Transport {
   }
 }
 
+/// A [_FakeTransport] whose sends, once [gate] is set, wait on it.
+class _GatedTransport extends _FakeTransport {
+  _GatedTransport({required super.documentId}) : super(respondToPings: false);
+
+  Completer<void>? gate;
+  final List<Message> sent = [];
+
+  @override
+  Future<void> send(List<int> data) async {
+    sent.add(_codec.decode(data)!);
+    await super.send(data);
+    await gate?.future;
+  }
+
+  /// Fails the incoming stream, like a broken socket.
+  void fail() => _fail();
+}
+
 void main() {
   group('TransportClient ping/pong liveness', () {
     const documentId = 'doc';
@@ -208,6 +226,36 @@ void main() {
       await sub.cancel();
     });
 
+    test('a large upload delays the pong timeout, up to ten timeouts',
+        () async {
+      const timeout = Duration(milliseconds: 100);
+      final doc = CRDTDocument(documentId: documentId);
+      final client = TransportClient.test(
+        document: doc,
+        author: doc.peerId,
+        pingInterval: const Duration(milliseconds: 20),
+        pingTimeout: timeout,
+        transportFactory: () => _FakeTransport(
+          documentId: documentId,
+          respondToPings: false,
+        ),
+      );
+      addTearDown(client.dispose);
+      expect(await client.connect(), isTrue);
+
+      // At the slowest rate it is given time for, this would take seconds.
+      final watch = Stopwatch()..start();
+      await client.sendMessage(
+        Message.error(documentId: documentId, code: 'x', message: 'x' * 200000),
+      );
+      await client.connectionStatus
+          .firstWhere((s) => s == ConnectionStatus.reconnecting)
+          .timeout(const Duration(seconds: 5));
+
+      expect(watch.elapsed, greaterThan(timeout * 3));
+      expect(watch.elapsed, lessThan(timeout * 30));
+    });
+
     test('disconnect stops the ping timer (no reconnect afterwards)', () async {
       final client = buildClient(respondToPings: false);
       addTearDown(client.dispose);
@@ -227,6 +275,52 @@ void main() {
       expect(statuses, isNot(contains(ConnectionStatus.reconnecting)));
 
       await sub.cancel();
+    });
+  });
+
+  group('TransportClient transport error', () {
+    test('messages queued on a broken transport never reach the next one',
+        () async {
+      const documentId = 'doc';
+      final transports = <_GatedTransport>[];
+      final doc = CRDTDocument(documentId: documentId);
+      final client = TransportClient.test(
+        document: doc,
+        author: doc.peerId,
+        transportFactory: () {
+          final transport = _GatedTransport(documentId: documentId);
+          transports.add(transport);
+          return transport;
+        },
+      );
+      addTearDown(client.dispose);
+      expect(await client.connect(), isTrue);
+
+      final broken = transports.single..gate = Completer<void>();
+      for (var timestamp = 1; timestamp <= 3; timestamp++) {
+        unawaited(
+          client
+              .sendMessage(
+                Message.ping(documentId: documentId, timestamp: timestamp),
+              )
+              .then<void>((_) {}, onError: (_) {}),
+        );
+      }
+      await Future<void>.delayed(Duration.zero);
+
+      broken.fail();
+      await client.connectionStatus
+          .firstWhere((s) => s == ConnectionStatus.connected)
+          .timeout(const Duration(seconds: 5));
+      broken.gate!.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(transports, hasLength(2));
+      expect(
+        transports.last.sent.whereType<PingMessage>(),
+        isEmpty,
+        reason: 'the pings queued on the broken transport stay there',
+      );
     });
   });
 

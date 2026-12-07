@@ -300,9 +300,7 @@ class TransportClient extends CRDTSocketClient {
       return;
     }
 
-    _lifecycle
-      ..sessionId = message.sessionId
-      ..peerAcceptsFragments = message.acceptsFragments;
+    _lifecycle.sessionId = message.sessionId;
 
     // Complete the handshake first so that merge can send messages
     handshake.succeed();

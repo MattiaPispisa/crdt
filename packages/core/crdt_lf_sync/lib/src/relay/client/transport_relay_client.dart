@@ -136,7 +136,11 @@ class TransportRelayClient extends RelaySocketClient {
             reconnectMaxDelay ?? RelayProtocol.reconnectMaxDelay,
         _reconnectJitter = reconnectJitter ?? RelayProtocol.reconnectJitter,
         _random = random ?? Random() {
-    _syncManager = RelaySyncManager(document: document, client: this);
+    _syncManager = RelaySyncManager(
+      document: document,
+      client: this,
+      maxMessageSize: maxMessageSize,
+    );
     _lifecycle = ConnectionLifecycle(
       name: 'TransportRelayClient',
       handshake: handshake,
@@ -359,9 +363,7 @@ class TransportRelayClient extends RelaySocketClient {
       return;
     }
 
-    _lifecycle
-      ..sessionId = message.sessionId
-      ..peerAcceptsFragments = message.acceptsFragments;
+    _lifecycle.sessionId = message.sessionId;
 
     // Complete the join first so that the sync manager can send messages
     handshake.succeed();

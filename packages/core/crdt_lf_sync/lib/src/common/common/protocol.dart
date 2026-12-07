@@ -70,6 +70,10 @@ class Protocol {
   /// Error client out of sync
   static const String errorOutOfSync = 'OUT_OF_SYNC';
 
+  /// Error: the peer dropped a fragmented message larger than its
+  /// [maxMessageSize].
+  static const String errorMessageTooLarge = 'MESSAGE_TOO_LARGE';
+
   /// Error: the peer speaks a different [protocolVersion].
   static const String errorUnsupportedProtocolVersion =
       'UNSUPPORTED_PROTOCOL_VERSION';

@@ -39,8 +39,8 @@ class OutboundBufferOverflow implements Exception {
 /// the messages that wait. This gives a natural back-pressure point: when a
 /// consumer is slow, its `onSend` futures complete slowly and the queued byte
 /// count grows. If the queued (not-yet-sent) bytes would exceed
-/// `maxBufferSize`, [add] rejects with [OutboundBufferOverflow] instead of
-/// buffering without bound.
+/// `maxBufferSize`, [add] and [addAll] reject with [OutboundBufferOverflow]
+/// instead of buffering without bound.
 /// {@endtemplate}
 class OutboundQueue {
   /// {@macro outbound_queue}
@@ -55,22 +55,35 @@ class OutboundQueue {
   })  : _onSend = onSend,
         _maxBufferSize = maxBufferSize,
         _urgent = Queue<_Outbound>(),
-        _ordered = Queue<_Outbound>();
+        _ordered = Queue<_Outbound>(),
+        _uncounted = [];
+
+  // How many [addAll] messages count nothing: the one sent (or about to be)
+  // and the next one.
+  static const int _uncountedLimit = 2;
 
   final Future<void> Function(List<int> data) _onSend;
   final int _maxBufferSize;
   final Queue<_Outbound> _urgent;
   final Queue<_Outbound> _ordered;
 
-  /// Bytes enqueued but not yet sent.
-  int _pendingBytes = 0;
+  /// The first [addAll] messages not yet done, at most [_uncountedLimit].
+  /// They count nothing, so a message larger than `maxBufferSize` passes.
+  final List<_Outbound> _uncounted;
+
+  /// Bytes of the messages that wait, except [_uncounted].
+  int _waitingBytes = 0;
+
+  /// Bytes of the frame in flight.
+  int _inFlightBytes = 0;
 
   bool _closed = false;
   bool _pumping = false;
   _Outbound? _inFlight;
 
-  /// Bytes currently queued and waiting to be sent.
-  int get pendingBytes => _pendingBytes;
+  /// The bytes counted against `maxBufferSize`: the frame in flight and the
+  /// messages that wait.
+  int get pendingBytes => _inFlightBytes + _waitingBytes;
 
   /// Whether the queue has been closed (manually or by an overflow).
   bool get isClosed => _closed;
@@ -85,30 +98,30 @@ class OutboundQueue {
   /// the frame in flight.
   Future<void> add(List<int> data, {bool urgent = false}) {
     _checkOpen();
-
-    final projected = _pendingBytes + data.length;
-    if (projected > _maxBufferSize) {
-      close();
-      throw OutboundBufferOverflow(
-        attemptedBytes: projected,
-        maxBufferSize: _maxBufferSize,
-      );
-    }
-
-    _pendingBytes += data.length;
+    _checkBound(data.length);
+    _waitingBytes += data.length;
     return _enqueue(urgent ? _urgent : _ordered, _Outbound.single(data));
   }
 
-  /// Enqueues [frames] to send in order, as one message.
+  /// Enqueues [frames] to send in order, as one message of [size] bytes.
   ///
-  /// [frames] is read one frame at a time, after the previous frame is sent.
-  /// Only the frame in flight counts in [pendingBytes], so the whole message
-  /// may exceed `maxBufferSize`. An urgent [add] can go between two frames.
+  /// [frames] is read one frame at a time, after the previous frame is sent,
+  /// and only the frame in flight counts in [pendingBytes]. Behind the
+  /// message sent and the next one, a message waits counting [size], so a
+  /// consumer that stops reading still overflows the queue. A message larger
+  /// than `maxBufferSize` passes. An urgent [add] can go between two frames.
   /// The future completes after the last frame is sent, or fails with the
-  /// first frame or send that fails.
-  Future<void> addAll(Iterable<List<int>> frames) {
+  /// first frame or send that fails. Throws like [add].
+  Future<void> addAll(Iterable<List<int>> frames, {required int size}) {
     _checkOpen();
-    return _enqueue(_ordered, _Outbound.many(frames.iterator));
+    final entry = _Outbound.many(frames.iterator, size);
+    if (_uncounted.length < _uncountedLimit) {
+      _uncounted.add(entry);
+    } else {
+      _checkBound(size);
+      _waitingBytes += size;
+    }
+    return _enqueue(_ordered, entry);
   }
 
   /// Close the queue. Subsequent [add] calls throw and queued (not-yet-sent)
@@ -121,6 +134,17 @@ class OutboundQueue {
   void _checkOpen() {
     if (_closed) {
       throw StateError('OutboundQueue is closed');
+    }
+  }
+
+  void _checkBound(int size) {
+    final projected = pendingBytes + size;
+    if (projected > _maxBufferSize) {
+      close();
+      throw OutboundBufferOverflow(
+        attemptedBytes: projected,
+        maxBufferSize: _maxBufferSize,
+      );
     }
   }
 
@@ -149,34 +173,33 @@ class OutboundQueue {
       try {
         frame = entry.next();
       } catch (e, stackTrace) {
-        queue.removeFirst();
+        _remove(queue, entry);
         entry.fail(e, stackTrace);
         continue;
       }
 
       if (frame == null) {
-        queue.removeFirst();
+        _remove(queue, entry);
         entry.finish();
         continue;
       }
 
       if (entry.isSingle) {
-        queue.removeFirst();
-      } else {
-        _pendingBytes += frame.length;
+        _remove(queue, entry);
       }
 
       _inFlight = entry;
+      _inFlightBytes = frame.length;
       try {
         await _onSend(frame);
         if (entry.isSingle) {
           entry.finish();
         }
       } catch (e, stackTrace) {
-        queue.remove(entry);
+        _remove(queue, entry);
         entry.fail(e, stackTrace);
       } finally {
-        _pendingBytes -= frame.length;
+        _inFlightBytes = 0;
         _inFlight = null;
       }
 
@@ -189,17 +212,41 @@ class OutboundQueue {
     _pumping = false;
   }
 
+  /// Takes [entry] out of [queue] and out of the bytes that wait.
+  void _remove(Queue<_Outbound> queue, _Outbound entry) {
+    if (!queue.remove(entry)) {
+      return;
+    }
+    if (entry.isSingle) {
+      _waitingBytes -= entry.size;
+      return;
+    }
+    if (!_uncounted.remove(entry)) {
+      return;
+    }
+
+    // The first counted message behind it stops counting.
+    for (final next in _ordered) {
+      if (!next.isSingle && !_uncounted.contains(next)) {
+        _uncounted.add(next);
+        _waitingBytes -= next.size;
+        break;
+      }
+    }
+  }
+
   /// Drops every message that waits, as sent.
   void _dropQueued() {
     for (final entry in [..._urgent, ..._ordered]) {
       if (identical(entry, _inFlight)) {
         continue;
       }
-      _pendingBytes -= entry.queuedBytes;
       entry.finish();
     }
     _urgent.clear();
     _ordered.clear();
+    _waitingBytes = 0;
+    _uncounted.clear();
   }
 }
 
@@ -207,20 +254,19 @@ class _Outbound {
   _Outbound.single(List<int> data)
       : _single = data,
         _frames = null,
-        queuedBytes = data.length,
+        size = data.length,
         done = Completer<void>();
 
-  _Outbound.many(Iterator<List<int>> frames)
+  _Outbound.many(Iterator<List<int>> frames, this.size)
       : _single = null,
         _frames = frames,
-        queuedBytes = 0,
         done = Completer<void>();
 
   List<int>? _single;
   final Iterator<List<int>>? _frames;
 
   /// The bytes counted while it waits.
-  final int queuedBytes;
+  final int size;
 
   final Completer<void> done;
 

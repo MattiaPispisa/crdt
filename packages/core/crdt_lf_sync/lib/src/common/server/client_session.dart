@@ -18,8 +18,8 @@ import 'package:meta/meta.dart';
 /// - Handle incoming messages from the [TransportConnection]
 /// - Send messages using the [TransportConnection] through a bounded
 ///   [OutboundQueue]
-/// - Send a large message as fragments to a client that joins them
-///   ([peerAcceptsFragments]), and join the fragments it sends
+/// - Send a large message as fragments to a client whose opening message
+///   accepts them, and join the fragments it sends
 /// - Monitor client liveness ([Protocol.clientTimeout])
 /// - Dispatch messages and lifecycle hooks to the [ServerSyncPlugin]s
 ///
@@ -116,11 +116,7 @@ abstract class ClientSession {
 
   final Fragmenter _fragmenter;
   final FragmentReassembler _reassembler;
-
-  /// Whether the client joins [FragmentMessage]s, as its opening message
-  /// declares. Concrete sessions set it on that message.
-  @protected
-  bool peerAcceptsFragments = false;
+  bool _peerAcceptsFragments = false;
 
   /// Refuses the client with [code] and [reason], and closes the session.
   ///
@@ -202,7 +198,7 @@ abstract class ClientSession {
         message: message,
         frame: data,
         codec: _messageCodec,
-        peerAcceptsFragments: peerAcceptsFragments,
+        peerAcceptsFragments: _peerAcceptsFragments,
       );
     } catch (e) {
       addSessionEvent(
@@ -241,6 +237,9 @@ abstract class ClientSession {
         handleUndecodable(_messageCodec.tryFrameOf(frame));
         return;
       }
+      if (message case final OpeningMessage opening) {
+        _peerAcceptsFragments = opening.acceptsFragments;
+      }
       unawaited(_handleMessage(message));
     } on FragmentReassemblyException catch (e) {
       _handleFragmentError(e);
@@ -277,7 +276,9 @@ abstract class ClientSession {
       sendMessage(
         Message.error(
           documentId: '',
-          code: Protocol.errorInvalidMessage,
+          code: error.tooLarge
+              ? Protocol.errorMessageTooLarge
+              : Protocol.errorInvalidMessage,
           message: error.message,
         ),
       ),

@@ -124,8 +124,6 @@ class DocumentClientSession extends ClientSession {
       return;
     }
 
-    peerAcceptsFragments = message.acceptsFragments;
-
     final hasDocument = await _serverRegistry.hasDocument(documentId);
 
     if (!hasDocument) {

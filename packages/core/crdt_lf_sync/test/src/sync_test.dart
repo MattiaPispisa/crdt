@@ -1119,6 +1119,7 @@ void main() {
     late DocumentSessionHost server;
     late List<TransportClient> clients;
     late Map<TransportClient, CRDTFugueTextHandler> texts;
+    late Map<TransportClient, InMemoryConnector> connectors;
 
     tearDown(() async {
       for (final client in clients) {
@@ -1130,10 +1131,12 @@ void main() {
     Future<void> startServer({
       int? maxBufferSize,
       int? maxFrameSize,
+      int? maxMessageSize,
       MessageCodec<Message>? messageCodec,
     }) async {
       clients = [];
       texts = {};
+      connectors = {};
       final registry = InMemoryCRDTServerRegistry();
       await registry.addDocument(documentId);
       CRDTFugueTextHandler((await registry.getDocument(documentId))!, textId);
@@ -1141,6 +1144,7 @@ void main() {
         serverRegistry: registry,
         maxBufferSize: maxBufferSize,
         maxFrameSize: maxFrameSize,
+        maxMessageSize: maxMessageSize,
         messageCodec: messageCodec,
       );
       await server.start();
@@ -1153,7 +1157,9 @@ void main() {
       int? maxFrameSize,
       int? maxMessageSize,
       Duration? sendDelay,
+      int? uploadBandwidth,
       Duration? pingInterval,
+      Duration? pingTimeout,
     }) async {
       void Function(List<int>)? collect(List<Message>? messages) =>
           messages == null
@@ -1165,22 +1171,26 @@ void main() {
 
       final document = CRDTDocument(documentId: documentId);
       final text = CRDTFugueTextHandler(document, textId);
+      final connector = InMemoryConnector(
+        accept: server.acceptConnection,
+        onLocalSend: collect(sent),
+        onRemoteSend: collect(received),
+        sendDelay: sendDelay,
+        uploadBandwidth: uploadBandwidth,
+      );
       final client = TransportClient(
         document: document,
         author: document.peerId,
-        connector: InMemoryConnector(
-          accept: server.acceptConnection,
-          onLocalSend: collect(sent),
-          onRemoteSend: collect(received),
-          sendDelay: sendDelay,
-        ),
+        connector: connector,
         maxBufferSize: maxBufferSize,
         maxFrameSize: maxFrameSize,
         maxMessageSize: maxMessageSize,
         pingInterval: pingInterval,
+        pingTimeout: pingTimeout,
       );
       clients.add(client);
       texts[client] = text;
+      connectors[client] = connector;
       expect(await client.connect(), isTrue);
       return client;
     }
@@ -1269,6 +1279,48 @@ void main() {
       expect(
         sent.sublist(first, last).whereType<PingMessage>(),
         isNotEmpty,
+      );
+      expect(writer.connectionStatusValue, ConnectionStatus.connected);
+    });
+
+    test('a long upload on a buffering transport keeps the connection',
+        () async {
+      await startServer();
+      final writer = await connectClient(
+        // About one second for the change below.
+        uploadBandwidth: 256 * 1024,
+        pingInterval: const Duration(milliseconds: 20),
+        pingTimeout: const Duration(milliseconds: 300),
+      );
+      final reader = await connectClient();
+      final statuses = <ConnectionStatus>[];
+      writer.connectionStatus.listen(statuses.add);
+
+      final text = 'x' * 10000;
+      insert(writer, text);
+      await waitUntil(() => textOf(reader) == text);
+
+      expect(statuses, isNot(contains(ConnectionStatus.reconnecting)));
+      expect(connectors[writer]!.links, hasLength(1));
+    });
+
+    test('a message over the server maxMessageSize is refused with a fault',
+        () async {
+      await startServer(maxMessageSize: 4096);
+      final writer = await connectClient();
+      final faults = <SyncFault>[];
+      writer.faults.listen(faults.add);
+
+      insert(writer, 'x' * 5000);
+      await waitUntil(() => faults.isNotEmpty);
+
+      expect(
+        faults.single.error,
+        isA<ErrorMessage>().having(
+          (e) => e.code,
+          'code',
+          Protocol.errorMessageTooLarge,
+        ),
       );
       expect(writer.connectionStatusValue, ConnectionStatus.connected);
     });

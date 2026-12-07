@@ -3,6 +3,7 @@
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/common/fragment.dart';
 
 /// Relay message types (range `20-39`).
 enum RelayMessageType implements MessageTypeValue {
@@ -88,7 +89,7 @@ abstract class RelayMessage extends Message {
 }
 
 /// Join request sent from client to relay after connecting.
-class RelayHelloMessage extends RelayMessage {
+class RelayHelloMessage extends RelayMessage implements OpeningMessage {
   /// Constructor
   const RelayHelloMessage({
     required String documentId,
@@ -115,6 +116,7 @@ class RelayHelloMessage extends RelayMessage {
 
   /// Whether the client joins [FragmentMessage]s; absent on the wire means
   /// `false`.
+  @override
   final bool acceptsFragments;
 
   @override
@@ -137,7 +139,7 @@ class RelayHelloMessage extends RelayMessage {
 }
 
 /// Join response sent from relay to client.
-class RelayWelcomeMessage extends RelayMessage {
+class RelayWelcomeMessage extends RelayMessage implements OpeningMessage {
   /// Constructor
   const RelayWelcomeMessage({
     required String documentId,
@@ -190,6 +192,7 @@ class RelayWelcomeMessage extends RelayMessage {
 
   /// Whether the relay joins [FragmentMessage]s; absent on the wire means
   /// `false`.
+  @override
   final bool acceptsFragments;
 
   @override

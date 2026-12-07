@@ -88,7 +88,8 @@ abstract class CRDTSocketClient {
   final StreamController<SyncFault> _faults =
       StreamController<SyncFault>.broadcast();
 
-  /// What the client could not do with something the server sent.
+  /// What the client could not do with something the server sent, and the
+  /// messages of the client that the server dropped.
   ///
   /// The connection is still up and the peers still understand each other;
   /// one piece of data could not be taken in. Nothing is retried, so an app
@@ -179,9 +180,11 @@ abstract class CRDTSocketClient {
   /// Acts on an [ErrorMessage] the peer sent, for the codes every client
   /// answers the same way.
   ///
-  /// A terminal code refuses the build for good; anything else moves the
-  /// client to [ConnectionStatus.error], and a failed handshake also frees
-  /// whoever is waiting on it.
+  /// A terminal code refuses the build for good.
+  /// [Protocol.errorMessageTooLarge] becomes a [SyncFault], and the
+  /// connection stays up. Anything else moves the client to
+  /// [ConnectionStatus.error], and a failed handshake also frees whoever is
+  /// waiting on it.
   ///
   /// A client that has codes of its own handles those first and calls this for
   /// the rest, so a terminal code added to [Protocol.terminalErrors] reaches
@@ -190,6 +193,17 @@ abstract class CRDTSocketClient {
   void handleErrorMessage(ErrorMessage message) {
     if (SyncIncompatibility.isTerminalCode(message.code)) {
       refuseBuild(code: message.code, reason: message.message);
+      return;
+    }
+
+    if (message.code == Protocol.errorMessageTooLarge) {
+      reportSyncFault(
+        SyncFault(
+          reason: 'The server dropped a message larger than its '
+              'maxMessageSize',
+          error: message,
+        ),
+      );
       return;
     }
 

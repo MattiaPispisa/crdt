@@ -10,6 +10,13 @@ import 'package:crdt_lf_sync/src/common/common/message.dart';
 import 'package:crdt_lf_sync/src/common/common/outbound_queue.dart';
 import 'package:crdt_lf_sync/src/common/common/protocol.dart';
 
+/// The first message of a side, which says whether the side joins
+/// [FragmentMessage]s.
+abstract interface class OpeningMessage {
+  /// Whether the sender joins [FragmentMessage]s.
+  bool get acceptsFragments;
+}
+
 /// Splits frames larger than [maxFrameSize] into [FragmentMessage]s.
 class Fragmenter {
   /// Throws an [ArgumentError] when [maxFrameSize] is below [minFrameSize].
@@ -40,6 +47,7 @@ class Fragmenter {
 
   final int _chunkSize;
   int _nextMessageId = 0;
+  bool? _codecEncodesFragments;
 
   /// Whether [frame] can be sent as is.
   bool fits(List<int> frame) => frame.length <= maxFrameSize;
@@ -64,7 +72,8 @@ class Fragmenter {
   /// Queues [frame], the encoded [message], on [queue].
   ///
   /// A frame that does not [fits] goes as fragments encoded by [codec] when
-  /// [peerAcceptsFragments], else whole. A ping or a pong is urgent.
+  /// [peerAcceptsFragments] and [codec] encodes a [FragmentMessage], else
+  /// whole. A ping or a pong is urgent.
   Future<void> enqueue(
     OutboundQueue queue, {
     required Message message,
@@ -72,7 +81,7 @@ class Fragmenter {
     required MessageCodec<Message> codec,
     required bool peerAcceptsFragments,
   }) {
-    if (peerAcceptsFragments && !fits(frame)) {
+    if (peerAcceptsFragments && !fits(frame) && _encodesFragments(codec)) {
       return queue.addAll(
         split(frame).map(
           (fragment) =>
@@ -81,6 +90,7 @@ class Fragmenter {
                 '[Fragmenter] the message codec cannot encode $fragment',
               )),
         ),
+        size: frame.length,
       );
     }
 
@@ -92,19 +102,39 @@ class Fragmenter {
           message.type == MessageType.ping || message.type == MessageType.pong,
     );
   }
+
+  bool _encodesFragments(MessageCodec<Message> codec) {
+    return _codecEncodesFragments ??= () {
+      try {
+        return codec.encode(
+              const FragmentMessage(messageId: 0, index: 0, count: 1, data: []),
+            ) !=
+            null;
+      } catch (_) {
+        return false;
+      }
+    }();
+  }
 }
 
-/// Thrown by [FragmentReassembler.add] for a fragment it drops, together
-/// with the rest of its message.
+/// A fragmented message dropped while it was joined: its fragments were
+/// malformed or out of order, or it grew past `maxMessageSize`.
 class FragmentReassemblyException implements Exception {
   /// Reports the dropped message [messageId] and why.
-  const FragmentReassemblyException(this.messageId, this.message);
+  const FragmentReassemblyException(
+    this.messageId,
+    this.message, {
+    this.tooLarge = false,
+  });
 
   /// The id of the dropped message.
   final int messageId;
 
   /// What went wrong.
   final String message;
+
+  /// Whether the message grew past `maxMessageSize`.
+  final bool tooLarge;
 
   @override
   String toString() => 'FragmentReassemblyException: $message';
@@ -174,7 +204,11 @@ class FragmentReassembler {
     }
 
     if (_pendingBytes + fragment.data.length > maxMessageSize) {
-      _fail(id, 'message $id is larger than $maxMessageSize bytes');
+      _fail(
+        id,
+        'message $id is larger than $maxMessageSize bytes',
+        tooLarge: true,
+      );
     }
 
     final message = pending ?? _PendingMessage(fragment.count);
@@ -222,7 +256,7 @@ class FragmentReassembler {
     return (frame: frame, message: message);
   }
 
-  Never _fail(int messageId, String reason) {
+  Never _fail(int messageId, String reason, {bool tooLarge = false}) {
     _drop(messageId);
     if (_dropped.length >= maxPendingMessages) {
       _dropped.remove(_dropped.first);
@@ -231,6 +265,7 @@ class FragmentReassembler {
     throw FragmentReassemblyException(
       messageId,
       '[FragmentReassembler] $reason',
+      tooLarge: tooLarge,
     );
   }
 

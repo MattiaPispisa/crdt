@@ -314,8 +314,7 @@ class ErrorMessage extends Message {
 /// One piece of a frame too large to send whole.
 ///
 /// [data] holds bytes of the encoded (and compressed) frame. The fragments of
-/// one frame share [messageId] and arrive in [index] order. Only a ping or a
-/// pong goes between two of them.
+/// one frame share [messageId] and arrive in [index] order.
 class FragmentMessage extends Message {
   /// The piece [index] of [count] of the frame [messageId].
   const FragmentMessage({
