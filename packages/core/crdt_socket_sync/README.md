@@ -9,9 +9,9 @@
 
 **Real-time sync for [`crdt_lf`](https://pub.dev/packages/crdt_lf) documents,
 over WebSocket.** Every change reaches the other peers as it happens; a peer
-that was offline catches up when it reconnects. It is built on
-[`crdt_lf_sync`](https://pub.dev/packages/crdt_lf_sync), the same sync with
-no transport inside, and re-exports all of it.
+that was offline catches up when it reconnects. It adds WebSocket to
+[`crdt_lf_sync`](https://pub.dev/packages/crdt_lf_sync), the sync on the
+transport you choose, and re-exports all of it.
 
 <div align="center">
 

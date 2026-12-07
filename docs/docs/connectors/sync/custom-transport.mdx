@@ -1,37 +1,55 @@
 ---
 title: Custom transport
-description: Put the sync protocol on a transport you do not own, on one the host binds itself, or under a client of your own.
+description: Run the sync on any transport that carries whole messages, with a server that takes your connections and a client that opens them.
 ---
 
 import NextSteps from '@site/src/components/NextSteps';
 
 # Custom transport
 
-The sync protocol does not need WebSocket. Its session hosts and its
-transport-free clients live in
-[`crdt_lf_sync`](https://pub.dev/packages/crdt_lf_sync), a package with no
-transport inside. `crdt_socket_sync` adds the WebSocket transport on top of it.
+The sync runs on any transport that carries whole messages. `crdt_socket_sync`
+gives it a WebSocket, and the
+[Dart Frog and Serverpod adapters](./server-frameworks.mdx) give it the sockets
+of those frameworks. This page is for any other transport: an isolate port, an
+in-memory pipe, a channel of your own app. The protocol, the session hosts and
+the clients live in [`crdt_lf_sync`](https://pub.dev/packages/crdt_lf_sync);
+you add the connection.
 
-Every server has two parts:
+## The connection
+
+Both sides talk through a `TransportConnection`. It has four members:
+`incoming`, `send`, `close` and `isConnected`. One `send` arrives as exactly
+one event on the peer's `incoming`.
+
+A transport that keeps these message boundaries works as it is: a WebSocket,
+an isolate port, an in-memory pipe. A byte stream, such as a raw TCP socket,
+needs a framing layer underneath first. The host tests run both protocols over
+an in-memory connection built on a `StreamController`.
+
+On the client, a `TransportConnector` opens the connections. Its one method,
+`connect()`, returns a new `TransportConnection`.
+
+## Server
+
+A server has two parts:
 
 - a **session host**: `DocumentSessionHost` (server–client) or
   `RelaySessionHost` (relay). It keeps the registry or the store, the sessions,
   the broadcasting, the `ServerEvent` stream and the coordinator of aligned
-  snapshots. Both extend `SessionHostServer`, and have no socket of their own.
+  snapshots. Both extend `SessionHostServer`.
 - a **transport** that feeds it connections through
   `acceptConnection(TransportConnection)`.
 
 `WebSocketServer` and `WebSocketRelayServer` are those hosts plus
-`IoWebSocketHost`, a mixin that owns a `dart:io` `HttpServer`. The
-[Dart Frog and Serverpod adapters](./server-frameworks.mdx) are the hosts plus
-the framework's own sockets. There are two ways to put the server on a
-different transport. For the client side, see
-[A client on your own transport](#a-client-on-your-own-transport).
+`IoWebSocketHost`, a mixin that owns a `dart:io` `HttpServer`. The Dart Frog and
+Serverpod adapters are the hosts plus the framework's own sockets. Your
+transport plugs in one of two ways: it hands its connections to a host, or the
+host owns its listener.
 
-## A transport you do not own
+### Hand connections to a host
 
-When a framework accepts the connections for you, use the host directly and hand
-it each socket:
+When a framework or a listener of yours accepts the connections, use the host
+directly and hand it each one:
 
 ```dart
 import 'package:crdt_socket_sync/server.dart';
@@ -45,34 +63,20 @@ host.acceptConnection(WebSocketChannelConnection(channel));
 
 `acceptConnection` takes any `TransportConnection`.
 `WebSocketChannelConnection` covers every framework built on
-`package:web_socket_channel`, and anything else is four members (`incoming`,
-`send`, `close`, `isConnected`). It returns the session. When the host cannot
-take the connection (stopped, disposed, or handed a session id already in use),
-it closes the connection and returns `null`.
-
-The transport does not have to be HTTP, or even a socket: the host tests drive
-both protocols over a plain `StreamController`. What it must do is keep the
-message boundaries: one `send`, one event on the peer's `incoming`. A WebSocket
-or an isolate port does. A raw TCP socket does not, and needs its own framing
-first.
+`package:web_socket_channel`. It returns the session. When the host refuses
+the connection (stopped, disposed, or handed a session id already in use), it
+closes the connection and returns `null`.
 
 Two things worth knowing:
 
-- **`start()` is optional here.** A host with no transport of its own starts on
-  its first connection. Call it explicitly when you want the
-  `ServerEventType.started` event at a point you choose. Call `stop()` to refuse
-  further connections and close the open ones.
-- **`isRunning` means "accepting sessions", not "listening on a socket".** It is
-  what gates the snapshot coordinator, so a stopped host takes no snapshot even
-  with every client aligned.
+- **`start()` is optional here.** The host starts on its first connection.
+  Call `start()` when you want the `ServerEventType.started` event at a point
+  you choose. Call `stop()` to refuse new connections and close the open ones.
+- **`isRunning` means "accepting sessions"**, with or without a socket of
+  its own. It gates the snapshot coordinator: a stopped host takes no
+  snapshot, even with every client aligned.
 
-The five libraries of `crdt_lf_sync` reach neither `dart:io` nor
-`web_socket_channel`, and stay that way: a test in that package walks their
-imports and fails if one creeps in. In `crdt_socket_sync`, `server.dart` and
-`relay_server.dart` stay free of `dart:io` too, checked the same way. Only
-`web_socket_server.dart` and `web_socket_relay_server.dart` pull it in.
-
-## A transport the host owns
+### A host that owns its listener
 
 When the host should bind and listen itself, write a mixin like
 `IoWebSocketHost` (exported from `web_socket_server.dart` and
@@ -86,10 +90,10 @@ contract with `SessionHostServer` is three hooks and one flag:
 | `onStarted()` | Listen. Runs after the host is `isRunning`, so a connection accepted synchronously finds it up. |
 | `onStop()` | Close the listener. Runs after every session has been closed. |
 
-The hooks throw `UnimplementedError` when `ownsTransport` is `true` and they are
-not overridden, so a forgotten mixin fails at `start()` instead of serving
-nothing. `onDispose()` stays a no-op, and is the place to release anything else
-the host holds.
+When `ownsTransport` is `true`, each hook you leave out throws
+`UnimplementedError`, so a forgotten mixin fails at `start()`.
+`onDispose()` is a no-op by default: override it to release anything else the
+host holds.
 
 Each accepted connection becomes a `TransportConnection`; for a `dart:io`
 `WebSocket` that is `IoWebSocketConnection`. The whole of `IoWebSocketHost` has
@@ -134,7 +138,7 @@ class MyDocumentServer extends DocumentSessionHost
 `stoppedMessage` and `startFailureMessage` are the other strings you can
 override.
 
-## A client on your own transport
+## Client
 
 [`TransportClient`](https://pub.dev/documentation/crdt_lf_sync/latest/client/TransportClient-class.html)
 (server–client) and
@@ -143,10 +147,6 @@ override.
 where the WebSocket clients take a `url`. `WebSocketClient` and
 `WebSocketRelayClient` are these two clients with a WebSocket connector, so
 every other parameter is the same.
-
-A `TransportConnector` has one method, `connect()`, that opens a
-`TransportConnection`: the same four members as on the server side, with the
-same rule on message boundaries.
 
 ```dart
 import 'package:crdt_lf_sync/client.dart';
@@ -173,6 +173,14 @@ reconnect policy (see [connection and errors](./connection.mdx)).
 `TransportRelayClient` takes the same `connector`, and imports from
 `package:crdt_lf_sync/relay_client.dart`. A [replica](../replica.mdx) takes
 either client in `sync`, like the WebSocket ones.
+
+## Platforms
+
+The five libraries of `crdt_lf_sync` are pure Dart, and run on the VM and on
+the web. A test in that package walks their imports, and fails on `dart:io` or
+`web_socket_channel`. In `crdt_socket_sync`, the same kind of test keeps
+`server.dart` and `relay_server.dart` free of `dart:io`. `dart:io` comes in
+with `web_socket_server.dart` and `web_socket_relay_server.dart`.
 
 <NextSteps
   items={[

@@ -8,9 +8,9 @@
 [![License: MIT][license_badge]][license_link]
 [![pub publisher][pub_publisher]][pub_publisher_link]
 
-**Transport-independent sync for [`crdt_lf`](https://pub.dev/packages/crdt_lf)
-documents.** The sync protocol, its two modes, its plugins and its session
-hosts, with no transport inside: you bring the connection.
+**Sync for [`crdt_lf`](https://pub.dev/packages/crdt_lf) documents, on the
+transport you choose.** The sync protocol, its two modes, its plugins and its
+session hosts: you add the connection.
 
 <div align="center">
 
@@ -32,7 +32,7 @@ hosts, with no transport inside: you bring the connection.
 
 - 🔌 **Any transport**: a connection is four members (`TransportConnection`), a client opens it with one method (`TransportConnector`)
 - 🔄 **Two modes**: a server that understands the documents (`DocumentSessionHost` + `TransportClient`), or a **relay** that only stores and forwards (`RelaySessionHost` + `TransportRelayClient`)
-- 🌐 **Pure Dart**: no `dart:io`, no `web_socket_channel`; runs on the VM and on the web
+- 🌐 **Pure Dart**: runs on the VM and on the web
 - 💾 **Offline first**: `CRDTReplica` opens the document, its storage and its client in the right order
 - 📡 **Automatic reconnection**, with ping/pong liveness checks and backpressure
 - 👥 **Plugins**: awareness (presence and remote cursors), or your own
