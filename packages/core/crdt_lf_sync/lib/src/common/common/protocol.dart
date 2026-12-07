@@ -38,6 +38,12 @@ class Protocol {
   /// Maximum buffer size
   static const int maxBufferSize = 1024 * 1024; // 1MB
 
+  /// The largest frame sent as is; a larger one is split into fragments.
+  static const int maxFrameSize = 64 * 1024; // 64 KiB
+
+  /// The largest message the receiver joins back from its fragments.
+  static const int maxMessageSize = 64 * 1024 * 1024; // 64 MiB
+
   /// Error handshake failed
   static const String errorHandshakeFailed = 'HANDSHAKE_FAILED';
 
