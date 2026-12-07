@@ -20,6 +20,10 @@ import 'package:crdt_lf_sync/src/signaling/client/signaling_channel.dart';
 /// The link to one remote peer, and the dials toward it.
 class _PeerSlot {
   PeerLink? link;
+
+  // An accepted connection that replaces [link] once it opens with the
+  // right peer.
+  PeerLink? incoming;
   Timer? redial;
   int attempts = 0;
 
@@ -118,6 +122,7 @@ class TransportPeerClient implements CRDTSyncClient {
   SyncIncompatibility? _incompatibility;
   bool _wantsConnection = false;
   bool _disposed = false;
+  Future<void>? _leaving;
   StreamSubscription<SignalingPeerEvent>? _peerEventsSubscription;
   StreamSubscription<ConnectionStatus>? _statusSubscription;
   StreamSubscription<IncomingPeerConnection>? _incomingSubscription;
@@ -157,6 +162,15 @@ class TransportPeerClient implements CRDTSyncClient {
     _wantsConnection = true;
     _listen();
 
+    // A disconnect still leaving would undo this join.
+    final leaving = _leaving;
+    if (leaving != null) {
+      await leaving;
+    }
+    if (_disposed || !_wantsConnection) {
+      return false;
+    }
+
     final joined = await _signaling.join(
       room: document.documentId,
       peerId: document.peerId,
@@ -165,7 +179,10 @@ class TransportPeerClient implements CRDTSyncClient {
       return false;
     }
     _setStatus(_signaling.connectionStatusValue);
-    if (joined && _wantsConnection) {
+    if (!_wantsConnection) {
+      return false;
+    }
+    if (joined) {
       _signaling.peers.forEach(_onPeerJoined);
     }
     return joined;
@@ -179,11 +196,21 @@ class TransportPeerClient implements CRDTSyncClient {
     final links = _clearSlots();
     _emitPeers();
     await Future.wait(links.map((link) => link.done));
-    if (_disposed) {
+    // A connect made meanwhile wins.
+    if (_disposed || _wantsConnection) {
       return;
     }
-    await _signaling.leave();
-    _setStatus(_signaling.connectionStatusValue);
+    final leaving = _leaving = _signaling.leave();
+    try {
+      await leaving;
+    } finally {
+      if (identical(_leaving, leaving)) {
+        _leaving = null;
+      }
+    }
+    if (!_wantsConnection) {
+      _setStatus(_signaling.connectionStatusValue);
+    }
   }
 
   /// Closes the links, then the connector, then the signaling channel, then
@@ -246,8 +273,13 @@ class TransportPeerClient implements CRDTSyncClient {
   void _onPeerLeft(PeerId peer) {
     _present.remove(peer);
     final slot = _slots[peer];
-    slot?.redial?.cancel();
-    slot?.redial = null;
+    if (slot == null) {
+      return;
+    }
+    slot
+      ..redial?.cancel()
+      ..redial = null;
+    _dropIfIdle(peer, slot);
   }
 
   void _onIncoming(IncomingPeerConnection incoming) {
@@ -259,11 +291,16 @@ class TransportPeerClient implements CRDTSyncClient {
       return;
     }
 
-    // The newest connection wins: the peer dials again only once its own
-    // link is gone.
+    // The newest connection wins once it opens: the peer dials again only
+    // once its own link is gone, and a stale connection must not close a
+    // healthy link.
     final slot = _slots.putIfAbsent(peer, _PeerSlot.new);
-    _replaceLink(slot);
-    _attach(peer, slot, incoming.connection);
+    final previous = slot.incoming;
+    slot.incoming = null;
+    if (previous != null) {
+      unawaited(previous.close());
+    }
+    _attach(peer, slot, incoming.connection, incoming: true);
   }
 
   /// Closes the link of [slot], if any, and makes pending dials stale.
@@ -305,6 +342,7 @@ class TransportPeerClient implements CRDTSyncClient {
     } catch (_) {
       if (generation == slot.generation) {
         _scheduleRedial(peer, slot);
+        _dropIfIdle(peer, slot);
       }
       return;
     }
@@ -316,7 +354,12 @@ class TransportPeerClient implements CRDTSyncClient {
     _attach(peer, slot, connection);
   }
 
-  void _attach(PeerId peer, _PeerSlot slot, TransportConnection connection) {
+  void _attach(
+    PeerId peer,
+    _PeerSlot slot,
+    TransportConnection connection, {
+    bool incoming = false,
+  }) {
     final link = PeerLink(
       connection: connection,
       document: document,
@@ -330,7 +373,11 @@ class TransportPeerClient implements CRDTSyncClient {
       maxFrameSize: _maxFrameSize,
       maxMessageSize: _maxMessageSize,
     );
-    slot.link = link;
+    if (incoming) {
+      slot.incoming = link;
+    } else {
+      slot.link = link;
+    }
     link.faults.listen(_reportFault);
     // Runs `open` now: the link must listen to the connection at once.
     unawaited(_run(peer, slot, link));
@@ -338,7 +385,7 @@ class TransportPeerClient implements CRDTSyncClient {
 
   Future<void> _run(PeerId peer, _PeerSlot slot, PeerLink link) async {
     final opened = await link.open();
-    if (opened && slot.link == link) {
+    if (opened && (slot.link == link || slot.incoming == link)) {
       if (link.remotePeer != peer) {
         _reportFault(
           SyncFault(
@@ -351,6 +398,15 @@ class TransportPeerClient implements CRDTSyncClient {
         );
         await link.close();
       } else {
+        if (slot.incoming == link) {
+          final old = slot.link;
+          slot
+            ..link = link
+            ..incoming = null;
+          if (old != null) {
+            unawaited(old.close());
+          }
+        }
         slot.attempts = 0;
         _emitPeers();
       }
@@ -358,6 +414,10 @@ class TransportPeerClient implements CRDTSyncClient {
 
     await link.done;
     _incompatibility ??= link.incompatibility;
+    if (slot.incoming == link) {
+      slot.incoming = null;
+      return _dropIfIdle(peer, slot);
+    }
     if (slot.link != link) {
       return;
     }
@@ -365,12 +425,23 @@ class TransportPeerClient implements CRDTSyncClient {
     _emitPeers();
 
     // The same peer would refuse again: wait for it to join again.
-    if (link.refusal != null || link.incompatibility != null) {
-      return;
-    }
-    if (_dials(peer)) {
+    if (link.refusal == null && link.incompatibility == null && _dials(peer)) {
       _scheduleRedial(peer, slot);
     }
+    _dropIfIdle(peer, slot);
+  }
+
+  /// Forgets [slot] once it has no link and no redial; a dial still running
+  /// for it becomes stale.
+  void _dropIfIdle(PeerId peer, _PeerSlot slot) {
+    if (slot.link != null ||
+        slot.incoming != null ||
+        slot.redial != null ||
+        !identical(_slots[peer], slot)) {
+      return;
+    }
+    slot.generation += 1;
+    _slots.remove(peer);
   }
 
   void _scheduleRedial(PeerId peer, _PeerSlot slot) {
@@ -397,12 +468,13 @@ class TransportPeerClient implements CRDTSyncClient {
       slot
         ..generation += 1
         ..redial?.cancel();
-      final link = slot.link;
-      slot.link = null;
-      if (link != null) {
+      for (final link in [slot.link, slot.incoming].nonNulls) {
         links.add(link);
         unawaited(link.close());
       }
+      slot
+        ..link = null
+        ..incoming = null;
     }
     _slots.clear();
     return links;

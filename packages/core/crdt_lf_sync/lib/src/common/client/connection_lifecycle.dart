@@ -30,7 +30,8 @@ class ConnectionLifecycle {
   /// every transport error. A frame larger than [maxFrameSize] goes as
   /// fragments once the peer's [OpeningMessage] accepts them; an incoming
   /// fragmented message larger than [maxMessageSize] is dropped and reported
-  /// to [reportFault].
+  /// to [reportFault]; an opening reply that large also stops the reconnect
+  /// loop and sets [ConnectionStatus.error].
   /// Throws an [ArgumentError] for a [maxFrameSize] below
   /// [Fragmenter.minFrameSize].
   ConnectionLifecycle({
@@ -361,8 +362,10 @@ class ConnectionLifecycle {
     }
 
     if (message is FragmentMessage) {
-      // A long transfer must not trip the pong timeout.
+      // A long transfer must not trip the pong timeout, nor the handshake
+      // timeout when it carries the opening reply.
       recordPong();
+      _handshake.progress();
 
       final reassembler = _reassembler;
       if (reassembler == null) {
@@ -373,6 +376,10 @@ class ConnectionLifecycle {
       try {
         joined = reassembler.join(message, _codec);
       } on FragmentReassemblyException catch (e, stackTrace) {
+        if (e.tooLarge && _handshake.inProgress) {
+          _stopOnOversizedOpening(e, stackTrace);
+          return;
+        }
         _reportFault(
           SyncFault(
             reason: 'join a fragmented message',
@@ -419,6 +426,28 @@ class ConnectionLifecycle {
     if (message != null) {
       _messages.add(message);
     }
+  }
+
+  /// Stops for good: the peer's opening reply is larger than
+  /// `maxMessageSize`, and every reconnect would download it again.
+  void _stopOnOversizedOpening(
+    FragmentReassemblyException error,
+    StackTrace stackTrace,
+  ) {
+    _wantsConnection = false;
+    _reportFault(
+      SyncFault(
+        reason: 'The opening reply of the other side is larger than '
+            'maxMessageSize ($_maxMessageSize bytes): raise maxMessageSize',
+        error: error,
+        stackTrace: stackTrace,
+      ),
+    );
+    _updateStatus(ConnectionStatus.error);
+    _outboundQueue?.close();
+    _handshake.reset();
+    final transport = _transport;
+    unawaited(tryCatchIgnore(() => transport?.close()));
   }
 
   void _handleTransportError(

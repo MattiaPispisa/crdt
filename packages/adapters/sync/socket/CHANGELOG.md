@@ -13,6 +13,12 @@
 
 - A handshake that timed out no longer blocks the next `connect()`: `WebSocketClient` and
   `WebSocketRelayClient` try again instead of hanging. [225](https://github.com/MattiaPispisa/crdt/issues/225)
+- A large handshake reply on a slow link now joins: each fragment that arrives restarts the
+  handshake timeout. [225](https://github.com/MattiaPispisa/crdt/issues/225)
+- A handshake reply larger than the client `maxMessageSize` now stops the client with status `error`
+  and a `SyncFault` that says to raise `maxMessageSize`, instead of a download on every reconnect. [225](https://github.com/MattiaPispisa/crdt/issues/225)
+- On the web, a `WebSocketRelayClient` `reconnectBaseDelay` of 4096 ms or more no longer turns the
+  reconnect backoff into 0 ms. [225](https://github.com/MattiaPispisa/crdt/issues/225)
 
 ## [0.10.3](https://github.com/MattiaPispisa/crdt/tree/crdt_socket_sync-v0.10.3/packages/core/crdt_socket_sync)
 

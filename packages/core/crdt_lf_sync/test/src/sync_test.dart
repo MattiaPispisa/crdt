@@ -1160,6 +1160,7 @@ void main() {
       int? uploadBandwidth,
       Duration? pingInterval,
       Duration? pingTimeout,
+      bool connects = true,
     }) async {
       void Function(List<int>)? collect(List<Message>? messages) =>
           messages == null
@@ -1191,7 +1192,7 @@ void main() {
       clients.add(client);
       texts[client] = text;
       connectors[client] = connector;
-      expect(await client.connect(), isTrue);
+      expect(await client.connect(), connects);
       return client;
     }
 
@@ -1346,6 +1347,23 @@ void main() {
       );
       expect(textOf(reader), isEmpty);
       expect(reader.connectionStatusValue, ConnectionStatus.connected);
+    });
+
+    test('a handshake response over the client maxMessageSize stops it',
+        () async {
+      await startServer(maxFrameSize: 2048);
+      final writer = await connectClient();
+      final reader = await connectClient();
+      insert(writer, 'x' * 5000);
+      await waitUntil(() => textOf(reader).isNotEmpty);
+
+      final late = await connectClient(maxMessageSize: 4096, connects: false);
+
+      expect(late.connectionStatusValue, ConnectionStatus.error);
+      expect(late.lastFault!.reason, contains('maxMessageSize'));
+      expect(late.lastFault!.error, isA<FragmentReassemblyException>());
+      await waitUntil(() => !connectors[late]!.lastLink.local.isConnected);
+      expect(connectors[late]!.links, hasLength(1));
     });
   });
 }

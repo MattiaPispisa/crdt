@@ -55,6 +55,10 @@ class _FakeSignaling implements SignalingChannel {
 
   final List<String> log;
   final ConnectionStatus? joinStatus;
+
+  /// When set, [leave] waits for it.
+  Completer<void>? leaveGate;
+  bool leaving = false;
   final StreamController<ConnectionStatus> _status =
       StreamController.broadcast();
   final StreamController<SignalingPeerEvent> _peerEvents =
@@ -118,7 +122,12 @@ class _FakeSignaling implements SignalingChannel {
   Future<void> send(PeerId to, String payload) async {}
 
   @override
-  Future<void> leave() async => _set(ConnectionStatus.disconnected);
+  Future<void> leave() async {
+    leaving = true;
+    await leaveGate?.future;
+    leaving = false;
+    _set(ConnectionStatus.disconnected);
+  }
 
   @override
   Future<void> close() async {
@@ -167,6 +176,33 @@ class _HeldConnector implements PeerConnector {
 
   @override
   Future<void> close() => _incoming.close();
+}
+
+/// Throws on the first [failures] checks, then accepts every peer.
+class _FlakyAuthenticator implements PeerAuthenticator {
+  _FlakyAuthenticator({required this.failures});
+
+  int failures;
+
+  @override
+  Future<String?> credentials({
+    required String documentId,
+    required PeerId peerId,
+  }) async =>
+      null;
+
+  @override
+  Future<bool> accept({
+    required String documentId,
+    required PeerId peerId,
+    required String? credentials,
+  }) async {
+    if (failures > 0) {
+      failures--;
+      throw StateError('the key store is not ready');
+    }
+    return true;
+  }
 }
 
 /// A peer: its document, its client and what the client reported.
@@ -230,6 +266,7 @@ void main() {
       CRDTDocument document, {
       SignalingChannel? signaling,
       PeerConnector? connector,
+      PeerAuthenticator? authenticator,
       DocumentCapabilities? capabilities,
       Duration? dialTimeout,
       Duration? reconnectBaseDelay,
@@ -239,6 +276,7 @@ void main() {
         document: document,
         signaling: signaling ?? signalingClient(),
         connector: connector ?? network.connectorFor(document.peerId),
+        authenticator: authenticator,
         capabilities: capabilities,
         handshakeTimeout: const Duration(milliseconds: 500),
         pingInterval: const Duration(milliseconds: 30),
@@ -261,6 +299,7 @@ void main() {
     _Node node(
       int n, {
       CRDTDocument? document,
+      PeerAuthenticator? authenticator,
       DocumentCapabilities? capabilities,
       Duration? dialTimeout,
       Duration? reconnectBaseDelay,
@@ -269,6 +308,7 @@ void main() {
       final client = peerClient(
         document ?? doc(n),
         signaling: signaling,
+        authenticator: authenticator,
         capabilities: capabilities,
         dialTimeout: dialTimeout,
         reconnectBaseDelay: reconnectBaseDelay,
@@ -385,9 +425,9 @@ void main() {
       await _waitUntil(() => a.client.peersValue.contains(b.id));
 
       await b.client.disconnect();
+      await _waitUntil(() => a.client.peersValue.isEmpty);
       b.text.insert(0, 'offline');
       a.text.insert(0, 'online ');
-      await _settle(50);
       expect(a.text.value, 'online ');
 
       await b.client.connect();
@@ -499,15 +539,99 @@ void main() {
       await _waitUntil(() => b.text.value == 'on the new link');
     });
 
+    test('a connect made while disconnect runs stays in the room', () async {
+      final a = await joined(1);
+      final b = await joined(2);
+      await _waitUntil(() => a.client.peersValue.contains(b.id));
+
+      final leaving = a.client.disconnect();
+      expect(await a.client.connect(), isTrue);
+      await leaving;
+
+      expect(a.client.connectionStatusValue, ConnectionStatus.connected);
+      expect(host.peersIn(_room), contains(a.id));
+      await _waitUntil(() => a.client.peersValue.contains(b.id));
+    });
+
+    test('a connect made while the room is being left joins after the leave',
+        () async {
+      final signaling = _FakeSignaling(log: [])..leaveGate = Completer<void>();
+      final client = peerClient(doc(1), signaling: signaling);
+      nodes.add(_Node(client, null));
+      await client.connect();
+
+      final leaving = client.disconnect();
+      await _waitUntil(() => signaling.leaving);
+      final joining = client.connect();
+      signaling.leaveGate!.complete();
+      await leaving;
+
+      expect(await joining, isTrue);
+      expect(client.connectionStatusValue, ConnectionStatus.connected);
+    });
+
+    test('a peer whose authenticator throws is dialed again', () async {
+      final a = await joined(1);
+      final b = node(2, authenticator: _FlakyAuthenticator(failures: 1));
+      await b.client.connect();
+
+      await _waitUntil(
+        () =>
+            a.client.peersValue.contains(b.id) &&
+            b.client.peersValue.contains(a.id),
+      );
+      expect(network.dialsBetween(a.id, b.id), 2);
+      expect(b.client.lastFault!.reason, 'authenticate the peer');
+    });
+
+    test('a stale connection does not close the open link', () async {
+      final a = await joined(1);
+      final b = await joined(2);
+      await _waitUntil(() => b.client.peersValue.contains(a.id));
+
+      // Says it comes from a, and never sends a hello.
+      final stale = await network.connectorFor(a.id).dial(b.id);
+      await _waitUntil(() => !stale.isConnected);
+
+      expect(b.peerUpdates, [
+        {a.id},
+      ]);
+      expect(a.peerUpdates, [
+        {b.id},
+      ]);
+      a.text.insert(0, 'still linked');
+      await _waitUntil(() => b.text.value == 'still linked');
+    });
+
+    test('an incoming link that opens replaces the open one', () async {
+      final a = await joined(1);
+      final b = await joined(2);
+      await _waitUntil(() => b.client.peersValue.contains(a.id));
+      final old = network.openBetween(a.id, b.id).single;
+
+      // a restarted with the same peer id; b still holds the old link.
+      final restarted = CRDTDocument(documentId: _room, peerId: a.id);
+      documents.add(restarted);
+      final connection = await network.connectorFor(a.id).dial(b.id);
+      final link = PeerLink(connection: connection, document: restarted);
+      expect(await link.open(), isTrue);
+
+      await _waitUntil(() => !old.dialer.isConnected);
+      expect(b.client.peersValue, {a.id});
+      await link.close();
+    });
+
     test('a connection from a higher peer is closed: the lower one dials',
         () async {
       final a = await joined(1);
       final intruder = network.connectorFor(_peerId(5));
 
       final connection = await intruder.dial(a.id);
-      // Closed at once, not after the hello timeout.
-      await _settle(50);
-      expect(connection.isConnected, isFalse);
+      // Closed at once, not after the 500 ms hello timeout.
+      await _waitUntil(
+        () => !connection.isConnected,
+        timeout: const Duration(milliseconds: 300),
+      );
       expect(a.client.peersValue, isEmpty);
     });
 
@@ -530,7 +654,8 @@ void main() {
       await a.client.connect();
       final b = await joined(2);
 
-      await _settle(120);
+      // A second dial starts only after the first one timed out.
+      await _waitUntil(() => network.attemptsBetween(a.id, b.id) >= 2);
       expect(a.client.peersValue, isEmpty);
 
       network.unhang(a.id, b.id);
@@ -550,8 +675,8 @@ void main() {
       nodes.add(a);
       await a.client.connect();
       await joined(2);
-      await _waitUntil(() => connector.dials.isNotEmpty);
-      await _settle();
+      // The redial comes after the first dial timed out.
+      await _waitUntil(() => connector.dials.length >= 2);
 
       final late = InMemoryLink().local;
       connector.dials.first.complete(late);
@@ -632,7 +757,6 @@ void main() {
       nodes.add(_Node(client, null));
 
       expect(await client.connect(), isFalse);
-      await _settle(10);
       expect(client.connectionStatusValue, ConnectionStatus.unsupported);
       expect(client.incompatibility!.isProtocolVersionMismatch, isTrue);
     });

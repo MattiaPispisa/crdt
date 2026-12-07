@@ -9,6 +9,15 @@ import 'package:test/test.dart';
 
 import '../../utils/fake_connection.dart';
 
+/// A connection whose sends never complete: a peer that stopped reading.
+class _StuckConnection extends FakeTransportConnection {
+  @override
+  Future<void> send(List<int> data) {
+    sent.add(data);
+    return Completer<void>().future;
+  }
+}
+
 /// The signaling host, driven through `acceptConnection` with raw frames.
 void main() {
   group('SignalingHost', () {
@@ -23,8 +32,16 @@ void main() {
     late SignalingHost host;
     late List<ServerEvent> events;
 
-    void startHost({SignalingAuthorize? authorize}) {
-      host = SignalingHost(authorize: authorize);
+    void startHost({
+      SignalingAuthorize? authorize,
+      int maxPayloadSize = SignalingProtocol.defaultMaxPayloadSize,
+      int? maxBufferSize,
+    }) {
+      host = SignalingHost(
+        authorize: authorize,
+        maxPayloadSize: maxPayloadSize,
+        maxBufferSize: maxBufferSize,
+      );
       events = [];
       host.serverEvents.listen(events.add);
     }
@@ -37,8 +54,10 @@ void main() {
 
     Future<void> settle() => Future<void>.delayed(Duration.zero);
 
-    Future<(FakeTransportConnection, SignalingSession)> connect() async {
-      final connection = FakeTransportConnection();
+    Future<(FakeTransportConnection, SignalingSession)> connect([
+      FakeTransportConnection? custom,
+    ]) async {
+      final connection = custom ?? FakeTransportConnection();
       final session = host.acceptConnection(connection)!;
       await settle();
       return (connection, session);
@@ -53,9 +72,10 @@ void main() {
     }
 
     Future<(FakeTransportConnection, SignalingSession)> join(
-      PeerId peerId,
-    ) async {
-      final (connection, session) = await connect();
+      PeerId peerId, [
+      FakeTransportConnection? custom,
+    ]) async {
+      final (connection, session) = await connect(custom);
       await deliver(
         connection,
         SignalingJoinMessage(documentId: room, peerId: peerId),
@@ -136,6 +156,98 @@ void main() {
       expect(session.room, room);
       expect(host.peersIn(room), {peerId});
       expect(host.rooms, {room});
+    });
+
+    test('join frames back to back put the connection in one room', () async {
+      startHost();
+      // Delivers each frame at once: the second join arrives while the first
+      // one waits.
+      final (connection, _) =
+          await connect(FakeTransportConnection(sync: true));
+
+      connection
+        ..receive(
+          codec.encode(
+            SignalingJoinMessage(documentId: room, peerId: PeerId.generate()),
+          )!,
+        )
+        ..receive(
+          codec.encode(
+            SignalingJoinMessage(
+              documentId: 'room-2',
+              peerId: PeerId.generate(),
+            ),
+          )!,
+        );
+      await settle();
+      await settle();
+
+      expect(host.rooms, {room});
+      expect(
+        received(connection).whereType<ErrorMessage>().single.code,
+        Protocol.errorInvalidMessage,
+      );
+
+      await connection.peerCloses();
+      await settle();
+      expect(host.rooms, isEmpty);
+    });
+
+    test('a payload over maxPayloadSize is refused to its sender', () async {
+      startHost(maxPayloadSize: 16);
+      final target = PeerId.generate();
+      final (sender, _) = await join(PeerId.generate());
+      final (receiver, _) = await join(target);
+      receiver.sent.clear();
+
+      await deliver(
+        sender,
+        SignalingSignalMessage(documentId: room, to: target, payload: 'x' * 17),
+      );
+
+      expect(
+        (received(sender).last as ErrorMessage).code,
+        Protocol.errorMessageTooLarge,
+      );
+      expect(receiver.sent, isEmpty);
+      expect(sender.isClosed, isFalse);
+
+      await deliver(
+        sender,
+        SignalingSignalMessage(documentId: room, to: target, payload: 'x' * 16),
+      );
+      expect(received(receiver).single, isA<SignalingSignalMessage>());
+    });
+
+    test('signals a peer does not read are refused, its session stays',
+        () async {
+      startHost(maxBufferSize: 8 * 1024);
+      final target = PeerId.generate();
+      final (sender, _) = await join(PeerId.generate());
+      final (stuck, _) = await join(target, _StuckConnection());
+
+      for (var i = 0; i < 10; i++) {
+        await deliver(
+          sender,
+          SignalingSignalMessage(
+            documentId: room,
+            to: target,
+            payload: 'x' * 1000,
+          ),
+        );
+      }
+
+      expect(stuck.isClosed, isFalse);
+      expect(host.peersIn(room), contains(target));
+      expect(
+        received(sender).whereType<ErrorMessage>().map((e) => e.code),
+        contains(SignalingProtocol.errorPeerBusy),
+      );
+    });
+
+    test('a maxPayloadSize below 1 throws', () {
+      expect(() => SignalingHost(maxPayloadSize: 0), throwsArgumentError);
+      host = SignalingHost();
     });
 
     test('another protocol version is refused and closed', () async {

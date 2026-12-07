@@ -13,6 +13,10 @@ import 'package:crdt_lf_sync/src/signaling/common/common.dart';
 import 'package:meta/meta.dart';
 
 /// Decides whether [peerId] may join [room] with [token].
+///
+/// The newer join of a peer id replaces the older one in the room. To stop a
+/// member from taking another member's peer id, bind the token to the
+/// `peerId`.
 typedef SignalingAuthorize = FutureOr<bool> Function(
   String room,
   PeerId peerId,
@@ -24,11 +28,15 @@ typedef SignalingAuthorize = FutureOr<bool> Function(
 ///
 /// Feed it connections with [SessionHostServer.acceptConnection].
 class SignalingHost extends SessionHostServer<SignalingSession> {
-  /// Holds up to [maxPeers] peers per room; [authorize] runs on each join.
+  /// Holds up to [maxPeers] peers per room; [authorize] runs on each join
+  /// (see [SignalingAuthorize] for a token bound to the peer id). A signal
+  /// payload longer than [maxPayloadSize] characters is refused.
   ///
-  /// Throws an [ArgumentError] for a [maxPeers] below 1.
+  /// Throws an [ArgumentError] for a [maxPeers] or a [maxPayloadSize] below
+  /// 1.
   SignalingHost({
     this.maxPeers = SignalingProtocol.defaultMaxPeers,
+    this.maxPayloadSize = SignalingProtocol.defaultMaxPayloadSize,
     SignalingAuthorize? authorize,
     super.compressor,
     super.maxBufferSize,
@@ -41,10 +49,20 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
         '[SignalingHost] must be at least 1',
       );
     }
+    if (maxPayloadSize < 1) {
+      throw ArgumentError.value(
+        maxPayloadSize,
+        'maxPayloadSize',
+        '[SignalingHost] must be at least 1',
+      );
+    }
   }
 
   /// The largest number of peers in one room.
   final int maxPeers;
+
+  /// The longest signal payload forwarded, in characters.
+  final int maxPayloadSize;
 
   final SignalingAuthorize? _authorize;
   final Map<String, Map<PeerId, SignalingSession>> _rooms;
@@ -121,13 +139,21 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
       );
     }
 
-    if (await session._refuseProtocolMismatch(room, message.protocolVersion)) {
-      return;
-    }
-
+    // Set before the first await: a second join frame may already be
+    // waiting.
     session._joining = true;
-    final allowed = await _isAuthorized(room, peerId, message.token);
-    session._joining = false;
+    final bool allowed;
+    try {
+      if (await session._refuseProtocolMismatch(
+        room,
+        message.protocolVersion,
+      )) {
+        return;
+      }
+      allowed = await _isAuthorized(room, peerId, message.token);
+    } finally {
+      session._joining = false;
+    }
 
     // Stopped, or the session closed, while authorize ran.
     if (!isRunning || !identical(sessionById(session.id), session)) {
@@ -255,6 +281,14 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
       );
     }
 
+    if (message.payload.length > maxPayloadSize) {
+      return session._reject(
+        room,
+        Protocol.errorMessageTooLarge,
+        'A signal payload is at most $maxPayloadSize characters.',
+      );
+    }
+
     final target = _rooms[room]?[message.to];
     if (target == null) {
       return session._reject(
@@ -264,15 +298,19 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
       );
     }
 
-    _send(
-      target,
-      SignalingSignalMessage(
-        documentId: room,
-        to: message.to,
-        from: from,
-        payload: message.payload,
-      ),
+    final forwarded = SignalingSignalMessage(
+      documentId: room,
+      to: message.to,
+      from: from,
+      payload: message.payload,
     );
+    if (!target._forward(forwarded)) {
+      return session._reject(
+        room,
+        SignalingProtocol.errorPeerBusy,
+        'Peer ${message.to} is not reading its signals.',
+      );
+    }
   }
 
   /// Queues [message] on [session]; a failed send closes that session.
@@ -289,6 +327,11 @@ Future<void> _sendOrDrop(SignalingSession session, Message message) async {
   }
 }
 
+final _signalingCodec = JsonMessageCodec<Message>(
+  toJson: (message) => message.toJson(),
+  fromJson: (json) => SignalingMessage.fromJson(json) ?? Message.fromJson(json),
+);
+
 /// The session of one connection to a [SignalingHost].
 class SignalingSession extends ClientSession {
   SignalingSession._({
@@ -298,15 +341,15 @@ class SignalingSession extends ClientSession {
     super.compressor,
     super.maxBufferSize,
   })  : _host = host,
-        super.base(
-          messageCodec: JsonMessageCodec<Message>(
-            toJson: (message) => message.toJson(),
-            fromJson: (json) =>
-                SignalingMessage.fromJson(json) ?? Message.fromJson(json),
-          ),
-        );
+        _forwardBudget = (maxBufferSize ?? Protocol.maxBufferSize) ~/ 2,
+        super.base(messageCodec: _signalingCodec);
 
   final SignalingHost _host;
+
+  // Forwarded signals hold at most half of the outbound buffer, so the
+  // signals of other peers can never overflow it and close this session.
+  final int _forwardBudget;
+  int _forwardedBytes = 0;
   String? _room;
   PeerId? _peerId;
   bool _joining = false;
@@ -346,6 +389,20 @@ class SignalingSession extends ClientSession {
         message: 'Ping received from client',
       ),
     );
+  }
+
+  /// Queues [message], a signal of another peer; `false` when this session
+  /// has no room for it.
+  bool _forward(SignalingSignalMessage message) {
+    final size = _signalingCodec.encode(message)!.length;
+    if (_forwardedBytes + size > _forwardBudget) {
+      return false;
+    }
+    _forwardedBytes += size;
+    unawaited(
+      _sendOrDrop(this, message).whenComplete(() => _forwardedBytes -= size),
+    );
+    return true;
   }
 
   Future<bool> _refuseProtocolMismatch(String room, int version) {

@@ -28,10 +28,9 @@ Duration backoffDelay(
   required Duration jitter,
   Random? random,
 }) {
-  // Cap the shift so the doubling cannot overflow.
-  final shift = min(attempts, 20);
+  // A multiplication, not a shift: on the web `<<` wraps at 32 bits.
   final delay = min(
-    baseDelay.inMilliseconds << shift,
+    baseDelay.inMilliseconds * (1 << min(attempts, 20)),
     maxDelay.inMilliseconds,
   );
   final jitterMs = jitter.inMilliseconds <= 0

@@ -52,6 +52,7 @@ void main() {
           ),
           acceptsFragments: true,
           auth: 'proof',
+          maxMessageSize: 4096,
         ),
       );
 
@@ -65,6 +66,7 @@ void main() {
       );
       expect(hello.acceptsFragments, isTrue);
       expect(hello.auth, 'proof');
+      expect(hello.maxMessageSize, 4096);
     });
 
     test('a hello leaves out the optional fields it does not have', () {
@@ -85,6 +87,7 @@ void main() {
       expect(decoded.capabilities, isNull);
       expect(decoded.acceptsFragments, isFalse);
       expect(decoded.auth, isNull);
+      expect(decoded.maxMessageSize, isNull);
     });
 
     test('a hello with no version speaks the first protocol version', () {

@@ -52,6 +52,9 @@ class InMemoryPeerNetwork {
   /// Every dial that reached a peer, in order.
   final List<NetworkPipe> pipes = [];
 
+  /// Every dial, also the ones that failed or hang, as (from, to).
+  final List<(PeerId, PeerId)> attempts = [];
+
   /// The connector of [peerId]; replaces an earlier one.
   InMemoryPeerConnector connectorFor(PeerId peerId) {
     return _nodes[peerId] = InMemoryPeerConnector._(this, peerId);
@@ -71,6 +74,10 @@ class InMemoryPeerNetwork {
   int dialsBetween(PeerId from, PeerId to) =>
       pipes.where((pipe) => pipe.from == from && pipe.to == to).length;
 
+  /// The dials from [from] to [to], also the ones that failed or hang.
+  int attemptsBetween(PeerId from, PeerId to) =>
+      attempts.where((attempt) => attempt == (from, to)).length;
+
   /// The connections between [a] and [b] still open.
   List<NetworkPipe> openBetween(PeerId a, PeerId b) => pipes
       .where(
@@ -87,6 +94,7 @@ class InMemoryPeerNetwork {
   }
 
   Future<TransportConnection> _dial(PeerId from, PeerId to) {
+    attempts.add((from, to));
     if (_hanging.any((pair) => pair.containsAll({from, to}))) {
       return Completer<TransportConnection>().future;
     }

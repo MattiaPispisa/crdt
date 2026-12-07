@@ -26,10 +26,15 @@ class PeerProtocol {
   /// Error: the peer authenticator refused the other peer.
   static const String errorPeerRefused = 'PEER_REFUSED';
 
+  /// Error: the snapshot of the other peer is concurrent with this one, so
+  /// their histories cannot be merged.
+  static const String errorConcurrentSnapshot = 'CONCURRENT_SNAPSHOT';
+
   /// The error codes that end a link.
   static const Set<String> refusalErrors = {
     errorSamePeerId,
     errorPeerRefused,
+    errorConcurrentSnapshot,
     Protocol.errorDocumentNotFound,
     ...Protocol.terminalErrors,
   };

@@ -11,6 +11,9 @@ class SignalingProtocol {
   /// The default largest number of peers in one room.
   static const int defaultMaxPeers = 8;
 
+  /// The default longest signal payload the host forwards, in characters.
+  static const int defaultMaxPayloadSize = 64 * 1024;
+
   /// Base delay of the client exponential reconnect backoff.
   static const Duration reconnectBaseDelay = Duration(milliseconds: 500);
 
@@ -31,6 +34,9 @@ class SignalingProtocol {
 
   /// Error: the target of a signal is not in the room.
   static const String errorPeerNotFound = 'PEER_NOT_FOUND';
+
+  /// Error: the target of a signal has too many signals still to read.
+  static const String errorPeerBusy = 'PEER_BUSY';
 
   /// The error codes after which a client stops joining.
   static const Set<String> terminalErrors = {

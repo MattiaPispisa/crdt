@@ -66,6 +66,7 @@ class PeerHelloMessage extends PeerMessage implements OpeningMessage {
     this.capabilities,
     this.acceptsFragments = false,
     this.auth,
+    this.maxMessageSize,
   }) : super(PeerMessageType.peerHello, documentId);
 
   /// Create a hello message from a JSON map
@@ -87,6 +88,7 @@ class PeerHelloMessage extends PeerMessage implements OpeningMessage {
           : null,
       acceptsFragments: json['acceptsFragments'] as bool? ?? false,
       auth: json['auth'] as String?,
+      maxMessageSize: json['maxMessageSize'] as int?,
     );
   }
 
@@ -110,6 +112,10 @@ class PeerHelloMessage extends PeerMessage implements OpeningMessage {
   /// The data of the sender's peer authenticator, if any.
   final String? auth;
 
+  /// The largest message the sender takes in, in bytes; `null` when it does
+  /// not say.
+  final int? maxMessageSize;
+
   @override
   Map<String, dynamic> toJson() {
     return {
@@ -124,6 +130,7 @@ class PeerHelloMessage extends PeerMessage implements OpeningMessage {
       },
       if (acceptsFragments) 'acceptsFragments': true,
       if (auth != null) 'auth': auth,
+      if (maxMessageSize != null) 'maxMessageSize': maxMessageSize,
     };
   }
 
@@ -132,7 +139,7 @@ class PeerHelloMessage extends PeerMessage implements OpeningMessage {
     return 'PeerHelloMessage(documentId: $documentId, author: $author, '
         'versionVector: $versionVector, protocolVersion: $protocolVersion, '
         'capabilities: $capabilities, acceptsFragments: $acceptsFragments, '
-        'auth: ${auth != null})';
+        'auth: ${auth != null}, maxMessageSize: $maxMessageSize)';
   }
 }
 

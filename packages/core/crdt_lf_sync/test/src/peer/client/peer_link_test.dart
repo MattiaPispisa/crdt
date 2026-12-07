@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/common/fragment.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_authenticator.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_link.dart';
 import 'package:crdt_lf_sync/src/peer/common/common.dart';
@@ -312,41 +313,33 @@ void main() {
       expect(state.snapshot, isNotNull);
     });
 
-    test('concurrent snapshots are a fault on the link, sent once', () async {
+    test('concurrent snapshots are a fault, and close the link with a refusal',
+        () async {
       final a = doc(1);
       final b = doc(2);
       text(a).insert(0, 'apple');
       a.takeSnapshot();
-      text(b).insert(0, 'berry');
+      final textB = text(b)..insert(0, 'berry');
       b.takeSnapshot();
 
-      final faults = <SyncFault>[];
-      const interval = Duration(milliseconds: 20);
-      final linked = await connect(
-        a,
-        b,
-        pingIntervalA: interval,
-        pingIntervalB: interval,
-      );
-      linked.a.faults.listen(faults.add);
-      linked.b.faults.listen(faults.add);
+      final linked = await connect(a, b);
+      await Future.wait([linked.a.done, linked.b.done])
+          .timeout(const Duration(seconds: 5));
 
-      await _waitUntil(() => linked.a.lastFault != null);
-      await _waitUntil(() => linked.b.lastFault != null);
-      expect(linked.a.lastFault!.error, isA<ConcurrentSnapshotException>());
-      expect(linked.b.lastFault!.error, isA<ConcurrentSnapshotException>());
-      expect(linked.a.lastFault!.reason, contains('must not prune'));
-      final reported = faults.length;
-
-      // Several pings later: no snapshot sent again, no new fault.
-      await _settle(150);
+      final faults = [linked.a.lastFault, linked.b.lastFault].nonNulls;
+      expect(faults, isNotEmpty);
+      for (final fault in faults) {
+        expect(fault.error, isA<ConcurrentSnapshotException>());
+        expect(fault.reason, contains('must not prune'));
+      }
+      expect(linked.a.refusal!.code, PeerProtocol.errorConcurrentSnapshot);
+      expect(linked.b.refusal!.code, PeerProtocol.errorConcurrentSnapshot);
+      // No change of the other peer lands on the missing history.
+      expect(textB.value, 'berry');
       expect(
         linked.sentByA.of<PeerStateMessage>().where((s) => s.snapshot != null),
         hasLength(1),
       );
-      expect(faults, hasLength(reported));
-      expect(linked.a.state, PeerLinkState.open);
-      expect(linked.b.state, PeerLinkState.open);
     });
 
     test(
@@ -430,7 +423,8 @@ void main() {
       expect(textB.value, isEmpty);
     });
 
-    test('an authenticator that throws refuses the peer', () async {
+    test('an authenticator that throws closes the link, with no refusal',
+        () async {
       final linked = await connect(
         doc(1),
         doc(2),
@@ -438,7 +432,9 @@ void main() {
       );
 
       await linked.b.done;
-      expect(linked.a.refusal!.code, PeerProtocol.errorPeerRefused);
+      expect(linked.opened.first, isFalse);
+      expect(linked.a.refusal, isNull);
+      expect(linked.b.refusal, isNull);
       expect(linked.a.lastFault!.error, isA<StateError>());
     });
 
@@ -488,20 +484,107 @@ void main() {
       expect(raw.received.whereType<FragmentMessage>(), isEmpty);
     });
 
-    test('a message over the receiver maxMessageSize is a fault on both sides',
+    test('a state over the receiver maxMessageSize goes in several messages',
         () async {
       final a = doc(1);
       final b = doc(2);
-      text(a).insert(0, List.filled(30 * 1024, 'x').join());
+      final textA = text(a);
+      // About 2.8 KB of base64 each, 110 KB in all: fragmented when whole.
+      for (var i = 0; i < 40; i++) {
+        textA.insert(0, '$i'.padLeft(100, '-'));
+      }
+      final textB = text(b);
 
-      final linked = await connect(a, b, maxMessageSizeB: 100 * 1024);
+      final linked = await connect(a, b, maxMessageSizeB: 32 * 1024);
 
-      await _waitUntil(() => linked.a.lastFault != null);
-      expect(linked.b.lastFault!.error, isA<FragmentReassemblyException>());
-      final error = linked.a.lastFault!.error as ErrorMessage;
-      expect(error.code, Protocol.errorMessageTooLarge);
+      await _waitUntil(() => textB.value == textA.value);
+      final states = linked.sentByA.of<PeerStateMessage>();
+      expect(states.length, greaterThan(3));
+      expect(states.expand((s) => s.changes), hasLength(40));
+      expect(
+        linked.sentByA.of<PeerHelloMessage>().single.maxMessageSize,
+        Protocol.maxMessageSize,
+      );
+      expect(linked.a.lastFault, isNull);
+      expect(linked.b.lastFault, isNull);
+    });
+
+    test('a change over the receiver maxMessageSize is one fault, never sent',
+        () async {
+      final a = doc(1);
+      final b = doc(2);
+      final textA = text(a)..insert(0, 'x' * 3000);
+      final faults = <SyncFault>[];
+
+      final linked = await connect(
+        a,
+        b,
+        pingIntervalB: const Duration(milliseconds: 10),
+        maxMessageSizeB: 16 * 1024,
+      );
+      linked.a.faults.listen(faults.add);
+      textA.insert(0, 'y' * 3000);
+
+      // Each ping of b asks a for the missing changes.
+      await _waitUntil(() => linked.sentByB.of<PingMessage>().length >= 5);
+      expect(linked.sentByA.of<PeerStateMessage>(), isEmpty);
+      expect(linked.sentByA.of<PeerChangeMessage>(), isEmpty);
+      expect(linked.a.lastFault!.reason, contains('maxMessageSize'));
+      expect(faults, hasLength(1));
+      expect(linked.b.lastFault, isNull);
       expect(linked.a.state, PeerLinkState.open);
-      expect(linked.b.state, PeerLinkState.open);
+    });
+
+    test('a snapshot over the receiver maxMessageSize is a fault, never sent',
+        () async {
+      final a = doc(1);
+      final b = doc(2);
+      final textA = text(a)..insert(0, 'x' * 30000);
+      a.takeSnapshot();
+      textA.insert(0, 'y');
+
+      final linked = await connect(
+        a,
+        b,
+        pingIntervalB: const Duration(milliseconds: 10),
+        maxMessageSizeB: 16 * 1024,
+      );
+
+      // Without the snapshot, its later changes would land on nothing.
+      await _waitUntil(() => linked.sentByB.of<PingMessage>().length >= 3);
+      expect(linked.sentByA.of<PeerStateMessage>(), isEmpty);
+      expect(linked.a.lastFault!.error.toString(), contains('snapshot'));
+    });
+
+    test('a fragmented message over maxMessageSize is a fault, answered',
+        () async {
+      final pipe = InMemoryLink();
+      final raw = _RawPeer(pipe.remote);
+      final peer = link(pipe.local, doc(1), maxMessageSize: 4096);
+      final opened = peer.open();
+      await raw.hello();
+      expect(await opened, isTrue);
+
+      final other = doc(2, peerId: _peerId(99));
+      text(other).insert(0, 'x' * 500);
+      final frame = _codec.encode(
+        PeerChangeMessage(
+          documentId: _documentId,
+          change: other.exportChanges().single,
+        ),
+      )!;
+      for (final fragment
+          in Fragmenter(maxFrameSize: Fragmenter.minFrameSize).split(frame)) {
+        await raw.send(fragment);
+      }
+
+      await _waitUntil(() => raw.received.whereType<ErrorMessage>().isNotEmpty);
+      expect(
+        raw.received.whereType<ErrorMessage>().single.code,
+        Protocol.errorMessageTooLarge,
+      );
+      expect(peer.lastFault!.error, isA<FragmentReassemblyException>());
+      expect(peer.state, PeerLinkState.open);
     });
 
     test('sends only the changes its document writes, never forwards',
@@ -589,6 +672,26 @@ void main() {
       expect(hello.author, _peerId(1));
       expect(hello.acceptsFragments, isTrue);
       expect(hello.capabilities!.complete, isFalse);
+    });
+
+    test('a hello whose send never completes still times out', () async {
+      final connection = _StuckConnection();
+      final peer = PeerLink(
+        connection: connection,
+        document: doc(1),
+        handshakeTimeout: const Duration(milliseconds: 50),
+      );
+      links.add(peer);
+
+      expect(
+        await peer.open().timeout(
+              const Duration(seconds: 2),
+              onTimeout: () => fail('open() never returned'),
+            ),
+        isFalse,
+      );
+      expect(peer.state, PeerLinkState.closed);
+      expect(connection.sent, hasLength(1));
     });
 
     test('a peer that stops answering is closed by the ping timeout', () async {
@@ -748,6 +851,27 @@ void main() {
       await peer.close();
     });
   });
+}
+
+/// A connection whose sends never complete.
+class _StuckConnection implements TransportConnection {
+  final StreamController<List<int>> _incoming = StreamController.broadcast();
+  final List<List<int>> sent = [];
+
+  @override
+  Stream<List<int>> get incoming => _incoming.stream;
+
+  @override
+  bool get isConnected => !_incoming.isClosed;
+
+  @override
+  Future<void> send(List<int> data) {
+    sent.add(data);
+    return Completer<void>().future;
+  }
+
+  @override
+  Future<void> close() => _incoming.close();
 }
 
 class _ThrowingCredentials extends _SecretAuthenticator {

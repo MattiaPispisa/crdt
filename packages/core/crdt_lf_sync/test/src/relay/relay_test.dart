@@ -77,9 +77,11 @@ void main() {
       List<Message>? received,
       Duration? sendDelay,
       Duration? pingInterval,
+      Duration? handshakeTimeout,
       int? maxBufferSize,
       int? maxFrameSize,
       int? maxMessageSize,
+      bool connects = true,
     }) async {
       void Function(List<int>)? collect(List<Message>? messages) =>
           messages == null
@@ -113,13 +115,14 @@ void main() {
         connector: connector,
         plugins: plugins,
         pingInterval: pingInterval,
+        handshakeTimeout: handshakeTimeout,
         maxBufferSize: maxBufferSize,
         maxFrameSize: maxFrameSize,
         maxMessageSize: maxMessageSize,
       );
       clients.add(client);
 
-      expect(await client.connect(), isTrue);
+      expect(await client.connect(), connects);
 
       return _ClientSetup(client, connector);
     }
@@ -473,6 +476,57 @@ void main() {
         expect(await store.logLength(roomId), 0);
         expect(writer.client.pendingChangesCount, greaterThan(0));
         expect(writer.client.connectionStatusValue, ConnectionStatus.connected);
+      });
+
+      test('a welcome slower than the handshake timeout joins', () async {
+        await startServer(maxFrameSize: Fragmenter.minFrameSize);
+        final writer = await setupClient(documentId: roomId);
+        final text = 'x' * 1000;
+        CRDTFugueTextHandler(writer.client.document, handlerId).insert(0, text);
+        await waitUntil(() => writer.client.lastKnownSeq > 0);
+
+        // Each fragment takes 5 ms: the welcome takes longer than 100 ms.
+        final received = <Message>[];
+        final late = await setupClient(
+          documentId: roomId,
+          received: received,
+          sendDelay: const Duration(milliseconds: 5),
+          handshakeTimeout: const Duration(milliseconds: 100),
+        );
+
+        expect(received.whereType<FragmentMessage>().length, greaterThan(20));
+        expect(late.connector.links, hasLength(1));
+        expect(
+          CRDTFugueTextHandler(late.client.document, handlerId).value,
+          text,
+        );
+      });
+
+      test('a welcome over the client maxMessageSize stops the client',
+          () async {
+        await startServer(maxFrameSize: 2048);
+        final writer = await setupClient(documentId: roomId);
+        CRDTFugueTextHandler(writer.client.document, handlerId)
+            .insert(0, 'x' * 5000);
+        await waitUntil(() => writer.client.lastKnownSeq > 0);
+
+        final late = await setupClient(
+          documentId: roomId,
+          maxMessageSize: 4096,
+          handshakeTimeout: const Duration(milliseconds: 50),
+          connects: false,
+        );
+
+        expect(late.client.connectionStatusValue, ConnectionStatus.error);
+        expect(late.client.lastFault!.reason, contains('maxMessageSize'));
+        expect(
+          late.client.lastFault!.error,
+          isA<FragmentReassemblyException>(),
+        );
+        // Reconnects come every 10 to 40 ms: none downloads it again.
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        expect(late.connector.links, hasLength(1));
+        expect(late.connector.lastLink.local.isConnected, isFalse);
       });
 
       test('pending changes larger than maxMessageSize go in several pushes',
