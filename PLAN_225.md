@@ -1,0 +1,400 @@
+# Plan — issue 225: peer-to-peer sync
+
+Branch `issues/225`, created from `epic/sync` (d858199f, the 153 split). No
+worktree: work in the main checkout. The PR targets `epic/sync`; the user
+opens it.
+
+## Goal
+
+A third sync mode, next to server–client and relay: peers that talk as
+equals, with no server that holds or forwards the data. **The data lives only
+on the devices.** Two peers see each other's edits only when they are online
+at the same time. The goal of this mode is privacy.
+
+- `crdt_lf_sync` stays transport-free: it gets the symmetric peer session,
+  the peer client, the signaling interface and a transport-free signaling
+  host.
+- A new pure-Dart package, `crdt_webrtc_sync`, implements it on WebRTC and
+  holds every concrete dependency (`webrtc_interface`, `web_socket_channel`,
+  `dart:io` for the signaling server).
+- Before the P2P work, a separate phase solves large messages for **every**
+  sync mode (an image today closes the connection).
+- Greyhound Markdown does not change, but it must be **possible** to make it
+  peer-to-peer (criteria in step 20).
+
+## Principles (apply to every step)
+
+- **Turnkey.** Users use the adapters (`crdt_socket_sync`,
+  `crdt_webrtc_sync`, the server adapters), never `crdt_lf_sync` directly.
+  `crdt_lf_sync` is our transport-free base for writing adapters. So:
+  - `crdt_webrtc_sync` gives a ready setup: a client and a signaling server
+    that work with the fewest parameters and good defaults.
+  - The `crdt_lf_sync` API (peer link, `TransportPeerClient`, signaling
+    interface and host) is for adapter authors: compact dartdoc, no docs
+    pages of its own.
+- **Docs by use case.** A page tells how to set something up and what the
+  user must know to use it well. No protocol or implementation details on
+  the site unless a deep-dive page needs them. The P2P page shows the setup
+  with `crdt_webrtc_sync` only.
+
+## Decisions (final)
+
+| # | Topic | Decision |
+| --- | --- | --- |
+| D1 | WebRTC library | `crdt_webrtc_sync` depends on `webrtc_interface` only (pure Dart, no deps). The app passes `createPeerConnection`: from `dart_webrtc` (browser, pure Dart) or `flutter_webrtc` (Flutter, re-exports the same interface, `lib/flutter_webrtc.dart:3`). `dart_webrtc` is a dev dependency (tests) and the example's dependency. No Flutter anywhere in the package. A Dart VM peer (`webrtc_dart`) is a follow-up. |
+| D2 | Signaling split | In `crdt_lf_sync`: the `SignalingChannel` interface, the signaling protocol, a transport-free client over a `TransportConnector`, and a transport-free `SignalingHost` (`acceptConnection(TransportConnection)`, like the session hosts). In `crdt_webrtc_sync`, and only there: the WebSocket connector (`web_socket_channel`) and a `dart:io` signaling server, in its own library. `crdt_socket_sync` is not touched for signaling. |
+| D3 | Room rules | Room = `documentId`. `maxPeers` per room, default 8: the next join is refused. Optional `authorize(room, peerId, token)` callback on the host. |
+| D4 | Topology | One link per remote peer, at most. No forwarding: local changes go to the direct links only. The `ping` carries the version vector; a peer that receives a ping from a peer that is behind sends it the missing changes (anti-entropy, one `pingInterval`). Between two peers the one with the lower `PeerId` dials (offers); the other accepts. |
+| D5 | Peer protocol | Message codes `40–59`. `peerHello` (protocol version, `documentId`, author, version vector, capabilities, fragment support) and `peerState` (optional snapshot + changes). Single changes as today. Both sides send `peerHello`, both check the capabilities of the other. `ping` / `pong` / `error` are the shared ones. |
+| D6 | Incompatibility | Per link. The peer that cannot read the other's document sets `incompatibility` on itself (it must update); the other closes only that link. Compatible peers are never blocked. |
+| D7 | Same `PeerId` | A `peerHello` whose author equals the node's own `PeerId` is refused with a dedicated error code. |
+| D8 | One document | One peer client = one document. Links carry only that document. No multiplexing. |
+| D9 | Status | Joined the signaling room = `connected`, also when alone. The linked peers are on a separate stream. |
+| D10 | Snapshots | No pruning in P2P. A peer sends its snapshot only when the other lacks changes it already pruned; the receiver imports with `merge: true`. A `ConcurrentSnapshotException` becomes a clear `SyncFault` on that link. The docs say: do not use `compactAfter` with P2P. |
+| D11 | Plugins | The peer client takes no plugins in v1 (awareness keys its state on a server `sessionId`). |
+| D12 | ICE / privacy | The whole RTC configuration map is a parameter; default: Google public STUN (`stun:stun.l.google.com:19302`). The docs say what each party sees: signaling = room name, peer ids, IPs; STUN = IP; data = only the peers, encrypted by WebRTC (DTLS). An app that hides IPs sets its own TURN and `iceTransportPolicy: 'relay'`. |
+| D13 | Backpressure | The DataChannel connection waits on `bufferedAmount` before sending more. The thresholds are parameters with defaults (from the spike). |
+| D14 | Replica (breaking) | New `CRDTSyncClient` interface (what a replica and a UI need: `document`, `connectionStatusValue`, `connectionStatus`, `faults`, `lastFault`, `incompatibility`, `connect`, `disconnect`, `dispose`). `CRDTSocketClient implements CRDTSyncClient`. `TransportPeerClient implements CRDTSyncClient` (not a `CRDTSocketClient`). `CRDTReplica<C extends CRDTSyncClient>`, `open<C>(... C Function(CRDTDocument)? sync)`, `final C? client`. Breaking: code that writes `CRDTReplica` without a type argument and reads a socket-only member. Migration pages. |
+| D15 | Re-export | `crdt_socket_sync` does **not** re-export the peer or signaling libraries. The rule becomes: "`crdt_socket_sync` holds the implementations that depend on a socket, and re-exports the `crdt_lf_sync` libraries it implements (client, server, relay_client, relay_server, replica)". Fix it in the docs and in the `CLAUDE.md` files. |
+| D16 | Layout | Transports move out of `core/`: `packages/adapters/sync/socket` (`crdt_socket_sync`, moved), `packages/adapters/sync/webrtc` (`crdt_webrtc_sync`, new), next to `dart_frog/` and `serverpod/`. Pub names do not change. |
+| D17 | Large messages (phase A) | In `common` of `crdt_lf_sync`, for every mode. After codec + compression, a frame larger than `maxFrameSize` is split into fragments; the receiver joins them and decodes the whole frame. Fragments enter the outbound queue one at a time (each waits for the previous send), so a message larger than `maxBufferSize` passes, and the queue still protects from a slow consumer. Each side declares fragment support in its first message (`handshakeRequest` / `handshakeResponse`, `relayHello` / `welcome`, `peerHello`); a side fragments only toward a peer that declared it, otherwise it behaves as today. The TypeScript Worker of Greyhound stays as is (follow-up). |
+| D18 | Versions | `crdt_lf_sync` 0.2.0, `crdt_socket_sync` 0.11.0, `crdt_webrtc_sync` 0.1.0, patch of `crdt_socket_sync_serverpod` / `crdt_socket_sync_dart_frog` only if phase A or D14 touches them. CHANGELOG dates `--`, issue 225 link at the end of each bullet. Never run `update_references`. |
+| D19 | Example + recipe | Like Dart Frog / Serverpod: `crdt_webrtc_sync/example/` is a working example (signaling server + pure-Dart web client on `dart_webrtc`) with its own test. A manifest `packages/_internal/crdt_lf_recipes/recipes/<id>.yaml` points at its files and at its test (see `recipes/dart_frog_relay.yaml`). |
+| D20 | Docs | Use-case oriented, short (see "Principles"). New `connectors/sync/peer-to-peer.mdx`: how to set up P2P with `crdt_webrtc_sync` (start the signaling server, open the client in a replica, run two tabs), through the recipe, plus the few things a user must know: data only on devices (both online to sync), do not use `compactAfter`, room limit, what the signaling server sees and that v1 trusts it, `authorize` and unguessable document ids, how to set an own STUN/TURN. No page about the signaling protocol or the `crdt_lf_sync` peer API. Third mode in `connectors/sync/index.mdx` (one table row, one link). "Large messages": a short paragraph in `connection.mdx` (big messages now pass; the parameters). The new optional fields in `relay-protocol.mdx`, because that page is the contract for other runtimes. Replica page for D14 (short). `packages.mdx` + graph. Migration pages `migrations/crdt_socket_sync/v0-11.mdx` and `migrations/crdt_lf_sync/v0-2.mdx` (breaking D14). READMEs: `crdt_webrtc_sync` (short, quick start from the recipe), `crdt_socket_sync` (D15 wording). Recipe page. |
+| D21 | Benchmarks | None. |
+| D22 | Follow-ups (listed, not opened) | Coordinated pruning between peers (first); P2P awareness; peer authentication with a shared room key (first security follow-up, R4); signaling on Dart Frog / Serverpod / Cloudflare Worker (the Worker one also writes the signaling contract for other runtimes); Dart VM peer with `webrtc_dart`; fragments in the Greyhound TypeScript Worker. |
+
+### Decided while re-checking the plan (confirmed by the user, 2026-12-07)
+
+| # | Topic | Decision |
+| --- | --- | --- |
+| R1 | Default frame size | `maxFrameSize` has a non-null default for **every** transport (WebSocket too), otherwise images keep failing on WebSocket. The value comes from the spike (target: 64 KiB). Messages under it take today's path. A reassembly cap `maxMessageSize` (default 64 MiB) drops a message that grows past it: a peer cannot fill the memory. |
+| R2 | Liveness | An incoming fragment counts as a sign of life, so a long transfer does not trip the pong timeout. Fragments carry a message id, so a ping or a small message can go between two fragments of a large one. |
+| R3 | Signaling codes | Signaling messages use codes `60–79` (core `0–19`, relay `20–39`, peer `40–59`, plugins `100+`). |
+| R4 | Room access | Anyone who knows the `documentId` and reaches the signaling server joins the room and gets the data, and v1 trusts the signaling server. v1: the host's `authorize(room, peerId, token)` callback, plus an extension point in the peer link: a `PeerAuthenticator` interface in `crdt_lf_sync`, run during the `peerHello` exchange, no-op by default. Its data travels in an optional `peerHello` field, so a shared-key authenticator can be added later with no protocol break. The shared-key authenticator (key never sent to the server, proof bound to the connection) is the first security follow-up. |
+| R5 | Greyhound cursors | A P2P Greyhound would sync text but have no shared cursors until the P2P awareness follow-up. |
+| R6 | CI check of real WebRTC | CI runs only on `pull_request` and on push to `main`. The check of decision 25a needs a **draft PR** `issues/225 → epic/sync`: the orchestrator asks the user before opening it. |
+| R7 | WebSocket connector | `crdt_webrtc_sync` has its own small WebSocket `TransportConnector` (on `web_socket_channel`) for signaling. It does not depend on `crdt_socket_sync`. |
+| R8 | Libraries | `crdt_lf_sync` gains `lib/peer.dart`, `lib/signaling.dart` (interface + transport-free client), `lib/signaling_server.dart` (host). Modules `lib/src/signaling/` (imports `common`) and `lib/src/peer/` (imports `common`, `signaling`): two new rows in `test/module_boundaries_test.dart`; the new libraries in `test/barrel_portability_test.dart`. |
+| R9 | "Confirm" between steps | The orchestrator confirms a step by re-running its tests itself. The user is asked only at the checkpoints below. |
+
+## Rules for every step
+
+- Read the root `CLAUDE.md` and the `CLAUDE.md` of every package you touch
+  before you edit it. Read the docs page of what you touch.
+- Run Dart, Flutter and melos through fvm. Melos scripts with
+  `packageFilters` need `MELOS_PACKAGES=… … --no-select`.
+- Chrome tests under `caffeinate -d -i` (they fail with the display off).
+- Code first. Keep `dart analyze` clean during the work with a one-line
+  dartdoc where `public_member_api_docs` needs it; the full docs pass is a
+  step of its own (5 and 19), with the `writing-dartdoc` and
+  `writing-comments` skills loaded first.
+- New behavior needs new tests; a test that only repeats existing coverage
+  is noise. `test/` mirrors `lib/` one file to one file.
+- Error and assert texts start with a fixed `[ClassName]`, never
+  `runtimeType`.
+- No new third-party dependency in the `lib/` of `crdt_lf_sync`.
+- Never run `update_references`, `melos publish`, `fix_apply`, benchmarks.
+  Never push, never open a PR, never open issues without the user's OK.
+- At the end of the step: append one row to the "Log" below (what was done,
+  commands run and their output in short, open points), then stop. Do not
+  commit: the orchestrator commits.
+
+## Steps
+
+Each step lists: what to do, the tests that prove it, the commit message.
+
+### Phase 0 — layout and spike
+
+**Step 0 — Plan.** Orchestrator only: commit this file.
+Commit: `docs: plan for issue 225 (peer-to-peer sync)`.
+
+**Step 1 — Move `crdt_socket_sync` to `packages/adapters/sync/socket`.**
+`git mv packages/core/crdt_socket_sync packages/adapters/sync/socket`. Then
+update every reference: `git grep -n "core/crdt_socket_sync"` must return
+only CHANGELOG entries of released versions (old tags use the old path, same
+rule as the refactor `fb552c8`). Known places (35 files today): `pubspec.yaml`
+(`repository:`, `homepage:`) of the package, `.github/workflows/main.yaml`
+(paths filter + job `working_directory`), `.github/codecov.yml`,
+`.github/dependabot.yml`, `.vscode/launch.json`, root `README.md`, the
+package READMEs (`example/`, `client_example/`), docs pages with GitHub links
+(`connectors/sync/*.mdx`, `connectors/persistence/adapters.mdx`), the header of
+`apps/greyhound_markdown/server/src/protocol.ts`, `scripts/` (grep), the
+issue templates (grep). Re-run `fvm dart run melos bootstrap`: it rewrites
+`pubspec_overrides.yaml` and lockfiles; commit them. The `CLAUDE.md` files are
+gitignored: update them in place (root, the moved package, `crdt_lf_sync`,
+dart_frog, serverpod, greyhound) and the skills that name the path (grep
+`.claude/`). Also check relative `path:` dependencies inside the moved
+package and its examples (`../../_internal/…` depth changes).
+Tests: `crdt_socket_sync` VM + chrome, its `example/` and `client_example/`,
+dart_frog and serverpod packages + their examples, `crdt_lf_recipes`,
+greyhound client + Dart servers. `melos list` shows the package. `melos run
+analyze` and `format` clean.
+Commit: `refactor: move crdt_socket_sync to packages/adapters/sync/socket (#225)`.
+
+**Step 2 — WebRTC spike (local, outside the repo).** In a scratch folder
+under `/tmp`: a pure-Dart package with `webrtc_interface` + `dart_webrtc`, a
+`dart test -p chrome` test that opens two `RTCPeerConnection`s in one page,
+exchanges offer / answer / ICE in memory, opens a reliable ordered
+DataChannel, and sends binary messages both ways. Measure and write in the
+Log: the largest single message that arrives intact (16 KiB, 64 KiB,
+256 KiB, 1 MiB, 4 MiB); how `bufferedAmount` and `onBufferedAmountLow`
+behave when sending 10 MiB in a loop; whether the connection works on this
+Mac with the default mDNS candidates; how to close both sides cleanly. No
+commit (only the Log row; the orchestrator commits the plan).
+Commit: `docs: issue 225 spike results`.
+
+### Phase A — large messages, every mode
+
+Base commit of the phase: record it in the Log at the start of step 3.
+
+**Step 3 — Fragmenter and reassembler.** In `crdt_lf_sync/lib/src/common/`:
+a fragment frame (core message type, next free code in `0–19`), a component
+that splits an encoded frame into fragments of `maxFrameSize` and one that
+joins them back (per message id, R2), with the `maxMessageSize` cap (R1).
+`Protocol.maxFrameSize` and `Protocol.maxMessageSize` defaults (R1, value from
+the spike). Unit tests only.
+Commit: `feat(crdt_lf_sync): fragment frames larger than maxFrameSize (#225)`.
+
+**Step 4 — Wire fragments into every mode.** Negotiation fields in
+`handshakeRequest` / `handshakeResponse` and `relayHello` / `welcome`
+(optional, absent = no support; old peers keep working). Use the components
+in `ConnectionLifecycle` (both clients) and in `ClientSession` (both hosts).
+The outbound queue takes the fragments one at a time (D17). Incoming fragments
+count as liveness (R2). New parameters on `TransportClient`,
+`TransportRelayClient`, the hosts, and forwarded by the WebSocket clients and
+servers of `crdt_socket_sync` (and by the server adapters if they build
+hosts with parameters). End-to-end tests over the in-memory transport, both
+modes: a message larger than `maxBufferSize` arrives; a peer that does not
+declare support gets today's behavior; a ping between fragments; a fragment
+stream over the cap is dropped with an error.
+Tests: `crdt_lf_sync` VM + chrome, `crdt_socket_sync` VM + chrome, dart_frog,
+serverpod.
+Commit: `feat(sync): large messages in server-client and relay modes (#225)`.
+
+**Step 5 — Phase A docs and comments pass.** Load `writing-dartdoc` and
+`writing-comments`. Dartdoc of the new members; a short "Large messages"
+paragraph in `docs/docs/connectors/sync/connection.mdx` (big messages pass,
+the parameters, no wire details); the new optional fields in
+`relay-protocol.mdx` (a relay that ignores them keeps working); CHANGELOG
+bullets of
+`crdt_lf_sync` (0.2.0) and `crdt_socket_sync` (0.11.0), `--`. Message code
+table in the `crdt_lf_sync` `CLAUDE.md`.
+Commit: `docs(sync): large messages (#225)`.
+
+**Step 6 — Phase A gate.** Tests of `crdt_lf_sync`, `crdt_socket_sync` (+
+`example/`, `client_example/`), dart_frog and serverpod (+ examples),
+greyhound client and Dart servers, `crdt_lf_recipes`; coverage of
+`crdt_lf_sync` (≥ 90) and `crdt_socket_sync` (≥ 85); `melos run format`,
+`melos run analyze`, `add_license_check`, `recipes_check`. Fix what fails.
+Commit (only if something changed): `fix(sync): phase A gate (#225)`.
+
+**Step 7 — Phase A code review.** See "Code reviews". Level `high`, range =
+phase A base..HEAD. Then a fix step (fresh agent), tests of step 6 again.
+Commit: `fix(sync): phase A review (#225)`.
+
+### Phase B — peer-to-peer core in `crdt_lf_sync`
+
+Base commit of the phase: record it in the Log at the start of step 8.
+
+**Step 8 — `CRDTSyncClient` and generic `CRDTReplica` (D14).** Add the
+interface in `common/client/`, `CRDTSocketClient implements` it,
+`CRDTReplica<C extends CRDTSyncClient>`. Fix every user in the repo: e.g.
+`ConnectionChip` takes a `CRDTSocketClient`
+(`crdt_lf_recipes/lib/offline_first_replica/note_page.dart:84`),
+`SharedNote.replica` in the presence recipe, greyhound
+(`client/lib/src/services/room/room_host.dart:105` reads only status
+members), `crdt_socket_sync` examples. Grep `CRDTReplica` across `packages/`,
+`apps/`, `docs/`.
+Tests: `crdt_lf_sync` replica tests (new: inferred client type, an
+interface-only client), plus every package that uses `CRDTReplica`.
+Commit: `feat(crdt_lf_sync)!: CRDTSyncClient and generic CRDTReplica (#225)`.
+
+**Step 9 — Signaling (D2, D3, R3, R8).** Signaling messages (codes `60–79`):
+join (room, peer id, optional token, fragment support not needed), joined
+(peers in the room), peer joined / left, signal (to / from, opaque payload),
+error (room full, refused). `SignalingChannel` interface; a transport-free
+client over a `TransportConnector` (reconnect with `ConnectionLifecycle` or
+its own loop; re-join after reconnect); `SignalingHost` with
+`acceptConnection`, rooms, `maxPeers` (8), `authorize`, presence, forwarding
+of opaque payloads, ping. New libraries `signaling.dart`,
+`signaling_server.dart`; module table; portability test.
+Tests over the in-memory transport: join / leave / presence, room full,
+refused by `authorize`, payload forwarded only to its target, host stop,
+client reconnect re-joins.
+Commit: `feat(crdt_lf_sync): transport-free signaling (#225)`.
+
+**Step 10 — Peer link (one link, two peers).** Peer messages (codes
+`40–59`, D5). A link over one `TransportConnection`: codec + fragments (phase
+A, negotiated in `peerHello`), outbound queue, symmetric hello with a
+`HandshakeGate` and timeout, protocol version check, capabilities checked
+both ways (D6), same-`PeerId` refusal (D7), the `PeerAuthenticator`
+extension point (R4: optional `peerHello` field, no-op default, a refusal
+closes the link), `peerState` with snapshot only
+when needed and `import(merge: true)` (D10), local changes out, remote
+changes in (no forwarding, D4), ping with version vector and the anti-entropy
+answer, pong, errors.
+Tests: two documents on one in-memory connection: converge from empty, from
+diverged histories, with a snapshot on one side, concurrent snapshots → a
+`SyncFault`, incompatible capabilities → the reader gets `incompatibility`,
+the other closes the link only, same `PeerId` refused, a test authenticator
+that refuses closes the link, large state through fragments, a gap closed by
+the ping.
+Commit: `feat(crdt_lf_sync): symmetric peer link (#225)`.
+
+**Step 11 — `TransportPeerClient` (N peers).** `PeerConnector` interface
+(`dial(PeerId)` → `TransportConnection`, incoming links stream) and
+`TransportPeerClient implements CRDTSyncClient`: joins the room through a
+`SignalingChannel`, opens one link per present peer (lower `PeerId` dials,
+D4), accepts incoming links, at most one link per peer, reconnect of the
+dialed links (`ConnectionLifecycle` per link), status (D9), `peers` stream,
+`faults`, `incompatibility`, no plugins (D11), `dispose` order. Library
+`peer.dart`. An in-memory `PeerConnector` test helper (on top of
+`in_memory_transport.dart`).
+Tests: three to eight peers converge; a peer that leaves and comes back
+catches up; a late joiner; edits made offline arrive on reconnect; a missing
+link (partial mesh) closes by the ping; status stays `connected` alone; works
+inside `CRDTReplica` with storage.
+Commit: `feat(crdt_lf_sync): TransportPeerClient (#225)`.
+
+**Step 12 — Phase B gate.** Coverage of `crdt_lf_sync` ≥ 90 (add the
+missing scenarios, not duplicates); VM + chrome; tests of the packages that
+use `crdt_lf_sync`; format; analyze.
+Commit (only if something changed): `test(crdt_lf_sync): phase B gate (#225)`.
+
+**Step 13 — Phase B code review.** Level `high`, range = phase B base..HEAD.
+Fix step, tests of step 12 again.
+Commit: `fix(crdt_lf_sync): phase B review (#225)`.
+
+### Phase C — `crdt_webrtc_sync`
+
+Base commit of the phase: record it in the Log at the start of step 14.
+
+**Step 14 — Create the package.** Follow the `new-package` skill: folder
+`packages/adapters/sync/webrtc`, pubspec (`crdt_lf_sync`,
+`webrtc_interface`, `web_socket_channel`; dev: `dart_webrtc`, `test`,
+`ws_lint`), melos, CI job (`min_coverage: 90`, chrome tests), codecov,
+dependabot, the `[sync]` issue templates "Package" dropdown, root README,
+local `CLAUDE.md`, SPDX headers. Port the spike test as the first chrome
+integration test (`@TestOn('browser')`).
+Checkpoint: ask the user to allow a **draft PR** `issues/225 → epic/sync` to
+run the CI (R6). If the WebRTC test fails on CI for mDNS, pass the Chrome
+flag that turns mDNS candidates off through `dart_test.yaml` (find the exact
+flag name), only for tests.
+Commit: `feat(crdt_webrtc_sync): package skeleton (#225)`.
+
+**Step 15 — DataChannel connection and peer connector.** A
+`TransportConnection` over an `RTCDataChannel` (binary messages, close and
+error handling, backpressure thresholds D13). A `PeerConnector` over a
+`SignalingChannel`: offer / answer / ICE as opaque signaling payloads, lower
+`PeerId` offers, `createPeerConnection` injected, RTC configuration map with
+the Google STUN default (D12), cleanup of the peer connection on close.
+VM tests with fake `RTCPeerConnection` / `RTCDataChannel` (implementing
+`webrtc_interface`) for the logic; chrome tests with `dart_webrtc` for the
+real path (two peers, one page, in-memory signaling).
+Commit: `feat(crdt_webrtc_sync): DataChannel transport and peer connector (#225)`.
+
+**Step 16 — WebSocket signaling and the ready-made client.** The WebSocket
+`TransportConnector` for signaling (R7); a `dart:io` signaling server library
+around `SignalingHost` (own library, kept out of the portable ones);
+`WebRtcPeerClient` (or a factory) that wires `TransportPeerClient` +
+signaling URL + `createPeerConnection` with the defaults. Turnkey: the
+client needs only the signaling URL, the document and `createPeerConnection`;
+the server only a port (plus optional `authorize`, `maxPeers`). Everything
+else has a default. VM tests for the
+server; chrome end-to-end test: the server runs in the VM through
+`spawnHybridUri`, two or three peers in the browser converge.
+Commit: `feat(crdt_webrtc_sync): WebSocket signaling and WebRtcPeerClient (#225)`.
+
+**Step 17 — Example and recipe (D19).** `example/`: signaling server
+(`bin/`), pure-Dart web client on `dart_webrtc` (a shared text), README with
+how to run (two tabs), a test (hybrid server + two clients). Recipe manifest
+in `crdt_lf_recipes/recipes/` pointing at the example files and its test,
+recipe page `docs/docs/recipes/<id>.mdx` + `docs/sidebars.ts`.
+`melos run recipes_check`.
+Commit: `feat(crdt_webrtc_sync): example and recipe (#225)`.
+
+**Step 18 — Phase C gate and code review.** Coverage ≥ 90 (VM), chrome
+tests, format, analyze, `add_license_check`. Then review, level `medium`,
+range = phase C base..HEAD. Fix step, gate again.
+Commits: `test(crdt_webrtc_sync): phase C gate (#225)` (if needed),
+`fix(crdt_webrtc_sync): phase C review (#225)`.
+
+### Phase D — docs, Greyhound check, final gate
+
+**Step 19 — Docs and comments pass (phases B and C).** Load
+`writing-dartdoc` and `writing-comments` first. Dartdoc of every new public
+member (compact for the `crdt_lf_sync` adapter-author API); inline comments
+only where needed. Docs pages of D20 (except what step 5 did), following
+"Principles": setup and use cases, no protocol details. CHANGELOGs (one bullet per feature, `--`, issue link): the
+breaking D14 bullet in `crdt_lf_sync` and `crdt_socket_sync`, `crdt_webrtc_sync`
+0.1.0 "Initial release". The D15 rule in the READMEs and `CLAUDE.md` files.
+`melos run docs_bs` and `docs_build` (no broken link), `skills_check`,
+`recipes_check`.
+Commit: `docs: peer-to-peer sync (#225)`.
+
+**Step 20 — Greyhound feasibility check (read-only).** Do not change
+`apps/greyhound_markdown`. Check against its code and write the result in the
+Log, one line per criterion, with the file and line that prove it:
+1. its `CRDTReplica` can take the peer client instead of the relay client
+   with no change to the libraries;
+2. it can run on Flutter web with `flutter_webrtc`'s `createPeerConnection`
+   (versions resolve with the app's constraints: `dart pub` dry check in a
+   scratch copy, not in the app);
+3. the signaling messages are plain JSON, defined in one place of
+   `crdt_lf_sync`, so a Cloudflare Worker could mirror them the way
+   `server/src/protocol.ts` mirrors the relay protocol (the follow-up writes
+   the contract page when it builds the Worker);
+4. its persistence stays as it is.
+List what is missing (R5: cursors). If a criterion fails, stop and report.
+Commit: `docs: issue 225 Greyhound feasibility check`.
+
+**Step 21 — Final quality gate.** Root `CLAUDE.md` "Quality gate": tests of
+every touched package and of the packages that use them (VM + chrome / flutter
+test), examples, greyhound client and Dart servers, recipes; coverage
+(`crdt_lf_sync` ≥ 90, `crdt_socket_sync` ≥ 85, `crdt_webrtc_sync` ≥ 90,
+adapters as in `main.yaml`); `melos run format` (list changed files), `melos
+run analyze`; `add_license_check`, `recipes_check`, `skills_check`. Report the
+output as it is.
+Commit (only if something changed): `chore: issue 225 quality gate`.
+
+**Step 22 — Final code review.** Level `medium`, range = `epic/sync..HEAD`,
+focus: consistency between code, dartdoc, docs pages and CHANGELOGs; public
+API names across the three packages; leftovers. Fix step; re-run the parts of
+the gate the fixes touch.
+Commit: `fix: issue 225 final review`.
+
+**Step 23 — Wrap up.** Delete this file (`git rm PLAN_225.md`), write the PR
+description (summary, breaking change, follow-ups D22) in the final message
+for the user. Do not push.
+Commit: `chore: remove the issue 225 plan`.
+
+## Code reviews
+
+Where, and why there:
+
+| After | Level | Why here |
+| --- | --- | --- |
+| Step 6 (phase A) | high | Requested by the user. It changes the wire and the send path of **every** mode; old peers must keep working. Reviewing it alone keeps the P2P diff out of the way. |
+| Step 12 (phase B) | high | The riskiest code: a new protocol, concurrency (hello race, two dials, reconnect), convergence, and a breaking API. Everything in phase C builds on it. |
+| Step 18 (phase C) | medium | Platform code: resource leaks (peer connections, channels, subscriptions), backpressure, close paths. Smaller logic. |
+| Step 21 (final) | medium | Cross-cutting: docs vs code, names, CHANGELOGs, leftovers. |
+
+How: the orchestrator records the base commit of each phase in the Log. A
+fresh agent runs the `code-review` skill at the level above on the phase
+range (`<base>..HEAD`). If the skill does not take a commit range, the agent
+reviews `git diff <base>..HEAD` itself with the same focus. The orchestrator
+reads the findings. Then a second fresh agent fixes the confirmed ones, with
+a test for each bug. Findings that are judged wrong are written in the Log
+with the reason. No `max` / `ultra` level unless the user asks.
+
+## Checkpoints with the user
+
+- Step 14: draft PR for the CI (R6).
+- Any finding that changes a decision of this file: stop and ask.
+- End: the PR is opened by the user.
+
+## Log
+
+| Date | Step | Result | Open points |
+| --- | --- | --- | --- |
