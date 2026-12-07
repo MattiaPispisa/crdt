@@ -8,9 +8,9 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_socket_sync/server.dart';
+import 'package:crdt_lf_sync/server.dart';
 import 'package:crdt_socket_sync_serverpod/sync.dart';
-// `Message` is a protocol message in crdt_socket_sync and a request or
+// `Message` is a protocol message in crdt_lf_sync and a request or
 // response in serverpod.
 import 'package:serverpod/serverpod.dart' hide Message;
 import 'package:test/test.dart';

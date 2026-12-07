@@ -3,11 +3,9 @@
 
 import 'dart:io';
 
+import 'package:crdt_lf_sync/relay_server.dart';
 import 'package:crdt_socket_sync/src/common/server/web_socket/io_host.dart';
 import 'package:crdt_socket_sync/src/common/server/web_socket/transformer.dart';
-import 'package:crdt_socket_sync/src/relay/server/relay_client_session.dart';
-import 'package:crdt_socket_sync/src/relay/server/relay_session_host.dart';
-import 'package:crdt_socket_sync/src/relay/server/store.dart';
 import 'package:meta/meta.dart';
 
 /// {@template web_socket_relay_server}

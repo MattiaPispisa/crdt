@@ -3,10 +3,9 @@
 
 import 'dart:io';
 
+import 'package:crdt_lf_sync/server.dart';
 import 'package:crdt_socket_sync/src/common/server/web_socket/io_host.dart';
 import 'package:crdt_socket_sync/src/common/server/web_socket/transformer.dart';
-import 'package:crdt_socket_sync/src/server_client/server/document_client_session.dart';
-import 'package:crdt_socket_sync/src/server_client/server/document_session_host.dart';
 import 'package:meta/meta.dart';
 
 /// WebSocket server implementation.

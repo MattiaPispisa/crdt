@@ -1,7 +1,7 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
-import 'package:crdt_socket_sync/src/common/common/transporter.dart';
+import 'package:crdt_lf_sync/client.dart';
 import 'package:crdt_socket_sync/src/common/common/web_socket_channel_connection.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 

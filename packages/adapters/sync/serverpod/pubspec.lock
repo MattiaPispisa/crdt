@@ -135,13 +135,13 @@ packages:
       relative: true
     source: path
     version: "0.2.1"
-  crdt_socket_sync:
+  crdt_lf_sync:
     dependency: "direct main"
     description:
-      path: "../../../core/crdt_socket_sync"
+      path: "../../../core/crdt_lf_sync"
       relative: true
     source: path
-    version: "0.10.2+1"
+    version: "0.1.0"
   crypto:
     dependency: transitive
     description:

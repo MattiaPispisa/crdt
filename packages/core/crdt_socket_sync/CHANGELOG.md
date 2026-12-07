@@ -1,3 +1,14 @@
+## [0.10.3](https://github.com/MattiaPispisa/crdt/tree/crdt_socket_sync-v0.10.3/packages/core/crdt_socket_sync)
+
+**Date:** --
+
+[compare to previous release](https://github.com/MattiaPispisa/crdt/compare/crdt_socket_sync-v0.10.2+1...crdt_socket_sync-v0.10.3)
+
+### Changed
+
+- Built on the new `crdt_lf_sync`, which now holds the protocol: no change for users, every library
+  keeps its API. It also exports `TransportClient` and `TransportRelayClient`. [153](https://github.com/MattiaPispisa/crdt/issues/153)
+
 ## [0.10.2+1](https://github.com/MattiaPispisa/crdt/tree/crdt_socket_sync-v0.10.2+1/packages/core/crdt_socket_sync)
 
 **Date:** 2026-11-14

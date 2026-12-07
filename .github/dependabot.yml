@@ -23,6 +23,7 @@ updates:
       - "/packages/core/crdt_lf"
       - "/packages/core/crdt_lf/flutter_example"
       - "/packages/core/crdt_lf_persistence"
+      - "/packages/core/crdt_lf_sync"
       - "/packages/core/crdt_socket_sync"
       - "/packages/core/crdt_socket_sync/example"
       - "/packages/core/crdt_socket_sync/client_example"

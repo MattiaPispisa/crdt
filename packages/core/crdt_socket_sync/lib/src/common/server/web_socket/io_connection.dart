@@ -3,8 +3,8 @@
 
 import 'dart:io';
 
-import 'package:crdt_socket_sync/src/common/common/transporter.dart';
-import 'package:crdt_socket_sync/src/common/common/utils.dart';
+import 'package:crdt_lf_sync/server.dart';
+import 'package:crdt_socket_sync/src/common/common/frame.dart';
 import 'package:web_socket_channel/status.dart';
 
 /// [TransportConnection] over a server-side **`dart:io`** [WebSocket].

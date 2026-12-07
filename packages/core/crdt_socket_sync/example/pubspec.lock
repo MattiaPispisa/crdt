@@ -102,13 +102,20 @@ packages:
       relative: true
     source: path
     version: "0.2.1"
+  crdt_lf_sync:
+    dependency: "direct overridden"
+    description:
+      path: "../../crdt_lf_sync"
+      relative: true
+    source: path
+    version: "0.1.0"
   crdt_socket_sync:
     dependency: "direct main"
     description:
       path: ".."
       relative: true
     source: path
-    version: "0.10.2+1"
+    version: "0.10.3"
   crypto:
     dependency: transitive
     description:

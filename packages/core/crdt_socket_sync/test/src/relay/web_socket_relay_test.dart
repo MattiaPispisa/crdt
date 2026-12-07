@@ -11,7 +11,7 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_socket_sync/web_socket_relay_client.dart';
 import 'package:crdt_socket_sync/web_socket_relay_server.dart';
 import 'package:test/test.dart';
-import '../utils/awareness.dart';
+
 import '../utils/stub.dart';
 
 /// A relay client bound to the in-memory socket harness, with the knob to
@@ -75,17 +75,12 @@ void main() {
       await serverMessagesSentController.close();
     });
 
-    Future<void> startServer({
-      RelayCompactionCoordinator? compaction,
-      List<ServerSyncPlugin>? plugins,
-    }) async {
+    Future<void> startServer() async {
       server = WebSocketRelayServer.test(
         serverFactory: () async => mockHttpServer,
         serverTransformer: mockWebSocketTransformer,
         store: store,
-        compaction: compaction,
         messageCodec: codec,
-        plugins: plugins,
       );
       expect(await server.start(), isTrue);
     }
@@ -99,19 +94,14 @@ void main() {
 
     /// Setup a relay client connected to the server through a fresh
     /// in-memory socket pair.
-    Future<_ClientSetup> setupClient({
-      required String documentId,
-      List<ClientSyncPlugin>? plugins,
-      CRDTDocument? restored,
-    }) async {
+    Future<_ClientSetup> setupClient({required String documentId}) async {
       await addClientConnection();
       var currentSocketIndex = outgoingServerSockets.length - 1;
 
-      final document = restored ??
-          CRDTDocument(
-            peerId: PeerId.generate(),
-            documentId: documentId,
-          );
+      final document = CRDTDocument(
+        peerId: PeerId.generate(),
+        documentId: documentId,
+      );
 
       final client = WebSocketRelayClient.test(
         url: 'ws://localhost:$port',
@@ -128,7 +118,6 @@ void main() {
             outgoing: incomingServerSockets[currentSocketIndex],
           ),
         ),
-        plugins: plugins,
       );
       clients.add(client);
 
@@ -180,29 +169,6 @@ void main() {
       expect(setup2.client.pendingChangesCount, 0);
     });
 
-    test('a late joiner catches up from the welcome', () async {
-      await startServer();
-
-      final setup1 = await setupClient(documentId: roomId);
-      CRDTFugueTextHandler(setup1.client.document, handlerId)
-          .insert(0, 'hello');
-      await waitUntil(
-        () =>
-            setup1.client.pendingChangesCount == 0 &&
-            setup1.client.lastKnownSeq > 0,
-        reason: 'the edit must be acked before the late joiner connects',
-      );
-
-      final setup2 = await setupClient(documentId: roomId);
-      final handler2 = CRDTFugueTextHandler(setup2.client.document, handlerId);
-
-      await waitUntil(
-        () => handler2.value == 'hello',
-        reason: 'the late joiner must rebuild the state from the welcome',
-      );
-      expect(setup2.client.lastKnownSeq, setup1.client.lastKnownSeq);
-    });
-
     test('unacked changes survive a reconnect and reach the other client',
         () async {
       await startServer();
@@ -236,148 +202,53 @@ void main() {
       );
       expect(setup1.client.pendingChangesCount, 0);
     });
+  });
 
-    test('a restart reaches the other client with what was written offline',
-        () async {
-      await startServer();
+  group('WebSocket relay over a real loopback socket', () {
+    test('a change reaches the other client', () async {
+      const roomId = 'real-socket-room';
+      const handlerId = 'content';
 
-      final setup1 = await setupClient(documentId: roomId);
-      final setup2 = await setupClient(documentId: roomId);
-      final handler1 = CRDTFugueTextHandler(setup1.client.document, handlerId);
-      final handler2 = CRDTFugueTextHandler(setup2.client.document, handlerId);
-
-      final oldSocketIndex = outgoingServerSockets.length - 2;
-      final dropped = setup1.client.connectionStatus
-          .firstWhere((status) => !status.isConnected);
-      outgoingServerSockets[oldSocketIndex].simulateDisconnection();
-      await dropped;
-
-      handler1.insert(0, 'offline');
-      await Future<void>.delayed(Duration.zero);
-
-      // The device is closed: the outbox goes with the process. What a
-      // persistence adapter wrote down is the changes themselves.
-      final stored = setup1.client.document.exportChanges();
-      setup1.client.dispose();
-
-      // Next launch. Every stored change reaches the document through
-      // `importChanges`, so it is imported, never local — nothing but the
-      // welcome reconciliation would ever push it.
-      final restored =
-          CRDTDocument(peerId: PeerId.generate(), documentId: roomId)
-            ..importChanges(stored);
-      final setup3 = await setupClient(documentId: roomId, restored: restored);
-
-      await waitUntil(
-        () => handler2.value.contains('offline'),
-        reason: 'what was written offline must reach the other client',
+      final store = InMemoryRelayStore();
+      final server = WebSocketRelayServer(
+        serverFactory: () => HttpServer.bind(InternetAddress.loopbackIPv4, 0),
+        store: store,
       );
-      await waitUntil(() => setup3.client.pendingChangesCount == 0);
-    });
+      expect(await server.start(), isTrue);
 
-    test('compaction truncates the log and late joiners still converge',
-        () async {
-      await startServer(
-        compaction: RelayCompactionCoordinator(logCompactThreshold: 3),
-      );
+      WebSocketRelayClient newClient() {
+        final document = CRDTDocument(
+          peerId: PeerId.generate(),
+          documentId: roomId,
+        );
+        return WebSocketRelayClient(
+          url: 'ws://${server.host}:${server.port}',
+          document: document,
+          author: document.peerId,
+        );
+      }
 
-      final setup1 = await setupClient(documentId: roomId);
-      final handler1 = CRDTFugueTextHandler(setup1.client.document, handlerId);
+      final client1 = newClient();
+      final client2 = newClient();
+      addTearDown(() async {
+        client1.dispose();
+        client2.dispose();
+        await server.dispose();
+      });
 
-      // One change per insert: enough pushes to cross the threshold.
-      for (var i = 0; i < 6; i++) {
-        handler1.insert(i, 'a');
+      expect(await client1.connect(), isTrue);
+      expect(await client2.connect(), isTrue);
+
+      CRDTFugueTextHandler(client1.document, handlerId).insert(0, 'hello');
+      final received = CRDTFugueTextHandler(client2.document, handlerId);
+
+      final deadline = DateTime.now().add(const Duration(seconds: 2));
+      while (received.value.isEmpty && DateTime.now().isBefore(deadline)) {
         await Future<void>.delayed(const Duration(milliseconds: 5));
       }
 
-      await waitUntil(
-        () async => await store.getSnapshot(roomId) != null,
-        reason: 'crossing the log threshold must trigger a snapshot upload',
-      );
-
-      final snapshot = (await store.getSnapshot(roomId))!;
-      expect(snapshot.upToSeq, greaterThan(3));
-      expect(
-        await store.logLength(roomId),
-        lessThan(await store.lastSeq(roomId)),
-        reason: 'the covered log entries must be deleted',
-      );
-
-      final setup2 = await setupClient(documentId: roomId);
-      final handler2 = CRDTFugueTextHandler(setup2.client.document, handlerId);
-      await waitUntil(
-        () => handler2.value == 'aaaaaa',
-        reason: 'a late joiner must rebuild from snapshot plus residual log',
-      );
-      expect(handler1.value, 'aaaaaa');
-    });
-
-    test('awareness flows through the relay', () async {
-      final serverAwareness = ServerAwarenessPlugin();
-      await startServer(plugins: [serverAwareness]);
-
-      final client1Awareness = ClientAwarenessPlugin(
-        throttleDuration: const Duration(milliseconds: 10),
-      );
-      final client2Awareness = ClientAwarenessPlugin(
-        throttleDuration: const Duration(milliseconds: 10),
-      );
-
-      final setup1 = await setupClient(
-        documentId: roomId,
-        plugins: [client1Awareness],
-      );
-      await setupClient(
-        documentId: roomId,
-        plugins: [client2Awareness],
-      );
-
-      final client1Id = setup1.client.sessionId!;
-      client1Awareness.updateLocalState({'cursor': 3});
-
-      await waitUntil(
-        () => client2Awareness.awareness.states[client1Id] != null,
-        reason: "client2 must receive client1's awareness state",
-      );
-      expect(
-        client2Awareness.awareness.states[client1Id],
-        ClientAwarenessMatcher(
-          clientAwareness: ClientAwareness(
-            clientId: client1Id,
-            metadata: {'cursor': 3},
-          ),
-        ),
-      );
-
-      // Presence is ephemeral: nothing about awareness is persisted.
-      expect(await store.logLength(roomId), 0);
-    });
-
-    test('rooms are isolated on a multi-room server', () async {
-      await startServer();
-
-      final setupA1 = await setupClient(documentId: 'room-a');
-      final setupA2 = await setupClient(documentId: 'room-a');
-      final setupB1 = await setupClient(documentId: 'room-b');
-      final handlerA1 =
-          CRDTFugueTextHandler(setupA1.client.document, handlerId);
-      final handlerA2 =
-          CRDTFugueTextHandler(setupA2.client.document, handlerId);
-      final handlerB1 =
-          CRDTFugueTextHandler(setupB1.client.document, handlerId);
-
-      handlerA1.insert(0, 'alpha');
-      handlerB1.insert(0, 'beta');
-
-      await waitUntil(
-        () => handlerA2.value == 'alpha' && handlerB1.value == 'beta',
-        reason: 'each room must converge independently',
-      );
-      expect(handlerB1.value, 'beta');
-      expect(handlerA2.value, 'alpha');
-
-      expect(await store.roomIds, {'room-a', 'room-b'});
-      expect(await store.logLength('room-b'), greaterThan(0));
+      expect(received.value, 'hello');
+      expect(await store.logLength(roomId), 1);
     });
   });
 }

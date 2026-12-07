@@ -1,3 +1,13 @@
+## [0.1.1](https://github.com/MattiaPispisa/crdt/tree/crdt_socket_sync_dart_frog-v0.1.1/packages/adapters/sync/dart_frog)
+
+**Date:** --
+
+[compare to previous release](https://github.com/MattiaPispisa/crdt/compare/crdt_socket_sync_dart_frog-v0.1.0+2...crdt_socket_sync_dart_frog-v0.1.1)
+
+### Changed
+
+- Needs `crdt_socket_sync` 0.10.3. [153](https://github.com/MattiaPispisa/crdt/issues/153)
+
 ## [0.1.0+2](https://github.com/MattiaPispisa/crdt/tree/crdt_socket_sync_dart_frog-v0.1.0+2/packages/adapters/sync/dart_frog)
 
 **Date:** 2026-11-14
