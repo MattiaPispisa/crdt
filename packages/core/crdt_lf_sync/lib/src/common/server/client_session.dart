@@ -5,8 +5,9 @@ import 'dart:async';
 
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
+import 'package:crdt_lf_sync/src/common/plugin/common.dart';
+import 'package:crdt_lf_sync/src/common/plugin/server.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
-import 'package:crdt_lf_sync/src/plugins/server.dart';
 import 'package:meta/meta.dart';
 
 /// Client session on server

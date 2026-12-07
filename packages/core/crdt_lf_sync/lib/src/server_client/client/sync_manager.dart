@@ -4,8 +4,10 @@
 import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_lf_sync/client.dart';
+import 'package:crdt_lf_sync/src/common/client/client.dart';
+import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
+import 'package:crdt_lf_sync/src/server_client/common/common.dart';
 
 /// {@template sync_manager}
 /// Keeps a [CRDTDocument] and a [CRDTSocketClient] in step.

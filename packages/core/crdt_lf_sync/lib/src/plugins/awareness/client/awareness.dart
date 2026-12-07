@@ -3,8 +3,10 @@
 
 import 'dart:async';
 
-import 'package:crdt_lf_sync/client.dart';
+import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/plugin/client.dart';
 import 'package:crdt_lf_sync/src/plugins/awareness/client/throttle.dart';
+import 'package:crdt_lf_sync/src/plugins/awareness/common/common.dart';
 
 /// {@template client_awareness_plugin}
 /// Client awareness plugin

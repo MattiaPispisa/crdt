@@ -9,6 +9,8 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
+import 'src/utils/directives.dart';
+
 void main() {
   group('transport-free barrels', () {
     for (final barrel in [
@@ -46,9 +48,12 @@ void main() {
       write(
         'lib/src/relative.dart',
         "import 'package:crdt_lf_sync/src/io.dart';\n"
-            "import 'package:crdt_lf_sync/src/channel.dart';\n",
+            "import 'package:crdt_lf_sync/src/channel.dart';\n"
+            "export 'package:crdt_lf_sync/src/'\n"
+            "    'split.dart';\n",
       );
       write('lib/src/io.dart', "import 'dart:io';\n");
+      write('lib/src/split.dart', "import 'dart:io';\n");
       write(
         'lib/src/channel.dart',
         "import 'package:web_socket_channel/web_socket_channel.dart';\n",
@@ -59,16 +64,12 @@ void main() {
         unorderedEquals([
           p.join(lib, 'src', 'io.dart'),
           p.join(lib, 'src', 'channel.dart'),
+          p.join(lib, 'src', 'split.dart'),
         ]),
       );
     });
   });
 }
-
-final _directive = RegExp(
-  r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]''',
-  multiLine: true,
-);
 
 bool _isTransport(String uri) {
   return uri == 'dart:io' || uri.startsWith('package:web_socket_channel/');
@@ -93,8 +94,8 @@ List<String> _filesImportingTransport(
       continue;
     }
 
-    for (final match in _directive.allMatches(file.readAsStringSync())) {
-      final uri = match.group(1)!;
+    for (final uris in directiveUris(file.readAsStringSync())) {
+      final uri = uris.first;
 
       if (_isTransport(uri)) {
         offenders.add(path);

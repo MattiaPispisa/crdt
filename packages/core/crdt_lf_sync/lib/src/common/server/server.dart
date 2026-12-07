@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/plugin/server.dart';
 import 'package:crdt_lf_sync/src/common/server/event.dart';
-import 'package:crdt_lf_sync/src/plugins/server/server.dart';
 
 /// CRDT socket server interface
 abstract class CRDTSocketServer {

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:crdt_lf_sync/src/common/common/common.dart';
-import 'package:crdt_lf_sync/src/plugins/common/common.dart';
+import 'package:crdt_lf_sync/src/common/plugin/common.dart';
 
 /// {@template plugin_aware_message_codec}
 /// The codec of the protocol plus one per plugin, picked by message type.

@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 import 'dart:async';
-import 'package:crdt_lf_sync/server.dart';
+
+import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/plugin/server.dart';
+import 'package:crdt_lf_sync/src/common/server/client_session.dart';
+import 'package:crdt_lf_sync/src/plugins/awareness/common/common.dart';
+import 'package:crdt_lf_sync/src/plugins/awareness/server/event.dart';
 
 /// {@template server_awareness_plugin}
 /// Server awareness plugin.

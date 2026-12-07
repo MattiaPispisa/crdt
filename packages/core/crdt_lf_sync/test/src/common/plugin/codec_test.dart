@@ -4,7 +4,7 @@
 import 'dart:convert';
 
 import 'package:crdt_lf_sync/src/common/common/common.dart';
-import 'package:crdt_lf_sync/src/plugins/common/codec.dart';
+import 'package:crdt_lf_sync/src/common/plugin/codec.dart';
 import 'package:test/test.dart';
 
 /// A message type in the plugin range.

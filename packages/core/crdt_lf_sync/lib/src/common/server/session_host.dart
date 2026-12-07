@@ -6,11 +6,11 @@ import 'dart:collection';
 
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
+import 'package:crdt_lf_sync/src/common/plugin/server.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
 import 'package:crdt_lf_sync/src/common/server/event.dart';
 import 'package:crdt_lf_sync/src/common/server/server.dart';
-import 'package:crdt_lf_sync/src/plugins/server/server.dart';
 import 'package:meta/meta.dart';
 
 /// The lifecycle of a [SessionHostServer].

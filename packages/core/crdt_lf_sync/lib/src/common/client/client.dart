@@ -9,7 +9,7 @@ import 'package:crdt_lf_sync/src/common/client/incompatibility.dart';
 import 'package:crdt_lf_sync/src/common/client/status.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
-import 'package:crdt_lf_sync/src/plugins/client/client.dart';
+import 'package:crdt_lf_sync/src/common/plugin/client.dart';
 import 'package:meta/meta.dart';
 
 /// Interface for the CRDT client

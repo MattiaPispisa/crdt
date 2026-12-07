@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:crdt_lf_sync/src/common/common/common.dart';
-import 'package:crdt_lf_sync/src/plugins/server.dart';
+import 'package:crdt_lf_sync/src/plugins/awareness/common/model.dart';
 
 /// Awareness message types
 enum AwarenessMessageType implements MessageTypeValue {

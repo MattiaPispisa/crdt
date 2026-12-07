@@ -9,8 +9,8 @@ import 'package:crdt_lf_sync/src/common/client/connection_lifecycle.dart';
 import 'package:crdt_lf_sync/src/common/client/status.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
-import 'package:crdt_lf_sync/src/plugins/client/client.dart';
-import 'package:crdt_lf_sync/src/plugins/common/common.dart';
+import 'package:crdt_lf_sync/src/common/plugin/client.dart';
+import 'package:crdt_lf_sync/src/common/plugin/common.dart';
 import 'package:crdt_lf_sync/src/server_client/client/sync_manager.dart';
 import 'package:crdt_lf_sync/src/server_client/common/common.dart';
 

@@ -1,7 +1,10 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
-import 'package:crdt_lf_sync/server.dart';
+import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/plugin/plugin.dart';
+import 'package:crdt_lf_sync/src/common/server/client_session.dart';
+import 'package:crdt_lf_sync/src/common/server/server.dart';
 
 /// Base class for all server plugins.
 ///
