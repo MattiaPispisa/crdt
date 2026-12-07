@@ -5,13 +5,13 @@ import 'package:crdt_socket_sync/client.dart';
 import 'package:flutter/material.dart';
 
 /// App-bar indicator that reflects the live
-/// [CRDTSocketClient.connectionStatus].
+/// [CRDTSyncClient.connectionStatus].
 class ConnectionIndicator extends StatelessWidget {
   /// Creates a connection indicator for [client].
   const ConnectionIndicator({required this.client, super.key});
 
   /// The client whose connection status is shown.
-  final CRDTSocketClient client;
+  final CRDTSyncClient client;
 
   ({Color color, IconData icon, String label}) _visual(
     ConnectionStatus status,

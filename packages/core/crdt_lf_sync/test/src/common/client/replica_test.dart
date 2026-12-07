@@ -7,6 +7,7 @@ import 'package:crdt_lf_sync/replica.dart';
 import 'package:persistence_conformance/persistence_conformance.dart';
 import 'package:test/test.dart';
 
+import '../../utils/in_memory_transport.dart';
 import '../../utils/mock_socket_client.dart';
 
 /// Storages that outlive the replicas opening them, and a log of what gets
@@ -58,6 +59,44 @@ class _Client extends MockCRDTSocketClient {
     log.add('client');
     super.dispose();
   }
+}
+
+/// A client that implements only [CRDTSyncClient], and logs its calls.
+class _InterfaceClient implements CRDTSyncClient {
+  _InterfaceClient(this.document, this.log);
+
+  @override
+  final CRDTDocument document;
+
+  final List<String> log;
+
+  @override
+  ConnectionStatus connectionStatusValue = ConnectionStatus.disconnected;
+
+  @override
+  Stream<ConnectionStatus> get connectionStatus => const Stream.empty();
+
+  @override
+  Stream<SyncFault> get faults => const Stream.empty();
+
+  @override
+  SyncFault? get lastFault => null;
+
+  @override
+  SyncIncompatibility? get incompatibility => null;
+
+  @override
+  Future<bool> connect() async {
+    log.add('connect');
+    connectionStatusValue = ConnectionStatus.connected;
+    return true;
+  }
+
+  @override
+  Future<void> disconnect() async => log.add('disconnect');
+
+  @override
+  void dispose() => log.add('client');
 }
 
 CRDTFugueTextHandler _textOf(CRDTDocument document) {
@@ -222,6 +261,40 @@ void main() {
         ),
         throwsStateError,
       );
+    });
+
+    test('infers the client type from sync', () async {
+      final connector = InMemoryConnector(accept: (_) {})..reachable = false;
+      final replica = await CRDTReplica.open(
+        documentId: 'doc',
+        sync: (document) => TransportClient(
+          connector: connector,
+          document: document,
+          author: document.peerId,
+        ),
+      );
+
+      expect(replica, isA<CRDTReplica<TransportClient>>());
+      // Compiles only with the concrete type: `author` is not on the
+      // interface.
+      expect(replica.client!.author, replica.document.peerId);
+
+      await replica.close();
+    });
+
+    test('syncs through a client that implements only the interface', () async {
+      final replica = await CRDTReplica.open(
+        documentId: 'doc',
+        storage: () => backend,
+        sync: (document) => _InterfaceClient(document, log),
+      );
+      _textOf(replica.document).insert(0, 'last words');
+      await pumpEventQueue();
+
+      expect(replica.client!.connectionStatusValue, ConnectionStatus.connected);
+
+      await replica.close();
+      expect(log, ['connect', 'client', 'storage (written)', 'backend']);
     });
 
     test('closes what it opened when the client cannot be built', () async {

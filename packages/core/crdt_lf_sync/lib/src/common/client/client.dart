@@ -7,13 +7,14 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/client/handshake_gate.dart';
 import 'package:crdt_lf_sync/src/common/client/incompatibility.dart';
 import 'package:crdt_lf_sync/src/common/client/status.dart';
+import 'package:crdt_lf_sync/src/common/client/sync_client.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/plugin/client.dart';
 import 'package:meta/meta.dart';
 
 /// Interface for the CRDT client
-abstract class CRDTSocketClient {
+abstract class CRDTSocketClient implements CRDTSyncClient {
   /// Creates a client, with [plugins] attached to it.
   ///
   /// [plugins] extend what the client does with the frames it exchanges.
@@ -98,6 +99,7 @@ abstract class CRDTSocketClient {
   ///
   /// Broadcast, and nothing is replayed: a fault reported before you subscribe
   /// is gone.
+  @override
   Stream<SyncFault> get faults => _faults.stream;
 
   SyncFault? _lastFault;
@@ -107,6 +109,7 @@ abstract class CRDTSocketClient {
   /// [faults] replays nothing, so a listener attached after the fact reads
   /// this instead. Like [incompatibility] it is never cleared: it says what
   /// failed, not what is failing now.
+  @override
   SyncFault? get lastFault => _lastFault;
 
   /// Reports [fault] on [faults] and latches it on [lastFault].
@@ -126,6 +129,7 @@ abstract class CRDTSocketClient {
   /// Once it is set the client is done: [connect] gives up at once and no
   /// reconnect is scheduled, because no retry can change the answer. Show it
   /// to the user — it means the app has to be updated.
+  @override
   SyncIncompatibility? get incompatibility => _incompatibility;
 
   /// Whether the server has refused this build.
@@ -242,6 +246,7 @@ abstract class CRDTSocketClient {
   }
 
   /// The local CRDT document
+  @override
   CRDTDocument get document;
 
   /// The peer ID
@@ -258,19 +263,23 @@ abstract class CRDTSocketClient {
   ///
   /// Broadcast, and nothing is replayed: read [connectionStatusValue] for the
   /// status a late listener missed.
+  @override
   Stream<ConnectionStatus> get connectionStatus => _connectionStatus.stream;
 
   /// The current connection status. [ConnectionStatus.disconnected] until the
   /// first move.
+  @override
   ConnectionStatus get connectionStatusValue => _connectionStatusValue;
 
   /// Stream of incoming server messages
   Stream<Message> get messages;
 
   /// Connect the client to the server
+  @override
   Future<bool> connect();
 
   /// Disconnect the client from the server
+  @override
   Future<void> disconnect();
 
   /// Send a [Message] to the server
@@ -283,6 +292,7 @@ abstract class CRDTSocketClient {
   Future<void> requestSync();
 
   /// Dispose the client
+  @override
   void dispose();
 }
 

@@ -5,7 +5,7 @@ import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_persistence/crdt_lf_persistence.dart';
-import 'package:crdt_lf_sync/src/common/client/client.dart';
+import 'package:crdt_lf_sync/src/common/client/sync_client.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 
 /// A document on this device: restored from local storage, written back to
@@ -32,7 +32,7 @@ import 'package:crdt_lf_sync/src/common/common/utils.dart';
 ///
 /// await replica.close();
 /// ```
-class CRDTReplica {
+class CRDTReplica<C extends CRDTSyncClient> {
   CRDTReplica._({
     required this.document,
     required this.client,
@@ -59,10 +59,10 @@ class CRDTReplica {
   ///
   /// [ownsStorage] says whether [close] also closes the backend. When [sync]
   /// throws, what was opened is closed and the error is rethrown.
-  static Future<CRDTReplica> open({
+  static Future<CRDTReplica<C>> open<C extends CRDTSyncClient>({
     required String documentId,
     FutureOr<CRDTStorageBackend> Function()? storage,
-    CRDTSocketClient Function(CRDTDocument document)? sync,
+    C Function(CRDTDocument document)? sync,
     void Function(CRDTDocument document)? onDocument,
     void Function(Object error, StackTrace stack)? onStorageError,
     bool ownsStorage = true,
@@ -75,7 +75,7 @@ class CRDTReplica {
       ownsStorage: ownsStorage,
     );
 
-    final CRDTSocketClient? client;
+    final C? client;
     try {
       client = sync?.call(local.document);
     } catch (_) {
@@ -88,7 +88,7 @@ class CRDTReplica {
       rethrow;
     }
 
-    final replica = CRDTReplica._(
+    final replica = CRDTReplica<C>._(
       document: local.document,
       client: client,
       persistence: local.persistence,
@@ -108,7 +108,7 @@ class CRDTReplica {
 
   /// The client that syncs [document]; `null` when the replica was opened
   /// without `sync`.
-  final CRDTSocketClient? client;
+  final C? client;
 
   /// What writes [document] down; `null` without storage, or when the storage
   /// failed to open.
@@ -192,7 +192,7 @@ class CRDTReplica {
     CRDTDocumentPersistence? persistence,
     CRDTStorageBackend? backend, {
     required bool ownsStorage,
-    CRDTSocketClient? client,
+    CRDTSyncClient? client,
   }) async {
     client?.dispose();
     try {
