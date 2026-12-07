@@ -1,0 +1,450 @@
+// Copyright 2025 Mattia Pispisa
+// SPDX-License-Identifier: MIT
+
+import 'dart:async';
+
+import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_sync/src/common/client/incompatibility.dart';
+import 'package:crdt_lf_sync/src/common/client/status.dart';
+import 'package:crdt_lf_sync/src/common/client/sync_client.dart';
+import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
+import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/common/fragment.dart';
+import 'package:crdt_lf_sync/src/common/common/utils.dart';
+import 'package:crdt_lf_sync/src/peer/client/peer_authenticator.dart';
+import 'package:crdt_lf_sync/src/peer/client/peer_connector.dart';
+import 'package:crdt_lf_sync/src/peer/client/peer_link.dart';
+import 'package:crdt_lf_sync/src/peer/common/common.dart';
+import 'package:crdt_lf_sync/src/signaling/client/signaling_channel.dart';
+
+/// The link to one remote peer, and the dials toward it.
+class _PeerSlot {
+  PeerLink? link;
+  Timer? redial;
+  int attempts = 0;
+
+  // Bumped by every new dial or accepted connection: a dial that resolves
+  // after it is stale.
+  int generation = 0;
+}
+
+/// Syncs a [CRDTDocument] peer to peer with the other peers of its room.
+///
+/// Joins the room [document]'s `documentId` as [document]'s `peerId`
+/// through a [SignalingChannel], and keeps one [PeerLink] with each other
+/// peer, over the connections a [PeerConnector] opens. Of two peers, the one
+/// with the lower `PeerId` dials, and dials again while the other is in the
+/// room.
+class TransportPeerClient implements CRDTSyncClient {
+  /// Syncs [document] through [signaling] and [connector], which it owns.
+  ///
+  /// The other parameters go to each [PeerLink]. A dial that takes longer
+  /// than [dialTimeout] fails. Redials wait an exponential backoff from
+  /// [reconnectBaseDelay] to [reconnectMaxDelay], plus [reconnectJitter].
+  ///
+  /// {@macro sync_limits}
+  TransportPeerClient({
+    required this.document,
+    required SignalingChannel signaling,
+    required PeerConnector connector,
+    PeerAuthenticator? authenticator,
+    DocumentCapabilities? capabilities,
+    Compressor? compressor,
+    Duration? handshakeTimeout,
+    Duration? pingInterval,
+    Duration? pingTimeout,
+    Duration? dialTimeout,
+    Duration? reconnectBaseDelay,
+    Duration? reconnectMaxDelay,
+    Duration? reconnectJitter,
+    int? maxBufferSize,
+    int? maxFrameSize,
+    int? maxMessageSize,
+  })  : _signaling = signaling,
+        _connector = connector,
+        _authenticator = authenticator,
+        _capabilities = capabilities,
+        _compressor = compressor,
+        _handshakeTimeout = handshakeTimeout,
+        _pingInterval = pingInterval,
+        _pingTimeout = pingTimeout,
+        _dialTimeout = dialTimeout ?? PeerProtocol.dialTimeout,
+        _reconnectBaseDelay =
+            reconnectBaseDelay ?? PeerProtocol.reconnectBaseDelay,
+        _reconnectMaxDelay =
+            reconnectMaxDelay ?? PeerProtocol.reconnectMaxDelay,
+        _reconnectJitter = reconnectJitter ?? PeerProtocol.reconnectJitter,
+        _maxBufferSize = maxBufferSize,
+        _maxFrameSize = maxFrameSize,
+        _maxMessageSize = maxMessageSize,
+        _slots = {},
+        _present = {},
+        _linked = {},
+        _status = StreamController<ConnectionStatus>.broadcast(),
+        _faults = StreamController<SyncFault>.broadcast(),
+        _peers = StreamController<Set<PeerId>>.broadcast() {
+    Fragmenter.checkMaxFrameSize(maxFrameSize ?? Protocol.maxFrameSize);
+  }
+
+  @override
+  final CRDTDocument document;
+
+  final SignalingChannel _signaling;
+  final PeerConnector _connector;
+  final PeerAuthenticator? _authenticator;
+  final DocumentCapabilities? _capabilities;
+  final Compressor? _compressor;
+  final Duration? _handshakeTimeout;
+  final Duration? _pingInterval;
+  final Duration? _pingTimeout;
+  final Duration _dialTimeout;
+  final Duration _reconnectBaseDelay;
+  final Duration _reconnectMaxDelay;
+  final Duration _reconnectJitter;
+  final int? _maxBufferSize;
+  final int? _maxFrameSize;
+  final int? _maxMessageSize;
+  final Map<PeerId, _PeerSlot> _slots;
+
+  // The other peers in the room, as the signaling events told.
+  final Set<PeerId> _present;
+  Set<PeerId> _linked;
+  final StreamController<ConnectionStatus> _status;
+  final StreamController<SyncFault> _faults;
+  final StreamController<Set<PeerId>> _peers;
+
+  ConnectionStatus _statusValue = ConnectionStatus.disconnected;
+  SyncFault? _lastFault;
+  SyncIncompatibility? _incompatibility;
+  bool _wantsConnection = false;
+  bool _disposed = false;
+  StreamSubscription<SignalingPeerEvent>? _peerEventsSubscription;
+  StreamSubscription<ConnectionStatus>? _statusSubscription;
+  StreamSubscription<IncomingPeerConnection>? _incomingSubscription;
+
+  @override
+  ConnectionStatus get connectionStatusValue => _statusValue;
+
+  /// [ConnectionStatus.connected] once in the room, also when alone.
+  @override
+  Stream<ConnectionStatus> get connectionStatus => _status.stream;
+
+  @override
+  Stream<SyncFault> get faults => _faults.stream;
+
+  @override
+  SyncFault? get lastFault => _lastFault;
+
+  /// Set when a peer or the signaling host refused this build: this peer
+  /// must update. Links with other peers keep syncing.
+  @override
+  SyncIncompatibility? get incompatibility => _incompatibility;
+
+  /// The peers with an open link.
+  Set<PeerId> get peersValue => Set.unmodifiable(_linked);
+
+  /// The changes of [peersValue].
+  Stream<Set<PeerId>> get peers => _peers.stream;
+
+  /// Joins the room; `true` once in it.
+  ///
+  /// Throws a [StateError] after [dispose].
+  @override
+  Future<bool> connect() async {
+    if (_disposed) {
+      throw StateError('[TransportPeerClient] is disposed.');
+    }
+    _wantsConnection = true;
+    _listen();
+
+    final joined = await _signaling.join(
+      room: document.documentId,
+      peerId: document.peerId,
+    );
+    if (_disposed) {
+      return false;
+    }
+    _setStatus(_signaling.connectionStatusValue);
+    if (joined && _wantsConnection) {
+      _signaling.peers.forEach(_onPeerJoined);
+    }
+    return joined;
+  }
+
+  /// Closes the links and leaves the room. [connect] can run again.
+  @override
+  Future<void> disconnect() async {
+    _wantsConnection = false;
+    _present.clear();
+    final links = _clearSlots();
+    _emitPeers();
+    await Future.wait(links.map((link) => link.done));
+    if (_disposed) {
+      return;
+    }
+    await _signaling.leave();
+    _setStatus(_signaling.connectionStatusValue);
+  }
+
+  /// Closes the links, then the connector, then the signaling channel, then
+  /// the streams.
+  @override
+  void dispose() {
+    if (_disposed) {
+      return;
+    }
+    _disposed = true;
+    _wantsConnection = false;
+    _present.clear();
+    final links = _clearSlots();
+    unawaited(_shutDown(links));
+  }
+
+  Future<void> _shutDown(List<PeerLink> links) async {
+    await Future.wait(links.map((link) => link.done));
+    await _incomingSubscription?.cancel();
+    await tryCatchIgnore(_connector.close);
+    await _peerEventsSubscription?.cancel();
+    await _statusSubscription?.cancel();
+    await tryCatchIgnore(_signaling.close);
+    _emitPeers();
+    _setStatus(ConnectionStatus.disconnected);
+    await Future.wait([_status.close(), _faults.close(), _peers.close()]);
+  }
+
+  void _listen() {
+    _peerEventsSubscription ??= _signaling.peerEvents.listen((event) {
+      switch (event.type) {
+        case SignalingPeerEventType.joined:
+          _onPeerJoined(event.peerId);
+        case SignalingPeerEventType.left:
+          _onPeerLeft(event.peerId);
+      }
+    });
+    _statusSubscription ??= _signaling.connectionStatus.listen(_setStatus);
+    _incomingSubscription ??= _connector.incoming.listen(_onIncoming);
+  }
+
+  /// Whether this peer dials [peer]: the lower `PeerId` dials.
+  bool _dials(PeerId peer) => document.peerId.compareTo(peer) < 0;
+
+  void _onPeerJoined(PeerId peer) {
+    if (!_wantsConnection || peer == document.peerId || !_present.add(peer)) {
+      return;
+    }
+    if (!_dials(peer)) {
+      return;
+    }
+
+    // A link still open belongs to the peer's earlier stay in the room: it
+    // may be dead on the other side.
+    final slot = _slots.putIfAbsent(peer, _PeerSlot.new)..attempts = 0;
+    _replaceLink(slot);
+    unawaited(_dial(peer, slot));
+  }
+
+  void _onPeerLeft(PeerId peer) {
+    _present.remove(peer);
+    final slot = _slots[peer];
+    slot?.redial?.cancel();
+    slot?.redial = null;
+  }
+
+  void _onIncoming(IncomingPeerConnection incoming) {
+    final peer = incoming.peerId;
+    // The lower peer dials: a connection from a higher one is the other half
+    // of a race this peer wins.
+    if (!_wantsConnection || peer == document.peerId || _dials(peer)) {
+      unawaited(tryCatchIgnore(incoming.connection.close));
+      return;
+    }
+
+    // The newest connection wins: the peer dials again only once its own
+    // link is gone.
+    final slot = _slots.putIfAbsent(peer, _PeerSlot.new);
+    _replaceLink(slot);
+    _attach(peer, slot, incoming.connection);
+  }
+
+  /// Closes the link of [slot], if any, and makes pending dials stale.
+  void _replaceLink(_PeerSlot slot) {
+    slot
+      ..generation += 1
+      ..redial?.cancel()
+      ..redial = null;
+    final old = slot.link;
+    slot.link = null;
+    if (old != null) {
+      unawaited(old.close());
+      _emitPeers();
+    }
+  }
+
+  Future<void> _dial(PeerId peer, _PeerSlot slot) async {
+    final generation = ++slot.generation;
+
+    final TransportConnection connection;
+    try {
+      final dial = _connector.dial(peer);
+      connection = await dial.timeout(
+        _dialTimeout,
+        onTimeout: () {
+          // The dial may still complete: its connection is not wanted.
+          unawaited(
+            dial.then(
+              (unwanted) => tryCatchIgnore(unwanted.close),
+              onError: (_) {},
+            ),
+          );
+          throw TimeoutException(
+            '[TransportPeerClient] dial of $peer timed out',
+            _dialTimeout,
+          );
+        },
+      );
+    } catch (_) {
+      if (generation == slot.generation) {
+        _scheduleRedial(peer, slot);
+      }
+      return;
+    }
+
+    if (generation != slot.generation || !_wantsConnection) {
+      await tryCatchIgnore(connection.close);
+      return;
+    }
+    _attach(peer, slot, connection);
+  }
+
+  void _attach(PeerId peer, _PeerSlot slot, TransportConnection connection) {
+    final link = PeerLink(
+      connection: connection,
+      document: document,
+      authenticator: _authenticator,
+      capabilities: _capabilities,
+      compressor: _compressor,
+      handshakeTimeout: _handshakeTimeout,
+      pingInterval: _pingInterval,
+      pingTimeout: _pingTimeout,
+      maxBufferSize: _maxBufferSize,
+      maxFrameSize: _maxFrameSize,
+      maxMessageSize: _maxMessageSize,
+    );
+    slot.link = link;
+    link.faults.listen(_reportFault);
+    // Runs `open` now: the link must listen to the connection at once.
+    unawaited(_run(peer, slot, link));
+  }
+
+  Future<void> _run(PeerId peer, _PeerSlot slot, PeerLink link) async {
+    final opened = await link.open();
+    if (opened && slot.link == link) {
+      if (link.remotePeer != peer) {
+        _reportFault(
+          SyncFault(
+            reason: 'check the peer of a link',
+            error: StateError(
+              '[TransportPeerClient] the connection of $peer carries the '
+              'peer ${link.remotePeer}',
+            ),
+          ),
+        );
+        await link.close();
+      } else {
+        slot.attempts = 0;
+        _emitPeers();
+      }
+    }
+
+    await link.done;
+    _incompatibility ??= link.incompatibility;
+    if (slot.link != link) {
+      return;
+    }
+    slot.link = null;
+    _emitPeers();
+
+    // The same peer would refuse again: wait for it to join again.
+    if (link.refusal != null || link.incompatibility != null) {
+      return;
+    }
+    if (_dials(peer)) {
+      _scheduleRedial(peer, slot);
+    }
+  }
+
+  void _scheduleRedial(PeerId peer, _PeerSlot slot) {
+    if (!_wantsConnection || !_present.contains(peer) || slot.redial != null) {
+      return;
+    }
+    final delay = backoffDelay(
+      slot.attempts++,
+      baseDelay: _reconnectBaseDelay,
+      maxDelay: _reconnectMaxDelay,
+      jitter: _reconnectJitter,
+    );
+    // A leave, a new link or a disconnect cancels it.
+    slot.redial = Timer(delay, () {
+      slot.redial = null;
+      unawaited(_dial(peer, slot));
+    });
+  }
+
+  /// Closes every link and forgets the slots; returns the closed links.
+  List<PeerLink> _clearSlots() {
+    final links = <PeerLink>[];
+    for (final slot in _slots.values) {
+      slot
+        ..generation += 1
+        ..redial?.cancel();
+      final link = slot.link;
+      slot.link = null;
+      if (link != null) {
+        links.add(link);
+        unawaited(link.close());
+      }
+    }
+    _slots.clear();
+    return links;
+  }
+
+  void _setStatus(ConnectionStatus status) {
+    if (status.isUnsupported) {
+      final refusal = _signaling.refusal;
+      if (refusal != null) {
+        _incompatibility ??= SyncIncompatibility(
+          code: refusal.code,
+          message: refusal.message,
+        );
+      }
+    }
+    if (status == _statusValue) {
+      return;
+    }
+    _statusValue = status;
+    if (!_status.isClosed) {
+      _status.add(status);
+    }
+  }
+
+  void _emitPeers() {
+    final linked = {
+      for (final MapEntry(key: peer, value: slot) in _slots.entries)
+        if (slot.link?.state == PeerLinkState.open) peer,
+    };
+    if (linked.length == _linked.length && linked.containsAll(_linked)) {
+      return;
+    }
+    _linked = linked;
+    if (!_peers.isClosed) {
+      _peers.add(Set.unmodifiable(linked));
+    }
+  }
+
+  void _reportFault(SyncFault fault) {
+    _lastFault = fault;
+    if (!_faults.isClosed) {
+      _faults.add(fault);
+    }
+  }
+}

@@ -8,6 +8,18 @@ import 'package:crdt_lf_sync/src/common/common/common.dart';
 /// The core `Protocol` constants (ping cadence, timeouts, buffer and frame
 /// limits, protocol version) apply unchanged.
 class PeerProtocol {
+  /// Base delay of the exponential backoff between two dials of a peer.
+  static const Duration reconnectBaseDelay = Duration(milliseconds: 500);
+
+  /// Maximum delay of the backoff between two dials of a peer.
+  static const Duration reconnectMaxDelay = Duration(milliseconds: 10000);
+
+  /// Maximum random jitter added to every dial delay.
+  static const Duration reconnectJitter = Duration(milliseconds: 250);
+
+  /// How long a dial may take before it counts as failed.
+  static const Duration dialTimeout = Duration(seconds: 20);
+
   /// Error: the other peer has the same peer id.
   static const String errorSamePeerId = 'SAME_PEER_ID';
 
