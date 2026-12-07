@@ -1,3 +1,14 @@
+## [0.11.0](https://github.com/MattiaPispisa/crdt/tree/crdt_socket_sync-v0.11.0/packages/adapters/sync/socket)
+
+**Date:** --
+
+[compare to previous release](https://github.com/MattiaPispisa/crdt/compare/crdt_socket_sync-v0.10.3...crdt_socket_sync-v0.11.0)
+
+### Added
+
+- Large messages pass in both modes: `WebSocketClient`, `WebSocketRelayClient`, `WebSocketServer` and
+  `WebSocketRelayServer` take `maxFrameSize` and `maxMessageSize`. See [Large messages](https://mattiapispisa.it/crdt/docs/connectors/sync/connection#large-messages). [225](https://github.com/MattiaPispisa/crdt/issues/225)
+
 ## [0.10.3](https://github.com/MattiaPispisa/crdt/tree/crdt_socket_sync-v0.10.3/packages/core/crdt_socket_sync)
 
 **Date:** --

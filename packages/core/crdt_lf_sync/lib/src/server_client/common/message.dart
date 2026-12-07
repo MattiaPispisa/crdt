@@ -159,7 +159,7 @@ class HandshakeRequestMessage extends SyncMessage {
   /// server has nothing to compare and lets it through.
   final SyncCapabilities? capabilities;
 
-  /// Whether the client joins `FragmentMessage`s; absent on the wire means
+  /// Whether the client joins [FragmentMessage]s; absent on the wire means
   /// `false`.
   final bool acceptsFragments;
 
@@ -241,7 +241,7 @@ class HandshakeResponseMessage extends SyncMessage {
   /// simply never sent the field.
   final int protocolVersion;
 
-  /// Whether the server joins `FragmentMessage`s; absent on the wire means
+  /// Whether the server joins [FragmentMessage]s; absent on the wire means
   /// `false`.
   final bool acceptsFragments;
 

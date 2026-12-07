@@ -141,14 +141,14 @@ packages:
       path: "../../../packages/core/crdt_lf_sync"
       relative: true
     source: path
-    version: "0.1.0"
+    version: "0.2.0"
   crdt_socket_sync:
     dependency: "direct main"
     description:
       path: "../../../packages/adapters/sync/socket"
       relative: true
     source: path
-    version: "0.10.3"
+    version: "0.11.0"
   crdt_socket_sync_serverpod:
     dependency: "direct main"
     description:

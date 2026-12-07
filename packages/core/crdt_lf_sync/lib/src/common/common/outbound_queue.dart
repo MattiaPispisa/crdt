@@ -35,12 +35,12 @@ class OutboundBufferOverflow implements Exception {
 /// {@template outbound_queue}
 /// A serialized, byte-bounded outbound send queue.
 ///
-/// Messages are sent one at a time (each [add] waits for the previous send to
-/// complete), which both preserves ordering and provides a natural
-/// back-pressure point: when a consumer is slow, its `onSend` futures complete
-/// slowly and the queued byte count grows. If the queued (not-yet-sent) bytes
-/// would exceed `maxBufferSize`, [add] rejects with [OutboundBufferOverflow]
-/// instead of buffering without bound.
+/// Messages are sent one at a time, in order; an urgent [add] goes ahead of
+/// the messages that wait. This gives a natural back-pressure point: when a
+/// consumer is slow, its `onSend` futures complete slowly and the queued byte
+/// count grows. If the queued (not-yet-sent) bytes would exceed
+/// `maxBufferSize`, [add] rejects with [OutboundBufferOverflow] instead of
+/// buffering without bound.
 /// {@endtemplate}
 class OutboundQueue {
   /// {@macro outbound_queue}
@@ -99,13 +99,13 @@ class OutboundQueue {
     return _enqueue(urgent ? _urgent : _ordered, _Outbound.single(data));
   }
 
-  /// Enqueue [frames] for sending, in order, as one message.
+  /// Enqueues [frames] to send in order, as one message.
   ///
-  /// Each frame is taken from [frames] and counted in [pendingBytes] only once
-  /// the previous one is sent, so the whole message may exceed
-  /// `maxBufferSize`. Urgent messages may go between two frames. Returns a
-  /// future that completes when the last frame has been sent, or fails with
-  /// the first send, or the first frame, that fails.
+  /// [frames] is read one frame at a time, after the previous frame is sent.
+  /// Only the frame in flight counts in [pendingBytes], so the whole message
+  /// may exceed `maxBufferSize`. An urgent [add] can go between two frames.
+  /// The future completes after the last frame is sent, or fails with the
+  /// first frame or send that fails.
   Future<void> addAll(Iterable<List<int>> frames) {
     _checkOpen();
     return _enqueue(_ordered, _Outbound.many(frames.iterator));

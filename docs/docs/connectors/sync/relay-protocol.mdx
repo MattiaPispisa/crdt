@@ -26,8 +26,8 @@ strings**. Your server must handle:
 
 | Code | Name | Direction | Fields (beyond `type`, `documentId`) |
 | --- | --- | --- | --- |
-| 20 | hello | C→S | `author`, `protocolVersion` |
-| 21 | welcome | S→C | `sessionId`, `snapshot: string\|null`, `changes: string[]`, `seq`, `logLength`, `compact`, `protocolVersion` |
+| 20 | hello | C→S | `author`, `protocolVersion`, optional `acceptsFragments` |
+| 21 | welcome | S→C | `sessionId`, `snapshot: string\|null`, `changes: string[]`, `seq`, `logLength`, `compact`, `protocolVersion`, optional `acceptsFragments` |
 | 22 | push | C→S | `changes: string[]` |
 | 23 | ack | S→C | `seq`, `count`, `logLength`, `compact` |
 | 24 | changes | S→others | `changes: string[]`, `seq`, `from: string\|null` |
@@ -35,6 +35,7 @@ strings**. Your server must handle:
 | 26 | stateRequest | C→S | — (reply with a welcome, same `sessionId`) |
 | 5 | ping | C→S | `timestamp` → reply pong (6) `{originalTimestamp, responseTimestamp}` |
 | 7 | error | S→C | `code`, `message` |
+| 9 | fragment | C↔S | `messageId`, `index`, `count`, `data`: only with [large messages](#large-messages-optional) |
 | 100–102 | awareness | C↔S | presence passthrough: keep the states of the open sessions in memory, and rebroadcast |
 
 ## The protocol version
@@ -62,6 +63,37 @@ strings**. Your server must handle:
   once the log passes your threshold.
 
 See [Relay mode](./relay.mdx) for the flows these messages make.
+
+## Large messages (optional)
+
+A relay can skip this part and keep working. The Dart client always sends
+`acceptsFragments: true` on hello, but it splits a large frame only for a relay
+that sends `acceptsFragments: true` on the welcome too. Without the field, every
+frame travels whole, as before, and the frame limit of your runtime caps the
+size of a message.
+
+A fragment (9) is a normal frame, compressed like the others, with
+`documentId: ""`:
+
+| Field | Value |
+| --- | --- |
+| `messageId` | integer, a new one for each split frame of a connection |
+| `index` | integer, the position of this piece, from `0` |
+| `count` | integer, the number of pieces of the frame |
+| `data` | base64 of the piece: a slice of the bytes of the whole frame |
+
+The pieces of a frame arrive in `index` order. Only a ping or a pong goes
+between two of them. A relay that sends `acceptsFragments: true` must:
+
+- **Join the pieces.** Concatenate the `data` bytes in order, then read the
+  result as one frame (decompress it first, if you use compression).
+- **Count a fragment as activity**, so a long transfer does not time out.
+- **Bound the bytes it holds** for frames it is joining. Past the bound, drop
+  the frame and send an error (7) with the code `INVALID_MESSAGE`. The
+  connection stays up.
+
+The relay may also split the frames it sends to a client that sent
+`acceptsFragments: true`, with the same format.
 
 ## Hard requirements
 

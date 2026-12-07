@@ -4,14 +4,14 @@ homepage: https://mattiapispisa.github.io/
 repository: https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/socket
 topics: [crdt, socket, sync, fugue, hlc]
 
-version: 0.10.3
+version: 0.11.0
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
 
 dependencies:
   crdt_lf: ^5.2.0
-  crdt_lf_sync: ^0.1.0
+  crdt_lf_sync: ^0.2.0
   meta: ^1.9.0
   web_socket_channel: ^3.0.0
 

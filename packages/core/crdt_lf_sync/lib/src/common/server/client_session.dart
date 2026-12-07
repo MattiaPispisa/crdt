@@ -18,6 +18,8 @@ import 'package:meta/meta.dart';
 /// - Handle incoming messages from the [TransportConnection]
 /// - Send messages using the [TransportConnection] through a bounded
 ///   [OutboundQueue]
+/// - Send a large message as fragments to a client that joins them
+///   ([peerAcceptsFragments]), and join the fragments it sends
 /// - Monitor client liveness ([Protocol.clientTimeout])
 /// - Dispatch messages and lifecycle hooks to the [ServerSyncPlugin]s
 ///
@@ -26,8 +28,10 @@ import 'package:meta/meta.dart';
 abstract class ClientSession {
   /// Base constructor for concrete sessions.
   ///
-  /// Throws an [ArgumentError] for a [maxFrameSize] below
-  /// [Fragmenter.minFrameSize].
+  /// {@template sync_limits}
+  /// `null` limits take the `Protocol` defaults. Throws an [ArgumentError]
+  /// for a `maxFrameSize` below 1024 bytes.
+  /// {@endtemplate}
   ClientSession.base({
     required this.id,
     required TransportConnection connection,
@@ -113,7 +117,8 @@ abstract class ClientSession {
   final Fragmenter _fragmenter;
   final FragmentReassembler _reassembler;
 
-  /// Whether the client joins fragments, as its opening message declares.
+  /// Whether the client joins [FragmentMessage]s, as its opening message
+  /// declares. Concrete sessions set it on that message.
   @protected
   bool peerAcceptsFragments = false;
 

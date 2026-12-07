@@ -57,7 +57,7 @@ abstract class SessionHostServer<S extends ClientSession>
     extends CRDTSocketServer {
   /// {@macro session_host_server}
   ///
-  /// Throws an [ArgumentError] for a [maxFrameSize] below 1024 bytes.
+  /// {@macro sync_limits}
   SessionHostServer({
     Compressor? compressor,
     this.messageCodec,
@@ -87,11 +87,13 @@ abstract class SessionHostServer<S extends ClientSession>
   @protected
   final int? maxBufferSize;
 
-  /// The largest frame a session sends as is (bytes).
+  /// The largest frame a session sends whole (bytes); `null` for
+  /// [Protocol.maxFrameSize].
   @protected
   final int? maxFrameSize;
 
-  /// The largest fragmented message a session joins (bytes).
+  /// The cap on the fragmented messages a session joins (bytes); `null` for
+  /// [Protocol.maxMessageSize].
   @protected
   final int? maxMessageSize;
 

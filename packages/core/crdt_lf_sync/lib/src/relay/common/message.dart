@@ -113,7 +113,7 @@ class RelayHelloMessage extends RelayMessage {
   /// The wire protocol major version the client speaks.
   final int protocolVersion;
 
-  /// Whether the client joins `FragmentMessage`s; absent on the wire means
+  /// Whether the client joins [FragmentMessage]s; absent on the wire means
   /// `false`.
   final bool acceptsFragments;
 
@@ -188,7 +188,7 @@ class RelayWelcomeMessage extends RelayMessage {
   /// The wire protocol major version the relay speaks.
   final int protocolVersion;
 
-  /// Whether the relay joins `FragmentMessage`s; absent on the wire means
+  /// Whether the relay joins [FragmentMessage]s; absent on the wire means
   /// `false`.
   final bool acceptsFragments;
 

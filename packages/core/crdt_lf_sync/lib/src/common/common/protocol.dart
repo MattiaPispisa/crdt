@@ -38,10 +38,15 @@ class Protocol {
   /// Maximum buffer size
   static const int maxBufferSize = 1024 * 1024; // 1MB
 
-  /// The largest frame sent as is; a larger one is split into fragments.
+  /// The default largest frame sent whole, in bytes.
+  ///
+  /// A larger frame goes as fragments to a peer that declared
+  /// `acceptsFragments`, and whole to any other peer.
   static const int maxFrameSize = 64 * 1024; // 64 KiB
 
-  /// The largest message the receiver joins back from its fragments.
+  /// The default cap, in bytes, on the fragmented messages a peer is joining.
+  ///
+  /// A message that grows past it is dropped.
   static const int maxMessageSize = 64 * 1024 * 1024; // 64 MiB
 
   /// Error handshake failed

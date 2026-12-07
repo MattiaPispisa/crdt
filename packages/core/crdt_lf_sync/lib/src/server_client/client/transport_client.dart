@@ -23,8 +23,14 @@ import 'package:crdt_lf_sync/src/server_client/common/common.dart';
 /// Retries a failed connection up to [Protocol.maxReconnectAttempts] times,
 /// [Protocol.reconnectInterval] apart. A first [connect] that fails retries the
 /// same way. [disconnect] and [dispose] stop the retries.
+///
+/// A message larger than `maxFrameSize` goes as fragments to a server that
+/// joins them. See
+/// [Large messages](https://mattiapispisa.it/crdt/docs/connectors/sync/connection#large-messages).
 class TransportClient extends CRDTSocketClient {
   /// Syncs [document] as [author] over the connections [connector] opens.
+  ///
+  /// {@macro sync_limits}
   TransportClient({
     required TransportConnector connector,
     required CRDTDocument document,

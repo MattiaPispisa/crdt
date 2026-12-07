@@ -27,8 +27,14 @@ import 'package:crdt_lf_sync/src/relay/common/common.dart';
 /// [connect] that fails retries the same way, so a client started offline
 /// joins once the relay is reachable. [disconnect] and [dispose] stop the
 /// retries.
+///
+/// A message larger than `maxFrameSize` goes as fragments to a relay that
+/// joins them. See
+/// [Large messages](https://mattiapispisa.it/crdt/docs/connectors/sync/connection#large-messages).
 class TransportRelayClient extends RelaySocketClient {
   /// Syncs [document] as [author] over the connections [connector] opens.
+  ///
+  /// {@macro sync_limits}
   TransportRelayClient({
     required TransportConnector connector,
     required CRDTDocument document,

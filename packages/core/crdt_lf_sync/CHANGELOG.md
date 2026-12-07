@@ -1,3 +1,16 @@
+## [0.2.0](https://github.com/MattiaPispisa/crdt/tree/crdt_lf_sync-v0.2.0/packages/core/crdt_lf_sync)
+
+**Date:** --
+
+[compare to previous release](https://github.com/MattiaPispisa/crdt/compare/crdt_lf_sync-v0.1.0...crdt_lf_sync-v0.2.0)
+
+### Added
+
+- Large messages pass in both modes: a frame over `maxFrameSize` goes as fragments. New `maxFrameSize`
+  and `maxMessageSize` on the clients and hosts. See [Large messages](https://mattiapispisa.it/crdt/docs/connectors/sync/connection#large-messages). [225](https://github.com/MattiaPispisa/crdt/issues/225)
+- `OutboundQueue.addAll` sends one message as several frames, and `add(urgent: true)` sends a frame
+  ahead of the waiting ones. [225](https://github.com/MattiaPispisa/crdt/issues/225)
+
 ## [0.1.0](https://github.com/MattiaPispisa/crdt/tree/crdt_lf_sync-v0.1.0/packages/core/crdt_lf_sync)
 
 **Date:** --

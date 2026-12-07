@@ -84,6 +84,8 @@ class Fragmenter {
       );
     }
 
+    // Only ping and pong skip the line: every other message keeps the order
+    // the protocols rely on.
     return queue.add(
       frame,
       urgent:
@@ -95,7 +97,7 @@ class Fragmenter {
 /// Thrown by [FragmentReassembler.add] for a fragment it drops, together
 /// with the rest of its message.
 class FragmentReassemblyException implements Exception {
-  /// Constructor
+  /// Reports the dropped message [messageId] and why.
   const FragmentReassemblyException(this.messageId, this.message);
 
   /// The id of the dropped message.

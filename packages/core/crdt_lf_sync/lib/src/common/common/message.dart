@@ -60,7 +60,7 @@ enum MessageType implements MessageTypeValue {
   /// Message containing a set of changes (server-client)
   changes(8),
 
-  /// One piece of a frame larger than `Protocol.maxFrameSize` (shared)
+  /// One piece of a frame too large to send whole (shared)
   fragment(9);
 
   const MessageType(this.value);
@@ -311,12 +311,13 @@ class ErrorMessage extends Message {
   }
 }
 
-/// One piece of a frame larger than `Protocol.maxFrameSize`.
+/// One piece of a frame too large to send whole.
 ///
 /// [data] holds bytes of the encoded (and compressed) frame. The fragments of
-/// one frame share [messageId] and arrive in [index] order.
+/// one frame share [messageId] and arrive in [index] order. Only a ping or a
+/// pong goes between two of them.
 class FragmentMessage extends Message {
-  /// Constructor
+  /// The piece [index] of [count] of the frame [messageId].
   const FragmentMessage({
     required this.messageId,
     required this.index,

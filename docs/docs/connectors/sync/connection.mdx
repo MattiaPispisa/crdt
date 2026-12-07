@@ -1,6 +1,6 @@
 ---
 title: Connection and errors
-description: Connection status, reconnection, liveness, and the data that did not make it into the document.
+description: Connection status, reconnection, liveness, the data that did not make it into the document, and large messages.
 ---
 
 import NextSteps from '@site/src/components/NextSteps';
@@ -55,6 +55,40 @@ Nothing is retried and the connection stays up, so an app that cares decides
 for itself whether to re-sync or to tell the user. A causal gap is **not** a
 fault: the client asks the server to serve the document again, which is the one
 failure a re-sync fixes.
+
+## Large messages
+
+A big message passes in both modes: a change with an image, or the first sync
+of a long history. The sender splits a message larger than `maxFrameSize` into
+pieces, and the other side joins them back. While a large message is on the
+way, pings still go through, so it does not look like a dead connection. The
+send queue holds one piece at a time, so the message can be larger than
+`maxBufferSize`.
+
+Both limits are parameters of the clients and of the servers:
+
+```dart
+final client = WebSocketClient(
+  url: 'ws://localhost:8080',
+  document: document,
+  author: author,
+  // Send pieces of at most 16 KiB.
+  maxFrameSize: 16 * 1024,
+  // Refuse a message that grows past 8 MiB.
+  maxMessageSize: 8 * 1024 * 1024,
+);
+```
+
+- **`maxFrameSize`**: the largest message sent whole, in bytes. Lower it for a
+  transport with a small frame limit. The smallest value is 1024.
+- **`maxMessageSize`**: the most bytes a side holds while it joins pieces. A
+  message that grows past it is dropped, and the connection stays up. On a
+  client it becomes a [fault](#faults-data-that-did-not-make-it-in).
+
+`null` takes the defaults, `Protocol.maxFrameSize` and
+`Protocol.maxMessageSize`. Both sides say in their first message that they can
+join pieces. A side that does not say it, such as an older version or a relay
+on another runtime, gets every message whole, as before.
 
 <NextSteps
   items={[
