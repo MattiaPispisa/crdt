@@ -5,7 +5,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_lf_sync/src/common/client/link_driver.dart';
+import 'package:crdt_lf_sync/src/common/client/connection_lifecycle.dart';
 import 'package:crdt_lf_sync/src/common/client/status.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/plugins/client/client.dart';
@@ -121,7 +121,7 @@ class TransportRelayClient extends RelaySocketClient {
         _reconnectJitter = reconnectJitter ?? RelayProtocol.reconnectJitter,
         _random = random ?? Random() {
     _syncManager = RelaySyncManager(document: document, client: this);
-    _link = LinkDriver(
+    _lifecycle = ConnectionLifecycle(
       name: 'TransportRelayClient',
       handshake: handshake,
       status: () => connectionStatusValue,
@@ -176,7 +176,7 @@ class TransportRelayClient extends RelaySocketClient {
   final int? maxReconnectAttempts;
 
   @override
-  String? get sessionId => _link.sessionId;
+  String? get sessionId => _lifecycle.sessionId;
 
   /// Sync manager
   late final RelaySyncManager _syncManager;
@@ -187,7 +187,7 @@ class TransportRelayClient extends RelaySocketClient {
   @override
   int get lastKnownSeq => _syncManager.lastKnownSeq;
 
-  late final LinkDriver _link;
+  late final ConnectionLifecycle _lifecycle;
 
   /// Maximum time to wait for the welcome after sending the hello.
   ///
@@ -208,7 +208,7 @@ class TransportRelayClient extends RelaySocketClient {
   final Random _random;
 
   @override
-  Stream<Message> get messages => _link.messages;
+  Stream<Message> get messages => _lifecycle.messages;
 
   /// Connect to the relay
   ///
@@ -224,10 +224,10 @@ class TransportRelayClient extends RelaySocketClient {
   ///
   /// If the join fails then the client will attempt to reconnect.
   @override
-  Future<bool> connect() => _link.connect();
+  Future<bool> connect() => _lifecycle.connect();
 
   @override
-  Future<void> disconnect() => _link.disconnect();
+  Future<void> disconnect() => _lifecycle.disconnect();
 
   /// Send a message to the relay
   ///
@@ -238,7 +238,7 @@ class TransportRelayClient extends RelaySocketClient {
     Message message, {
     bool attemptReconnect = true,
   }) =>
-      _link.send(message, attemptReconnect: attemptReconnect);
+      _lifecycle.send(message, attemptReconnect: attemptReconnect);
 
   /// Enqueue [change] for the relay.
   ///
@@ -322,7 +322,7 @@ class TransportRelayClient extends RelaySocketClient {
       return _handlePingMessage(message);
     }
     if (message is PongMessage) {
-      return _link.recordPong();
+      return _lifecycle.recordPong();
     }
     if (message is ErrorMessage) {
       return handleErrorMessage(message);
@@ -339,7 +339,7 @@ class TransportRelayClient extends RelaySocketClient {
       return;
     }
 
-    _link.sessionId = message.sessionId;
+    _lifecycle.sessionId = message.sessionId;
 
     // Complete the join first so that the sync manager can send messages
     handshake.succeed();
@@ -372,7 +372,7 @@ class TransportRelayClient extends RelaySocketClient {
     }
 
     closeClientStreams();
-    _link.dispose();
+    _lifecycle.dispose();
     // Not awaited: `dispose` is synchronous, and the flag inside is set before
     // the first await, so nothing more reaches this client either way.
     unawaited(_syncManager.dispose());

@@ -13,7 +13,7 @@ import 'package:crdt_lf_sync/src/common/common/utils.dart';
 ///
 /// Each connect builds a new [Transport]. A transport error or a missed pong
 /// starts the reconnect loop, which stops on [disconnect].
-class LinkDriver {
+class ConnectionLifecycle {
   /// Drives one connection.
   ///
   /// [status] reads the current status, and [updateStatus] sets it.
@@ -26,7 +26,7 @@ class LinkDriver {
   /// attempt, and gives up after [maxReconnectAttempts]; `null` for no limit.
   /// [ping] sends one ping. [onConnectionLost] runs on [disconnect] and on
   /// every transport error.
-  LinkDriver({
+  ConnectionLifecycle({
     required String name,
     required HandshakeGate handshake,
     required ConnectionStatus Function() status,

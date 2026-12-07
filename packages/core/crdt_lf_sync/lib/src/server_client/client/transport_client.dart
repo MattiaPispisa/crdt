@@ -5,7 +5,7 @@ import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/client/client.dart';
-import 'package:crdt_lf_sync/src/common/client/link_driver.dart';
+import 'package:crdt_lf_sync/src/common/client/connection_lifecycle.dart';
 import 'package:crdt_lf_sync/src/common/client/status.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
@@ -88,7 +88,7 @@ class TransportClient extends CRDTSocketClient {
     super.capabilities,
   }) {
     _syncManager = SyncManager(document: document, client: this);
-    _link = LinkDriver(
+    _lifecycle = ConnectionLifecycle(
       name: 'TransportClient',
       handshake: handshake,
       status: () => connectionStatusValue,
@@ -139,15 +139,15 @@ class TransportClient extends CRDTSocketClient {
   final PeerId author;
 
   @override
-  String? get sessionId => _link.sessionId;
+  String? get sessionId => _lifecycle.sessionId;
 
   /// Sync manager
   late final SyncManager _syncManager;
 
-  late final LinkDriver _link;
+  late final ConnectionLifecycle _lifecycle;
 
   @override
-  Stream<Message> get messages => _link.messages;
+  Stream<Message> get messages => _lifecycle.messages;
 
   /// Connect to the server
   ///
@@ -163,10 +163,10 @@ class TransportClient extends CRDTSocketClient {
   ///
   /// If the handshake fails then the client will attempt to reconnect
   @override
-  Future<bool> connect() => _link.connect();
+  Future<bool> connect() => _lifecycle.connect();
 
   @override
-  Future<void> disconnect() => _link.disconnect();
+  Future<void> disconnect() => _lifecycle.disconnect();
 
   /// Send a message to the server
   ///
@@ -177,7 +177,7 @@ class TransportClient extends CRDTSocketClient {
     Message message, {
     bool attemptReconnect = true,
   }) =>
-      _link.send(message, attemptReconnect: attemptReconnect);
+      _lifecycle.send(message, attemptReconnect: attemptReconnect);
 
   @override
   Future<void> sendChange(Change change) async {
@@ -263,7 +263,7 @@ class TransportClient extends CRDTSocketClient {
         _handleErrorMessage(message as ErrorMessage);
 
       case MessageType.pong:
-        _link.recordPong();
+        _lifecycle.recordPong();
 
       case MessageType.handshakeRequest:
       case MessageType.documentStatusRequest:
@@ -280,7 +280,7 @@ class TransportClient extends CRDTSocketClient {
       return;
     }
 
-    _link.sessionId = message.sessionId;
+    _lifecycle.sessionId = message.sessionId;
 
     // Complete the handshake first so that merge can send messages
     handshake.succeed();
@@ -341,7 +341,7 @@ class TransportClient extends CRDTSocketClient {
     }
 
     closeClientStreams();
-    _link.dispose();
+    _lifecycle.dispose();
     _syncManager.dispose();
   }
 }
