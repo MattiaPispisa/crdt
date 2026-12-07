@@ -149,6 +149,26 @@ class _LoggingConnector implements PeerConnector {
   }
 }
 
+/// A [PeerConnector] whose dials complete when the test completes them.
+class _HeldConnector implements PeerConnector {
+  final List<Completer<TransportConnection>> dials = [];
+  final StreamController<IncomingPeerConnection> _incoming =
+      StreamController.broadcast();
+
+  @override
+  Future<TransportConnection> dial(PeerId peerId) {
+    final dial = Completer<TransportConnection>();
+    dials.add(dial);
+    return dial.future;
+  }
+
+  @override
+  Stream<IncomingPeerConnection> get incoming => _incoming.stream;
+
+  @override
+  Future<void> close() => _incoming.close();
+}
+
 /// A peer: its document, its client and what the client reported.
 class _Node {
   _Node(this.client, this.signaling) {
@@ -515,6 +535,43 @@ void main() {
 
       network.unhang(a.id, b.id);
       await _waitUntil(() => a.client.peersValue.contains(b.id));
+    });
+
+    test('a dial that completes after its timeout is closed', () async {
+      final connector = _HeldConnector();
+      final a = _Node(
+        peerClient(
+          doc(1),
+          connector: connector,
+          dialTimeout: const Duration(milliseconds: 50),
+        ),
+        null,
+      );
+      nodes.add(a);
+      await a.client.connect();
+      await joined(2);
+      await _waitUntil(() => connector.dials.isNotEmpty);
+      await _settle();
+
+      final late = InMemoryLink().local;
+      connector.dials.first.complete(late);
+      await _waitUntil(() => !late.isConnected);
+      expect(a.client.peersValue, isEmpty);
+    });
+
+    test('a dial that completes after disconnect is closed', () async {
+      final connector = _HeldConnector();
+      final a = _Node(peerClient(doc(1), connector: connector), null);
+      nodes.add(a);
+      await a.client.connect();
+      await joined(2);
+      await _waitUntil(() => connector.dials.isNotEmpty);
+
+      await a.client.disconnect();
+      final late = InMemoryLink().local;
+      connector.dials.single.complete(late);
+      await _waitUntil(() => !late.isConnected);
+      expect(a.client.peersValue, isEmpty);
     });
 
     test(
