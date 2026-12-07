@@ -3,7 +3,7 @@
 
 import 'dart:async';
 
-import 'package:crdt_socket_sync/relay_server.dart';
+import 'package:crdt_lf_sync/relay_server.dart';
 import 'package:crdt_socket_sync_serverpod/src/common/web_socket_upgrade.dart';
 import 'package:serverpod/serverpod.dart';
 

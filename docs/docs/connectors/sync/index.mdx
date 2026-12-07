@@ -119,7 +119,14 @@ mode:
 
 ## Imports
 
-One library per side and per mode:
+Pick the package by transport:
+
+- `crdt_socket_sync` for WebSocket: it adds the WebSocket client and server.
+- [`crdt_lf_sync`](https://pub.dev/packages/crdt_lf_sync) for any
+  [other transport](./custom-transport.mdx): it holds the protocol, the hosts,
+  the clients and the replica. `crdt_socket_sync` builds on it.
+
+With `crdt_socket_sync`, one library per side and per mode:
 
 ```dart
 // Both modes. CRDTReplica: the document, its local storage and its client
@@ -137,6 +144,11 @@ import 'package:crdt_socket_sync/web_socket_relay_client.dart'; // WebSocket rel
 import 'package:crdt_socket_sync/relay_server.dart'; // RelayStore, RelaySessionHost (no dart:io)
 import 'package:crdt_socket_sync/web_socket_relay_server.dart'; // WebSocket relay server (dart:io)
 ```
+
+With `crdt_lf_sync` you import five libraries, with the same names:
+`replica.dart`, `client.dart`, `server.dart`, `relay_client.dart` and
+`relay_server.dart`. Their clients are `TransportClient` and
+`TransportRelayClient`.
 
 Runnable Dart Frog and Serverpod servers, one per mode, are listed in
 [Server frameworks](./server-frameworks.mdx#examples).

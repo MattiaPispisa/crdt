@@ -18,7 +18,7 @@ both. The pages of this group apply whatever mode you picked.
 | [Connection and errors](./connection.mdx) | connection status, reconnection, liveness, the data that did not make it in | the relay client retries forever, with backoff |
 | [Versions and compatibility](./compatibility.mdx) | the handshake, what it refuses, the wire format | a relay checks the protocol version only |
 | [Compression](./compression.mdx) | plug a compressor into the clients and the servers | a relay in another language must decode it too |
-| [Custom transport](./custom-transport.mdx) | the protocol on a transport you do not own, or one the host binds | `DocumentSessionHost` or `RelaySessionHost` |
+| [Custom transport](./custom-transport.mdx) | the protocol on a transport you do not own, or one the host binds; a client on your own transport | `DocumentSessionHost` and `TransportClient`, or `RelaySessionHost` and `TransportRelayClient` |
 
 Also shared:
 
