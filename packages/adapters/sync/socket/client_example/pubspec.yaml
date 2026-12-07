@@ -22,14 +22,14 @@ dependencies:
   provider: ^6.1.4
   en_logger: ^1.2.0
   shared_examples_infrastructure:
-    path: ../../../_internal/shared_examples_infrastructure
+    path: ../../../../_internal/shared_examples_infrastructure
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   test:
   ws_lint:
-    path: ../../../_internal/ws_lint
+    path: ../../../../_internal/ws_lint
 
 flutter:
 

@@ -6,4 +6,4 @@ A Flutter example that demonstrates how to use the `crdt_socket_sync` package to
 
 **server**
 
-- [example (persistent server)](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_socket_sync/example)
+- [example (persistent server)](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/socket/example)

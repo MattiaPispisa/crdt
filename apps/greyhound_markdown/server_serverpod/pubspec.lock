@@ -145,7 +145,7 @@ packages:
   crdt_socket_sync:
     dependency: "direct main"
     description:
-      path: "../../../packages/core/crdt_socket_sync"
+      path: "../../../packages/adapters/sync/socket"
       relative: true
     source: path
     version: "0.10.3"

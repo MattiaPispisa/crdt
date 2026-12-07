@@ -68,7 +68,7 @@ jobs:
             crdt_lf_sync:
               - 'packages/core/crdt_lf_sync/**'
             crdt_socket_sync:
-              - 'packages/core/crdt_socket_sync/**'
+              - 'packages/adapters/sync/socket/**'
             editor_conformance:
               - 'packages/_internal/editor_conformance/**'
             crdt_lf_flutter:
@@ -225,7 +225,7 @@ jobs:
        || needs.changes.outputs.crdt_socket_sync == 'true' }}
     uses: ./.github/workflows/dart_package.yaml
     with:
-      working_directory: ./packages/core/crdt_socket_sync
+      working_directory: ./packages/adapters/sync/socket
       min_coverage: 85
       package_name: crdt_socket_sync
     secrets:

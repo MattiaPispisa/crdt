@@ -58,7 +58,7 @@
   framework, an isolate port, a test pipe): `DocumentSessionHost` and `RelaySessionHost` take
   connections through `acceptConnection`. `WebSocketServer` and `WebSocketRelayServer` are now
   their `dart:io` subclasses, with the same API. See
-  [Hosting on your own transport](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_socket_sync#advanced-hosting-on-your-own-transport).
+  [Hosting on your own transport](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/socket#advanced-hosting-on-your-own-transport).
 - **`CRDTReplica`** opens and closes a client document with its local storage and its sync
   client, in the order that keeps the data. [144](https://github.com/MattiaPispisa/crdt/issues/144)
 - `keepSnapshots` on `PersistentServerRegistry`: how many snapshots each document keeps on disk.
@@ -89,7 +89,7 @@
 ### Breaking
 
 Needs `crdt_lf: ^5.0.0`. A 0.8.0 peer still connects: both new handshake fields are optional on
-read. See [Migrating from 0.8.x to 0.9.0](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_socket_sync#migrating-from-08x-to-090).
+read. See [Migrating from 0.8.x to 0.9.0](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/socket#migrating-from-08x-to-090).
 
 - `Protocol.version` (the string `'1.0.0'`) is replaced by `Protocol.protocolVersion`, an `int`.
 - `ConnectionStatus` has a new value, `unsupported`, so an exhaustive `switch` needs another case.

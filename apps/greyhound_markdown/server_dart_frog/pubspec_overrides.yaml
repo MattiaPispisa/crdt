@@ -7,7 +7,7 @@ dependency_overrides:
   crdt_lf_sync:
     path: ../../../packages/core/crdt_lf_sync
   crdt_socket_sync:
-    path: ../../../packages/core/crdt_socket_sync
+    path: ../../../packages/adapters/sync/socket
   crdt_socket_sync_dart_frog:
     path: ../../../packages/adapters/sync/dart_frog
   hlc_dart:

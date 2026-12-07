@@ -121,9 +121,9 @@ Complete setups, tested in CI:
 
 ## Examples
 
-- [`example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_socket_sync/example):
+- [`example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/socket/example):
   a persistent (Hive-backed) server, with the awareness plugin
-- [`client_example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_socket_sync/client_example):
+- [`client_example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/socket/client_example):
   the Flutter client for it
 - [Greyhound Markdown](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown):
   a full relay app ([live](https://mattiapispisa.it/crdt/greyhound_markdown/))
@@ -161,7 +161,7 @@ Other bricks of the crdt "system" are:
 [crdt_socket_sync_badge]: https://img.shields.io/pub/v/crdt_socket_sync.svg
 [license_badge]: https://img.shields.io/badge/license-MIT-blue.svg
 [codecov_badge]: https://img.shields.io/codecov/c/github/MattiaPispisa/crdt/main?flag=crdt_socket_sync&logo=codecov
-[codecov_link]: https://app.codecov.io/gh/MattiaPispisa/crdt/tree/main/packages/core/crdt_socket_sync
+[codecov_link]: https://app.codecov.io/gh/MattiaPispisa/crdt/tree/main/packages/adapters/sync/socket
 [license_link]: https://opensource.org/licenses/MIT
 [pub_link]: https://pub.dev/packages/crdt_socket_sync
 [pub_points]: https://img.shields.io/pub/points/crdt_socket_sync

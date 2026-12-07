@@ -17,6 +17,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "14.5.0"
+  archive:
+    dependency: "direct main"
+    description:
+      name: archive
+      sha256: cb6a278ef2dbb298455e1a713bda08524a175630ec643a242c399c932a0a1f7d
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.6.1"
   args:
     dependency: transitive
     description:
@@ -76,24 +84,38 @@ packages:
   crdt_lf:
     dependency: "direct main"
     description:
-      path: "../crdt_lf"
+      path: "../../../../core/crdt_lf"
       relative: true
     source: path
     version: "5.6.0"
+  crdt_lf_hive:
+    dependency: "direct main"
+    description:
+      path: "../../../persistence/crdt_lf_hive"
+      relative: true
+    source: path
+    version: "0.5.3"
   crdt_lf_persistence:
     dependency: "direct overridden"
     description:
-      path: "../crdt_lf_persistence"
+      path: "../../../../core/crdt_lf_persistence"
       relative: true
     source: path
     version: "0.2.1"
   crdt_lf_sync:
-    dependency: "direct main"
+    dependency: "direct overridden"
     description:
-      path: "../crdt_lf_sync"
+      path: "../../../../core/crdt_lf_sync"
       relative: true
     source: path
     version: "0.1.0"
+  crdt_socket_sync:
+    dependency: "direct main"
+    description:
+      path: ".."
+      relative: true
+    source: path
+    version: "0.10.3"
   crypto:
     dependency: transitive
     description:
@@ -102,6 +124,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.0.7"
+  en_logger:
+    dependency: "direct main"
+    description:
+      name: en_logger
+      sha256: "83bf82c2d189d725d085c73b0ab2a78abe2ba6c4107556ba8523e8cf393ce573"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.1.0"
   file:
     dependency: transitive
     description:
@@ -134,10 +164,18 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.0"
-  hlc_dart:
-    dependency: "direct overridden"
+  hive:
+    dependency: "direct main"
     description:
-      path: "../hlc"
+      name: hive
+      sha256: "8dcf6db979d7933da8217edcec84e9df1bdb4e4edc7fc77dbd5aa74356d6d941"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.2.3"
+  hlc_dart:
+    dependency: "direct main"
+    description:
+      path: "../../../../core/hlc"
       relative: true
     source: path
     version: "1.2.0+1"
@@ -190,7 +228,7 @@ packages:
     source: hosted
     version: "0.12.20"
   meta:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: meta
       sha256: "307249ce4ff29d58a18e97f6345f539382eb9c9c29ecda628900f31de0443dd9"
@@ -205,14 +243,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.0"
-  mocktail:
-    dependency: "direct dev"
-    description:
-      name: mocktail
-      sha256: "890df3f9688106f25755f26b1c60589a92b3ab91a22b8b224947ad041bf172d8"
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.0.4"
   node_preamble:
     dependency: transitive
     description:
@@ -230,7 +260,7 @@ packages:
     source: hosted
     version: "3.0.0"
   path:
-    dependency: "direct dev"
+    dependency: transitive
     description:
       name: path
       sha256: "75cca69d1490965be98c73ceaea117e8a04dd21217b37b292c9ddbec0d955bc5"
@@ -406,7 +436,7 @@ packages:
     source: hosted
     version: "1.0.1"
   web_socket_channel:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: web_socket_channel
       sha256: d645757fb0f4773d602444000a8131ff5d48c9e47adfe9772652dd1a4f2d45c8
@@ -424,7 +454,7 @@ packages:
   ws_lint:
     dependency: "direct dev"
     description:
-      path: "../../_internal/ws_lint"
+      path: "../../../../_internal/ws_lint"
       relative: true
     source: path
     version: "1.0.0"

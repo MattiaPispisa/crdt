@@ -16,4 +16,4 @@ dart run lib/main.dart
 
 **client**
 
-- [client_example](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_socket_sync/client_example)
+- [client_example](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/socket/client_example)
