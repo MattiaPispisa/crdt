@@ -4,5 +4,11 @@
 /// Peer-to-peer sync of `crdt_lf` documents over WebRTC data channels.
 library;
 
+export 'package:crdt_lf_sync/peer.dart';
+export 'package:crdt_lf_sync/replica.dart';
+export 'package:crdt_lf_sync/signaling.dart';
+
 export 'src/data_channel_connection.dart' show DataChannelConnection;
+export 'src/web_socket_connector.dart' show WebSocketSignalingConnector;
+export 'src/webrtc_peer_client.dart';
 export 'src/webrtc_peer_connector.dart';

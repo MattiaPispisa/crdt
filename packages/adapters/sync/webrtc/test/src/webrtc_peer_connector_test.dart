@@ -4,7 +4,6 @@
 import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_lf_sync/peer.dart';
 import 'package:crdt_webrtc_sync/crdt_webrtc_sync.dart';
 import 'package:test/test.dart';
 import 'package:webrtc_interface/webrtc_interface.dart'

@@ -8,8 +8,6 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_lf_sync/peer.dart';
-import 'package:crdt_lf_sync/signaling.dart' show SignalingProtocol;
 import 'package:crdt_webrtc_sync/crdt_webrtc_sync.dart';
 import 'package:dart_webrtc/dart_webrtc.dart' as webrtc;
 import 'package:test/test.dart';

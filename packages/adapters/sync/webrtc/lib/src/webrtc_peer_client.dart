@@ -1,0 +1,106 @@
+// Copyright 2025 Mattia Pispisa
+// SPDX-License-Identifier: MIT
+
+import 'package:crdt_lf/crdt_lf.dart' show CRDTDocument, DocumentCapabilities;
+import 'package:crdt_lf_sync/peer.dart';
+import 'package:crdt_lf_sync/signaling.dart' show TransportSignalingClient;
+import 'package:crdt_webrtc_sync/src/data_channel_connection.dart';
+import 'package:crdt_webrtc_sync/src/web_socket_connector.dart';
+import 'package:crdt_webrtc_sync/src/webrtc_peer_connector.dart';
+
+/// A [TransportPeerClient] on WebRTC, with signaling over the WebSocket at
+/// [url].
+class WebRtcPeerClient extends TransportPeerClient {
+  /// Syncs [document] with the peers met through the signaling server at
+  /// [url], over the peer connections [createPeerConnection] creates with
+  /// [configuration].
+  ///
+  /// [token] goes with each join of the signaling room. A connection that
+  /// does not open within [dialTimeout] fails. [maxBufferedAmount] and
+  /// [bufferedAmountLowThreshold] go to each [DataChannelConnection]; the
+  /// other parameters go to [TransportPeerClient].
+  WebRtcPeerClient({
+    required String url,
+    required CRDTDocument document,
+    required CreatePeerConnection createPeerConnection,
+    Map<String, dynamic> configuration =
+        WebRtcPeerConnector.defaultConfiguration,
+    String? token,
+    PeerAuthenticator? authenticator,
+    DocumentCapabilities? capabilities,
+    Compressor? compressor,
+    Duration? handshakeTimeout,
+    Duration? pingInterval,
+    Duration? pingTimeout,
+    Duration? dialTimeout,
+    Duration? reconnectBaseDelay,
+    Duration? reconnectMaxDelay,
+    Duration? reconnectJitter,
+    int? maxBufferSize,
+    int? maxFrameSize,
+    int? maxMessageSize,
+    int maxBufferedAmount = DataChannelConnection.defaultMaxBufferedAmount,
+    int bufferedAmountLowThreshold =
+        DataChannelConnection.defaultBufferedAmountLowThreshold,
+  }) : this._(
+          url: url,
+          signaling: TransportSignalingClient(
+            connector: WebSocketSignalingConnector(url),
+            token: token,
+          ),
+          document: document,
+          createPeerConnection: createPeerConnection,
+          configuration: configuration,
+          authenticator: authenticator,
+          capabilities: capabilities,
+          compressor: compressor,
+          handshakeTimeout: handshakeTimeout,
+          pingInterval: pingInterval,
+          pingTimeout: pingTimeout,
+          dialTimeout: dialTimeout,
+          reconnectBaseDelay: reconnectBaseDelay,
+          reconnectMaxDelay: reconnectMaxDelay,
+          reconnectJitter: reconnectJitter,
+          maxBufferSize: maxBufferSize,
+          maxFrameSize: maxFrameSize,
+          maxMessageSize: maxMessageSize,
+          maxBufferedAmount: maxBufferedAmount,
+          bufferedAmountLowThreshold: bufferedAmountLowThreshold,
+        );
+
+  WebRtcPeerClient._({
+    required this.url,
+    required TransportSignalingClient signaling,
+    required CreatePeerConnection createPeerConnection,
+    required Map<String, dynamic> configuration,
+    required int maxBufferedAmount,
+    required int bufferedAmountLowThreshold,
+    required super.document,
+    required super.dialTimeout,
+    required super.authenticator,
+    required super.capabilities,
+    required super.compressor,
+    required super.handshakeTimeout,
+    required super.pingInterval,
+    required super.pingTimeout,
+    required super.reconnectBaseDelay,
+    required super.reconnectMaxDelay,
+    required super.reconnectJitter,
+    required super.maxBufferSize,
+    required super.maxFrameSize,
+    required super.maxMessageSize,
+  }) : super(
+          signaling: signaling,
+          connector: WebRtcPeerConnector(
+            signaling: signaling,
+            createPeerConnection: createPeerConnection,
+            configuration: configuration,
+            connectTimeout: dialTimeout ?? PeerProtocol.dialTimeout,
+            maxBufferedAmount: maxBufferedAmount,
+            bufferedAmountLowThreshold: bufferedAmountLowThreshold,
+          ),
+        );
+
+  /// The URL of the signaling server, such as `ws://localhost:8080`.
+  final String url;
+}
