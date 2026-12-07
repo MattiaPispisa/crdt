@@ -217,23 +217,17 @@ class TransportSignalingClient implements SignalingChannel {
     }
   }
 
-  Future<bool> _performJoin() async {
+  Future<bool> _performJoin() {
     final join = SignalingJoinMessage(
       documentId: _room!,
       peerId: _peerId!,
       token: token,
     );
 
-    final joined = await _handshake.perform(
+    return _handshake.perform(
       send: () => _lifecycle.send(join, attemptReconnect: false),
       timeout: _handshakeTimeout,
     );
-    // A timed out join is still pending in the gate: the next connect would
-    // wait on it forever.
-    if (!joined) {
-      _handshake.reset();
-    }
-    return joined;
   }
 
   Future<void> _sendPing() {

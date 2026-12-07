@@ -11,6 +11,11 @@
 - `OutboundQueue.addAll` sends one message as several frames, and `add(urgent: true)` sends a frame
   ahead of the waiting ones. [225](https://github.com/MattiaPispisa/crdt/issues/225)
 
+### Fixed
+
+- A handshake that timed out no longer blocks the next `connect()`: `TransportClient` and
+  `TransportRelayClient` try again instead of hanging. [225](https://github.com/MattiaPispisa/crdt/issues/225)
+
 ## [0.1.0](https://github.com/MattiaPispisa/crdt/tree/crdt_lf_sync-v0.1.0/packages/core/crdt_lf_sync)
 
 **Date:** --

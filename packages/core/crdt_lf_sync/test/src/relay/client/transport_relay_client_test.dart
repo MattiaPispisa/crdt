@@ -16,11 +16,15 @@ class _FakeRelayTransport implements Transport {
     required this.documentId,
     this.initialChanges = const [],
     this.compactOnWelcome = false,
+    this.answersHello = true,
   });
 
   final String documentId;
   final List<String> initialChanges;
   final bool compactOnWelcome;
+
+  /// When `false`, the hello gets no welcome.
+  final bool answersHello;
 
   final List<Message> received = [];
 
@@ -45,6 +49,9 @@ class _FakeRelayTransport implements Transport {
     if (message == null) return;
     received.add(message);
 
+    if (message is RelayHelloMessage && !answersHello) {
+      return;
+    }
     if (message is RelayHelloMessage || message is RelayStateRequestMessage) {
       _seq = initialChanges.length;
       push(
@@ -184,6 +191,31 @@ void main() {
           ),
         ),
       );
+    });
+
+    test('a hello that times out is tried again', () async {
+      var attempts = 0;
+      final retried = Completer<void>();
+      final client = TransportRelayClient.test(
+        document: document,
+        author: document.peerId,
+        handshakeTimeout: const Duration(milliseconds: 50),
+        reconnectBaseDelay: const Duration(milliseconds: 10),
+        reconnectJitter: Duration.zero,
+        transportFactory: () {
+          if (++attempts == 2) {
+            retried.complete();
+          }
+          return _FakeRelayTransport(
+            documentId: documentId,
+            answersHello: false,
+          );
+        },
+      );
+      addTearDown(client.dispose);
+
+      expect(await client.connect(), isFalse);
+      await retried.future.timeout(const Duration(seconds: 2));
     });
 
     test('connect joins the room and imports the served state', () async {

@@ -45,8 +45,28 @@ void main() {
       );
 
       expect(result, isFalse);
-      // The completer itself never resolved: gate is still gating sends.
       expect(gate.completed, completion(isFalse));
+    });
+
+    test('a timed out perform does not block the next one', () async {
+      final gate = HandshakeGate();
+
+      expect(
+        await gate.perform(send: () async {}, timeout: Duration.zero),
+        isFalse,
+      );
+      expect(gate.inProgress, isFalse);
+      expect(gate.pending, isNull);
+
+      // A late reply to the timed out attempt changes nothing.
+      gate.succeed();
+      expect(gate.completed, completion(isFalse));
+
+      final next = gate.perform(
+        send: () async => scheduleMicrotask(gate.succeed),
+        timeout: const Duration(seconds: 10),
+      );
+      expect(await next, isTrue);
     });
 
     test('resolves false when send throws', () async {
