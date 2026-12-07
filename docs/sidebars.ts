@@ -38,6 +38,7 @@ const sidebars: SidebarsConfig = {
       'recipes/quill-editor',
       'recipes/server-client-sync',
       'recipes/relay-rooms',
+      'recipes/peer-to-peer-text',
       'recipes/offline-first-replica',
       'recipes/presence-cursors',
       'recipes/shared-outline',
