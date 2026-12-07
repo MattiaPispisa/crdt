@@ -39,6 +39,7 @@ updates:
       - "/packages/adapters/sync/socket"
       - "/packages/adapters/sync/socket/example"
       - "/packages/adapters/sync/socket/client_example"
+      - "/packages/adapters/sync/webrtc"
       - "/packages/adapters/text/crdt_lf_quill"
       - "/packages/adapters/text/crdt_lf_quill/example"
       - "/packages/_internal/add_license"

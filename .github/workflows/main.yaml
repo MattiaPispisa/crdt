@@ -28,6 +28,7 @@ jobs:
       persistence_conformance: ${{ steps.filter.outputs.persistence_conformance }}
       crdt_lf_sync: ${{ steps.filter.outputs.crdt_lf_sync }}
       crdt_socket_sync: ${{ steps.filter.outputs.crdt_socket_sync }}
+      crdt_webrtc_sync: ${{ steps.filter.outputs.crdt_webrtc_sync }}
       editor_conformance: ${{ steps.filter.outputs.editor_conformance }}
       crdt_lf_flutter: ${{ steps.filter.outputs.crdt_lf_flutter }}
       crdt_lf_devtools_extension: ${{ steps.filter.outputs.crdt_lf_devtools_extension }}
@@ -69,6 +70,8 @@ jobs:
               - 'packages/core/crdt_lf_sync/**'
             crdt_socket_sync:
               - 'packages/adapters/sync/socket/**'
+            crdt_webrtc_sync:
+              - 'packages/adapters/sync/webrtc/**'
             editor_conformance:
               - 'packages/_internal/editor_conformance/**'
             crdt_lf_flutter:
@@ -228,6 +231,24 @@ jobs:
       working_directory: ./packages/adapters/sync/socket
       min_coverage: 85
       package_name: crdt_socket_sync
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  # The Chrome tests open real WebRTC connections (dart_webrtc).
+  crdt_webrtc_sync:
+    needs: changes
+    if: >-
+      ${{ needs.changes.outputs.global == 'true'
+       || needs.changes.outputs.hlc == 'true'
+       || needs.changes.outputs.crdt_lf == 'true'
+       || needs.changes.outputs.crdt_lf_persistence == 'true'
+       || needs.changes.outputs.crdt_lf_sync == 'true'
+       || needs.changes.outputs.crdt_webrtc_sync == 'true' }}
+    uses: ./.github/workflows/dart_package.yaml
+    with:
+      working_directory: ./packages/adapters/sync/webrtc
+      min_coverage: 90
+      package_name: crdt_webrtc_sync
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
@@ -527,6 +548,7 @@ jobs:
       - crdt_lf_drift
       - crdt_lf_sync
       - crdt_socket_sync
+      - crdt_webrtc_sync
       - crdt_socket_sync_dart_frog
       - crdt_socket_sync_serverpod
       - crdt_socket_sync_dart_frog_examples
