@@ -17,6 +17,29 @@ String generateSessionId() {
   return base64Url.encode(values).substring(0, 22);
 }
 
+/// The delay before the reconnect attempt number [attempts] (0-based).
+///
+/// Exponential backoff with jitter:
+/// `min(baseDelay * 2^attempts, maxDelay) + random(jitter)`.
+Duration backoffDelay(
+  int attempts, {
+  required Duration baseDelay,
+  required Duration maxDelay,
+  required Duration jitter,
+  Random? random,
+}) {
+  // Cap the shift so the doubling cannot overflow.
+  final shift = min(attempts, 20);
+  final delay = min(
+    baseDelay.inMilliseconds << shift,
+    maxDelay.inMilliseconds,
+  );
+  final jitterMs = jitter.inMilliseconds <= 0
+      ? 0
+      : (random ?? Random()).nextInt(jitter.inMilliseconds + 1);
+  return Duration(milliseconds: delay + jitterMs);
+}
+
 /// Try to execute a function and ignore the error
 Future<void> tryCatchIgnore(FutureOr<void> Function() fn) async {
   try {

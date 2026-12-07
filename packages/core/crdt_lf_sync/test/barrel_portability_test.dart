@@ -19,6 +19,8 @@ void main() {
       'lib/relay_server.dart',
       'lib/replica.dart',
       'lib/server.dart',
+      'lib/signaling.dart',
+      'lib/signaling_server.dart',
     ]) {
       test('$barrel does not reach dart:io or web_socket_channel', () {
         expect(File(barrel).existsSync(), isTrue);
