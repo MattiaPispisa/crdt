@@ -205,14 +205,20 @@ void main() {
   });
 
   group('WebSocket relay over a real loopback socket', () {
-    test('a change reaches the other client', () async {
+    test('a change larger than maxBufferSize reaches the other client',
+        () async {
       const roomId = 'real-socket-room';
       const handlerId = 'content';
+      const maxBufferSize = 8 * 1024;
+      const maxFrameSize = 2048;
+      final text = 'x' * 2000;
 
       final store = InMemoryRelayStore();
       final server = WebSocketRelayServer(
         serverFactory: () => HttpServer.bind(InternetAddress.loopbackIPv4, 0),
         store: store,
+        maxBufferSize: maxBufferSize,
+        maxFrameSize: maxFrameSize,
       );
       expect(await server.start(), isTrue);
 
@@ -225,6 +231,8 @@ void main() {
           url: 'ws://${server.host}:${server.port}',
           document: document,
           author: document.peerId,
+          maxBufferSize: maxBufferSize,
+          maxFrameSize: maxFrameSize,
         );
       }
 
@@ -239,7 +247,7 @@ void main() {
       expect(await client1.connect(), isTrue);
       expect(await client2.connect(), isTrue);
 
-      CRDTFugueTextHandler(client1.document, handlerId).insert(0, 'hello');
+      CRDTFugueTextHandler(client1.document, handlerId).insert(0, text);
       final received = CRDTFugueTextHandler(client2.document, handlerId);
 
       final deadline = DateTime.now().add(const Duration(seconds: 2));
@@ -247,7 +255,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 5));
       }
 
-      expect(received.value, 'hello');
+      expect(received.value, text);
       expect(await store.logLength(roomId), 1);
     });
   });

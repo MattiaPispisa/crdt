@@ -467,15 +467,22 @@ void main() {
     });
   });
   group('WebSocket over a real loopback socket', () {
-    test('a change reaches the server and the other client', () async {
+    test(
+        'a change larger than maxBufferSize reaches the server '
+        'and the other client', () async {
       const documentId = 'real-socket-document';
       const listId = 'list';
+      const maxBufferSize = 8 * 1024;
+      const maxFrameSize = 2048;
+      final item = 'x' * (maxBufferSize * 2);
 
       final registry = InMemoryCRDTServerRegistry();
       await registry.addDocument(documentId);
       final server = WebSocketServer(
         serverFactory: () => HttpServer.bind(InternetAddress.loopbackIPv4, 0),
         serverRegistry: registry,
+        maxBufferSize: maxBufferSize,
+        maxFrameSize: maxFrameSize,
       );
       expect(await server.start(), isTrue);
 
@@ -488,6 +495,8 @@ void main() {
           url: 'ws://${server.host}:${server.port}',
           document: document,
           author: document.peerId,
+          maxBufferSize: maxBufferSize,
+          maxFrameSize: maxFrameSize,
         );
       }
 
@@ -503,7 +512,7 @@ void main() {
       expect(await client2.connect(), isTrue);
 
       CRDTListHandler<String>(client1.document, listId, handlerType: listId)
-          .insert(0, 'hello');
+          .insert(0, item);
       final received = CRDTListHandler<String>(
         client2.document,
         listId,
@@ -515,7 +524,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 5));
       }
 
-      expect(received.value, ['hello']);
+      expect(received.value, [item]);
       expect(
         (await registry.getDocument(documentId))!.exportChanges(),
         hasLength(1),

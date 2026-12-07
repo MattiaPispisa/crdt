@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/common/fragment.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/plugin/server.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session.dart';
@@ -55,13 +56,22 @@ enum SessionHostState {
 abstract class SessionHostServer<S extends ClientSession>
     extends CRDTSocketServer {
   /// {@macro session_host_server}
+  ///
+  /// Throws an [ArgumentError] for a [maxFrameSize] below 1024 bytes.
   SessionHostServer({
     Compressor? compressor,
     this.messageCodec,
     this.maxBufferSize,
+    this.maxFrameSize,
+    this.maxMessageSize,
     super.plugins,
   })  : compressor = compressor ?? NoCompression.instance,
-        _serverEventController = StreamController<ServerEvent>.broadcast();
+        _serverEventController = StreamController<ServerEvent>.broadcast() {
+    final maxFrameSize = this.maxFrameSize;
+    if (maxFrameSize != null) {
+      Fragmenter.checkMaxFrameSize(maxFrameSize);
+    }
+  }
 
   /// Compressor handed to every session this host creates.
   @protected
@@ -76,6 +86,14 @@ abstract class SessionHostServer<S extends ClientSession>
   /// Maximum outbound buffer size per client session (bytes).
   @protected
   final int? maxBufferSize;
+
+  /// The largest frame a session sends as is (bytes).
+  @protected
+  final int? maxFrameSize;
+
+  /// The largest fragmented message a session joins (bytes).
+  @protected
+  final int? maxMessageSize;
 
   final Map<String, S> _sessions = {};
 

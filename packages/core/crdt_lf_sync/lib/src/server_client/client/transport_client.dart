@@ -34,6 +34,8 @@ class TransportClient extends CRDTSocketClient {
     Duration? pingInterval,
     Duration? pingTimeout,
     int? maxBufferSize,
+    int? maxFrameSize,
+    int? maxMessageSize,
     List<ClientSyncPlugin>? plugins,
     DocumentCapabilities? capabilities,
   }) : this._(
@@ -45,6 +47,8 @@ class TransportClient extends CRDTSocketClient {
           pingInterval: pingInterval,
           pingTimeout: pingTimeout,
           maxBufferSize: maxBufferSize,
+          maxFrameSize: maxFrameSize,
+          maxMessageSize: maxMessageSize,
           plugins: plugins,
           capabilities: capabilities,
         );
@@ -60,6 +64,8 @@ class TransportClient extends CRDTSocketClient {
     Duration? pingInterval,
     Duration? pingTimeout,
     int? maxBufferSize,
+    int? maxFrameSize,
+    int? maxMessageSize,
     List<ClientSyncPlugin>? plugins,
     DocumentCapabilities? capabilities,
   }) : this._(
@@ -71,6 +77,8 @@ class TransportClient extends CRDTSocketClient {
           pingInterval: pingInterval,
           pingTimeout: pingTimeout,
           maxBufferSize: maxBufferSize,
+          maxFrameSize: maxFrameSize,
+          maxMessageSize: maxMessageSize,
           plugins: plugins,
           capabilities: capabilities,
         );
@@ -84,6 +92,8 @@ class TransportClient extends CRDTSocketClient {
     Duration? pingInterval,
     Duration? pingTimeout,
     int? maxBufferSize,
+    int? maxFrameSize,
+    int? maxMessageSize,
     super.plugins,
     super.capabilities,
   }) {
@@ -126,6 +136,9 @@ class TransportClient extends CRDTSocketClient {
       pingInterval: pingInterval ?? Protocol.pingInterval,
       pingTimeout: pingTimeout ?? Protocol.pingTimeout,
       maxBufferSize: maxBufferSize ?? Protocol.maxBufferSize,
+      maxFrameSize: maxFrameSize ?? Protocol.maxFrameSize,
+      maxMessageSize: maxMessageSize ?? Protocol.maxMessageSize,
+      reportFault: reportSyncFault,
     );
 
     messages.listen(_handleMessage);
@@ -222,6 +235,7 @@ class TransportClient extends CRDTSocketClient {
       documentId: document.documentId,
       author: author,
       capabilities: statedCapabilities,
+      acceptsFragments: true,
     );
 
     return handshake.perform(
@@ -280,7 +294,9 @@ class TransportClient extends CRDTSocketClient {
       return;
     }
 
-    _lifecycle.sessionId = message.sessionId;
+    _lifecycle
+      ..sessionId = message.sessionId
+      ..peerAcceptsFragments = message.acceptsFragments;
 
     // Complete the handshake first so that merge can send messages
     handshake.succeed();

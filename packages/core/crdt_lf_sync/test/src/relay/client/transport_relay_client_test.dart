@@ -168,6 +168,24 @@ void main() {
           .toList();
     }
 
+    test('refuses a maxFrameSize below the fragment minimum', () {
+      expect(
+        () => TransportRelayClient.test(
+          document: document,
+          author: document.peerId,
+          transportFactory: () => _FakeRelayTransport(documentId: documentId),
+          maxFrameSize: 1023,
+        ),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            startsWith('[Fragmenter]'),
+          ),
+        ),
+      );
+    });
+
     test('connect joins the room and imports the served state', () async {
       final transport = _FakeRelayTransport(
         documentId: documentId,

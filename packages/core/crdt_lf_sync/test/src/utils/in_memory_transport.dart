@@ -6,10 +6,13 @@ import 'dart:async';
 import 'package:crdt_lf_sync/client.dart';
 
 class InMemoryConnection implements TransportConnection {
-  InMemoryConnection._({this.onSend})
+  InMemoryConnection._({this.onSend, this.sendDelay})
       : _incoming = StreamController<List<int>>.broadcast();
 
   final void Function(List<int> data)? onSend;
+
+  /// How long each send takes, like a slow network.
+  final Duration? sendDelay;
   final StreamController<List<int>> _incoming;
   late final InMemoryConnection _peer;
   bool _isConnected = true;
@@ -22,6 +25,10 @@ class InMemoryConnection implements TransportConnection {
 
   @override
   Future<void> send(List<int> data) async {
+    final delay = sendDelay;
+    if (delay != null) {
+      await Future<void>.delayed(delay);
+    }
     if (!_isConnected) {
       throw StateError('The in-memory connection is closed.');
     }
@@ -61,9 +68,12 @@ class InMemoryLink {
   factory InMemoryLink({
     void Function(List<int> data)? onLocalSend,
     void Function(List<int> data)? onRemoteSend,
+    Duration? sendDelay,
   }) {
-    final local = InMemoryConnection._(onSend: onLocalSend);
-    final remote = InMemoryConnection._(onSend: onRemoteSend);
+    final local =
+        InMemoryConnection._(onSend: onLocalSend, sendDelay: sendDelay);
+    final remote =
+        InMemoryConnection._(onSend: onRemoteSend, sendDelay: sendDelay);
     local._peer = remote;
     remote._peer = local;
     return InMemoryLink._(local, remote);
@@ -86,6 +96,7 @@ class InMemoryConnector implements TransportConnector {
     required void Function(TransportConnection connection) accept,
     this.onLocalSend,
     this.onRemoteSend,
+    this.sendDelay,
   })  : _accept = accept,
         links = [],
         reachable = true;
@@ -93,6 +104,7 @@ class InMemoryConnector implements TransportConnector {
   final void Function(TransportConnection connection) _accept;
   final void Function(List<int> data)? onLocalSend;
   final void Function(List<int> data)? onRemoteSend;
+  final Duration? sendDelay;
   final List<InMemoryLink> links;
   bool reachable;
 
@@ -111,6 +123,7 @@ class InMemoryConnector implements TransportConnector {
     final link = InMemoryLink(
       onLocalSend: onLocalSend,
       onRemoteSend: onRemoteSend,
+      sendDelay: sendDelay,
     );
     links.add(link);
     _accept(link.remote);

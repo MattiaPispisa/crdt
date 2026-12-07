@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/relay_client.dart';
 import 'package:crdt_lf_sync/relay_server.dart';
+import 'package:crdt_lf_sync/src/common/common/fragment.dart';
 import 'package:test/test.dart';
 
 import '../utils/awareness.dart';
@@ -49,12 +50,19 @@ void main() {
     Future<void> startServer({
       RelayCompactionCoordinator? compaction,
       List<ServerSyncPlugin>? plugins,
+      MessageCodec<Message>? messageCodec,
+      int? maxBufferSize,
+      int? maxFrameSize,
+      int? maxMessageSize,
     }) async {
       server = RelaySessionHost(
         store: store,
         compaction: compaction,
-        messageCodec: codec,
+        messageCodec: messageCodec ?? codec,
         plugins: plugins,
+        maxBufferSize: maxBufferSize,
+        maxFrameSize: maxFrameSize,
+        maxMessageSize: maxMessageSize,
       );
       expect(await server.start(), isTrue);
     }
@@ -65,8 +73,27 @@ void main() {
       required String documentId,
       List<ClientSyncPlugin>? plugins,
       CRDTDocument? restored,
+      List<Message>? sent,
+      List<Message>? received,
+      Duration? sendDelay,
+      Duration? pingInterval,
+      int? maxBufferSize,
+      int? maxFrameSize,
     }) async {
-      final connector = InMemoryConnector(accept: server.acceptConnection);
+      void Function(List<int>)? collect(List<Message>? messages) =>
+          messages == null
+              ? null
+              : (data) {
+                  final message = codec.decode(data);
+                  if (message != null) messages.add(message);
+                };
+
+      final connector = InMemoryConnector(
+        accept: server.acceptConnection,
+        onLocalSend: collect(sent),
+        onRemoteSend: collect(received),
+        sendDelay: sendDelay,
+      );
 
       final document = restored ??
           CRDTDocument(
@@ -84,6 +111,9 @@ void main() {
         reconnectJitter: Duration.zero,
         connector: connector,
         plugins: plugins,
+        pingInterval: pingInterval,
+        maxBufferSize: maxBufferSize,
+        maxFrameSize: maxFrameSize,
       );
       clients.add(client);
 
@@ -284,7 +314,9 @@ void main() {
       client1Awareness.updateLocalState({'cursor': 3});
 
       await waitUntil(
-        () => client2Awareness.awareness.states[client1Id] != null,
+        () =>
+            client2Awareness.awareness.states[client1Id]?.metadata['cursor'] ==
+            3,
         reason: "client2 must receive client1's awareness state",
       );
       expect(
@@ -299,6 +331,136 @@ void main() {
 
       // Presence is ephemeral: nothing about awareness is persisted.
       expect(await store.logLength(roomId), 0);
+    });
+
+    group('large messages', () {
+      // A relay from before fragments: it neither declares nor reads the
+      // field.
+      final oldRelayCodec = JsonMessageCodec<Message>(
+        toJson: (message) => message.toJson()..remove('acceptsFragments'),
+        fromJson: (json) {
+          json.remove('acceptsFragments');
+          return RelayMessage.fromJson(json) ?? Message.fromJson(json);
+        },
+      );
+
+      test('a message larger than maxBufferSize arrives, both ways', () async {
+        const limits = (buffer: 8 * 1024, frame: 2048);
+        await startServer(
+          maxBufferSize: limits.buffer,
+          maxFrameSize: limits.frame,
+        );
+        final sent = <Message>[];
+        final received = <Message>[];
+        final writer = await setupClient(
+          documentId: roomId,
+          sent: sent,
+          maxBufferSize: limits.buffer,
+          maxFrameSize: limits.frame,
+        );
+        final reader = await setupClient(
+          documentId: roomId,
+          received: received,
+          maxBufferSize: limits.buffer,
+        );
+        final readerText =
+            CRDTFugueTextHandler(reader.client.document, handlerId);
+
+        final text = 'x' * 5000;
+        CRDTFugueTextHandler(writer.client.document, handlerId).insert(0, text);
+        await waitUntil(() => readerText.value == text);
+
+        expect(sent.whereType<FragmentMessage>(), isNotEmpty);
+        expect(received.whereType<FragmentMessage>(), isNotEmpty);
+
+        // A late joiner gets the whole room in a fragmented welcome.
+        final late = await setupClient(
+          documentId: roomId,
+          maxBufferSize: limits.buffer,
+        );
+        final lateText = CRDTFugueTextHandler(late.client.document, handlerId);
+        await waitUntil(() => lateText.value == text);
+      });
+
+      test('a relay that does not declare fragments gets whole frames',
+          () async {
+        await startServer(messageCodec: oldRelayCodec);
+        final sent = <Message>[];
+        final received = <Message>[];
+        final writer = await setupClient(
+          documentId: roomId,
+          sent: sent,
+          maxFrameSize: 2048,
+        );
+        final reader = await setupClient(
+          documentId: roomId,
+          received: received,
+        );
+        final readerText =
+            CRDTFugueTextHandler(reader.client.document, handlerId);
+
+        final text = 'x' * 5000;
+        CRDTFugueTextHandler(writer.client.document, handlerId).insert(0, text);
+        await waitUntil(() => readerText.value == text);
+
+        expect(sent.whereType<FragmentMessage>(), isEmpty);
+        expect(sent.whereType<RelayPushMessage>(), hasLength(1));
+        expect(received.whereType<FragmentMessage>(), isEmpty);
+      });
+
+      test('a pong goes between the fragments of a large message', () async {
+        await startServer(maxFrameSize: Fragmenter.minFrameSize);
+        final writer = await setupClient(documentId: roomId);
+        final received = <Message>[];
+        final reader = await setupClient(
+          documentId: roomId,
+          received: received,
+          sendDelay: const Duration(milliseconds: 2),
+          pingInterval: const Duration(milliseconds: 10),
+        );
+        final readerText =
+            CRDTFugueTextHandler(reader.client.document, handlerId);
+
+        final text = 'x' * 2000;
+        CRDTFugueTextHandler(writer.client.document, handlerId).insert(0, text);
+        await waitUntil(() => readerText.value == text);
+
+        final fragments = received.whereType<FragmentMessage>();
+        final first = received.indexOf(fragments.first);
+        final last = received.indexOf(fragments.last);
+        expect(
+          received.sublist(first, last).whereType<PongMessage>(),
+          isNotEmpty,
+        );
+        expect(reader.client.connectionStatusValue, ConnectionStatus.connected);
+      });
+
+      test('a fragmented message over maxMessageSize is dropped with an error',
+          () async {
+        await startServer(maxMessageSize: 4096);
+        final events = <ServerEvent>[];
+        server.serverEvents.listen(events.add);
+        final received = <Message>[];
+        final writer = await setupClient(
+          documentId: roomId,
+          received: received,
+        );
+
+        CRDTFugueTextHandler(writer.client.document, handlerId)
+            .insert(0, 'x' * 5000);
+        await waitUntil(() => received.whereType<ErrorMessage>().isNotEmpty);
+
+        expect(
+          received.whereType<ErrorMessage>().single.code,
+          Protocol.errorInvalidMessage,
+        );
+        expect(
+          events.map((e) => e.message),
+          contains(contains('larger than 4096 bytes')),
+        );
+        expect(await store.logLength(roomId), 0);
+        expect(writer.client.pendingChangesCount, greaterThan(0));
+      });
     });
 
     test('rooms are isolated on a multi-room server', () async {

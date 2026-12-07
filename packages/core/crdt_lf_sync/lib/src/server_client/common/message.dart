@@ -117,6 +117,7 @@ class HandshakeRequestMessage extends SyncMessage {
     required this.author,
     this.protocolVersion = Protocol.protocolVersion,
     this.capabilities,
+    this.acceptsFragments = false,
   }) : super(MessageType.handshakeRequest, documentId);
 
   /// Create a handshake message from a JSON map
@@ -134,6 +135,7 @@ class HandshakeRequestMessage extends SyncMessage {
               complete: json['capabilitiesComplete'] as bool? ?? false,
             )
           : null,
+      acceptsFragments: json['acceptsFragments'] as bool? ?? false,
     );
   }
 
@@ -157,6 +159,10 @@ class HandshakeRequestMessage extends SyncMessage {
   /// server has nothing to compare and lets it through.
   final SyncCapabilities? capabilities;
 
+  /// Whether the client joins `FragmentMessage`s; absent on the wire means
+  /// `false`.
+  final bool acceptsFragments;
+
   @override
   Map<String, dynamic> toJson() {
     return {
@@ -171,6 +177,7 @@ class HandshakeRequestMessage extends SyncMessage {
         // field meant too.
         if (capabilities!.complete) 'capabilitiesComplete': true,
       },
+      if (acceptsFragments) 'acceptsFragments': true,
     };
   }
 
@@ -178,7 +185,8 @@ class HandshakeRequestMessage extends SyncMessage {
   String toString() {
     return 'HandshakeRequestMessage(versionVector: $versionVector, '
         'documentId: $documentId, author: $author, '
-        'protocolVersion: $protocolVersion, capabilities: $capabilities)';
+        'protocolVersion: $protocolVersion, capabilities: $capabilities, '
+        'acceptsFragments: $acceptsFragments)';
   }
 }
 
@@ -192,6 +200,7 @@ class HandshakeResponseMessage extends SyncMessage {
     this.snapshot,
     this.changes,
     this.protocolVersion = Protocol.protocolVersion,
+    this.acceptsFragments = false,
   }) : super(MessageType.handshakeResponse, documentId);
 
   /// Create a handshake response message from a JSON map
@@ -209,6 +218,7 @@ class HandshakeResponseMessage extends SyncMessage {
       sessionId: json['sessionId'] as String,
       versionVector: _decodeVersionVector(json['versionVector'] as String),
       protocolVersion: Protocol.readVersion(json),
+      acceptsFragments: json['acceptsFragments'] as bool? ?? false,
     );
   }
 
@@ -231,6 +241,10 @@ class HandshakeResponseMessage extends SyncMessage {
   /// simply never sent the field.
   final int protocolVersion;
 
+  /// Whether the server joins `FragmentMessage`s; absent on the wire means
+  /// `false`.
+  final bool acceptsFragments;
+
   @override
   Map<String, dynamic> toJson() {
     return {
@@ -241,6 +255,7 @@ class HandshakeResponseMessage extends SyncMessage {
       'sessionId': sessionId,
       'versionVector': _encodeVersionVector(versionVector),
       'protocolVersion': protocolVersion,
+      if (acceptsFragments) 'acceptsFragments': true,
     };
   }
 
@@ -248,7 +263,8 @@ class HandshakeResponseMessage extends SyncMessage {
   String toString() {
     return 'HandshakeResponseMessage(snapshot: $snapshot, '
         'changes: $changes, sessionId: $sessionId,'
-        ' versionVector: $versionVector, protocolVersion: $protocolVersion)';
+        ' versionVector: $versionVector, protocolVersion: $protocolVersion,'
+        ' acceptsFragments: $acceptsFragments)';
   }
 }
 

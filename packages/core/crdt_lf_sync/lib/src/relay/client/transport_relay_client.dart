@@ -39,6 +39,8 @@ class TransportRelayClient extends RelaySocketClient {
     Duration? pingTimeout,
     Duration? handshakeTimeout,
     int? maxBufferSize,
+    int? maxFrameSize,
+    int? maxMessageSize,
     int? maxReconnectAttempts,
     Duration? reconnectBaseDelay,
     Duration? reconnectMaxDelay,
@@ -54,6 +56,8 @@ class TransportRelayClient extends RelaySocketClient {
           pingTimeout: pingTimeout,
           handshakeTimeout: handshakeTimeout,
           maxBufferSize: maxBufferSize,
+          maxFrameSize: maxFrameSize,
+          maxMessageSize: maxMessageSize,
           maxReconnectAttempts: maxReconnectAttempts,
           reconnectBaseDelay: reconnectBaseDelay,
           reconnectMaxDelay: reconnectMaxDelay,
@@ -73,6 +77,8 @@ class TransportRelayClient extends RelaySocketClient {
     Duration? pingTimeout,
     Duration? handshakeTimeout,
     int? maxBufferSize,
+    int? maxFrameSize,
+    int? maxMessageSize,
     int? maxReconnectAttempts,
     Duration? reconnectBaseDelay,
     Duration? reconnectMaxDelay,
@@ -89,6 +95,8 @@ class TransportRelayClient extends RelaySocketClient {
           pingTimeout: pingTimeout,
           handshakeTimeout: handshakeTimeout,
           maxBufferSize: maxBufferSize,
+          maxFrameSize: maxFrameSize,
+          maxMessageSize: maxMessageSize,
           maxReconnectAttempts: maxReconnectAttempts,
           reconnectBaseDelay: reconnectBaseDelay,
           reconnectMaxDelay: reconnectMaxDelay,
@@ -107,6 +115,8 @@ class TransportRelayClient extends RelaySocketClient {
     Duration? pingTimeout,
     Duration? handshakeTimeout,
     int? maxBufferSize,
+    int? maxFrameSize,
+    int? maxMessageSize,
     this.maxReconnectAttempts,
     Duration? reconnectBaseDelay,
     Duration? reconnectMaxDelay,
@@ -159,6 +169,9 @@ class TransportRelayClient extends RelaySocketClient {
       pingInterval: pingInterval ?? Protocol.pingInterval,
       pingTimeout: pingTimeout ?? Protocol.pingTimeout,
       maxBufferSize: maxBufferSize ?? Protocol.maxBufferSize,
+      maxFrameSize: maxFrameSize ?? Protocol.maxFrameSize,
+      maxMessageSize: maxMessageSize ?? Protocol.maxMessageSize,
+      reportFault: reportSyncFault,
       onConnectionLost: _syncManager.onConnectionLost,
     );
 
@@ -285,6 +298,7 @@ class TransportRelayClient extends RelaySocketClient {
     final hello = RelayHelloMessage(
       documentId: document.documentId,
       author: author,
+      acceptsFragments: true,
     );
 
     return handshake.perform(
@@ -339,7 +353,9 @@ class TransportRelayClient extends RelaySocketClient {
       return;
     }
 
-    _lifecycle.sessionId = message.sessionId;
+    _lifecycle
+      ..sessionId = message.sessionId
+      ..peerAcceptsFragments = message.acceptsFragments;
 
     // Complete the join first so that the sync manager can send messages
     handshake.succeed();

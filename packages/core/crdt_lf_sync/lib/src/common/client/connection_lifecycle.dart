@@ -5,7 +5,9 @@ import 'dart:async';
 
 import 'package:crdt_lf_sync/src/common/client/handshake_gate.dart';
 import 'package:crdt_lf_sync/src/common/client/status.dart';
+import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/common/fragment.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 
 /// The connection lifecycle of a client: connect, disconnect, send, ping,
@@ -25,7 +27,11 @@ class ConnectionLifecycle {
   /// The reconnect loop calls [reconnect], waits [reconnectDelay] before each
   /// attempt, and gives up after [maxReconnectAttempts]; `null` for no limit.
   /// [ping] sends one ping. [onConnectionLost] runs on [disconnect] and on
-  /// every transport error.
+  /// every transport error. A frame larger than [maxFrameSize] goes as
+  /// fragments once [peerAcceptsFragments]; an incoming fragmented message
+  /// larger than [maxMessageSize] is dropped and reported to [reportFault].
+  /// Throws an [ArgumentError] for a [maxFrameSize] below
+  /// [Fragmenter.minFrameSize].
   ConnectionLifecycle({
     required String name,
     required HandshakeGate handshake,
@@ -45,6 +51,9 @@ class ConnectionLifecycle {
     required Duration pingInterval,
     required Duration pingTimeout,
     required int maxBufferSize,
+    required int maxFrameSize,
+    required int maxMessageSize,
+    required void Function(SyncFault fault) reportFault,
     void Function()? onConnectionLost,
   })  : _name = name,
         _handshake = handshake,
@@ -64,6 +73,9 @@ class ConnectionLifecycle {
         _pingInterval = pingInterval,
         _pingTimeout = pingTimeout,
         _maxBufferSize = maxBufferSize,
+        _fragmenter = Fragmenter(maxFrameSize: maxFrameSize),
+        _maxMessageSize = maxMessageSize,
+        _reportFault = reportFault,
         _onConnectionLost = onConnectionLost,
         _messages = StreamController<Message>.broadcast();
 
@@ -85,11 +97,15 @@ class ConnectionLifecycle {
   final Duration _pingInterval;
   final Duration _pingTimeout;
   final int _maxBufferSize;
+  final Fragmenter _fragmenter;
+  final int _maxMessageSize;
+  final void Function(SyncFault fault) _reportFault;
   final void Function()? _onConnectionLost;
   final StreamController<Message> _messages;
 
   Transport? _transport;
   OutboundQueue? _outboundQueue;
+  FragmentReassembler? _reassembler;
   int _reconnectAttempts = 0;
   bool _isReconnecting = false;
   bool _wantsConnection = false;
@@ -99,6 +115,9 @@ class ConnectionLifecycle {
 
   /// The session id the peer assigned on the open, `null` once disconnected.
   String? sessionId;
+
+  /// Whether the peer of the current transport joins fragments.
+  bool peerAcceptsFragments = false;
 
   /// The decoded incoming messages.
   Stream<Message> get messages => _messages.stream;
@@ -137,6 +156,8 @@ class ConnectionLifecycle {
         onSend: (data) => _transport!.send(data),
         maxBufferSize: _maxBufferSize,
       );
+      _reassembler = FragmentReassembler(maxMessageSize: _maxMessageSize);
+      peerAcceptsFragments = false;
 
       _updateStatus(
         _status().isDisconnected
@@ -208,6 +229,8 @@ class ConnectionLifecycle {
     _lastPongAt = null;
     _outboundQueue?.close();
     _outboundQueue = null;
+    _reassembler = null;
+    peerAcceptsFragments = false;
 
     _onDisconnected();
 
@@ -255,7 +278,16 @@ class ConnectionLifecycle {
     }
 
     try {
-      await (_outboundQueue?.add(data) ?? _transport!.send(data));
+      final queue = _outboundQueue;
+      await (queue != null
+          ? _fragmenter.enqueue(
+              queue,
+              message: message,
+              frame: data,
+              codec: _codec,
+              peerAcceptsFragments: peerAcceptsFragments,
+            )
+          : _transport!.send(data));
 
       if (await _handshake.completed) {
         _updateStatus(ConnectionStatus.connected);
@@ -287,21 +319,52 @@ class ConnectionLifecycle {
       return;
     }
 
+    var frame = data;
     Message? message;
     try {
-      message = _codec.decode(data);
+      message = _codec.decode(frame);
     } catch (_) {
       // Undecodable frame: drop it and keep processing later frames.
       return;
     }
 
+    if (message is FragmentMessage) {
+      // A long transfer must not trip the pong timeout.
+      recordPong();
+
+      final reassembler = _reassembler;
+      if (reassembler == null) {
+        return;
+      }
+
+      final ({List<int> frame, Message? message})? joined;
+      try {
+        joined = reassembler.join(message, _codec);
+      } on FragmentReassemblyException catch (e, stackTrace) {
+        _reportFault(
+          SyncFault(
+            reason: 'join a fragmented message',
+            error: e,
+            stackTrace: stackTrace,
+          ),
+        );
+        return;
+      }
+      if (joined == null) {
+        return;
+      }
+
+      frame = joined.frame;
+      message = joined.message;
+    }
+
     // ignore: prefer_asserts_with_message assert function
     assert(() {
       if (message == null) {
-        // Read from the frame, not from `data`: the type is a JSON field, and
-        // a compressed frame hides it exactly when this message is needed.
-        final frame = _codec.tryFrameOf(data);
-        final type = Message.getTypeOrNull(frame);
+        // Read from the decompressed frame: the type is a JSON field, and a
+        // compressed frame hides it exactly when this message is needed.
+        final decompressed = _codec.tryFrameOf(frame);
+        final type = Message.getTypeOrNull(decompressed);
 
         // Quiet for a frame this build was never meant to read: one from a
         // plugin it does not have, or bytes with no type to read at all. The
@@ -315,7 +378,7 @@ class ConnectionLifecycle {
           '[$_name] received a message of type $type'
           ' that cannot be decoded.'
           ' Have you added the plugin to the client?'
-          '\nFrame: ${frame.join(', ')}',
+          '\nFrame: ${decompressed.join(', ')}',
         );
       }
       return true;

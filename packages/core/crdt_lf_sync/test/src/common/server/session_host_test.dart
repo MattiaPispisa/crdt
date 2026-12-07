@@ -26,7 +26,7 @@ class _InertSession extends ClientSession {
 
 /// A host with no transport of its own — the shape an embedder uses.
 class _EmbeddedHost extends SessionHostServer<_InertSession> {
-  _EmbeddedHost();
+  _EmbeddedHost({super.maxFrameSize});
 
   @override
   String get debugLabel => '_EmbeddedHost';
@@ -90,6 +90,19 @@ void main() {
 
     setUp(() {
       host = _EmbeddedHost();
+    });
+
+    test('refuses a maxFrameSize below the fragment minimum', () {
+      expect(
+        () => _EmbeddedHost(maxFrameSize: 1023),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            startsWith('[Fragmenter]'),
+          ),
+        ),
+      );
     });
 
     test('starts out idle', () {

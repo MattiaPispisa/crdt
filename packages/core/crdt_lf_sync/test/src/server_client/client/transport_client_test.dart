@@ -86,6 +86,25 @@ void main() {
       return _Setup(client, transport);
     }
 
+    test('refuses a maxFrameSize below the fragment minimum', () {
+      final doc = CRDTDocument(documentId: documentId);
+      expect(
+        () => TransportClient.test(
+          document: doc,
+          author: doc.peerId,
+          transportFactory: () => _DriverTransport(documentId),
+          maxFrameSize: 1023,
+        ),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            startsWith('[Fragmenter]'),
+          ),
+        ),
+      );
+    });
+
     test('sendMessage before connect throws StateError', () async {
       final setup = build();
       addTearDown(setup.client.dispose);

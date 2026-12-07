@@ -16,6 +16,8 @@ class WebSocketClient extends TransportClient {
     super.pingInterval,
     super.pingTimeout,
     super.maxBufferSize,
+    super.maxFrameSize,
+    super.maxMessageSize,
     super.plugins,
     super.capabilities,
   }) : super(connector: WebSocketChannelConnector(url));
@@ -32,6 +34,8 @@ class WebSocketClient extends TransportClient {
     super.pingInterval,
     super.pingTimeout,
     super.maxBufferSize,
+    super.maxFrameSize,
+    super.maxMessageSize,
     super.plugins,
     super.capabilities,
   }) : super.test();

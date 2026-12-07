@@ -214,6 +214,40 @@ void main() {
       expect(message.protocolVersion, 1);
       expect(Protocol.firstProtocolVersion, 1);
       expect(message.capabilities, isNull);
+      expect(message.acceptsFragments, isFalse);
+    });
+
+    test('carries acceptsFragments only when true', () {
+      HandshakeRequestMessage request({required bool acceptsFragments}) =>
+          HandshakeRequestMessage(
+            documentId: documentId,
+            author: author,
+            versionVector: versionVector,
+            acceptsFragments: acceptsFragments,
+          );
+      HandshakeResponseMessage response({required bool acceptsFragments}) =>
+          HandshakeResponseMessage(
+            documentId: documentId,
+            sessionId: 'session-1',
+            versionVector: versionVector,
+            acceptsFragments: acceptsFragments,
+          );
+
+      for (final accepts in [true, false]) {
+        final requestJson = request(acceptsFragments: accepts).toJson();
+        final responseJson = response(acceptsFragments: accepts).toJson();
+
+        expect(requestJson.containsKey('acceptsFragments'), accepts);
+        expect(responseJson.containsKey('acceptsFragments'), accepts);
+        expect(
+          HandshakeRequestMessage.fromJson(requestJson).acceptsFragments,
+          accepts,
+        );
+        expect(
+          HandshakeResponseMessage.fromJson(responseJson).acceptsFragments,
+          accepts,
+        );
+      }
     });
   });
 

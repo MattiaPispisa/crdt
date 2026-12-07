@@ -24,6 +24,8 @@ class WebSocketServer extends DocumentSessionHost
     super.compressor,
     super.messageCodec,
     super.maxBufferSize,
+    super.maxFrameSize,
+    super.maxMessageSize,
     super.plugins,
   })  : _serverFactory = serverFactory,
         _serverTransformer = DefaultWebSocketServerTransformer();
@@ -36,6 +38,8 @@ class WebSocketServer extends DocumentSessionHost
     WebSocketServerTransformer? serverTransformer,
     super.messageCodec,
     super.maxBufferSize,
+    super.maxFrameSize,
+    super.maxMessageSize,
     super.plugins,
   })  : _serverFactory = serverFactory,
         _serverTransformer =

@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:crdt_lf_sync/src/common/common/codec.dart';
 import 'package:crdt_lf_sync/src/common/common/fragment.dart';
 import 'package:crdt_lf_sync/src/common/common/message.dart';
+import 'package:crdt_lf_sync/src/common/common/outbound_queue.dart';
 import 'package:crdt_lf_sync/src/common/common/protocol.dart';
 import 'package:test/test.dart';
 
@@ -18,6 +19,11 @@ FragmentMessage _fragment(int id, int index, int count, [int bytes = 1]) =>
       count: count,
       data: _bytes(bytes),
     );
+
+final _codec = JsonMessageCodec<Message>(
+  toJson: (message) => message.toJson(),
+  fromJson: Message.fromJson,
+);
 
 Matcher _throwsReassembly(String reason) => throwsA(
       isA<FragmentReassemblyException>().having(
@@ -83,6 +89,69 @@ void main() {
       expect(first.every((f) => f.count == 4), isTrue);
       expect(first.where((f) => f.isLast), [first.last]);
     });
+
+    test('enqueue fragments a large frame only toward a peer that accepts them',
+        () async {
+      final fragmenter = Fragmenter(maxFrameSize: Fragmenter.minFrameSize);
+      final sent = <List<int>>[];
+      final queue = OutboundQueue(
+        onSend: (data) async => sent.add(data),
+        maxBufferSize: 1 << 20,
+      );
+      final message = Message.error(
+        documentId: 'doc',
+        code: 'code',
+        message: 'x' * 5000,
+      );
+      final frame = _codec.encode(message)!;
+
+      Future<void> enqueue({required bool peerAcceptsFragments}) =>
+          fragmenter.enqueue(
+            queue,
+            message: message,
+            frame: frame,
+            codec: _codec,
+            peerAcceptsFragments: peerAcceptsFragments,
+          );
+
+      await enqueue(peerAcceptsFragments: false);
+      expect(sent, [frame]);
+
+      sent.clear();
+      await enqueue(peerAcceptsFragments: true);
+      expect(sent.length, greaterThan(1));
+      expect(sent.map(_codec.decode), everyElement(isA<FragmentMessage>()));
+    });
+
+    test('enqueue fails when the codec cannot encode a fragment', () async {
+      final codec = JsonMessageCodec<Message>(
+        toJson: (message) =>
+            message is FragmentMessage ? null : message.toJson(),
+        fromJson: Message.fromJson,
+      );
+      final message = Message.error(
+        documentId: 'doc',
+        code: 'code',
+        message: 'x' * 5000,
+      );
+
+      await expectLater(
+        Fragmenter(maxFrameSize: Fragmenter.minFrameSize).enqueue(
+          OutboundQueue(onSend: (_) async {}, maxBufferSize: 1 << 20),
+          message: message,
+          frame: codec.encode(message)!,
+          codec: codec,
+          peerAcceptsFragments: true,
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            startsWith('[Fragmenter]'),
+          ),
+        ),
+      );
+    });
   });
 
   group('FragmentReassembler', () {
@@ -120,6 +189,36 @@ void main() {
       }
 
       expect(joined.map(utf8.decode), ['b' * 3000, 'a' * 5000]);
+    });
+
+    test('join decodes the whole frame of the last fragment', () {
+      final message = Message.error(
+        documentId: 'doc',
+        code: 'code',
+        message: 'x' * 5000,
+      );
+      final reassembler = FragmentReassembler();
+
+      final joined = Fragmenter(maxFrameSize: Fragmenter.minFrameSize)
+          .split(_codec.encode(message)!)
+          .map((fragment) => reassembler.join(fragment, _codec))
+          .toList();
+
+      expect(joined.where((j) => j != null), hasLength(1));
+      expect(joined.last!.frame, _codec.encode(message));
+      expect(joined.last!.message!.toJson(), message.toJson());
+    });
+
+    test('join refuses a whole frame that is a fragment again', () {
+      final inner = _codec.encode(_fragment(7, 0, 2))!;
+
+      expect(
+        () => FragmentReassembler().join(
+          FragmentMessage(messageId: 1, index: 0, count: 1, data: inner),
+          _codec,
+        ),
+        _throwsReassembly('is a fragment again'),
+      );
     });
 
     test('a one-fragment message is joined at once', () {
@@ -181,6 +280,13 @@ void main() {
       expect(
         () => reassembler.add(_fragment(1, 1, 3, 4)),
         _throwsReassembly('larger than 10 bytes'),
+      );
+
+      // The rest of the dropped message is skipped, without an error.
+      expect(reassembler.add(_fragment(1, 2, 3, 4)), isNull);
+      expect(
+        () => reassembler.add(_fragment(1, 1, 3)),
+        _throwsReassembly('out of order'),
       );
 
       // The other message goes on.

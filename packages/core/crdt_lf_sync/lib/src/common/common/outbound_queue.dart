@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import 'dart:async';
+import 'dart:collection';
 
 /// {@template outbound_buffer_overflow}
 /// Thrown when an [OutboundQueue] would exceed its byte bound.
@@ -52,18 +53,21 @@ class OutboundQueue {
     required Future<void> Function(List<int> data) onSend,
     required int maxBufferSize,
   })  : _onSend = onSend,
-        _maxBufferSize = maxBufferSize;
+        _maxBufferSize = maxBufferSize,
+        _urgent = Queue<_Outbound>(),
+        _ordered = Queue<_Outbound>();
 
   final Future<void> Function(List<int> data) _onSend;
   final int _maxBufferSize;
+  final Queue<_Outbound> _urgent;
+  final Queue<_Outbound> _ordered;
 
   /// Bytes enqueued but not yet sent.
   int _pendingBytes = 0;
 
-  /// Tail of the send chain; each [add] links after it.
-  Future<void> _tail = Future<void>.value();
-
   bool _closed = false;
+  bool _pumping = false;
+  _Outbound? _inFlight;
 
   /// Bytes currently queued and waiting to be sent.
   int get pendingBytes => _pendingBytes;
@@ -76,14 +80,15 @@ class OutboundQueue {
   /// Returns a future that completes when this message has been sent (or fails
   /// if the send fails). Throws [OutboundBufferOverflow] synchronously — and
   /// closes the queue — if accepting the message would exceed `maxBufferSize`.
-  Future<void> add(List<int> data) {
-    if (_closed) {
-      throw StateError('OutboundQueue is closed');
-    }
+  ///
+  /// An [urgent] message goes before every message that waits, right after
+  /// the frame in flight.
+  Future<void> add(List<int> data, {bool urgent = false}) {
+    _checkOpen();
 
     final projected = _pendingBytes + data.length;
     if (projected > _maxBufferSize) {
-      _closed = true;
+      close();
       throw OutboundBufferOverflow(
         attemptedBytes: projected,
         maxBufferSize: _maxBufferSize,
@@ -91,27 +96,156 @@ class OutboundQueue {
     }
 
     _pendingBytes += data.length;
+    return _enqueue(urgent ? _urgent : _ordered, _Outbound.single(data));
+  }
 
-    final future = _tail.then((_) {
-      // A later overflow may have closed the queue while this message waited;
-      // drop it silently in that case (the connection is being torn down).
-      if (_closed) {
-        return null;
-      }
-      return _onSend(data);
-    }).whenComplete(() {
-      _pendingBytes -= data.length;
-    });
-
-    // Keep the chain alive even if this send fails.
-    _tail = future.then((_) {}, onError: (_) {});
-
-    return future;
+  /// Enqueue [frames] for sending, in order, as one message.
+  ///
+  /// Each frame is taken from [frames] and counted in [pendingBytes] only once
+  /// the previous one is sent, so the whole message may exceed
+  /// `maxBufferSize`. Urgent messages may go between two frames. Returns a
+  /// future that completes when the last frame has been sent, or fails with
+  /// the first send, or the first frame, that fails.
+  Future<void> addAll(Iterable<List<int>> frames) {
+    _checkOpen();
+    return _enqueue(_ordered, _Outbound.many(frames.iterator));
   }
 
   /// Close the queue. Subsequent [add] calls throw and queued (not-yet-sent)
   /// messages are dropped.
   void close() {
     _closed = true;
+    _dropQueued();
+  }
+
+  void _checkOpen() {
+    if (_closed) {
+      throw StateError('OutboundQueue is closed');
+    }
+  }
+
+  Future<void> _enqueue(Queue<_Outbound> queue, _Outbound entry) {
+    queue.add(entry);
+    if (!_pumping) {
+      _pumping = true;
+      scheduleMicrotask(() => unawaited(_pump()));
+    }
+    return entry.done.future;
+  }
+
+  Future<void> _pump() async {
+    while (!_closed) {
+      final queue = _urgent.isNotEmpty
+          ? _urgent
+          : _ordered.isNotEmpty
+              ? _ordered
+              : null;
+      if (queue == null) {
+        break;
+      }
+
+      final entry = queue.first;
+      final List<int>? frame;
+      try {
+        frame = entry.next();
+      } catch (e, stackTrace) {
+        queue.removeFirst();
+        entry.fail(e, stackTrace);
+        continue;
+      }
+
+      if (frame == null) {
+        queue.removeFirst();
+        entry.finish();
+        continue;
+      }
+
+      if (entry.isSingle) {
+        queue.removeFirst();
+      } else {
+        _pendingBytes += frame.length;
+      }
+
+      _inFlight = entry;
+      try {
+        await _onSend(frame);
+        if (entry.isSingle) {
+          entry.finish();
+        }
+      } catch (e, stackTrace) {
+        queue.remove(entry);
+        entry.fail(e, stackTrace);
+      } finally {
+        _pendingBytes -= frame.length;
+        _inFlight = null;
+      }
+
+      // A close while this frame was in flight skipped the rest of it.
+      if (_closed) {
+        entry.finish();
+      }
+    }
+
+    _pumping = false;
+  }
+
+  /// Drops every message that waits, as sent.
+  void _dropQueued() {
+    for (final entry in [..._urgent, ..._ordered]) {
+      if (identical(entry, _inFlight)) {
+        continue;
+      }
+      _pendingBytes -= entry.queuedBytes;
+      entry.finish();
+    }
+    _urgent.clear();
+    _ordered.clear();
+  }
+}
+
+class _Outbound {
+  _Outbound.single(List<int> data)
+      : _single = data,
+        _frames = null,
+        queuedBytes = data.length,
+        done = Completer<void>();
+
+  _Outbound.many(Iterator<List<int>> frames)
+      : _single = null,
+        _frames = frames,
+        queuedBytes = 0,
+        done = Completer<void>();
+
+  List<int>? _single;
+  final Iterator<List<int>>? _frames;
+
+  /// The bytes counted while it waits.
+  final int queuedBytes;
+
+  final Completer<void> done;
+
+  bool get isSingle => _frames == null;
+
+  /// The next frame to send, `null` once there is none.
+  List<int>? next() {
+    final frames = _frames;
+    if (frames == null) {
+      final single = _single;
+      _single = null;
+      return single;
+    }
+    return frames.moveNext() ? frames.current : null;
+  }
+
+  void finish() {
+    if (!done.isCompleted) {
+      done.complete();
+    }
+  }
+
+  void fail(Object error, StackTrace stackTrace) {
+    if (!done.isCompleted) {
+      done.completeError(error, stackTrace);
+    }
   }
 }

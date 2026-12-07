@@ -34,6 +34,8 @@ class WebSocketRelayServer extends RelaySessionHost
     super.compressor,
     super.messageCodec,
     super.maxBufferSize,
+    super.maxFrameSize,
+    super.maxMessageSize,
     super.plugins,
   })  : _serverFactory = serverFactory,
         _serverTransformer = DefaultWebSocketServerTransformer();
@@ -49,6 +51,8 @@ class WebSocketRelayServer extends RelaySessionHost
     super.compressor,
     super.messageCodec,
     super.maxBufferSize,
+    super.maxFrameSize,
+    super.maxMessageSize,
     super.plugins,
   })  : _serverFactory = serverFactory,
         _serverTransformer =

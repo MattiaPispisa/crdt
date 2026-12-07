@@ -1,10 +1,13 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'dart:collection';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:crdt_lf_sync/src/common/common/codec.dart';
 import 'package:crdt_lf_sync/src/common/common/message.dart';
+import 'package:crdt_lf_sync/src/common/common/outbound_queue.dart';
 import 'package:crdt_lf_sync/src/common/common/protocol.dart';
 
 /// Splits frames larger than [maxFrameSize] into [FragmentMessage]s.
@@ -12,6 +15,14 @@ class Fragmenter {
   /// Throws an [ArgumentError] when [maxFrameSize] is below [minFrameSize].
   Fragmenter({this.maxFrameSize = Protocol.maxFrameSize})
       : _chunkSize = ((maxFrameSize - _headerReserve) ~/ 4) * 3 {
+    checkMaxFrameSize(maxFrameSize);
+  }
+
+  /// The smallest [maxFrameSize] accepted.
+  static const int minFrameSize = 1024;
+
+  /// Throws an [ArgumentError] when [maxFrameSize] is below [minFrameSize].
+  static void checkMaxFrameSize(int maxFrameSize) {
     if (maxFrameSize < minFrameSize) {
       throw ArgumentError.value(
         maxFrameSize,
@@ -20,9 +31,6 @@ class Fragmenter {
       );
     }
   }
-
-  /// The smallest [maxFrameSize] accepted.
-  static const int minFrameSize = 1024;
 
   // Room for the JSON fields of a fragment around the base64 data.
   static const int _headerReserve = 256;
@@ -52,6 +60,36 @@ class Fragmenter {
       );
     });
   }
+
+  /// Queues [frame], the encoded [message], on [queue].
+  ///
+  /// A frame that does not [fits] goes as fragments encoded by [codec] when
+  /// [peerAcceptsFragments], else whole. A ping or a pong is urgent.
+  Future<void> enqueue(
+    OutboundQueue queue, {
+    required Message message,
+    required List<int> frame,
+    required MessageCodec<Message> codec,
+    required bool peerAcceptsFragments,
+  }) {
+    if (peerAcceptsFragments && !fits(frame)) {
+      return queue.addAll(
+        split(frame).map(
+          (fragment) =>
+              codec.encode(fragment) ??
+              (throw StateError(
+                '[Fragmenter] the message codec cannot encode $fragment',
+              )),
+        ),
+      );
+    }
+
+    return queue.add(
+      frame,
+      urgent:
+          message.type == MessageType.ping || message.type == MessageType.pong,
+    );
+  }
 }
 
 /// Thrown by [FragmentReassembler.add] for a fragment it drops, together
@@ -74,7 +112,8 @@ class FragmentReassemblyException implements Exception {
 class FragmentReassembler {
   /// Holds at most [maxMessageSize] bytes of unfinished messages.
   FragmentReassembler({this.maxMessageSize = Protocol.maxMessageSize})
-      : _pending = {};
+      : _pending = {},
+        _dropped = LinkedHashSet<int>();
 
   /// The most unfinished messages held at once.
   static const int maxPendingMessages = 32;
@@ -83,6 +122,9 @@ class FragmentReassembler {
   final int maxMessageSize;
 
   final Map<int, _PendingMessage> _pending;
+
+  // Ids of dropped messages whose last fragment has not arrived yet.
+  final LinkedHashSet<int> _dropped;
   int _pendingBytes = 0;
 
   /// The bytes held for unfinished messages.
@@ -96,7 +138,8 @@ class FragmentReassembler {
   ///
   /// Throws a [FragmentReassemblyException], and drops the message, for a
   /// fragment out of order, a malformed one, a message that grows past
-  /// [maxMessageSize], or one more than [maxPendingMessages].
+  /// [maxMessageSize], or one more than [maxPendingMessages]. The later
+  /// fragments of a dropped message return `null`.
   List<int>? add(FragmentMessage fragment) {
     final id = fragment.messageId;
     final pending = _pending[id];
@@ -106,6 +149,14 @@ class FragmentReassembler {
         fragment.index >= fragment.count) {
       _fail(id, 'malformed fragment $fragment');
     }
+
+    if (fragment.index > 0 && pending == null && _dropped.contains(id)) {
+      if (fragment.isLast) {
+        _dropped.remove(id);
+      }
+      return null;
+    }
+    _dropped.remove(id);
 
     if (fragment.index == 0) {
       if (pending != null) {
@@ -137,8 +188,44 @@ class FragmentReassembler {
     return message.bytes.takeBytes();
   }
 
+  /// Adds [fragment] like [add], and decodes the whole frame with [codec].
+  ///
+  /// Returns `null` while the message is incomplete, else the whole frame and
+  /// its message, `null` when [codec] cannot read it. Throws like [add], and
+  /// for a whole frame that is a fragment again.
+  ({List<int> frame, Message? message})? join(
+    FragmentMessage fragment,
+    MessageCodec<Message> codec,
+  ) {
+    final frame = add(fragment);
+    if (frame == null) {
+      return null;
+    }
+
+    Message? message;
+    try {
+      message = codec.decode(frame);
+    } catch (_) {
+      message = null;
+    }
+
+    if (message is FragmentMessage) {
+      throw FragmentReassemblyException(
+        fragment.messageId,
+        '[FragmentReassembler] message ${fragment.messageId} '
+        'is a fragment again',
+      );
+    }
+
+    return (frame: frame, message: message);
+  }
+
   Never _fail(int messageId, String reason) {
     _drop(messageId);
+    if (_dropped.length >= maxPendingMessages) {
+      _dropped.remove(_dropped.first);
+    }
+    _dropped.add(messageId);
     throw FragmentReassemblyException(
       messageId,
       '[FragmentReassembler] $reason',

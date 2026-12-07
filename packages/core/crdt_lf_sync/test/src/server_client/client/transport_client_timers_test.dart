@@ -175,6 +175,39 @@ void main() {
           .timeout(const Duration(seconds: 2));
     });
 
+    test('an incoming fragment counts as a sign of life', () async {
+      final transport = _FakeTransport(
+        documentId: documentId,
+        respondToPings: false,
+      );
+      final doc = CRDTDocument(documentId: documentId);
+      final client = TransportClient.test(
+        document: doc,
+        author: doc.peerId,
+        pingInterval: pingInterval,
+        pingTimeout: pingTimeout,
+        transportFactory: () => transport,
+      );
+      addTearDown(client.dispose);
+
+      final statuses = <ConnectionStatus>[];
+      final sub = client.connectionStatus.listen(statuses.add);
+      expect(await client.connect(), isTrue);
+
+      // One message that never ends, a fragment every ping interval, and no
+      // pong at all: past pingTimeout the client must still trust the link.
+      for (var i = 0; i < (pingTimeout * 2).inMilliseconds ~/ 50; i++) {
+        transport.deliver(
+          FragmentMessage(messageId: 0, index: i, count: 1000, data: [i]),
+        );
+        await Future<void>.delayed(pingInterval);
+      }
+
+      expect(client.connectionStatusValue, ConnectionStatus.connected);
+      expect(statuses, isNot(contains(ConnectionStatus.reconnecting)));
+      await sub.cancel();
+    });
+
     test('disconnect stops the ping timer (no reconnect afterwards)', () async {
       final client = buildClient(respondToPings: false);
       addTearDown(client.dispose);

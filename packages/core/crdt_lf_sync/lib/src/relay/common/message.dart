@@ -94,6 +94,7 @@ class RelayHelloMessage extends RelayMessage {
     required String documentId,
     required this.author,
     this.protocolVersion = Protocol.protocolVersion,
+    this.acceptsFragments = false,
   }) : super(RelayMessageType.relayHello, documentId);
 
   /// Create a hello message from a JSON map
@@ -102,6 +103,7 @@ class RelayHelloMessage extends RelayMessage {
       documentId: json['documentId'] as String,
       author: PeerId.parse(json['author'] as String),
       protocolVersion: Protocol.readVersion(json),
+      acceptsFragments: json['acceptsFragments'] as bool? ?? false,
     );
   }
 
@@ -111,6 +113,10 @@ class RelayHelloMessage extends RelayMessage {
   /// The wire protocol major version the client speaks.
   final int protocolVersion;
 
+  /// Whether the client joins `FragmentMessage`s; absent on the wire means
+  /// `false`.
+  final bool acceptsFragments;
+
   @override
   Map<String, dynamic> toJson() {
     return {
@@ -118,13 +124,15 @@ class RelayHelloMessage extends RelayMessage {
       'documentId': documentId,
       'author': author.toString(),
       'protocolVersion': protocolVersion,
+      if (acceptsFragments) 'acceptsFragments': true,
     };
   }
 
   @override
   String toString() {
     return 'RelayHelloMessage(documentId: $documentId, author: $author, '
-        'protocolVersion: $protocolVersion)';
+        'protocolVersion: $protocolVersion, '
+        'acceptsFragments: $acceptsFragments)';
   }
 }
 
@@ -140,6 +148,7 @@ class RelayWelcomeMessage extends RelayMessage {
     required this.compact,
     this.snapshot,
     this.protocolVersion = Protocol.protocolVersion,
+    this.acceptsFragments = false,
   }) : super(RelayMessageType.relayWelcome, documentId);
 
   /// Create a welcome message from a JSON map
@@ -153,6 +162,7 @@ class RelayWelcomeMessage extends RelayMessage {
       logLength: json['logLength'] as int,
       compact: json['compact'] as bool,
       protocolVersion: Protocol.readVersion(json),
+      acceptsFragments: json['acceptsFragments'] as bool? ?? false,
     );
   }
 
@@ -178,6 +188,10 @@ class RelayWelcomeMessage extends RelayMessage {
   /// The wire protocol major version the relay speaks.
   final int protocolVersion;
 
+  /// Whether the relay joins `FragmentMessage`s; absent on the wire means
+  /// `false`.
+  final bool acceptsFragments;
+
   @override
   Map<String, dynamic> toJson() {
     return {
@@ -190,6 +204,7 @@ class RelayWelcomeMessage extends RelayMessage {
       'logLength': logLength,
       'compact': compact,
       'protocolVersion': protocolVersion,
+      if (acceptsFragments) 'acceptsFragments': true,
     };
   }
 
@@ -199,7 +214,8 @@ class RelayWelcomeMessage extends RelayMessage {
         'sessionId: $sessionId, snapshot: ${snapshot != null}, '
         'changes: ${changes.length}, seq: $seq, '
         'logLength: $logLength, compact: $compact, '
-        'protocolVersion: $protocolVersion)';
+        'protocolVersion: $protocolVersion, '
+        'acceptsFragments: $acceptsFragments)';
   }
 }
 
