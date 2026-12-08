@@ -131,7 +131,8 @@ class DataChannelConnection implements TransportConnection {
     }
     while (true) {
       _checkSendable();
-      final buffered = _channel.bufferedAmount ?? 0;
+      final buffered = await _bufferedAmount();
+      _checkSendable();
       if (buffered <= _low || buffered + bytes.length <= _high) {
         break;
       }
@@ -142,6 +143,17 @@ class DataChannelConnection implements TransportConnection {
     } catch (error) {
       // The platform may throw a non-Dart object, synchronously.
       throw StateError('[DataChannelConnection] send failed: $error');
+    }
+  }
+
+  // On flutter_webrtc native, the `bufferedAmount` getter is a cache that
+  // only events update: read the live value.
+  Future<int> _bufferedAmount() async {
+    try {
+      return await _channel.getBufferedAmount();
+    } catch (_) {
+      // The `webrtc_interface` default throws.
+      return _channel.bufferedAmount ?? 0;
     }
   }
 
@@ -200,6 +212,7 @@ class DataChannelConnection implements TransportConnection {
 
   Future<void> _close() async {
     _wakeSender();
+    _failOpened();
     if (_ended) {
       return;
     }
@@ -221,12 +234,7 @@ class DataChannelConnection implements TransportConnection {
     }
     _ended = true;
     _open = false;
-    if (!_opened.isCompleted) {
-      _opened.completeError(
-        StateError('[DataChannelConnection] the channel closed before it '
-            'opened.'),
-      );
-    }
+    _failOpened();
     _wakeSender();
     _channel.onBufferedAmountLow = null;
     unawaited(_messages?.cancel());
@@ -234,5 +242,14 @@ class DataChannelConnection implements TransportConnection {
     // Not awaited: it completes only once a listener takes the done event.
     unawaited(_incoming.close());
     _done.complete();
+  }
+
+  void _failOpened() {
+    if (!_opened.isCompleted) {
+      _opened.completeError(
+        StateError('[DataChannelConnection] the channel closed before it '
+            'opened.'),
+      );
+    }
   }
 }

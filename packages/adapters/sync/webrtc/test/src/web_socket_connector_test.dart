@@ -8,8 +8,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crdt_webrtc_sync/crdt_webrtc_sync.dart';
+import 'package:crdt_webrtc_sync/src/web_socket_connector.dart';
+import 'package:test/fake.dart';
 import 'package:test/test.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 
 void main() {
   late HttpServer server;
@@ -65,6 +67,21 @@ void main() {
     expect(connection.isConnected, isFalse);
   });
 
+  test('a frame that is neither bytes nor text is a FormatException', () async {
+    final connection = WebSocketConnection(_ChannelOf(Stream.value(42)));
+
+    await expectLater(
+      connection.incoming.first,
+      throwsA(
+        isA<FormatException>().having(
+          (e) => e.message,
+          'message',
+          '[WebSocketConnection] a frame is neither bytes nor text.',
+        ),
+      ),
+    );
+  });
+
   test('fails to connect where no server listens', () async {
     final port = server.port;
     await server.close(force: true);
@@ -74,4 +91,11 @@ void main() {
       throwsA(anything),
     );
   });
+}
+
+class _ChannelOf extends Fake implements WebSocketChannel {
+  _ChannelOf(this.stream);
+
+  @override
+  final Stream<Object?> stream;
 }

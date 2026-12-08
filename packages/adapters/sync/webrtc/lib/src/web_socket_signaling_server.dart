@@ -25,7 +25,16 @@ class WebSocketSignalingServer extends SignalingHost {
     super.authorize,
     super.maxBufferSize,
   })  : _bindPort = port,
-        _bindAddress = address;
+        _bindAddress = address {
+    final path = this.path;
+    if (path != null && !path.startsWith('/')) {
+      throw ArgumentError.value(
+        path,
+        'path',
+        '[WebSocketSignalingServer] must start with "/"',
+      );
+    }
+  }
 
   /// The only path WebSockets are accepted on; `null` accepts any path.
   final String? path;
@@ -33,6 +42,10 @@ class WebSocketSignalingServer extends SignalingHost {
   final int _bindPort;
   final Object _bindAddress;
   HttpServer? _httpServer;
+
+  // Shared by concurrent starts, so only one server binds and listens.
+  Future<HttpServer>? _binding;
+  HttpServer? _listening;
 
   /// The address the server listens on; `''` while it is not running.
   String get host => _httpServer?.address.host ?? '';
@@ -55,13 +68,23 @@ class WebSocketSignalingServer extends SignalingHost {
   @protected
   @override
   Future<void> onStart() async {
-    _httpServer = await HttpServer.bind(_bindAddress, _bindPort);
+    final binding = _binding ??= HttpServer.bind(_bindAddress, _bindPort);
+    try {
+      _httpServer = await binding;
+    } catch (_) {
+      _binding = null;
+      rethrow;
+    }
   }
 
   @protected
   @override
   Future<void> onStarted() async {
-    _httpServer!.listen(_handleRequest);
+    final server = _httpServer!;
+    if (!identical(_listening, server)) {
+      _listening = server;
+      server.listen(_handleRequest);
+    }
   }
 
   @protected
@@ -69,6 +92,8 @@ class WebSocketSignalingServer extends SignalingHost {
   Future<void> onStop() async {
     final server = _httpServer;
     _httpServer = null;
+    _binding = null;
+    _listening = null;
     await server?.close(force: true);
   }
 

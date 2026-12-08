@@ -136,6 +136,20 @@ void main() {
       expect(channel.sent, hasLength(1));
     });
 
+    test('waits on the live buffered amount, not a stale getter', () async {
+      channel
+        ..bufferedAmount = 0
+        ..liveBufferedAmount = 90;
+      final connection = connect();
+      final send = connection.send(List.filled(20, 0));
+      await _tick();
+      expect(channel.sent, isEmpty);
+
+      channel.liveBufferedAmount = 10;
+      await send.timeout(const Duration(seconds: 2));
+      expect(channel.sent, hasLength(1));
+    });
+
     test('waits for the channel to open', () async {
       channel = FakeDataChannel();
       final connection = connect();
@@ -194,6 +208,22 @@ void main() {
       await connection.close();
       await expectLater(send, throwsStateError);
       expect(channel.sent, isEmpty);
+    });
+
+    test('a send waiting for the open fails at once on close', () async {
+      channel = FakeDataChannel()..closesSilently = true;
+      final connection = connect(closeTimeout: const Duration(minutes: 1));
+      final send = connection.send([1]);
+      await _tick();
+
+      final closing = connection.close();
+      await expectLater(
+        send.timeout(const Duration(seconds: 1)),
+        throwsStateError,
+      );
+      expect(channel.sent, isEmpty);
+      channel.setState(_closed);
+      await closing;
     });
 
     test('throws after close, and before start', () async {

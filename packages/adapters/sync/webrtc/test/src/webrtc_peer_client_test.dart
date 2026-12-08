@@ -127,6 +127,29 @@ void main() {
     ]);
   });
 
+  test('maxFrameSize stays under the 256 KiB data channel limit', () {
+    final document = CRDTDocument(documentId: _room, peerId: _peerId(1));
+    addTearDown(document.dispose);
+    WebRtcPeerClient client(int maxFrameSize) => WebRtcPeerClient(
+          url: url,
+          document: document,
+          createPeerConnection: rtc.create,
+          maxFrameSize: maxFrameSize,
+        );
+
+    expect(
+      () => client(255 * 1024 + 1),
+      throwsA(
+        isA<ArgumentError>().having(
+          (e) => e.message,
+          'message',
+          startsWith('[WebRtcPeerClient]'),
+        ),
+      ),
+    );
+    client(255 * 1024).dispose();
+  });
+
   test('dispose leaves the signaling room', () async {
     final a = peer(1);
     await a.connect();

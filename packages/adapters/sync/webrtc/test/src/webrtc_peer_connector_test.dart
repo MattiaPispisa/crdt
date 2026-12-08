@@ -319,7 +319,7 @@ void main() {
       await expectLater(pending, throwsStateError);
       expect(open.isConnected, isFalse);
       expect(rtc.created.every((pc) => pc.closed), isTrue);
-      expect(() => a.connector.dial(_b), throwsStateError);
+      await expectLater(a.connector.dial(_b), throwsStateError);
       // `close` again is a no-op.
       await a.connector.close();
     });
@@ -340,7 +340,50 @@ void main() {
     test('a connector closed before anyone listened still closes', () async {
       final a = await node(_a, listen: false);
       await a.connector.close();
-      expect(() => a.connector.dial(_b), throwsStateError);
+      await expectLater(a.connector.dial(_b), throwsStateError);
+    });
+
+    test('a peer connection created while its session closes closes once',
+        () async {
+      // `createPeerConnection` may end in any microtask of the close.
+      for (var delay = 0; delay < 10; delay++) {
+        final created = Completer<void>();
+        rtc.createGate = created.future;
+        final a = await node(_a);
+        a.connector.dial(_b).ignore();
+        await _settle();
+
+        final closing = a.connector.close();
+        for (var i = 0; i < delay; i++) {
+          await Future<void>.value();
+        }
+        created.complete();
+        await closing;
+      }
+      await _waitUntil(() => rtc.created.length == 10);
+      await _settle();
+      expect(rtc.created.map((pc) => pc.disposeCalls), everyElement(1));
+    });
+
+    test('a data channel created after close is closed at once', () async {
+      final channelCreated = Completer<void>();
+      rtc.channelGate = channelCreated.future;
+      final a = await node(_a);
+      final dial = a.connector.dial(_b);
+      await _waitUntil(
+        () =>
+            rtc.created.isNotEmpty &&
+            rtc.created.single.channelInits.isNotEmpty,
+      );
+
+      await a.connector.close();
+      await expectLater(dial, throwsStateError);
+      channelCreated.complete();
+      await _waitUntil(() => rtc.created.single.channels.isNotEmpty);
+      await _waitUntil(
+        () => rtc.created.single.channels.single.closeCalls == 1,
+      );
+      expect(hub.sent, isEmpty);
     });
   });
 
@@ -395,6 +438,28 @@ void main() {
       expect(a.accepted.single.peerId, _b);
       expect(b.accepted.single.peerId, _a);
       expect(rtc.created, hasLength(4));
+    });
+
+    test('a newer offer from a peer replaces its pending one', () async {
+      rtc.connects = false;
+      final a = await node(_a);
+      final b = await node(_b);
+      final first = a.connector.dial(_b);
+      await _waitUntil(() => typesFrom(_b).contains('answer'));
+      a.connector.dial(_b).ignore();
+
+      await expectLater(
+        first,
+        throwsA(
+          isA<StateError>()
+              .having((e) => e.message, 'message', contains('dropped')),
+        ),
+      );
+      // The peer connections of the first offer close; the second waits.
+      await _waitUntil(() => rtc.created[0].closed && rtc.created[1].closed);
+      await _waitUntil(() => rtc.created.length == 4);
+      expect(rtc.created.map((pc) => pc.closed), [true, true, false, false]);
+      expect(b.accepted, isEmpty);
     });
 
     test('a second data channel on an accepted session is closed', () async {

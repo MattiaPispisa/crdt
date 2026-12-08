@@ -61,7 +61,7 @@ List<int> _toBytes(Object? data) {
   if (data is String) {
     return utf8.encode(data);
   }
-  throw FormatException(
-    '[WebSocketConnection] unexpected frame: ${data.runtimeType}',
+  throw const FormatException(
+    '[WebSocketConnection] a frame is neither bytes nor text.',
   );
 }

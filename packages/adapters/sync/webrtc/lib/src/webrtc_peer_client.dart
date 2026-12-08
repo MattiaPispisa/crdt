@@ -43,6 +43,7 @@ class WebRtcPeerClient extends TransportPeerClient {
     int bufferedAmountLowThreshold =
         DataChannelConnection.defaultBufferedAmountLowThreshold,
   }) : this._(
+          maxFrameSize: _checkMaxFrameSize(maxFrameSize),
           url: url,
           signaling: TransportSignalingClient(
             connector: WebSocketSignalingConnector(url),
@@ -62,7 +63,6 @@ class WebRtcPeerClient extends TransportPeerClient {
           reconnectMaxDelay: reconnectMaxDelay,
           reconnectJitter: reconnectJitter,
           maxBufferSize: maxBufferSize,
-          maxFrameSize: maxFrameSize,
           maxMessageSize: maxMessageSize,
           maxBufferedAmount: maxBufferedAmount,
           bufferedAmountLowThreshold: bufferedAmountLowThreshold,
@@ -101,6 +101,21 @@ class WebRtcPeerClient extends TransportPeerClient {
           ),
         );
 
+  // Chrome refuses a data channel message over 256 KiB. The 1 KiB margin
+  // leaves room for what a compressor adds to a fragment.
+  static const int _maxFrameSizeLimit = 255 * 1024;
+
   /// The URL of the signaling server, such as `ws://localhost:8080`.
   final String url;
+
+  static int? _checkMaxFrameSize(int? maxFrameSize) {
+    if (maxFrameSize != null && maxFrameSize > _maxFrameSizeLimit) {
+      throw ArgumentError.value(
+        maxFrameSize,
+        'maxFrameSize',
+        '[WebRtcPeerClient] must be at most $_maxFrameSizeLimit bytes',
+      );
+    }
+    return maxFrameSize;
+  }
 }

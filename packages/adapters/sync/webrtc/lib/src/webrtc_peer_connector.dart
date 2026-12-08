@@ -132,7 +132,7 @@ class WebRtcPeerConnector implements PeerConnector {
   @override
   Future<TransportConnection> dial(PeerId peerId) {
     if (_closed) {
-      throw StateError('[WebRtcPeerConnector] is closed.');
+      return Future.error(StateError('[WebRtcPeerConnector] is closed.'));
     }
     _listen();
     final session = _open(peerId, _newSessionId(), dialer: true);
@@ -202,6 +202,7 @@ class WebRtcPeerConnector implements PeerConnector {
         if (session != null || _closed) {
           return;
         }
+        _replacePendingAccept(payload.from);
         unawaited(_accept(payload.from, signal));
       case WebRtcSignalType.answer:
         if (session != null && session.dialer && !session.answered) {
@@ -224,6 +225,24 @@ class WebRtcPeerConnector implements PeerConnector {
     }
   }
 
+  // At most one accepted session per peer waits to open: a peer that floods
+  // offers cannot pile up peer connections.
+  void _replacePendingAccept(PeerId peer) {
+    final pending = _sessions.values.where(
+      (session) =>
+          session.peer == peer &&
+          !session.dialer &&
+          !session.result.isCompleted,
+    );
+    for (final session in [...pending]) {
+      _fail(
+        session,
+        StateError('[WebRtcPeerConnector] a newer offer from $peer replaced '
+            'this connection.'),
+      );
+    }
+  }
+
   Future<void> _offer(_Session session) async {
     try {
       final peerConnection = await _newPeerConnection(session);
@@ -234,6 +253,7 @@ class WebRtcPeerConnector implements PeerConnector {
           ..binaryType = 'binary',
       );
       _attach(session, channel);
+      _checkOpen(session);
       final offer = await peerConnection.createOffer();
       await peerConnection.setLocalDescription(offer);
       _checkOpen(session);
@@ -263,13 +283,7 @@ class WebRtcPeerConnector implements PeerConnector {
     try {
       final peerConnection = await _newPeerConnection(session);
       peerConnection.onDataChannel = _zone.bindUnaryCallbackGuarded(
-        (RTCDataChannel channel) {
-          if (session.connection != null || session.closing != null) {
-            unawaited(_ignoreErrors(channel.close));
-            return;
-          }
-          _attach(session, channel);
-        },
+        (RTCDataChannel channel) => _attach(session, channel),
       );
       await _setRemoteDescription(
         session,
@@ -302,12 +316,12 @@ class WebRtcPeerConnector implements PeerConnector {
     final peerConnection = await _createPeerConnection(
       Map<String, dynamic>.of(_configuration),
     );
-    session.peerConnection = peerConnection;
-    // Closed meanwhile: `_close` did not see this peer connection.
+    // Closed meanwhile: `_closeSession` does not see this peer connection.
     if (session.closing != null) {
       await _closePeerConnection(peerConnection);
       _checkOpen(session);
     }
+    session.peerConnection = peerConnection;
     peerConnection
       ..onIceCandidate = _zone.bindUnaryCallbackGuarded(
         (RTCIceCandidate candidate) => _onLocalCandidate(session, candidate),
@@ -328,6 +342,11 @@ class WebRtcPeerConnector implements PeerConnector {
   }
 
   void _attach(_Session session, RTCDataChannel channel) {
+    // A second channel, or one that arrives after the session closed.
+    if (session.connection != null || session.closing != null) {
+      unawaited(_ignoreErrors(channel.close));
+      return;
+    }
     final connection = DataChannelConnection(
       channel,
       maxBufferedAmount: _maxBufferedAmount,
@@ -459,6 +478,7 @@ class WebRtcPeerConnector implements PeerConnector {
     }
     await session.connection?.close();
     final peerConnection = session.peerConnection;
+    session.peerConnection = null;
     if (peerConnection != null) {
       await _closePeerConnection(peerConnection);
     }

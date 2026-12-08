@@ -45,11 +45,26 @@ class FakeDataChannel extends Fake implements RTCDataChannel {
   @override
   int? bufferedAmount = 0;
 
+  /// When set, [getBufferedAmount] returns it and [bufferedAmount] is a
+  /// stale cache, as on `flutter_webrtc` native.
+  int? liveBufferedAmount;
+
   @override
   int? bufferedAmountLowThreshold;
 
   @override
   void Function(int currentAmount)? onBufferedAmountLow;
+
+  /// Throws like the `webrtc_interface` default, unless
+  /// [liveBufferedAmount] is set.
+  @override
+  Future<int> getBufferedAmount() {
+    final live = liveBufferedAmount;
+    if (live == null) {
+      throw UnimplementedError();
+    }
+    return Future.value(live);
+  }
 
   @override
   late Stream<RTCDataChannelState> stateChangeStream;
@@ -169,6 +184,12 @@ class FakeRtc {
   /// Thrown by [create], when set.
   Error? createError;
 
+  /// Awaited by [create] before it returns, when set.
+  Future<void>? createGate;
+
+  /// Awaited by `createDataChannel` before it returns, when set.
+  Future<void>? channelGate;
+
   /// Thrown by `setRemoteDescription`, when set.
   Error? remoteDescriptionError;
 
@@ -188,6 +209,7 @@ class FakeRtc {
     if (error != null) {
       throw error;
     }
+    await createGate;
     configurations.add(configuration);
     final connection = FakePeerConnection._(this, created.length);
     created.add(connection);
@@ -239,6 +261,7 @@ class FakePeerConnection extends Fake implements RTCPeerConnection {
     RTCDataChannelInit dataChannelDict,
   ) async {
     channelInits.add(dataChannelDict);
+    await _rtc.channelGate;
     final channel = FakeDataChannel(label: '$label#$index', log: _rtc.log);
     channels.add(channel);
     return channel;

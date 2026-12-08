@@ -177,6 +177,33 @@ void main() {
     );
   });
 
+  test('a path without a leading slash is refused', () {
+    expect(
+      () => WebSocketSignalingServer(port: 0, path: 'signal'),
+      throwsA(
+        isA<ArgumentError>().having(
+          (e) => e.message,
+          'message',
+          startsWith('[WebSocketSignalingServer]'),
+        ),
+      ),
+    );
+  });
+
+  test('concurrent starts bind one server', () async {
+    final port = await _freePort();
+    final server = WebSocketSignalingServer(
+      port: port,
+      address: InternetAddress.loopbackIPv4,
+    );
+    servers.add(server);
+
+    expect(await Future.wait([server.start(), server.start()]), [true, true]);
+    expect(server.port, port);
+    final peer = client(urlOf(server));
+    expect(await peer.join(room: _room, peerId: _peerId(1)), isTrue);
+  });
+
   test('stop drops the peers and frees the port; start serves again', () async {
     final port = await _freePort();
     final server = await start(port: port);
