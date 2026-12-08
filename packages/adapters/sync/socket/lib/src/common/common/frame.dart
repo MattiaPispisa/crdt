@@ -15,5 +15,7 @@ List<int> frameToBytes(Object? data) {
   if (data is List<int>) {
     return data;
   }
-  throw FormatException('Unexpected data type: ${data.runtimeType}');
+  throw const FormatException(
+    '[frameToBytes] a frame is neither bytes nor text.',
+  );
 }

@@ -111,7 +111,8 @@ A relay that sends `acceptsFragments: true` must:
   - the joined frame is a fragment again: pieces never nest.
 
 Send each error with `documentId: ""`, once per message: skip the later pieces
-of a dropped message. The connection stays up in every case.
+of a dropped message. Keep the connection open in every case. On
+`INVALID_MESSAGE` the Dart client still sets its status to `error`.
 
 ### What the client does
 

@@ -18,8 +18,9 @@ them one at a time.
 graph LR
     UI["Flutter widgets<br/>crdt_lf_flutter · crdt_lf_quill"] <-->|edits · rebuilds| D[CRDTDocument]
     D <-->|changes · snapshots| P["Persistence<br/>Hive · SQLite · Drift"]
-    D <-->|changes| S["Sync client<br/>crdt_socket_sync"]
+    D <-->|changes| S["Sync client<br/>crdt_socket_sync · crdt_webrtc_sync"]
     S <-->|WebSocket| SV["Server<br/>Dart Frog · Serverpod · your own"]
+    S <-->|WebRTC| PR["Other peers"]
 ```
 
 | Connector | What it does | Start here |

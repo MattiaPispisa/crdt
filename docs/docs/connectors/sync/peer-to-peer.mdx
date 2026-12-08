@@ -23,7 +23,7 @@ the client, the signaling server and good defaults.
 ## Quick start
 
 ```sh
-dart pub add crdt_lf crdt_webrtc_sync dart_webrtc
+dart pub add crdt_lf crdt_webrtc_sync dart_webrtc web
 ```
 
 ### Signaling server
@@ -36,7 +36,8 @@ A `dart:io` server. Any document id is a room, with no setup:
 
 Open the document in a [replica](../replica.mdx), with a `WebRtcPeerClient` as
 its client. In the browser, `createPeerConnection` comes from `dart_webrtc`; in
-a Flutter app, pass the one of `flutter_webrtc`.
+a Flutter app, pass the one of `flutter_webrtc`. The example binds a page
+element, so it also uses `web`: a Flutter app does not need it.
 
 <RecipeSnippet id="peer-to-peer-text" file="lib/shared_text.dart" region="open" />
 

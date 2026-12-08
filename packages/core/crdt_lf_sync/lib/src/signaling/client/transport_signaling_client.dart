@@ -107,6 +107,7 @@ class TransportSignalingClient implements SignalingChannel {
   ErrorMessage? _refusal;
   bool _stopped = false;
   bool _closed = false;
+  Future<void>? _leaving;
 
   @override
   String? get room => _room;
@@ -135,11 +136,18 @@ class TransportSignalingClient implements SignalingChannel {
   @override
   ErrorMessage? get refusal => _refusal;
 
+  /// Waits for a [leave] in progress first.
+  ///
   /// Throws a [StateError] after [close], or while in another room or as
   /// another peer id.
   @override
   Future<bool> join({required String room, required PeerId peerId}) {
     _checkOpen();
+    // The leave would clear the room this join is entering.
+    final leaving = _leaving;
+    if (leaving != null) {
+      return leaving.then((_) => join(room: room, peerId: peerId));
+    }
     final current = _room;
     if (current != null && (current != room || _peerId != peerId)) {
       throw StateError(
@@ -172,7 +180,11 @@ class TransportSignalingClient implements SignalingChannel {
   }
 
   @override
-  Future<void> leave() async {
+  Future<void> leave() {
+    return _leaving ??= _leave().whenComplete(() => _leaving = null);
+  }
+
+  Future<void> _leave() async {
     _stopped = false;
     _handshake.reset();
     await _lifecycle.disconnect();

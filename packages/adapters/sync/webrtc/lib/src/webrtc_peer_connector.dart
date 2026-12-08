@@ -76,13 +76,13 @@ class WebRtcPeerConnector implements PeerConnector {
   /// [createPeerConnection] and [configuration].
   ///
   /// [signaling] stays open when this connector closes. A connection that
-  /// does not open within [connectTimeout] fails. The other parameters go to
+  /// does not open within [dialTimeout] fails. The other parameters go to
   /// each [DataChannelConnection].
   WebRtcPeerConnector({
     required SignalingChannel signaling,
     required CreatePeerConnection createPeerConnection,
     Map<String, dynamic> configuration = defaultConfiguration,
-    Duration connectTimeout = PeerProtocol.dialTimeout,
+    Duration dialTimeout = PeerProtocol.dialTimeout,
     int maxBufferedAmount = DataChannelConnection.defaultMaxBufferedAmount,
     int bufferedAmountLowThreshold =
         DataChannelConnection.defaultBufferedAmountLowThreshold,
@@ -90,7 +90,7 @@ class WebRtcPeerConnector implements PeerConnector {
   })  : _signaling = signaling,
         _createPeerConnection = createPeerConnection,
         _configuration = configuration,
-        _connectTimeout = connectTimeout,
+        _dialTimeout = dialTimeout,
         _maxBufferedAmount = maxBufferedAmount,
         _bufferedAmountLowThreshold = bufferedAmountLowThreshold,
         _closeTimeout = closeTimeout,
@@ -118,7 +118,7 @@ class WebRtcPeerConnector implements PeerConnector {
   final SignalingChannel _signaling;
   final CreatePeerConnection _createPeerConnection;
   final Map<String, dynamic> _configuration;
-  final Duration _connectTimeout;
+  final Duration _dialTimeout;
   final int _maxBufferedAmount;
   final int _bufferedAmountLowThreshold;
   final Duration _closeTimeout;
@@ -182,12 +182,12 @@ class WebRtcPeerConnector implements PeerConnector {
     final session = _Session(peer: peer, id: id, dialer: dialer);
     _sessions[session.key] = session;
     session.result.future.ignore();
-    session.timeout = Timer(_connectTimeout, () {
+    session.timeout = Timer(_dialTimeout, () {
       _fail(
         session,
         TimeoutException(
           '[WebRtcPeerConnector] the connection with $peer did not open',
-          _connectTimeout,
+          _dialTimeout,
         ),
       );
     });

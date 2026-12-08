@@ -357,10 +357,6 @@ class ConnectionLifecycle {
       return;
     }
 
-    if (message case final OpeningMessage opening) {
-      _peerAcceptsFragments = opening.acceptsFragments;
-    }
-
     if (message is FragmentMessage) {
       // A long transfer must not trip the pong timeout, nor the handshake
       // timeout when it carries the opening reply.
@@ -422,6 +418,11 @@ class ConnectionLifecycle {
       }
       return true;
     }());
+
+    // After the join: a large opening reply arrives in fragments.
+    if (message case final OpeningMessage opening) {
+      _peerAcceptsFragments = opening.acceptsFragments;
+    }
 
     if (message != null) {
       _messages.add(message);

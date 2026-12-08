@@ -143,6 +143,7 @@ void main() {
     PeerLink link(
       InMemoryConnection connection,
       CRDTDocument document, {
+      PeerId? expectedPeer,
       PeerAuthenticator? authenticator,
       DocumentCapabilities? capabilities,
       Duration? handshakeTimeout,
@@ -154,6 +155,7 @@ void main() {
       final link = PeerLink(
         connection: connection,
         document: document,
+        expectedPeer: expectedPeer,
         authenticator: authenticator,
         capabilities: capabilities,
         handshakeTimeout: handshakeTimeout,
@@ -772,6 +774,23 @@ void main() {
       expect(await opened, isFalse);
       expect(peer.refusal!.code, Protocol.errorDocumentNotFound);
       expect(peer.incompatibility, isNull);
+    });
+
+    test('a hello of an unexpected peer is refused before any state', () async {
+      final pipe = InMemoryLink();
+      final raw = _RawPeer(pipe.remote);
+      final document = doc(1);
+      text(document).insert(0, 'private');
+      final peer = link(pipe.local, document, expectedPeer: _peerId(2));
+
+      final opened = peer.open();
+      await raw.hello(author: _peerId(3));
+
+      expect(await opened, isFalse);
+      expect(peer.refusal!.code, PeerProtocol.errorPeerRefused);
+      expect(peer.lastFault!.reason, 'check the peer of a link');
+      await _settle();
+      expect(raw.received.whereType<PeerStateMessage>(), isEmpty);
     });
 
     test('an unreadable frame or error is a fault, the link stays open',

@@ -76,7 +76,7 @@ void main() {
   Future<_Node> node(
     PeerId id, {
     Map<String, dynamic>? configuration,
-    Duration connectTimeout = const Duration(seconds: 5),
+    Duration dialTimeout = const Duration(seconds: 5),
     bool listen = true,
   }) async {
     final signaling = FakeSignalingChannel(hub);
@@ -85,14 +85,14 @@ void main() {
         ? WebRtcPeerConnector(
             signaling: signaling,
             createPeerConnection: rtc.create,
-            connectTimeout: connectTimeout,
+            dialTimeout: dialTimeout,
             closeTimeout: const Duration(milliseconds: 100),
           )
         : WebRtcPeerConnector(
             signaling: signaling,
             createPeerConnection: rtc.create,
             configuration: configuration,
-            connectTimeout: connectTimeout,
+            dialTimeout: dialTimeout,
             closeTimeout: const Duration(milliseconds: 100),
           );
     final created = _Node(id, signaling, connector);
@@ -168,8 +168,7 @@ void main() {
     test('times out, closes the peer connection and tells the other side',
         () async {
       rtc.connects = false;
-      final a =
-          await node(_a, connectTimeout: const Duration(milliseconds: 100));
+      final a = await node(_a, dialTimeout: const Duration(milliseconds: 100));
       await node(_b);
 
       await expectLater(a.connector.dial(_b), throwsA(isA<TimeoutException>()));

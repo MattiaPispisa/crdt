@@ -1211,7 +1211,9 @@ void main() {
       }
     }
 
-    test('a message larger than maxBufferSize arrives, both ways', () async {
+    test(
+        'a message larger than maxBufferSize arrives, both ways and from a '
+        'late joiner', () async {
       const limits = (buffer: 8 * 1024, frame: 2048);
       await startServer(
         maxBufferSize: limits.buffer,
@@ -1237,9 +1239,23 @@ void main() {
       expect(sent.whereType<FragmentMessage>(), isNotEmpty);
       expect(received.whereType<FragmentMessage>(), isNotEmpty);
 
-      // A late joiner gets the whole document in a fragmented handshake.
-      final late = await connectClient(maxBufferSize: limits.buffer);
+      // A late joiner gets the whole document in a fragmented handshake, and
+      // then fragments its own large messages.
+      final lateSent = <Message>[];
+      final late = await connectClient(
+        sent: lateSent,
+        maxBufferSize: limits.buffer,
+        maxFrameSize: limits.frame,
+      );
       expect(textOf(late), text);
+
+      final lateText = 'y' * 5000;
+      insert(late, lateText);
+      await waitUntil(() => textOf(reader) == lateText + text);
+
+      expect(lateSent.whereType<FragmentMessage>(), isNotEmpty);
+      // One handshake: the large change needed no reconnect.
+      expect(lateSent.whereType<HandshakeRequestMessage>(), hasLength(1));
     });
 
     test('a server that does not declare fragments gets whole frames',

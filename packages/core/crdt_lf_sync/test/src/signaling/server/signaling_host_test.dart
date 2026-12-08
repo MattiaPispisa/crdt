@@ -219,6 +219,28 @@ void main() {
       expect(received(receiver).single, isA<SignalingSignalMessage>());
     });
 
+    test('fragments past twice maxPayloadSize are refused', () async {
+      startHost(maxPayloadSize: 1024);
+      final (connection, _) = await connect();
+
+      for (var index = 0; index < 3; index++) {
+        await deliver(
+          connection,
+          FragmentMessage(
+            messageId: 1,
+            index: index,
+            count: 4,
+            data: List.filled(1000, 0),
+          ),
+        );
+      }
+
+      expect(
+        (received(connection).single as ErrorMessage).code,
+        Protocol.errorMessageTooLarge,
+      );
+    });
+
     test('signals a peer does not read are refused, its session stays',
         () async {
       startHost(maxBufferSize: 8 * 1024);

@@ -349,7 +349,9 @@ void main() {
         },
       );
 
-      test('a message larger than maxBufferSize arrives, both ways', () async {
+      test(
+          'a message larger than maxBufferSize arrives, both ways and from a '
+          'late joiner', () async {
         const limits = (buffer: 8 * 1024, frame: 2048);
         await startServer(
           maxBufferSize: limits.buffer,
@@ -378,13 +380,27 @@ void main() {
         expect(sent.whereType<FragmentMessage>(), isNotEmpty);
         expect(received.whereType<FragmentMessage>(), isNotEmpty);
 
-        // A late joiner gets the whole room in a fragmented welcome.
+        // A late joiner gets the whole room in a fragmented welcome, and then
+        // fragments its own large messages.
+        final lateSent = <Message>[];
         final late = await setupClient(
           documentId: roomId,
+          sent: lateSent,
           maxBufferSize: limits.buffer,
+          maxFrameSize: limits.frame,
         );
         final lateText = CRDTFugueTextHandler(late.client.document, handlerId);
         await waitUntil(() => lateText.value == text);
+
+        final reply = 'y' * 5000;
+        lateText.insert(0, reply);
+        await waitUntil(() => readerText.value == reply + text);
+
+        expect(lateSent.whereType<FragmentMessage>(), isNotEmpty);
+        expect(
+          late.client.connectionStatusValue,
+          ConnectionStatus.connected,
+        );
       });
 
       test('a relay that does not declare fragments gets whole frames',

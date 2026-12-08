@@ -635,15 +635,20 @@ void main() {
       expect(a.client.peersValue, isEmpty);
     });
 
-    test('a connection whose hello names another peer is closed, a fault',
-        () async {
+    test(
+        'a connection whose hello names another peer is refused before the '
+        'state, a fault', () async {
       final a = await joined(2);
+      a.text.insert(0, 'private');
       final other = doc(7);
       final connection = await network.connectorFor(_peerId(1)).dial(a.id);
       final link = PeerLink(connection: connection, document: other);
+
       unawaited(link.open());
 
       await link.done;
+      expect(link.refusal!.code, PeerProtocol.errorPeerRefused);
+      expect(_textOf(other).value, isEmpty);
       expect(a.client.lastFault!.reason, 'check the peer of a link');
       expect(a.client.peersValue, isEmpty);
     });

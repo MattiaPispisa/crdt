@@ -150,5 +150,23 @@ void main() {
       expect(client.connectionStatusValue, ConnectionStatus.disconnected);
       expect(client.room, isNull);
     });
+
+    test('join during a leave waits for it and stays in the room', () async {
+      await joinAnswered(
+        const SignalingJoinedMessage(documentId: room, peers: []),
+      );
+
+      final leaving = client.leave();
+      final rejoining = client.join(room: room, peerId: self);
+      await leaving;
+      await settle();
+      await hostSends(
+        const SignalingJoinedMessage(documentId: room, peers: []),
+      );
+
+      expect(await rejoining, isTrue);
+      expect(client.room, room);
+      expect(client.connectionStatusValue, ConnectionStatus.connected);
+    });
   });
 }

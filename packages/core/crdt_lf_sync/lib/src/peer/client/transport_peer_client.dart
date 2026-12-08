@@ -364,6 +364,7 @@ class TransportPeerClient implements CRDTSyncClient {
     final link = PeerLink(
       connection: connection,
       document: document,
+      expectedPeer: peer,
       authenticator: _authenticator,
       capabilities: _capabilities,
       compressor: _compressor,
@@ -387,30 +388,17 @@ class TransportPeerClient implements CRDTSyncClient {
   Future<void> _run(PeerId peer, _PeerSlot slot, PeerLink link) async {
     final opened = await link.open();
     if (opened && (slot.link == link || slot.incoming == link)) {
-      if (link.remotePeer != peer) {
-        _reportFault(
-          SyncFault(
-            reason: 'check the peer of a link',
-            error: StateError(
-              '[TransportPeerClient] the connection of $peer carries the '
-              'peer ${link.remotePeer}',
-            ),
-          ),
-        );
-        await link.close();
-      } else {
-        if (slot.incoming == link) {
-          final old = slot.link;
-          slot
-            ..link = link
-            ..incoming = null;
-          if (old != null) {
-            unawaited(old.close());
-          }
+      if (slot.incoming == link) {
+        final old = slot.link;
+        slot
+          ..link = link
+          ..incoming = null;
+        if (old != null) {
+          unawaited(old.close());
         }
-        slot.attempts = 0;
-        _emitPeers();
       }
+      slot.attempts = 0;
+      _emitPeers();
     }
 
     await link.done;

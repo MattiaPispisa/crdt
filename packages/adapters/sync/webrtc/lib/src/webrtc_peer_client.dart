@@ -124,7 +124,7 @@ class WebRtcPeerClient extends TransportPeerClient {
             signaling: signaling,
             createPeerConnection: createPeerConnection,
             configuration: configuration,
-            connectTimeout: dialTimeout ?? PeerProtocol.dialTimeout,
+            dialTimeout: dialTimeout ?? PeerProtocol.dialTimeout,
             maxBufferedAmount: maxBufferedAmount,
             bufferedAmountLowThreshold: bufferedAmountLowThreshold,
           ),

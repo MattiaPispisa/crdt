@@ -46,6 +46,7 @@ class PeerLink {
   PeerLink({
     required TransportConnection connection,
     required this.document,
+    this.expectedPeer,
     PeerAuthenticator? authenticator,
     DocumentCapabilities? capabilities,
     Compressor? compressor,
@@ -86,6 +87,9 @@ class PeerLink {
 
   /// The document this link syncs.
   final CRDTDocument document;
+
+  /// The only peer this link accepts; `null` accepts any peer.
+  final PeerId? expectedPeer;
 
   final TransportConnection _connection;
   final PeerAuthenticator _authenticator;
@@ -343,6 +347,21 @@ class PeerLink {
       return _refuse(
         code: PeerProtocol.errorSamePeerId,
         reason: 'Both peers have the peer id ${document.peerId}.',
+      );
+    }
+
+    final expected = expectedPeer;
+    if (expected != null && hello.author != expected) {
+      _reportFault(
+        'check the peer of a link',
+        StateError(
+          '[PeerLink] the connection of $expected carries the peer '
+          '${hello.author}',
+        ),
+      );
+      return _refuse(
+        code: PeerProtocol.errorPeerRefused,
+        reason: 'This connection is for the peer $expected.',
       );
     }
 

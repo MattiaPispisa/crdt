@@ -35,7 +35,7 @@ server only introduces the peers. It is built on
 ## Quick start
 
 ```sh
-dart pub add crdt_lf crdt_webrtc_sync dart_webrtc
+dart pub add crdt_lf crdt_webrtc_sync dart_webrtc web
 ```
 
 The signaling server, with `dart:io`. Any document id is a room:
@@ -43,6 +43,9 @@ The signaling server, with `dart:io`. Any document id is a room:
 <!-- recipe:peer-to-peer-text/lib/server.dart#imports,server -->
 ```dart
 import 'package:crdt_webrtc_sync/signaling_server.dart';
+
+/// The default port of the signaling server.
+const defaultPort = 8080;
 
 /// Starts a signaling server on [port]: it introduces the peers of each
 /// document to each other, and never sees the document.

@@ -137,7 +137,8 @@ Pick the package by transport:
   client and the signaling server.
 - [`crdt_lf_sync`](https://pub.dev/packages/crdt_lf_sync) for any
   [other transport](./custom-transport.mdx): it holds the protocol, the hosts,
-  the clients and the replica. `crdt_socket_sync` builds on it.
+  the clients and the replica. `crdt_socket_sync` and `crdt_webrtc_sync` build
+  on it.
 
 With `crdt_socket_sync`, one library per side and per mode:
 
@@ -156,6 +157,13 @@ import 'package:crdt_socket_sync/relay_client.dart'; // relay client interfaces
 import 'package:crdt_socket_sync/web_socket_relay_client.dart'; // WebSocket relay client
 import 'package:crdt_socket_sync/relay_server.dart'; // RelayStore, RelaySessionHost (no dart:io)
 import 'package:crdt_socket_sync/web_socket_relay_server.dart'; // WebSocket relay server (dart:io)
+```
+
+With `crdt_webrtc_sync`, one library per side:
+
+```dart
+import 'package:crdt_webrtc_sync/crdt_webrtc_sync.dart'; // WebRtcPeerClient, CRDTReplica (no dart:io)
+import 'package:crdt_webrtc_sync/signaling_server.dart'; // WebSocketSignalingServer (dart:io)
 ```
 
 With `crdt_lf_sync` you import five libraries, with the same names:

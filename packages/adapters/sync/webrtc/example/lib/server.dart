@@ -6,11 +6,10 @@ import 'package:crdt_webrtc_sync/signaling_server.dart';
 
 // #enddocregion imports
 
-/// The port of the signaling server when neither the arguments nor `PORT`
-/// name one.
+// #docregion server
+/// The default port of the signaling server.
 const defaultPort = 8080;
 
-// #docregion server
 /// Starts a signaling server on [port]: it introduces the peers of each
 /// document to each other, and never sees the document.
 Future<WebSocketSignalingServer> startServer({int port = defaultPort}) async {

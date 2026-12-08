@@ -33,7 +33,8 @@ class WebSocketSignalingServer extends SignalingHost {
   /// With [path], only WebSockets opened on it are accepted; it starts with
   /// `/`, else this throws an [ArgumentError]. A room holds up to [maxPeers]
   /// peers. [authorize] runs on each join: see [SignalingAuthorize] to bind
-  /// a token to a peer id.
+  /// a token to a peer id. A signal payload longer than [maxPayloadSize]
+  /// characters is refused.
   WebSocketSignalingServer({
     required int port,
     Object address = '0.0.0.0',

@@ -62,7 +62,10 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
   /// The largest number of peers in one room.
   final int maxPeers;
 
-  /// The longest signal payload forwarded, in characters.
+  /// The longest signal payload forwarded, in characters (not bytes).
+  ///
+  /// A fragmented frame is refused past twice this, in bytes: signaling
+  /// frames are sent whole.
   final int maxPayloadSize;
 
   final SignalingAuthorize? _authorize;
@@ -343,7 +346,10 @@ class SignalingSession extends ClientSession {
     super.maxBufferSize,
   })  : _host = host,
         _forwardBudget = (maxBufferSize ?? Protocol.maxBufferSize) ~/ 2,
-        super.base(messageCodec: _signalingCodec);
+        super.base(
+          messageCodec: _signalingCodec,
+          maxMessageSize: 2 * host.maxPayloadSize,
+        );
 
   final SignalingHost _host;
 
