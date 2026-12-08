@@ -30,7 +30,7 @@ enum PeerMessageType implements MessageTypeValue {
 
 /// Base class for peer messages.
 abstract class PeerMessage extends Message {
-  /// Constructor
+  /// A peer message of [type] about the document [documentId].
   const PeerMessage(super.type, super.documentId);
 
   /// Decodes a peer message from [json].
@@ -57,7 +57,7 @@ abstract class PeerMessage extends Message {
 
 /// The opening message of a peer: who it is and what it holds and reads.
 class PeerHelloMessage extends PeerMessage implements OpeningMessage {
-  /// Constructor
+  /// The hello of [author], which holds [versionVector] of [documentId].
   const PeerHelloMessage({
     required String documentId,
     required this.author,
@@ -69,7 +69,8 @@ class PeerHelloMessage extends PeerMessage implements OpeningMessage {
     this.maxMessageSize,
   }) : super(PeerMessageType.peerHello, documentId);
 
-  /// Create a hello message from a JSON map
+  /// Decodes a hello from [json]; absent optional fields take their
+  /// defaults.
   factory PeerHelloMessage.fromJson(Map<String, dynamic> json) {
     final capabilities = json['capabilities'];
 
@@ -145,14 +146,14 @@ class PeerHelloMessage extends PeerMessage implements OpeningMessage {
 
 /// What the receiver lacks: an optional [snapshot] and [changes].
 class PeerStateMessage extends PeerMessage {
-  /// Constructor
+  /// What the receiver lacks of [documentId].
   const PeerStateMessage({
     required String documentId,
     required this.changes,
     this.snapshot,
   }) : super(PeerMessageType.peerState, documentId);
 
-  /// Create a state message from a JSON map
+  /// Decodes a state message from [json].
   factory PeerStateMessage.fromJson(Map<String, dynamic> json) {
     final snapshot = json['snapshot'] as String?;
     return PeerStateMessage(
@@ -191,13 +192,13 @@ class PeerStateMessage extends PeerMessage {
 
 /// One [change] written by the sender.
 class PeerChangeMessage extends PeerMessage {
-  /// Constructor
+  /// One [change] of [documentId].
   const PeerChangeMessage({
     required String documentId,
     required this.change,
   }) : super(PeerMessageType.peerChange, documentId);
 
-  /// Create a change message from a JSON map
+  /// Decodes a change message from [json].
   factory PeerChangeMessage.fromJson(Map<String, dynamic> json) {
     return PeerChangeMessage(
       documentId: json['documentId'] as String,

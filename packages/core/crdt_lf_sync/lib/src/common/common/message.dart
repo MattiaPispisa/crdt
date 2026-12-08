@@ -19,9 +19,11 @@ VersionVector _decodeVersionVector(String value) =>
 ///
 /// - `0-19`: core protocol ([MessageType])
 /// - `20-39`: relay protocol
+/// - `40-59`: peer protocol
+/// - `60-79`: signaling protocol
 /// - `100+`: plugins
 abstract class MessageTypeValue {
-  /// index
+  /// The code of this type on the wire.
   int get value;
 
   /// The first code a plugin may mint.

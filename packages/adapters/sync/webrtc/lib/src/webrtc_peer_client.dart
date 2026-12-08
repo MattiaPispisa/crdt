@@ -8,17 +8,46 @@ import 'package:crdt_webrtc_sync/src/data_channel_connection.dart';
 import 'package:crdt_webrtc_sync/src/web_socket_connector.dart';
 import 'package:crdt_webrtc_sync/src/webrtc_peer_connector.dart';
 
-/// A [TransportPeerClient] on WebRTC, with signaling over the WebSocket at
-/// [url].
+/// Syncs a [CRDTDocument] peer to peer over WebRTC, with signaling over the
+/// WebSocket at [url].
+///
+/// The peers of a document meet in a room of a signaling server
+/// (`WebSocketSignalingServer`), named after the document id. Then each pair
+/// of peers sends its changes over a WebRTC data channel of its own. The
+/// document stays on the devices: two peers sync only while both are online.
+/// See
+/// [Peer-to-peer](https://mattiapispisa.it/crdt/docs/connectors/sync/peer-to-peer).
+///
+/// ```dart
+/// final replica = await CRDTReplica.open(
+///   documentId: 'notes',
+///   sync: (document) => WebRtcPeerClient(
+///     url: 'ws://localhost:8080',
+///     document: document,
+///     createPeerConnection: createPeerConnection, // from dart_webrtc
+///   ),
+/// );
+/// replica.client!.peers.listen(print); // the linked peers
+/// ```
 class WebRtcPeerClient extends TransportPeerClient {
   /// Syncs [document] with the peers met through the signaling server at
-  /// [url], over the peer connections [createPeerConnection] creates with
-  /// [configuration].
+  /// [url].
   ///
-  /// [token] goes with each join of the signaling room. A connection that
-  /// does not open within [dialTimeout] fails. [maxBufferedAmount] and
-  /// [bufferedAmountLowThreshold] go to each [DataChannelConnection]; the
-  /// other parameters go to [TransportPeerClient].
+  /// [createPeerConnection] comes from `dart_webrtc` in the browser, or from
+  /// `flutter_webrtc` in a Flutter app. [configuration] is the RTC
+  /// configuration of each peer connection: its STUN and TURN servers, and
+  /// `iceTransportPolicy`. The default is Google's public STUN server.
+  ///
+  /// [token] goes with each join of the signaling room, for the server's
+  /// `authorize`. A connection that does not open within [dialTimeout]
+  /// fails. [maxBufferedAmount] and [bufferedAmountLowThreshold] go to each
+  /// [DataChannelConnection]; the other parameters go to
+  /// [TransportPeerClient]. The connection to the signaling server keeps its
+  /// defaults: it reconnects forever, with backoff.
+  ///
+  /// `null` limits take the `Protocol` defaults. Throws an [ArgumentError]
+  /// for a [maxFrameSize] below 1 KiB or above 255 KiB (261120 bytes): a
+  /// data channel refuses a message over 256 KiB.
   WebRtcPeerClient({
     required String url,
     required CRDTDocument document,

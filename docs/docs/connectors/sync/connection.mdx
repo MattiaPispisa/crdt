@@ -102,6 +102,9 @@ message the client waits longer for a pong: the time the message takes at
 64 KiB per second, and at most ten ping timeouts in all. On a slower link, or
 for a longer upload, raise `pingTimeout`.
 
+A large first reply, such as a long history on the first sync, takes the time
+it needs: each piece that arrives restarts the handshake timeout.
+
 ### A message the other side refuses
 
 A side drops a message that grows past its `maxMessageSize`, and the connection
@@ -113,7 +116,10 @@ both directions:
   not reach the server. The client sends it again on the next re-sync or
   reconnect, and the same fault comes back until the limits change.
 - **The client dropped a message of the server.** `fault.error` is a
-  `FragmentReassemblyException`.
+  `FragmentReassemblyException`. When that message is the server's first reply,
+  the client stops: its status becomes `error`, since every reconnect would
+  download the same reply. Raise the client's `maxMessageSize`, then call
+  `connect()` again.
 
 Every later edit of the same client builds on the refused change, so the other
 clients cannot apply them until it arrives. To get it through, raise

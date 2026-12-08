@@ -16,6 +16,9 @@ import 'package:crdt_lf_sync/src/common/common/utils.dart';
 /// the last writes are flushed. See
 /// [Open a replica](https://mattiapispisa.it/crdt/docs/connectors/replica).
 ///
+/// `C` is the type of the client that `sync` returns, so [client] gives its
+/// own members, such as the linked peers of a peer-to-peer client.
+///
 /// ```dart
 /// final replica = await CRDTReplica.open(
 ///   documentId: 'notes',
@@ -48,8 +51,9 @@ class CRDTReplica<C extends CRDTSyncClient> {
   /// Follow the connection on [client].
   ///
   /// Leave [storage] `null` to keep the document in memory, and [sync] `null`
-  /// to keep it on this device. [onDocument] runs on the new document before
-  /// the restore, as on [CRDTStorageBackendDocuments.openDocument].
+  /// to keep it on this device. `C` is inferred from what [sync] returns.
+  /// [onDocument] runs on the new document before the restore, as on
+  /// [CRDTStorageBackendDocuments.openDocument].
   ///
   /// [onStorageError] gets every storage error. When the storage fails to open
   /// or to restore, the document starts empty and in memory, and [persistence]
@@ -106,8 +110,8 @@ class CRDTReplica<C extends CRDTSyncClient> {
   /// The document. Build the handlers on it.
   final CRDTDocument document;
 
-  /// The client that syncs [document]; `null` when the replica was opened
-  /// without `sync`.
+  /// The client that `sync` returned, typed as `C`; `null` when the replica
+  /// was opened without `sync`.
   final C? client;
 
   /// What writes [document] down; `null` without storage, or when the storage

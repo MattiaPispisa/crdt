@@ -26,12 +26,12 @@ abstract interface class CRDTSyncClient {
   /// Why the other side refused this build, or `null` while it has not.
   SyncIncompatibility? get incompatibility;
 
-  /// Starts to sync [document].
+  /// Starts to sync [document]; `true` once connected.
   Future<bool> connect();
 
   /// Stops syncing [document].
   Future<void> disconnect();
 
-  /// Releases the client.
+  /// Stops syncing and releases the client for good.
   void dispose();
 }

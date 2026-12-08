@@ -1,10 +1,13 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+// #docregion imports
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_webrtc_sync/crdt_webrtc_sync.dart';
 import 'package:dart_webrtc/dart_webrtc.dart' show createPeerConnection;
 import 'package:web/web.dart';
+
+// #enddocregion imports
 
 // #docregion open
 /// Opens [documentId] in memory, syncs it peer to peer through the signaling

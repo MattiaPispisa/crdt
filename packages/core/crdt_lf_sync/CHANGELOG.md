@@ -4,7 +4,18 @@
 
 [compare to previous release](https://github.com/MattiaPispisa/crdt/compare/crdt_lf_sync-v0.1.0...crdt_lf_sync-v0.2.0)
 
+### Breaking
+
+- `CRDTReplica<C extends CRDTSyncClient>` takes any client that implements the new `CRDTSyncClient`, and
+  `client` is a `C?`. A `CRDTReplica` with no type argument reads only `CRDTSyncClient` members. See
+  [Migrating to 0.2.0](https://mattiapispisa.it/crdt/docs/migrations/crdt_lf_sync/v0-2). [225](https://github.com/MattiaPispisa/crdt/issues/225)
+
 ### Added
+
+- Peer-to-peer sync for transport adapters (`peer.dart`): `TransportPeerClient` keeps one `PeerLink`
+  with each peer of a room, over a `PeerConnector`, with a `PeerAuthenticator` hook. [225](https://github.com/MattiaPispisa/crdt/issues/225)
+- Signaling with no transport inside: `SignalingChannel` and `TransportSignalingClient` (`signaling.dart`),
+  and `SignalingHost` with rooms, `maxPeers` and `authorize` (`signaling_server.dart`). [225](https://github.com/MattiaPispisa/crdt/issues/225)
 
 - Large messages pass in both modes: a frame over `maxFrameSize` goes as fragments. New `maxFrameSize`
   and `maxMessageSize` on the clients and hosts. See [Large messages](https://mattiapispisa.it/crdt/docs/connectors/sync/connection#large-messages). [225](https://github.com/MattiaPispisa/crdt/issues/225)

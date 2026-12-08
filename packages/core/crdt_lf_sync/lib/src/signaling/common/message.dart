@@ -31,7 +31,7 @@ enum SignalingMessageType implements MessageTypeValue {
 ///
 /// [Message.documentId] is the room. The host never reads a payload.
 abstract class SignalingMessage extends Message {
-  /// Constructor
+  /// A signaling message of [type] about the room [documentId].
   const SignalingMessage(super.type, super.documentId);
 
   /// Decodes a signaling message from [json].
@@ -62,7 +62,7 @@ abstract class SignalingMessage extends Message {
 
 /// Join request: [peerId] joins the room [documentId].
 class SignalingJoinMessage extends SignalingMessage {
-  /// Constructor
+  /// [peerId] joins the room [documentId], with an optional [token].
   const SignalingJoinMessage({
     required String documentId,
     required this.peerId,
@@ -70,7 +70,7 @@ class SignalingJoinMessage extends SignalingMessage {
     this.protocolVersion = Protocol.protocolVersion,
   }) : super(SignalingMessageType.signalingJoin, documentId);
 
-  /// Create a join message from a JSON map
+  /// Decodes a join message from [json].
   factory SignalingJoinMessage.fromJson(Map<String, dynamic> json) {
     return SignalingJoinMessage(
       documentId: json['documentId'] as String,
@@ -109,14 +109,14 @@ class SignalingJoinMessage extends SignalingMessage {
 
 /// Join response: the client is in the room, with [peers].
 class SignalingJoinedMessage extends SignalingMessage {
-  /// Constructor
+  /// The joiner is in the room [documentId], with [peers].
   const SignalingJoinedMessage({
     required String documentId,
     required this.peers,
     this.protocolVersion = Protocol.protocolVersion,
   }) : super(SignalingMessageType.signalingJoined, documentId);
 
-  /// Create a joined message from a JSON map
+  /// Decodes a joined message from [json].
   factory SignalingJoinedMessage.fromJson(Map<String, dynamic> json) {
     return SignalingJoinedMessage(
       documentId: json['documentId'] as String,
@@ -152,13 +152,13 @@ class SignalingJoinedMessage extends SignalingMessage {
 
 /// [peerId] joined the room.
 class SignalingPeerJoinedMessage extends SignalingMessage {
-  /// Constructor
+  /// [peerId] joined the room [documentId].
   const SignalingPeerJoinedMessage({
     required String documentId,
     required this.peerId,
   }) : super(SignalingMessageType.signalingPeerJoined, documentId);
 
-  /// Create a peer joined message from a JSON map
+  /// Decodes a peer joined message from [json].
   factory SignalingPeerJoinedMessage.fromJson(Map<String, dynamic> json) {
     return SignalingPeerJoinedMessage(
       documentId: json['documentId'] as String,
@@ -187,13 +187,13 @@ class SignalingPeerJoinedMessage extends SignalingMessage {
 
 /// [peerId] left the room.
 class SignalingPeerLeftMessage extends SignalingMessage {
-  /// Constructor
+  /// [peerId] left the room [documentId].
   const SignalingPeerLeftMessage({
     required String documentId,
     required this.peerId,
   }) : super(SignalingMessageType.signalingPeerLeft, documentId);
 
-  /// Create a peer left message from a JSON map
+  /// Decodes a peer left message from [json].
   factory SignalingPeerLeftMessage.fromJson(Map<String, dynamic> json) {
     return SignalingPeerLeftMessage(
       documentId: json['documentId'] as String,
@@ -224,7 +224,7 @@ class SignalingPeerLeftMessage extends SignalingMessage {
 ///
 /// A client leaves [from] out; the host sets it to the sender's peer id.
 class SignalingSignalMessage extends SignalingMessage {
-  /// Constructor
+  /// [payload] for [to] in the room [documentId].
   const SignalingSignalMessage({
     required String documentId,
     required this.to,
@@ -232,7 +232,7 @@ class SignalingSignalMessage extends SignalingMessage {
     this.from,
   }) : super(SignalingMessageType.signalingSignal, documentId);
 
-  /// Create a signal message from a JSON map
+  /// Decodes a signal message from [json].
   factory SignalingSignalMessage.fromJson(Map<String, dynamic> json) {
     final from = json['from'] as String?;
     return SignalingSignalMessage(

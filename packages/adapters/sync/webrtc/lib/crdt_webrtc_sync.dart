@@ -1,7 +1,10 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
-/// Peer-to-peer sync of `crdt_lf` documents over WebRTC data channels.
+/// Peer-to-peer sync of `crdt_lf` documents over WebRTC data channels:
+/// `WebRtcPeerClient`, `CRDTReplica` and the peer and signaling contracts.
+///
+/// The `dart:io` signaling server is in `signaling_server.dart`.
 library;
 
 export 'package:crdt_lf_sync/peer.dart';

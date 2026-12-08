@@ -27,7 +27,7 @@ graph LR
 | **Replica** | opens the document, its storage and its sync client together, in the right order | [Open a replica](./replica.mdx) |
 | **Persistence** | reads the document back on launch, and writes down every change | [Persistence](./persistence/index.mdx) |
 | **Flutter** | rebuilds widgets when the document changes; text fields and editors | [Flutter](./flutter/index.mdx) |
-| **Sync** | sends changes to other peers over WebSocket, with a server or a relay | [Sync](./sync/index.mdx) |
+| **Sync** | sends changes to other peers over WebSocket, with a server or a relay, or peer to peer over WebRTC | [Sync](./sync/index.mdx) |
 
 In an app that needs both storage and sync, start from the
 [replica](./replica.mdx): it is one call, and it keeps the order that makes the

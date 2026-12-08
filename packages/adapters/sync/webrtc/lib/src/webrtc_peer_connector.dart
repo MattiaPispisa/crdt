@@ -67,12 +67,17 @@ class _Session {
 
 /// A [PeerConnector] on WebRTC: one peer connection with one data channel
 /// per connection, negotiated through a [SignalingChannel].
+///
+/// The offers, answers and ICE candidates travel as signaling payloads.
+/// `WebRtcPeerClient` builds one on the WebSocket signaling; build one
+/// yourself to put a `TransportPeerClient` on another [SignalingChannel].
 class WebRtcPeerConnector implements PeerConnector {
   /// Negotiates through [signaling], and creates the peer connections with
   /// [createPeerConnection] and [configuration].
   ///
-  /// A connection that does not open within [connectTimeout] fails. The
-  /// other parameters go to each [DataChannelConnection].
+  /// [signaling] stays open when this connector closes. A connection that
+  /// does not open within [connectTimeout] fails. The other parameters go to
+  /// each [DataChannelConnection].
   WebRtcPeerConnector({
     required SignalingChannel signaling,
     required CreatePeerConnection createPeerConnection,

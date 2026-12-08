@@ -11,7 +11,8 @@ import RecipeSnippet from '@site/src/components/RecipeSnippet';
 A client app needs three things together: the document as this device last
 left it, a storage that keeps writing it down, and a sync client. They have to
 open and close in a set order. `CRDTReplica`, from
-[`crdt_socket_sync`](https://pub.dev/packages/crdt_socket_sync), holds all
+[`crdt_socket_sync`](https://pub.dev/packages/crdt_socket_sync) or
+[`crdt_webrtc_sync`](https://pub.dev/packages/crdt_webrtc_sync), holds all
 three and keeps that order.
 
 <RecipeSnippet id="offline-first-replica" file="open_note.dart" region="open" />
@@ -36,7 +37,8 @@ and the connection status.
   `CRDTHive.open`, `() => CRDTSqlite.open('notes.db')`, a Drift one.
 - `sync` returns the client of your mode: a `WebSocketRelayClient` for the
   [relay mode](./sync/relay.mdx), a `WebSocketClient` for the
-  [server–client mode](./sync/server-client.mdx).
+  [server–client mode](./sync/server-client.mdx), a `WebRtcPeerClient` for
+  [peer-to-peer](./sync/peer-to-peer.mdx).
 - `onDocument` runs on the new document before the restore. Use it for what
   has to exist first, such as a listener on `events`.
 - Pass `onStorageError` to keep going when the storage cannot be read: the
@@ -50,6 +52,18 @@ the restart. Connect first, and the client catches up from the server before it
 knows what it already had. Offline, or on a relay that has forgotten the room,
 the local copy is all there is.
 :::
+
+## The type of the client
+
+`open` takes its type from what `sync` returns: with a `WebSocketRelayClient`,
+`replica` is a `CRDTReplica<WebSocketRelayClient>`, and `replica.client` gives
+every member of that client. Write the type out, as
+`CRDTReplica<WebSocketRelayClient>`, when you keep the replica in a field or
+return it from a function.
+
+A plain `CRDTReplica` keeps only what every client has (`CRDTSyncClient`): the
+document, the connection status, the faults, `connect` and `disconnect`. That
+is enough for a connection indicator.
 
 ## A complete app: Greyhound Markdown
 

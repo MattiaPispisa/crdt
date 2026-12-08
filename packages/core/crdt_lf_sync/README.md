@@ -9,8 +9,8 @@
 [![pub publisher][pub_publisher]][pub_publisher_link]
 
 **Sync for [`crdt_lf`](https://pub.dev/packages/crdt_lf) documents, on the
-transport you choose.** The sync protocol, its two modes, its plugins and its
-session hosts: you add the connection.
+transport you choose.** The sync protocol, its three modes, its plugins and
+its session hosts: you add the connection.
 
 <div align="center">
 
@@ -23,15 +23,19 @@ session hosts: you add the connection.
 ## Who it is for
 
 - **You sync over WebSocket?** Use [`crdt_socket_sync`](https://pub.dev/packages/crdt_socket_sync):
-  it is built on this package and re-exports all of it.
-- **You sync over something else** (a WebRTC data channel, an isolate port, the
-  sockets of your framework), or you write a transport adapter? Use this
-  package.
+  it holds the implementations that depend on a socket, and re-exports the
+  libraries of this package it implements (client, server, relay_client,
+  relay_server, replica).
+- **You sync peer to peer?** Use [`crdt_webrtc_sync`](https://pub.dev/packages/crdt_webrtc_sync):
+  WebRTC, with a signaling server.
+- **You sync over something else** (an isolate port, the sockets of your
+  framework), or you write a transport adapter? Use this package.
 
 ## Features
 
 - 🔌 **Any transport**: a connection is four members (`TransportConnection`), a client opens it with one method (`TransportConnector`)
-- 🔄 **Two modes**: a server that understands the documents (`DocumentSessionHost` + `TransportClient`), or a **relay** that only stores and forwards (`RelaySessionHost` + `TransportRelayClient`)
+- 🔄 **With a server**: a server that understands the documents (`DocumentSessionHost` + `TransportClient`), or a **relay** that only stores and forwards (`RelaySessionHost` + `TransportRelayClient`)
+- 🤝 **Peer to peer**: `TransportPeerClient` links the peers of a room, met through a `SignalingHost`, over a `PeerConnector` of your own
 - 🌐 **Pure Dart**: runs on the VM and on the web
 - 💾 **Offline first**: `CRDTReplica` opens the document, its storage and its client in the right order
 - 📡 **Automatic reconnection**, with ping/pong liveness checks and backpressure
@@ -42,7 +46,7 @@ session hosts: you add the connection.
 
 - [Custom transport](https://mattiapispisa.it/crdt/docs/connectors/sync/custom-transport): a server or a
   client on a transport of your own
-- [Sync overview](https://mattiapispisa.it/crdt/docs/connectors/sync): the two modes, compared
+- [Sync overview](https://mattiapispisa.it/crdt/docs/connectors/sync): server–client, relay and peer-to-peer
 
 ## Roadmap
 

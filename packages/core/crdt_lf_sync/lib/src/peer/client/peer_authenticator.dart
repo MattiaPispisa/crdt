@@ -25,7 +25,7 @@ abstract interface class PeerAuthenticator {
 
 /// A [PeerAuthenticator] that sends nothing and accepts every peer.
 final class NoPeerAuthenticator implements PeerAuthenticator {
-  /// Constructor
+  /// The default authenticator of a peer link.
   const NoPeerAuthenticator();
 
   @override

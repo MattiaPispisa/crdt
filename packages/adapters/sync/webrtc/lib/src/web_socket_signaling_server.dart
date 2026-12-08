@@ -9,13 +9,31 @@ import 'package:crdt_webrtc_sync/src/web_socket_connector.dart';
 import 'package:meta/meta.dart';
 import 'package:web_socket_channel/io.dart';
 
-/// A [SignalingHost] that serves WebSockets on a `dart:io` [HttpServer] of
-/// its own.
+/// The signaling server of `WebRtcPeerClient`, on a `dart:io` [HttpServer]
+/// of its own.
+///
+/// It introduces the peers of each document to each other: one room per
+/// document id. It forwards their WebRTC offers, answers and ICE candidates,
+/// and never sees the document. It sees the room names, the peer ids and the
+/// IP addresses of the peers. It serves `ws://`: for `wss://`, put it behind
+/// a proxy that ends TLS. See
+/// [Peer-to-peer](https://mattiapispisa.it/crdt/docs/connectors/sync/peer-to-peer).
+///
+/// ```dart
+/// final server = WebSocketSignalingServer(port: 8080);
+/// await server.start();
+/// // ...
+/// await server.dispose();
+/// ```
 class WebSocketSignalingServer extends SignalingHost {
   /// Serves on [port] of [address] (a `String` or an [InternetAddress], all
-  /// IPv4 interfaces by default). With [path], only WebSockets opened on it
-  /// are accepted. Port `0` picks a free one: read it from [port] after
-  /// [start].
+  /// IPv4 interfaces by default). Port `0` picks a free one: read it from
+  /// [port] after [start].
+  ///
+  /// With [path], only WebSockets opened on it are accepted; it starts with
+  /// `/`, else this throws an [ArgumentError]. A room holds up to [maxPeers]
+  /// peers. [authorize] runs on each join: see [SignalingAuthorize] to bind
+  /// a token to a peer id.
   WebSocketSignalingServer({
     required int port,
     Object address = '0.0.0.0',

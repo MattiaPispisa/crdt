@@ -1,7 +1,10 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+// #docregion imports
 import 'package:crdt_webrtc_sync/signaling_server.dart';
+
+// #enddocregion imports
 
 /// The port of the signaling server when neither the arguments nor `PORT`
 /// name one.

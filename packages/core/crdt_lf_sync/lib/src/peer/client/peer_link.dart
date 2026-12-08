@@ -37,6 +37,11 @@ enum PeerLinkState {
 class PeerLink {
   /// Syncs [document] over [connection].
   ///
+  /// [authenticator] proves this peer and checks the other one; by default
+  /// it accepts every peer. [capabilities] states what this build reads, as
+  /// on `CRDTSocketClient`: one passed here is complete, else it is derived
+  /// from [document].
+  ///
   /// {@macro sync_limits}
   PeerLink({
     required TransportConnection connection,

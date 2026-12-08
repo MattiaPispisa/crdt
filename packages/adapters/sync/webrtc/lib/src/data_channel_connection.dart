@@ -21,6 +21,10 @@ void checkBufferThresholds({required int high, required int low}) {
 
 /// A [TransportConnection] over an [RTCDataChannel], one binary message per
 /// frame.
+///
+/// A frame must fit in one message of the channel: at most 256 KiB on
+/// Chrome. Sends wait while the channel buffers too much, so a fast sender
+/// never overflows it.
 class DataChannelConnection implements TransportConnection {
   /// Sends and receives on [channel] once [start] runs.
   ///

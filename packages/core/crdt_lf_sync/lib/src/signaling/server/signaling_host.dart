@@ -12,11 +12,12 @@ import 'package:crdt_lf_sync/src/common/server/session_host.dart';
 import 'package:crdt_lf_sync/src/signaling/common/common.dart';
 import 'package:meta/meta.dart';
 
-/// Decides whether [peerId] may join [room] with [token].
+/// Decides whether [peerId] may join [room] with [token]; `false`, or a
+/// throw, refuses the join.
 ///
 /// The newer join of a peer id replaces the older one in the room. To stop a
 /// member from taking another member's peer id, bind the token to the
-/// `peerId`.
+/// `peerId`: accept a token only with the peer id it was issued for.
 typedef SignalingAuthorize = FutureOr<bool> Function(
   String room,
   PeerId peerId,

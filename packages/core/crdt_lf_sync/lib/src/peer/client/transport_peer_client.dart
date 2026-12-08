@@ -38,7 +38,8 @@ class _PeerSlot {
 /// through a [SignalingChannel], and keeps one [PeerLink] with each other
 /// peer, over the connections a [PeerConnector] opens. Of two peers, the one
 /// with the lower `PeerId` dials, and dials again while the other is in the
-/// room.
+/// room. It takes no plugins. See
+/// [Peer-to-peer](https://mattiapispisa.it/crdt/docs/connectors/sync/peer-to-peer).
 class TransportPeerClient implements CRDTSyncClient {
   /// Syncs [document] through [signaling] and [connector], which it owns.
   ///

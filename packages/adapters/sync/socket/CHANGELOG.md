@@ -4,6 +4,12 @@
 
 [compare to previous release](https://github.com/MattiaPispisa/crdt/compare/crdt_socket_sync-v0.10.3...crdt_socket_sync-v0.11.0)
 
+### Breaking
+
+- `CRDTReplica` is generic over its client: a `CRDTReplica` with no type argument reads only
+  `CRDTSyncClient` members. Write `CRDTReplica<WebSocketClient>` (or `<WebSocketRelayClient>`) to read
+  the others. See [Migrating to 0.11.0](https://mattiapispisa.it/crdt/docs/migrations/crdt_socket_sync/v0-11). [225](https://github.com/MattiaPispisa/crdt/issues/225)
+
 ### Added
 
 - Large messages pass in both modes: `WebSocketClient`, `WebSocketRelayClient`, `WebSocketServer` and

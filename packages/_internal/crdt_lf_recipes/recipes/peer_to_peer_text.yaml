@@ -28,6 +28,8 @@ keyPoints:
   - "`configuration` sets the STUN and TURN servers. The default is Google's public STUN server."
   - "When you add storage, leave `compactAfter` off: the peers do not agree on what to prune yet."
 related:
+  - title: Peer-to-peer
+    to: /docs/connectors/sync/peer-to-peer
   - title: Sync
     to: /docs/connectors/sync
   - title: Open a replica

@@ -1,0 +1,41 @@
+---
+title: crdt_socket_sync 0.10.x → 0.11.0
+description: CRDTReplica is generic over its client. A 0.10.x peer still connects.
+---
+
+# crdt_socket_sync 0.10.x → 0.11.0
+
+**A 0.10.x peer still connects.** The new handshake field is optional: a peer
+that does not send it gets every message whole, as before (see
+[Large messages](../../connectors/sync/connection.mdx#large-messages)). So the
+two sides can be upgraded one at a time.
+
+What changes is the Dart API of `CRDTReplica`. It is now
+`CRDTReplica<C extends CRDTSyncClient>`, and `replica.client` is a `C?`.
+`CRDTSyncClient` is what every client has: the document, the connection
+status, the faults, `connect`, `disconnect` and `dispose`.
+
+`CRDTReplica.open` takes `C` from what `sync` returns, so most code compiles as
+it is. What breaks is a plain `CRDTReplica`, written with no type argument, that
+reads a member only the WebSocket clients have (`sessionId`, `author`,
+`plugins`, `sendMessage`, `pendingChangesCount`, …), or that passes `client` where a
+`CRDTSocketClient` is expected. Name the client type:
+
+```dart
+// 0.10.x
+Future<CRDTReplica> openNote(String url) async { ... }
+
+// 0.11.0
+Future<CRDTReplica<WebSocketRelayClient>> openNote(String url) async { ... }
+```
+
+A widget that only shows the connection can take a `CRDTSyncClient` instead of
+a `CRDTSocketClient`: then it works with every client.
+
+`replica.dart` now also exports `CRDTSyncClient`, `ConnectionStatus`,
+`SyncFault` and `SyncIncompatibility`. A file that imports `client.dart` or
+`relay_client.dart` next to it only for these types gets an
+`unnecessary_import` hint: remove that import.
+
+Nothing else moves: `WebSocketClient`, `WebSocketRelayClient`, the servers, the
+registries and the plugins keep their 0.10.x signatures.

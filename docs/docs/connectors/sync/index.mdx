@@ -1,7 +1,7 @@
 ---
 title: Sync
 sidebar_label: Overview
-description: Send changes between peers over WebSocket — through your own server framework, in server–client or relay mode.
+description: Send changes between peers over WebSocket — through your own server framework, in server–client or relay mode — or peer to peer over WebRTC.
 slug: /connectors/sync
 ---
 
@@ -52,6 +52,12 @@ difference is **where the CRDT logic lives**:
 
 Everything else (delivery guarantees, reconnect policy, initial sync) follows
 from that choice.
+
+A third mode has no server for the data at all: in
+[peer-to-peer](./peer-to-peer.mdx) mode, with
+[`crdt_webrtc_sync`](https://pub.dev/packages/crdt_webrtc_sync), the peers send
+their changes straight to each other over WebRTC. The data stays on the devices,
+and two peers sync only while both are online.
 
 ```mermaid
 graph TB
@@ -104,6 +110,11 @@ A server that stores and forwards opaque blobs. The clients do all the merging.
   Dart Frog or Serverpod relay from the repository: see
   [Greyhound Markdown on a relay](./relay.mdx#greyhound-markdown-on-a-relay).
 
+### Peer-to-peer mode
+
+[Peer-to-peer](./peer-to-peer.mdx): the setup with `crdt_webrtc_sync`, and what
+to know about privacy, rooms and pruning.
+
 ### Both modes
 
 [What both modes share](./both-modes.mdx) lists the pages that apply to either
@@ -122,6 +133,8 @@ mode:
 Pick the package by transport:
 
 - `crdt_socket_sync` for WebSocket: it adds the WebSocket client and server.
+- `crdt_webrtc_sync` for [peer-to-peer](./peer-to-peer.mdx): it adds the WebRTC
+  client and the signaling server.
 - [`crdt_lf_sync`](https://pub.dev/packages/crdt_lf_sync) for any
   [other transport](./custom-transport.mdx): it holds the protocol, the hosts,
   the clients and the replica. `crdt_socket_sync` builds on it.
@@ -148,7 +161,8 @@ import 'package:crdt_socket_sync/web_socket_relay_server.dart'; // WebSocket rel
 With `crdt_lf_sync` you import five libraries, with the same names:
 `replica.dart`, `client.dart`, `server.dart`, `relay_client.dart` and
 `relay_server.dart`. Their clients are `TransportClient` and
-`TransportRelayClient`.
+`TransportRelayClient`. The peer-to-peer mode adds `peer.dart`,
+`signaling.dart` and `signaling_server.dart`.
 
 Runnable Dart Frog and Serverpod servers, one per mode, are listed in
 [Server frameworks](./server-frameworks.mdx#examples).
