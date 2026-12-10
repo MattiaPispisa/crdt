@@ -18,8 +18,9 @@ member, with its arguments and defaults.
 | [`crdt_lf`](https://pub.dev/packages/crdt_lf) | the CRDT engine: documents, handlers, changes, snapshots, undo | [Getting started](./getting-started.mdx) | [API](https://pub.dev/documentation/crdt_lf/latest/) |
 | [`hlc_dart`](https://pub.dev/packages/hlc_dart) | the hybrid logical clock | [Time](./deep-dive/time-hlc.mdx) | [API](https://pub.dev/documentation/hlc_dart/latest/) |
 | [`crdt_lf_persistence`](https://pub.dev/packages/crdt_lf_persistence) | the storage contract, and the code that keeps a document on disk | [Persistence](./connectors/persistence/index.mdx) | [API](https://pub.dev/documentation/crdt_lf_persistence/latest/) |
-| [`crdt_lf_sync`](https://pub.dev/packages/crdt_lf_sync) | the sync on the transport you choose: protocol, hosts, plugins, and the clients `TransportClient` / `TransportRelayClient` | [Custom transport](./connectors/sync/custom-transport.mdx) | [API](https://pub.dev/documentation/crdt_lf_sync/latest/) |
+| [`crdt_lf_sync`](https://pub.dev/packages/crdt_lf_sync) | the sync on the transport you choose, for transport adapters: protocol, hosts, plugins, signaling, and the clients `TransportClient` / `TransportRelayClient` / `TransportPeerClient` | [Custom transport](./connectors/sync/custom-transport.mdx) | [API](https://pub.dev/documentation/crdt_lf_sync/latest/) |
 | [`crdt_socket_sync`](https://pub.dev/packages/crdt_socket_sync) | sync over WebSocket, in server–client or relay mode, with plugins. Built on `crdt_lf_sync` | [Sync](./connectors/sync/index.mdx) | [API](https://pub.dev/documentation/crdt_socket_sync/latest/) |
+| [`crdt_webrtc_sync`](https://pub.dev/packages/crdt_webrtc_sync) | peer-to-peer sync over WebRTC, with a signaling server. Built on `crdt_lf_sync` | [Peer-to-peer](./connectors/sync/peer-to-peer.mdx) | [API](https://pub.dev/documentation/crdt_webrtc_sync/latest/) |
 | [`crdt_lf_flutter`](https://pub.dev/packages/crdt_lf_flutter) | Flutter reactivity, text fields, editor bindings, presence | [Flutter](./connectors/flutter/index.mdx) | [API](https://pub.dev/documentation/crdt_lf_flutter/latest/) |
 
 ## Adapters
@@ -53,6 +54,7 @@ graph LR
     pers --> drift[crdt_lf_drift]
     pers --> lfsync[crdt_lf_sync]
     lfsync --> sync[crdt_socket_sync]
+    lfsync --> webrtc[crdt_webrtc_sync]
     lfsync --> pod[crdt_socket_sync_serverpod]
     sync --> frog[crdt_socket_sync_dart_frog]
     flutter --> quill[crdt_lf_quill]

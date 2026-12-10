@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/common/fragment.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/plugin/common.dart';
 import 'package:crdt_lf_sync/src/common/plugin/server.dart';
@@ -17,6 +18,8 @@ import 'package:meta/meta.dart';
 /// - Handle incoming messages from the [TransportConnection]
 /// - Send messages using the [TransportConnection] through a bounded
 ///   [OutboundQueue]
+/// - Send a large message as fragments to a client whose opening message
+///   accepts them, and join the fragments it sends
 /// - Monitor client liveness ([Protocol.clientTimeout])
 /// - Dispatch messages and lifecycle hooks to the [ServerSyncPlugin]s
 ///
@@ -24,16 +27,28 @@ import 'package:meta/meta.dart';
 /// protocol-specific message handling.
 abstract class ClientSession {
   /// Base constructor for concrete sessions.
+  ///
+  /// {@template sync_limits}
+  /// `null` limits take the `Protocol` defaults. Throws an [ArgumentError]
+  /// for a `maxFrameSize` below 1024 bytes.
+  /// {@endtemplate}
   ClientSession.base({
     required this.id,
     required TransportConnection connection,
     Compressor? compressor,
     MessageCodec<Message>? messageCodec,
     int? maxBufferSize,
+    int? maxFrameSize,
+    int? maxMessageSize,
     List<ServerSyncPlugin> plugins = const [],
   })  : _isClosed = false,
         _connection = connection,
         _plugins = plugins,
+        _fragmenter =
+            Fragmenter(maxFrameSize: maxFrameSize ?? Protocol.maxFrameSize),
+        _reassembler = FragmentReassembler(
+          maxMessageSize: maxMessageSize ?? Protocol.maxMessageSize,
+        ),
         _sessionEventController = StreamController<SessionEvent>.broadcast(),
         _messageCodec = CompressedCodec<Message>(
           PluginAwareMessageCodec.fromPlugins(
@@ -98,6 +113,10 @@ abstract class ClientSession {
 
   /// Bounded, serialized outbound send queue.
   late final OutboundQueue _outboundQueue;
+
+  final Fragmenter _fragmenter;
+  final FragmentReassembler _reassembler;
+  bool _peerAcceptsFragments = false;
 
   /// Refuses the client with [code] and [reason], and closes the session.
   ///
@@ -174,7 +193,13 @@ abstract class ClientSession {
         return;
       }
 
-      await _outboundQueue.add(data);
+      await _fragmenter.enqueue(
+        _outboundQueue,
+        message: message,
+        frame: data,
+        codec: _messageCodec,
+        peerAcceptsFragments: _peerAcceptsFragments,
+      );
     } catch (e) {
       addSessionEvent(
         SessionEventGeneric(
@@ -198,12 +223,26 @@ abstract class ClientSession {
     _updateClientActivity();
 
     try {
-      final message = _messageCodec.decode(data);
+      var frame = data;
+      var message = _messageCodec.decode(frame);
+      if (message is FragmentMessage) {
+        final joined = _reassembler.join(message, _messageCodec);
+        if (joined == null) {
+          return;
+        }
+        frame = joined.frame;
+        message = joined.message;
+      }
       if (message == null) {
-        handleUndecodable(_messageCodec.tryFrameOf(data));
+        handleUndecodable(_messageCodec.tryFrameOf(frame));
         return;
       }
+      if (message case final OpeningMessage opening) {
+        _peerAcceptsFragments = opening.acceptsFragments;
+      }
       unawaited(_handleMessage(message));
+    } on FragmentReassemblyException catch (e) {
+      _handleFragmentError(e);
     } catch (e, stackTrace) {
       addSessionEvent(
         SessionEventGeneric(
@@ -221,6 +260,29 @@ abstract class ClientSession {
       // is never coming.
       handleUndecodable(_messageCodec.tryFrameOf(data));
     }
+  }
+
+  /// Drops a fragmented message and tells the client.
+  void _handleFragmentError(FragmentReassemblyException error) {
+    addSessionEvent(
+      SessionEventGeneric(
+        sessionId: id,
+        type: SessionEventType.error,
+        message: 'Failed to join a fragmented message: $error',
+      ),
+    );
+
+    unawaited(
+      sendMessage(
+        Message.error(
+          documentId: '',
+          code: error.tooLarge
+              ? Protocol.errorMessageTooLarge
+              : Protocol.errorInvalidMessage,
+          message: error.message,
+        ),
+      ),
+    );
   }
 
   /// Handle connection error

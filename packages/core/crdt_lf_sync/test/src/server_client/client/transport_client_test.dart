@@ -5,14 +5,18 @@ import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/client.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
 /// A transport that answers the handshake, captures decoded outgoing messages
 /// in [sent], and lets a test push arbitrary inbound messages via [push].
 class _DriverTransport implements Transport {
-  _DriverTransport(this.documentId);
+  _DriverTransport(this.documentId, {this.answersHandshake = true});
 
   final String documentId;
+
+  /// When `false`, the handshake request gets no answer.
+  final bool answersHandshake;
   final _incoming = StreamController<List<int>>.broadcast();
   final _codec = JsonMessageCodec<Message>(
     toJson: (m) => m.toJson(),
@@ -32,7 +36,7 @@ class _DriverTransport implements Transport {
     final message = _codec.decode(data);
     if (message == null) return;
     sent.add(message);
-    if (message.type == MessageType.handshakeRequest) {
+    if (message.type == MessageType.handshakeRequest && answersHandshake) {
       push(
         HandshakeResponseMessage(
           documentId: documentId,
@@ -85,6 +89,51 @@ void main() {
       );
       return _Setup(client, transport);
     }
+
+    test('refuses a maxFrameSize below the fragment minimum', () {
+      final doc = CRDTDocument(documentId: documentId);
+      expect(
+        () => TransportClient.test(
+          document: doc,
+          author: doc.peerId,
+          transportFactory: () => _DriverTransport(documentId),
+          maxFrameSize: 1023,
+        ),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            startsWith('[Fragmenter]'),
+          ),
+        ),
+      );
+    });
+
+    test('a handshake that times out is tried again', () {
+      fakeAsync((async) {
+        final doc = CRDTDocument(documentId: documentId);
+        var attempts = 0;
+        final client = TransportClient.test(
+          document: doc,
+          author: doc.peerId,
+          transportFactory: () {
+            attempts++;
+            return _DriverTransport(documentId, answersHandshake: false);
+          },
+        );
+
+        unawaited(client.connect());
+        async.elapse(
+          (Protocol.handshakeTimeout + Protocol.reconnectInterval) * 2 +
+              const Duration(seconds: 1),
+        );
+
+        expect(attempts, 3);
+        expect(client.connectionStatusValue, isNot(ConnectionStatus.connected));
+        client.dispose();
+        async.flushTimers();
+      });
+    });
 
     test('sendMessage before connect throws StateError', () async {
       final setup = build();

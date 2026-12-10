@@ -2,9 +2,9 @@
 // implementation of the relay server contract).
 //
 // Keep in sync with:
-//   packages/crdt_socket_sync/lib/src/relay/common/message.dart   (20-26)
-//   packages/crdt_socket_sync/lib/src/common/message.dart         (ping/pong/error)
-//   packages/crdt_socket_sync/lib/src/plugins/awareness/common/message.dart (100-102)
+//   packages/core/crdt_lf_sync/lib/src/relay/common/message.dart   (20-26)
+//   packages/core/crdt_lf_sync/lib/src/common/common/message.dart  (ping/pong/error)
+//   packages/core/crdt_lf_sync/lib/src/plugins/awareness/common/message.dart (100-102)
 //
 // Frames are JSON envelopes typed by a numeric `type` code (0-19 core,
 // 20-39 relay, 100+ plugins). The Dart client sends BINARY frames (UTF-8
@@ -19,7 +19,7 @@
  * version 1, which is why the field can be added without breaking old peers.
  *
  * Keep in sync with `Protocol.protocolVersion`
- * (packages/core/crdt_socket_sync/lib/src/common/common/protocol.dart).
+ * (packages/core/crdt_lf_sync/lib/src/common/common/protocol.dart).
  */
 export const PROTOCOL_VERSION = 1;
 

@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/client.dart';
 import 'package:crdt_lf_sync/server.dart';
+import 'package:crdt_lf_sync/src/common/common/fragment.dart';
 import 'package:test/test.dart';
 
 import 'utils/awareness.dart';
@@ -1094,6 +1095,291 @@ void main() {
           returnsNormally,
         );
       });
+    });
+  });
+
+  group('Large messages', () {
+    const documentId = 'large-messages';
+    const textId = 'content';
+
+    final codec = JsonMessageCodec<Message>(
+      toJson: (message) => message.toJson(),
+      fromJson: (json) => SyncMessage.fromJson(json) ?? Message.fromJson(json),
+    );
+
+    // A server from before fragments: it neither declares nor reads the field.
+    final oldServerCodec = JsonMessageCodec<Message>(
+      toJson: (message) => message.toJson()..remove('acceptsFragments'),
+      fromJson: (json) {
+        json.remove('acceptsFragments');
+        return SyncMessage.fromJson(json) ?? Message.fromJson(json);
+      },
+    );
+
+    late DocumentSessionHost server;
+    late List<TransportClient> clients;
+    late Map<TransportClient, CRDTFugueTextHandler> texts;
+    late Map<TransportClient, InMemoryConnector> connectors;
+
+    tearDown(() async {
+      for (final client in clients) {
+        client.dispose();
+      }
+      await server.dispose();
+    });
+
+    Future<void> startServer({
+      int? maxBufferSize,
+      int? maxFrameSize,
+      int? maxMessageSize,
+      MessageCodec<Message>? messageCodec,
+    }) async {
+      clients = [];
+      texts = {};
+      connectors = {};
+      final registry = InMemoryCRDTServerRegistry();
+      await registry.addDocument(documentId);
+      CRDTFugueTextHandler((await registry.getDocument(documentId))!, textId);
+      server = DocumentSessionHost(
+        serverRegistry: registry,
+        maxBufferSize: maxBufferSize,
+        maxFrameSize: maxFrameSize,
+        maxMessageSize: maxMessageSize,
+        messageCodec: messageCodec,
+      );
+      await server.start();
+    }
+
+    Future<TransportClient> connectClient({
+      List<Message>? sent,
+      List<Message>? received,
+      int? maxBufferSize,
+      int? maxFrameSize,
+      int? maxMessageSize,
+      Duration? sendDelay,
+      int? uploadBandwidth,
+      Duration? pingInterval,
+      Duration? pingTimeout,
+      bool connects = true,
+    }) async {
+      void Function(List<int>)? collect(List<Message>? messages) =>
+          messages == null
+              ? null
+              : (data) {
+                  final message = codec.decode(data);
+                  if (message != null) messages.add(message);
+                };
+
+      final document = CRDTDocument(documentId: documentId);
+      final text = CRDTFugueTextHandler(document, textId);
+      final connector = InMemoryConnector(
+        accept: server.acceptConnection,
+        onLocalSend: collect(sent),
+        onRemoteSend: collect(received),
+        sendDelay: sendDelay,
+        uploadBandwidth: uploadBandwidth,
+      );
+      final client = TransportClient(
+        document: document,
+        author: document.peerId,
+        connector: connector,
+        maxBufferSize: maxBufferSize,
+        maxFrameSize: maxFrameSize,
+        maxMessageSize: maxMessageSize,
+        pingInterval: pingInterval,
+        pingTimeout: pingTimeout,
+      );
+      clients.add(client);
+      texts[client] = text;
+      connectors[client] = connector;
+      expect(await client.connect(), connects);
+      return client;
+    }
+
+    String textOf(TransportClient client) => texts[client]!.value;
+
+    void insert(TransportClient client, String text) =>
+        texts[client]!.insert(0, text);
+
+    Future<void> waitUntil(bool Function() condition) async {
+      final deadline = DateTime.now().add(const Duration(seconds: 5));
+      while (!condition()) {
+        if (DateTime.now().isAfter(deadline)) {
+          fail('condition not met within 5 s');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    }
+
+    test(
+        'a message larger than maxBufferSize arrives, both ways and from a '
+        'late joiner', () async {
+      const limits = (buffer: 8 * 1024, frame: 2048);
+      await startServer(
+        maxBufferSize: limits.buffer,
+        maxFrameSize: limits.frame,
+      );
+      final sent = <Message>[];
+      final received = <Message>[];
+      final writer = await connectClient(
+        sent: sent,
+        maxBufferSize: limits.buffer,
+        maxFrameSize: limits.frame,
+      );
+      final reader = await connectClient(
+        received: received,
+        maxBufferSize: limits.buffer,
+        maxFrameSize: limits.frame,
+      );
+
+      final text = 'x' * 5000;
+      insert(writer, text);
+      await waitUntil(() => textOf(reader) == text);
+
+      expect(sent.whereType<FragmentMessage>(), isNotEmpty);
+      expect(received.whereType<FragmentMessage>(), isNotEmpty);
+
+      // A late joiner gets the whole document in a fragmented handshake, and
+      // then fragments its own large messages.
+      final lateSent = <Message>[];
+      final late = await connectClient(
+        sent: lateSent,
+        maxBufferSize: limits.buffer,
+        maxFrameSize: limits.frame,
+      );
+      expect(textOf(late), text);
+
+      final lateText = 'y' * 5000;
+      insert(late, lateText);
+      await waitUntil(() => textOf(reader) == lateText + text);
+
+      expect(lateSent.whereType<FragmentMessage>(), isNotEmpty);
+      // One handshake: the large change needed no reconnect.
+      expect(lateSent.whereType<HandshakeRequestMessage>(), hasLength(1));
+    });
+
+    test('a server that does not declare fragments gets whole frames',
+        () async {
+      await startServer(messageCodec: oldServerCodec);
+      final sent = <Message>[];
+      final received = <Message>[];
+      final writer = await connectClient(sent: sent, maxFrameSize: 2048);
+      final reader = await connectClient(received: received);
+
+      final text = 'x' * 5000;
+      insert(writer, text);
+      await waitUntil(() => textOf(reader) == text);
+
+      expect(sent.whereType<FragmentMessage>(), isEmpty);
+      expect(sent.whereType<ChangeMessage>(), hasLength(1));
+      expect(received.whereType<FragmentMessage>(), isEmpty);
+    });
+
+    test('a ping goes between the fragments of a large message', () async {
+      await startServer();
+      final sent = <Message>[];
+      final writer = await connectClient(
+        sent: sent,
+        maxFrameSize: Fragmenter.minFrameSize,
+        sendDelay: const Duration(milliseconds: 2),
+        pingInterval: const Duration(milliseconds: 10),
+      );
+      final reader = await connectClient();
+
+      final text = 'x' * 2000;
+      insert(writer, text);
+      await waitUntil(() => textOf(reader) == text);
+
+      final fragments = sent.whereType<FragmentMessage>();
+      final first = sent.indexOf(fragments.first);
+      final last = sent.indexOf(fragments.last);
+      expect(
+        sent.sublist(first, last).whereType<PingMessage>(),
+        isNotEmpty,
+      );
+      expect(writer.connectionStatusValue, ConnectionStatus.connected);
+    });
+
+    test('a long upload on a buffering transport keeps the connection',
+        () async {
+      await startServer();
+      final writer = await connectClient(
+        // About one second for the change below.
+        uploadBandwidth: 256 * 1024,
+        pingInterval: const Duration(milliseconds: 20),
+        pingTimeout: const Duration(milliseconds: 300),
+      );
+      final reader = await connectClient();
+      final statuses = <ConnectionStatus>[];
+      writer.connectionStatus.listen(statuses.add);
+
+      final text = 'x' * 10000;
+      insert(writer, text);
+      await waitUntil(() => textOf(reader) == text);
+
+      expect(statuses, isNot(contains(ConnectionStatus.reconnecting)));
+      expect(connectors[writer]!.links, hasLength(1));
+    });
+
+    test('a message over the server maxMessageSize is refused with a fault',
+        () async {
+      await startServer(maxMessageSize: 4096);
+      final writer = await connectClient();
+      final faults = <SyncFault>[];
+      writer.faults.listen(faults.add);
+
+      insert(writer, 'x' * 5000);
+      await waitUntil(() => faults.isNotEmpty);
+
+      expect(
+        faults.single.error,
+        isA<ErrorMessage>().having(
+          (e) => e.code,
+          'code',
+          Protocol.errorMessageTooLarge,
+        ),
+      );
+      expect(writer.connectionStatusValue, ConnectionStatus.connected);
+    });
+
+    test('a fragmented message over maxMessageSize is dropped with a fault',
+        () async {
+      await startServer();
+      final writer = await connectClient();
+      final reader = await connectClient(maxMessageSize: 4096);
+      final faults = <SyncFault>[];
+      reader.faults.listen(faults.add);
+
+      insert(writer, 'x' * 5000);
+      await waitUntil(() => faults.isNotEmpty);
+
+      expect(
+        faults.single.error,
+        isA<FragmentReassemblyException>().having(
+          (e) => e.message,
+          'message',
+          contains('larger than 4096 bytes'),
+        ),
+      );
+      expect(textOf(reader), isEmpty);
+      expect(reader.connectionStatusValue, ConnectionStatus.connected);
+    });
+
+    test('a handshake response over the client maxMessageSize stops it',
+        () async {
+      await startServer(maxFrameSize: 2048);
+      final writer = await connectClient();
+      final reader = await connectClient();
+      insert(writer, 'x' * 5000);
+      await waitUntil(() => textOf(reader).isNotEmpty);
+
+      final late = await connectClient(maxMessageSize: 4096, connects: false);
+
+      expect(late.connectionStatusValue, ConnectionStatus.error);
+      expect(late.lastFault!.reason, contains('maxMessageSize'));
+      expect(late.lastFault!.error, isA<FragmentReassemblyException>());
+      await waitUntil(() => !connectors[late]!.lastLink.local.isConnected);
+      expect(connectors[late]!.links, hasLength(1));
     });
   });
 }

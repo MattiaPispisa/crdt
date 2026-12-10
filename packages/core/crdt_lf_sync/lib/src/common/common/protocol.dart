@@ -38,6 +38,17 @@ class Protocol {
   /// Maximum buffer size
   static const int maxBufferSize = 1024 * 1024; // 1MB
 
+  /// The default largest frame sent whole, in bytes.
+  ///
+  /// A larger frame goes as fragments to a peer that declared
+  /// `acceptsFragments`, and whole to any other peer.
+  static const int maxFrameSize = 64 * 1024; // 64 KiB
+
+  /// The default cap, in bytes, on the fragmented messages a peer is joining.
+  ///
+  /// A message that grows past it is dropped.
+  static const int maxMessageSize = 64 * 1024 * 1024; // 64 MiB
+
   /// Error handshake failed
   static const String errorHandshakeFailed = 'HANDSHAKE_FAILED';
 
@@ -58,6 +69,10 @@ class Protocol {
 
   /// Error client out of sync
   static const String errorOutOfSync = 'OUT_OF_SYNC';
+
+  /// Error: the peer dropped a fragmented message larger than its
+  /// [maxMessageSize].
+  static const String errorMessageTooLarge = 'MESSAGE_TOO_LARGE';
 
   /// Error: the peer speaks a different [protocolVersion].
   static const String errorUnsupportedProtocolVersion =

@@ -19,9 +19,11 @@ VersionVector _decodeVersionVector(String value) =>
 ///
 /// - `0-19`: core protocol ([MessageType])
 /// - `20-39`: relay protocol
+/// - `40-59`: peer protocol
+/// - `60-79`: signaling protocol
 /// - `100+`: plugins
 abstract class MessageTypeValue {
-  /// index
+  /// The code of this type on the wire.
   int get value;
 
   /// The first code a plugin may mint.
@@ -58,7 +60,10 @@ enum MessageType implements MessageTypeValue {
   error(7),
 
   /// Message containing a set of changes (server-client)
-  changes(8);
+  changes(8),
+
+  /// One piece of a frame too large to send whole (shared)
+  fragment(9);
 
   const MessageType(this.value);
 
@@ -165,6 +170,9 @@ abstract class Message {
     }
     if (type == MessageType.error.value) {
       return ErrorMessage.fromJson(json);
+    }
+    if (type == MessageType.fragment.value) {
+      return FragmentMessage.fromJson(json);
     }
     return null;
   }
@@ -302,5 +310,62 @@ class ErrorMessage extends Message {
   String toString() {
     return 'ErrorMessage(code: $code, '
         'message: $message, documentId: $documentId)';
+  }
+}
+
+/// One piece of a frame too large to send whole.
+///
+/// [data] holds bytes of the encoded (and compressed) frame. The fragments of
+/// one frame share [messageId] and arrive in [index] order.
+class FragmentMessage extends Message {
+  /// The piece [index] of [count] of the frame [messageId].
+  const FragmentMessage({
+    required this.messageId,
+    required this.index,
+    required this.count,
+    required this.data,
+  }) : super(MessageType.fragment, '');
+
+  /// Create a fragment message from a JSON map
+  factory FragmentMessage.fromJson(Map<String, dynamic> json) {
+    return FragmentMessage(
+      messageId: json['messageId'] as int,
+      index: json['index'] as int,
+      count: json['count'] as int,
+      data: base64Decode(json['data'] as String),
+    );
+  }
+
+  /// The id of the frame this fragment belongs to.
+  final int messageId;
+
+  /// The position of this fragment in its frame, from `0`.
+  final int index;
+
+  /// The number of fragments of the frame.
+  final int count;
+
+  /// The bytes of the frame this fragment carries.
+  final List<int> data;
+
+  /// Whether this is the last fragment of its frame.
+  bool get isLast => index == count - 1;
+
+  @override
+  Map<String, dynamic> toJson() {
+    return {
+      'type': type.value,
+      'documentId': documentId,
+      'messageId': messageId,
+      'index': index,
+      'count': count,
+      'data': base64Encode(data),
+    };
+  }
+
+  @override
+  String toString() {
+    return 'FragmentMessage(messageId: $messageId, index: $index, '
+        'count: $count, bytes: ${data.length})';
   }
 }

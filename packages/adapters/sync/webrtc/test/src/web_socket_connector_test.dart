@@ -1,0 +1,101 @@
+// Copyright 2025 Mattia Pispisa
+// SPDX-License-Identifier: MIT
+
+@TestOn('vm')
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crdt_webrtc_sync/src/web_socket_connector.dart';
+import 'package:test/fake.dart';
+import 'package:test/test.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+
+void main() {
+  late HttpServer server;
+  late List<WebSocket> sockets;
+
+  setUp(() async {
+    sockets = [];
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.transform(WebSocketTransformer()).listen((socket) {
+      sockets.add(socket);
+      // Echoes every frame.
+      socket.listen(socket.add);
+    });
+  });
+
+  tearDown(() async {
+    for (final socket in sockets) {
+      await socket.close();
+    }
+    await server.close(force: true);
+  });
+
+  String url() => 'ws://127.0.0.1:${server.port}';
+
+  test('opens a connection that sends and receives bytes', () async {
+    final connector = WebSocketSignalingConnector(url());
+    expect(connector.url, url());
+
+    final connection = await connector.connect();
+    expect(connection.isConnected, isTrue);
+    final incoming = StreamIterator(connection.incoming);
+
+    await connection.send([1, 2, 3]);
+    expect(await incoming.moveNext(), isTrue);
+    expect(incoming.current, [1, 2, 3]);
+
+    sockets.single.add('hi');
+    expect(await incoming.moveNext(), isTrue);
+    expect(utf8.decode(incoming.current), 'hi');
+
+    await connection.close();
+    expect(connection.isConnected, isFalse);
+    await expectLater(connection.send([4]), throwsStateError);
+    await incoming.cancel();
+  });
+
+  test('ends when the server closes the socket', () async {
+    final connection = await WebSocketSignalingConnector(url()).connect();
+    final done = connection.incoming.toList();
+
+    await sockets.single.close();
+    await done;
+    expect(connection.isConnected, isFalse);
+  });
+
+  test('a frame that is neither bytes nor text is a FormatException', () async {
+    final connection = WebSocketConnection(_ChannelOf(Stream.value(42)));
+
+    await expectLater(
+      connection.incoming.first,
+      throwsA(
+        isA<FormatException>().having(
+          (e) => e.message,
+          'message',
+          '[WebSocketConnection] a frame is neither bytes nor text.',
+        ),
+      ),
+    );
+  });
+
+  test('fails to connect where no server listens', () async {
+    final port = server.port;
+    await server.close(force: true);
+
+    await expectLater(
+      WebSocketSignalingConnector('ws://127.0.0.1:$port').connect(),
+      throwsA(anything),
+    );
+  });
+}
+
+class _ChannelOf extends Fake implements WebSocketChannel {
+  _ChannelOf(this.stream);
+
+  @override
+  final Stream<Object?> stream;
+}

@@ -59,14 +59,14 @@
     },
     {
       "name": "[crdt_socket_sync] server",
-      "cwd": "packages/core/crdt_socket_sync/example",
+      "cwd": "packages/adapters/sync/socket/example",
       "request": "launch",
       "type": "dart",
       "args": []
     },
     {
       "name": "[crdt_socket_sync] client",
-      "cwd": "packages/core/crdt_socket_sync/client_example",
+      "cwd": "packages/adapters/sync/socket/client_example",
       "request": "launch",
       "type": "dart",
       "args": []

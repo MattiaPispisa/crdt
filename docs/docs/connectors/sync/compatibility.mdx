@@ -185,7 +185,8 @@ Message type codes follow a convention:
 | `20-39` | relay protocol |
 | `100+` | plugins (the awareness plugin uses `100-102`) |
 
-The base `Message` carries the frames shared by every mode (ping, pong, error).
+The base `Message` carries the frames shared by every mode (ping, pong, error,
+fragment).
 The server–client frames live under `SyncMessage` and the relay frames under
 `RelayMessage`. In relay messages the blobs stay opaque strings end to end: only
 relay clients decode them.

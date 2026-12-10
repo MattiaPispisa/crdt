@@ -1,0 +1,42 @@
+---
+title: crdt_lf_sync 0.1.x → 0.2.0
+description: CRDTReplica is generic over its client, which implements the new CRDTSyncClient. A 0.1.x peer still connects.
+---
+
+# crdt_lf_sync 0.1.x → 0.2.0
+
+**A 0.1.x peer still connects.** The new handshake field is optional: a peer
+that does not send it gets every message whole, as before.
+
+What changes is the Dart API of `CRDTReplica`. It is now
+`CRDTReplica<C extends CRDTSyncClient>`, and `replica.client` is a `C?`.
+`CRDTSyncClient` is the new interface a replica needs: the document, the
+connection status, the faults, `connect`, `disconnect` and `dispose`.
+`CRDTSocketClient` and `TransportPeerClient` implement it, and so can a client
+of your own.
+
+`CRDTReplica.open` takes `C` from what `sync` returns, so most code compiles as
+it is. What breaks is a plain `CRDTReplica`, written with no type argument, that
+reads a member only `CRDTSocketClient` has (`sessionId`, `author`, `plugins`,
+`sendMessage`, …), or that passes `client` where a `CRDTSocketClient` is
+expected. Name the client type:
+
+```dart
+// 0.1.x
+Future<CRDTReplica> openNote() async { ... }
+
+// 0.2.0
+Future<CRDTReplica<TransportRelayClient>> openNote() async { ... }
+```
+
+A widget that only shows the connection can take a `CRDTSyncClient` instead of
+a `CRDTSocketClient`: then it works with every client.
+
+`replica.dart` now also exports `CRDTSyncClient`, `ConnectionStatus`,
+`SyncFault` and `SyncIncompatibility`. A file that imports `client.dart` or
+`relay_client.dart` next to it only for these types gets an
+`unnecessary_import` hint: remove that import.
+
+Users of `crdt_socket_sync` follow the
+[crdt_socket_sync 0.11 migration](../crdt_socket_sync/v0-11.mdx): it is the same
+change.

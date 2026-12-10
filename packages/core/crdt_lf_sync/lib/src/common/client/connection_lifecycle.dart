@@ -5,7 +5,9 @@ import 'dart:async';
 
 import 'package:crdt_lf_sync/src/common/client/handshake_gate.dart';
 import 'package:crdt_lf_sync/src/common/client/status.dart';
+import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/common/fragment.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 
 /// The connection lifecycle of a client: connect, disconnect, send, ping,
@@ -25,7 +27,13 @@ class ConnectionLifecycle {
   /// The reconnect loop calls [reconnect], waits [reconnectDelay] before each
   /// attempt, and gives up after [maxReconnectAttempts]; `null` for no limit.
   /// [ping] sends one ping. [onConnectionLost] runs on [disconnect] and on
-  /// every transport error.
+  /// every transport error. A frame larger than [maxFrameSize] goes as
+  /// fragments once the peer's [OpeningMessage] accepts them; an incoming
+  /// fragmented message larger than [maxMessageSize] is dropped and reported
+  /// to [reportFault]; an opening reply that large also stops the reconnect
+  /// loop and sets [ConnectionStatus.error].
+  /// Throws an [ArgumentError] for a [maxFrameSize] below
+  /// [Fragmenter.minFrameSize].
   ConnectionLifecycle({
     required String name,
     required HandshakeGate handshake,
@@ -45,6 +53,9 @@ class ConnectionLifecycle {
     required Duration pingInterval,
     required Duration pingTimeout,
     required int maxBufferSize,
+    required int maxFrameSize,
+    required int maxMessageSize,
+    required void Function(SyncFault fault) reportFault,
     void Function()? onConnectionLost,
   })  : _name = name,
         _handshake = handshake,
@@ -64,6 +75,9 @@ class ConnectionLifecycle {
         _pingInterval = pingInterval,
         _pingTimeout = pingTimeout,
         _maxBufferSize = maxBufferSize,
+        _fragmenter = Fragmenter(maxFrameSize: maxFrameSize),
+        _maxMessageSize = maxMessageSize,
+        _reportFault = reportFault,
         _onConnectionLost = onConnectionLost,
         _messages = StreamController<Message>.broadcast();
 
@@ -85,17 +99,27 @@ class ConnectionLifecycle {
   final Duration _pingInterval;
   final Duration _pingTimeout;
   final int _maxBufferSize;
+  final Fragmenter _fragmenter;
+  final int _maxMessageSize;
+  final void Function(SyncFault fault) _reportFault;
   final void Function()? _onConnectionLost;
   final StreamController<Message> _messages;
 
   Transport? _transport;
   OutboundQueue? _outboundQueue;
+  FragmentReassembler? _reassembler;
   int _reconnectAttempts = 0;
   bool _isReconnecting = false;
   bool _wantsConnection = false;
   int _connectGeneration = 0;
   Timer? _pingTimer;
   DateTime? _lastPongAt;
+  DateTime? _uploadDoneBy;
+  bool _peerAcceptsFragments = false;
+
+  // The slowest upload a large message is given time for, in bytes per
+  // second.
+  static const int _minUploadRate = 64 * 1024;
 
   /// The session id the peer assigned on the open, `null` once disconnected.
   String? sessionId;
@@ -132,11 +156,16 @@ class ConnectionLifecycle {
         return false;
       }
 
-      _transport = _transportFactory();
+      final transport = _transportFactory();
+      _transport = transport;
+      _outboundQueue?.close();
       _outboundQueue = OutboundQueue(
-        onSend: (data) => _transport!.send(data),
+        onSend: transport.send,
         maxBufferSize: _maxBufferSize,
       );
+      _reassembler = FragmentReassembler(maxMessageSize: _maxMessageSize);
+      _peerAcceptsFragments = false;
+      _uploadDoneBy = null;
 
       _updateStatus(
         _status().isDisconnected
@@ -206,8 +235,11 @@ class ConnectionLifecycle {
     _transport = null;
     sessionId = null;
     _lastPongAt = null;
+    _uploadDoneBy = null;
     _outboundQueue?.close();
     _outboundQueue = null;
+    _reassembler = null;
+    _peerAcceptsFragments = false;
 
     _onDisconnected();
 
@@ -254,19 +286,48 @@ class ConnectionLifecycle {
       return;
     }
 
+    if (!_fragmenter.fits(data)) {
+      _noteUpload(data.length);
+    }
+
+    final queue = _outboundQueue;
     try {
-      await (_outboundQueue?.add(data) ?? _transport!.send(data));
+      await (queue != null
+          ? _fragmenter.enqueue(
+              queue,
+              message: message,
+              frame: data,
+              codec: _codec,
+              peerAcceptsFragments: _peerAcceptsFragments,
+            )
+          : _transport!.send(data));
 
       if (await _handshake.completed) {
         _updateStatus(ConnectionStatus.connected);
       }
     } catch (e) {
-      _handleTransportError(
-        e,
-        attemptReconnect: attemptReconnect,
-      );
+      // A send on a transport already replaced fails with it, and is no news
+      // about the current one.
+      if (identical(queue, _outboundQueue)) {
+        _handleTransportError(
+          e,
+          attemptReconnect: attemptReconnect,
+        );
+      }
       rethrow;
     }
+  }
+
+  /// Delays the pong timeout by the time [bytes] take at [_minUploadRate].
+  ///
+  /// A transport may take a frame at once and upload it later. The ping sent
+  /// after a large message waits behind it, and so does its pong.
+  void _noteUpload(int bytes) {
+    final now = DateTime.now();
+    final doneBy = _uploadDoneBy;
+    final start = doneBy != null && doneBy.isAfter(now) ? doneBy : now;
+    final micros = bytes * Duration.microsecondsPerSecond ~/ _minUploadRate;
+    _uploadDoneBy = start.add(Duration(microseconds: micros));
   }
 
   /// Records that the peer is alive.
@@ -287,21 +348,58 @@ class ConnectionLifecycle {
       return;
     }
 
+    var frame = data;
     Message? message;
     try {
-      message = _codec.decode(data);
+      message = _codec.decode(frame);
     } catch (_) {
       // Undecodable frame: drop it and keep processing later frames.
       return;
     }
 
+    if (message is FragmentMessage) {
+      // A long transfer must not trip the pong timeout, nor the handshake
+      // timeout when it carries the opening reply.
+      recordPong();
+      _handshake.progress();
+
+      final reassembler = _reassembler;
+      if (reassembler == null) {
+        return;
+      }
+
+      final ({List<int> frame, Message? message})? joined;
+      try {
+        joined = reassembler.join(message, _codec);
+      } on FragmentReassemblyException catch (e, stackTrace) {
+        if (e.tooLarge && _handshake.inProgress) {
+          _stopOnOversizedOpening(e, stackTrace);
+          return;
+        }
+        _reportFault(
+          SyncFault(
+            reason: 'join a fragmented message',
+            error: e,
+            stackTrace: stackTrace,
+          ),
+        );
+        return;
+      }
+      if (joined == null) {
+        return;
+      }
+
+      frame = joined.frame;
+      message = joined.message;
+    }
+
     // ignore: prefer_asserts_with_message assert function
     assert(() {
       if (message == null) {
-        // Read from the frame, not from `data`: the type is a JSON field, and
-        // a compressed frame hides it exactly when this message is needed.
-        final frame = _codec.tryFrameOf(data);
-        final type = Message.getTypeOrNull(frame);
+        // Read from the decompressed frame: the type is a JSON field, and a
+        // compressed frame hides it exactly when this message is needed.
+        final decompressed = _codec.tryFrameOf(frame);
+        final type = Message.getTypeOrNull(decompressed);
 
         // Quiet for a frame this build was never meant to read: one from a
         // plugin it does not have, or bytes with no type to read at all. The
@@ -315,15 +413,42 @@ class ConnectionLifecycle {
           '[$_name] received a message of type $type'
           ' that cannot be decoded.'
           ' Have you added the plugin to the client?'
-          '\nFrame: ${frame.join(', ')}',
+          '\nFrame: ${decompressed.join(', ')}',
         );
       }
       return true;
     }());
 
+    // After the join: a large opening reply arrives in fragments.
+    if (message case final OpeningMessage opening) {
+      _peerAcceptsFragments = opening.acceptsFragments;
+    }
+
     if (message != null) {
       _messages.add(message);
     }
+  }
+
+  /// Stops for good: the peer's opening reply is larger than
+  /// `maxMessageSize`, and every reconnect would download it again.
+  void _stopOnOversizedOpening(
+    FragmentReassemblyException error,
+    StackTrace stackTrace,
+  ) {
+    _wantsConnection = false;
+    _reportFault(
+      SyncFault(
+        reason: 'The opening reply of the other side is larger than '
+            'maxMessageSize ($_maxMessageSize bytes): raise maxMessageSize',
+        error: error,
+        stackTrace: stackTrace,
+      ),
+    );
+    _updateStatus(ConnectionStatus.error);
+    _outboundQueue?.close();
+    _handshake.reset();
+    final transport = _transport;
+    unawaited(tryCatchIgnore(() => transport?.close()));
   }
 
   void _handleTransportError(
@@ -335,6 +460,7 @@ class ConnectionLifecycle {
     }
 
     _onConnectionLost?.call();
+    _outboundQueue?.close();
 
     // on reconnecting if an error occurs do not update the status
     // to error, because the reconnect will handle it.
@@ -399,6 +525,18 @@ class ConnectionLifecycle {
     _pingTimer = null;
   }
 
+  /// The time an upload still in progress after [lastPongAt] adds to the
+  /// pong timeout: at most nine more timeouts, so a dead link still ends.
+  Duration _uploadGrace(DateTime lastPongAt) {
+    final doneBy = _uploadDoneBy;
+    if (doneBy == null || !doneBy.isAfter(lastPongAt)) {
+      return Duration.zero;
+    }
+    final grace = doneBy.difference(lastPongAt);
+    final bound = _pingTimeout * 9;
+    return grace < bound ? grace : bound;
+  }
+
   Future<void> _sendPing() async {
     if (_status().isDisconnected) {
       return;
@@ -406,7 +544,8 @@ class ConnectionLifecycle {
 
     final lastPongAt = _lastPongAt;
     if (lastPongAt != null &&
-        DateTime.now().difference(lastPongAt) > _pingTimeout) {
+        DateTime.now().difference(lastPongAt) >
+            _pingTimeout + _uploadGrace(lastPongAt)) {
       _handleTransportError(
         TimeoutException('No pong received within $_pingTimeout'),
       );

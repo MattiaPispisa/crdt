@@ -27,8 +27,14 @@ import 'package:crdt_lf_sync/src/relay/common/common.dart';
 /// [connect] that fails retries the same way, so a client started offline
 /// joins once the relay is reachable. [disconnect] and [dispose] stop the
 /// retries.
+///
+/// A message larger than `maxFrameSize` goes as fragments to a relay that
+/// joins them. See
+/// [Large messages](https://mattiapispisa.it/crdt/docs/connectors/sync/connection#large-messages).
 class TransportRelayClient extends RelaySocketClient {
   /// Syncs [document] as [author] over the connections [connector] opens.
+  ///
+  /// {@macro sync_limits}
   TransportRelayClient({
     required TransportConnector connector,
     required CRDTDocument document,
@@ -39,6 +45,8 @@ class TransportRelayClient extends RelaySocketClient {
     Duration? pingTimeout,
     Duration? handshakeTimeout,
     int? maxBufferSize,
+    int? maxFrameSize,
+    int? maxMessageSize,
     int? maxReconnectAttempts,
     Duration? reconnectBaseDelay,
     Duration? reconnectMaxDelay,
@@ -54,6 +62,8 @@ class TransportRelayClient extends RelaySocketClient {
           pingTimeout: pingTimeout,
           handshakeTimeout: handshakeTimeout,
           maxBufferSize: maxBufferSize,
+          maxFrameSize: maxFrameSize,
+          maxMessageSize: maxMessageSize,
           maxReconnectAttempts: maxReconnectAttempts,
           reconnectBaseDelay: reconnectBaseDelay,
           reconnectMaxDelay: reconnectMaxDelay,
@@ -73,6 +83,8 @@ class TransportRelayClient extends RelaySocketClient {
     Duration? pingTimeout,
     Duration? handshakeTimeout,
     int? maxBufferSize,
+    int? maxFrameSize,
+    int? maxMessageSize,
     int? maxReconnectAttempts,
     Duration? reconnectBaseDelay,
     Duration? reconnectMaxDelay,
@@ -89,6 +101,8 @@ class TransportRelayClient extends RelaySocketClient {
           pingTimeout: pingTimeout,
           handshakeTimeout: handshakeTimeout,
           maxBufferSize: maxBufferSize,
+          maxFrameSize: maxFrameSize,
+          maxMessageSize: maxMessageSize,
           maxReconnectAttempts: maxReconnectAttempts,
           reconnectBaseDelay: reconnectBaseDelay,
           reconnectMaxDelay: reconnectMaxDelay,
@@ -107,6 +121,8 @@ class TransportRelayClient extends RelaySocketClient {
     Duration? pingTimeout,
     Duration? handshakeTimeout,
     int? maxBufferSize,
+    int? maxFrameSize,
+    int? maxMessageSize,
     this.maxReconnectAttempts,
     Duration? reconnectBaseDelay,
     Duration? reconnectMaxDelay,
@@ -120,7 +136,11 @@ class TransportRelayClient extends RelaySocketClient {
             reconnectMaxDelay ?? RelayProtocol.reconnectMaxDelay,
         _reconnectJitter = reconnectJitter ?? RelayProtocol.reconnectJitter,
         _random = random ?? Random() {
-    _syncManager = RelaySyncManager(document: document, client: this);
+    _syncManager = RelaySyncManager(
+      document: document,
+      client: this,
+      maxMessageSize: maxMessageSize,
+    );
     _lifecycle = ConnectionLifecycle(
       name: 'TransportRelayClient',
       handshake: handshake,
@@ -159,6 +179,9 @@ class TransportRelayClient extends RelaySocketClient {
       pingInterval: pingInterval ?? Protocol.pingInterval,
       pingTimeout: pingTimeout ?? Protocol.pingTimeout,
       maxBufferSize: maxBufferSize ?? Protocol.maxBufferSize,
+      maxFrameSize: maxFrameSize ?? Protocol.maxFrameSize,
+      maxMessageSize: maxMessageSize ?? Protocol.maxMessageSize,
+      reportFault: reportSyncFault,
       onConnectionLost: _syncManager.onConnectionLost,
     );
 
@@ -285,6 +308,7 @@ class TransportRelayClient extends RelaySocketClient {
     final hello = RelayHelloMessage(
       documentId: document.documentId,
       author: author,
+      acceptsFragments: true,
     );
 
     return handshake.perform(

@@ -31,6 +31,8 @@ class RelayClientSession extends ClientSession {
     super.compressor,
     MessageCodec<Message>? messageCodec,
     super.maxBufferSize,
+    super.maxFrameSize,
+    super.maxMessageSize,
     super.plugins,
   })  : _store = store,
         _compaction = compaction,
@@ -265,6 +267,7 @@ class RelayClientSession extends ClientSession {
         seq: seq,
         logLength: logLength,
         compact: _compaction.shouldCompact(documentId, logLength),
+        acceptsFragments: true,
       ),
     );
   }

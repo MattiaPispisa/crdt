@@ -5,7 +5,7 @@ import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_persistence/crdt_lf_persistence.dart';
-import 'package:crdt_lf_sync/src/common/client/client.dart';
+import 'package:crdt_lf_sync/src/common/client/sync_client.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 
 /// A document on this device: restored from local storage, written back to
@@ -15,6 +15,9 @@ import 'package:crdt_lf_sync/src/common/common/utils.dart';
 /// copy is restored before the client connects, and the client stops before
 /// the last writes are flushed. See
 /// [Open a replica](https://mattiapispisa.it/crdt/docs/connectors/replica).
+///
+/// `C` is the type of the client that `sync` returns, so [client] gives its
+/// own members, such as the linked peers of a peer-to-peer client.
 ///
 /// ```dart
 /// final replica = await CRDTReplica.open(
@@ -32,7 +35,7 @@ import 'package:crdt_lf_sync/src/common/common/utils.dart';
 ///
 /// await replica.close();
 /// ```
-class CRDTReplica {
+class CRDTReplica<C extends CRDTSyncClient> {
   CRDTReplica._({
     required this.document,
     required this.client,
@@ -48,8 +51,9 @@ class CRDTReplica {
   /// Follow the connection on [client].
   ///
   /// Leave [storage] `null` to keep the document in memory, and [sync] `null`
-  /// to keep it on this device. [onDocument] runs on the new document before
-  /// the restore, as on [CRDTStorageBackendDocuments.openDocument].
+  /// to keep it on this device. `C` is inferred from what [sync] returns.
+  /// [onDocument] runs on the new document before the restore, as on
+  /// [CRDTStorageBackendDocuments.openDocument].
   ///
   /// [onStorageError] gets every storage error. When the storage fails to open
   /// or to restore, the document starts empty and in memory, and [persistence]
@@ -59,10 +63,10 @@ class CRDTReplica {
   ///
   /// [ownsStorage] says whether [close] also closes the backend. When [sync]
   /// throws, what was opened is closed and the error is rethrown.
-  static Future<CRDTReplica> open({
+  static Future<CRDTReplica<C>> open<C extends CRDTSyncClient>({
     required String documentId,
     FutureOr<CRDTStorageBackend> Function()? storage,
-    CRDTSocketClient Function(CRDTDocument document)? sync,
+    C Function(CRDTDocument document)? sync,
     void Function(CRDTDocument document)? onDocument,
     void Function(Object error, StackTrace stack)? onStorageError,
     bool ownsStorage = true,
@@ -75,7 +79,7 @@ class CRDTReplica {
       ownsStorage: ownsStorage,
     );
 
-    final CRDTSocketClient? client;
+    final C? client;
     try {
       client = sync?.call(local.document);
     } catch (_) {
@@ -88,7 +92,7 @@ class CRDTReplica {
       rethrow;
     }
 
-    final replica = CRDTReplica._(
+    final replica = CRDTReplica<C>._(
       document: local.document,
       client: client,
       persistence: local.persistence,
@@ -106,9 +110,9 @@ class CRDTReplica {
   /// The document. Build the handlers on it.
   final CRDTDocument document;
 
-  /// The client that syncs [document]; `null` when the replica was opened
-  /// without `sync`.
-  final CRDTSocketClient? client;
+  /// The client that `sync` returned, typed as `C`; `null` when the replica
+  /// was opened without `sync`.
+  final C? client;
 
   /// What writes [document] down; `null` without storage, or when the storage
   /// failed to open.
@@ -192,7 +196,7 @@ class CRDTReplica {
     CRDTDocumentPersistence? persistence,
     CRDTStorageBackend? backend, {
     required bool ownsStorage,
-    CRDTSocketClient? client,
+    CRDTSyncClient? client,
   }) async {
     client?.dispose();
     try {

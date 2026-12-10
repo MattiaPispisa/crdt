@@ -10,7 +10,7 @@ import 'package:test/test.dart';
 void main() {
   group('MessageType', () {
     test('should have all expected message types', () {
-      expect(MessageType.values, hasLength(9));
+      expect(MessageType.values, hasLength(10));
       expect(
         MessageType.values,
         containsAll([
@@ -23,6 +23,7 @@ void main() {
           MessageType.ping,
           MessageType.pong,
           MessageType.error,
+          MessageType.fragment,
         ]),
       );
     });
@@ -299,6 +300,29 @@ void main() {
       expect(string, contains(code));
       expect(string, contains(errorMessage));
       expect(string, contains(documentId));
+    });
+  });
+
+  group('FragmentMessage', () {
+    test('round-trips through Message.fromJson with no document', () {
+      const message = FragmentMessage(
+        messageId: 3,
+        index: 1,
+        count: 2,
+        data: [0, 1, 255],
+      );
+
+      final json = jsonDecode(message.serialize()) as Map<String, dynamic>;
+      final restored = Message.fromJson(json)! as FragmentMessage;
+
+      expect(json['type'], MessageType.fragment.value);
+      expect(restored.documentId, '');
+      expect(restored.messageId, 3);
+      expect(restored.index, 1);
+      expect(restored.count, 2);
+      expect(restored.data, [0, 1, 255]);
+      expect(restored.isLast, isTrue);
+      expect(restored.toString(), contains('bytes: 3'));
     });
   });
 

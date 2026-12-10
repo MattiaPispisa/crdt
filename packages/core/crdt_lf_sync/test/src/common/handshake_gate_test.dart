@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:crdt_lf_sync/src/common/client/handshake_gate.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -45,8 +46,53 @@ void main() {
       );
 
       expect(result, isFalse);
-      // The completer itself never resolved: gate is still gating sends.
       expect(gate.completed, completion(isFalse));
+    });
+
+    test('a timed out perform does not block the next one', () async {
+      final gate = HandshakeGate();
+
+      expect(
+        await gate.perform(send: () async {}, timeout: Duration.zero),
+        isFalse,
+      );
+      expect(gate.inProgress, isFalse);
+      expect(gate.pending, isNull);
+
+      // A late reply to the timed out attempt changes nothing.
+      gate.succeed();
+      expect(gate.completed, completion(isFalse));
+
+      final next = gate.perform(
+        send: () async => scheduleMicrotask(gate.succeed),
+        timeout: const Duration(seconds: 10),
+      );
+      expect(await next, isTrue);
+    });
+
+    test('progress restarts the timeout, silence still ends the attempt', () {
+      fakeAsync((async) {
+        final gate = HandshakeGate();
+        bool? result;
+        unawaited(
+          gate
+              .perform(
+                send: () async {},
+                timeout: const Duration(milliseconds: 100),
+              )
+              .then((value) => result = value),
+        );
+
+        for (var i = 0; i < 5; i++) {
+          async.elapse(const Duration(milliseconds: 80));
+          gate.progress();
+        }
+        async.elapse(const Duration(milliseconds: 99));
+        expect(result, isNull);
+
+        async.elapse(const Duration(milliseconds: 2));
+        expect(result, isFalse);
+      });
     });
 
     test('resolves false when send throws', () async {

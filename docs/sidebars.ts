@@ -38,6 +38,7 @@ const sidebars: SidebarsConfig = {
       'recipes/quill-editor',
       'recipes/server-client-sync',
       'recipes/relay-rooms',
+      'recipes/peer-to-peer-text',
       'recipes/offline-first-replica',
       'recipes/presence-cursors',
       'recipes/shared-outline',
@@ -95,6 +96,7 @@ const sidebars: SidebarsConfig = {
           section('Relay mode', 'connectors/sync/relay', [
             'connectors/sync/relay-protocol',
           ]),
+          'connectors/sync/peer-to-peer',
           section('Both modes', 'connectors/sync/both-modes', [
             'connectors/sync/server-frameworks',
             'connectors/sync/plugins',
@@ -144,7 +146,15 @@ const sidebars: SidebarsConfig = {
       {
         type: 'category',
         label: 'crdt_socket_sync',
-        items: ['migrations/crdt_socket_sync/v0-9'],
+        items: [
+          'migrations/crdt_socket_sync/v0-11',
+          'migrations/crdt_socket_sync/v0-9',
+        ],
+      },
+      {
+        type: 'category',
+        label: 'crdt_lf_sync',
+        items: ['migrations/crdt_lf_sync/v0-2'],
       },
     ]),
     'packages',

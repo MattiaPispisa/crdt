@@ -3,6 +3,7 @@
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/common/fragment.dart';
 
 /// Relay message types (range `20-39`).
 enum RelayMessageType implements MessageTypeValue {
@@ -88,12 +89,13 @@ abstract class RelayMessage extends Message {
 }
 
 /// Join request sent from client to relay after connecting.
-class RelayHelloMessage extends RelayMessage {
+class RelayHelloMessage extends RelayMessage implements OpeningMessage {
   /// Constructor
   const RelayHelloMessage({
     required String documentId,
     required this.author,
     this.protocolVersion = Protocol.protocolVersion,
+    this.acceptsFragments = false,
   }) : super(RelayMessageType.relayHello, documentId);
 
   /// Create a hello message from a JSON map
@@ -102,6 +104,7 @@ class RelayHelloMessage extends RelayMessage {
       documentId: json['documentId'] as String,
       author: PeerId.parse(json['author'] as String),
       protocolVersion: Protocol.readVersion(json),
+      acceptsFragments: json['acceptsFragments'] as bool? ?? false,
     );
   }
 
@@ -111,6 +114,11 @@ class RelayHelloMessage extends RelayMessage {
   /// The wire protocol major version the client speaks.
   final int protocolVersion;
 
+  /// Whether the client joins [FragmentMessage]s; absent on the wire means
+  /// `false`.
+  @override
+  final bool acceptsFragments;
+
   @override
   Map<String, dynamic> toJson() {
     return {
@@ -118,18 +126,20 @@ class RelayHelloMessage extends RelayMessage {
       'documentId': documentId,
       'author': author.toString(),
       'protocolVersion': protocolVersion,
+      if (acceptsFragments) 'acceptsFragments': true,
     };
   }
 
   @override
   String toString() {
     return 'RelayHelloMessage(documentId: $documentId, author: $author, '
-        'protocolVersion: $protocolVersion)';
+        'protocolVersion: $protocolVersion, '
+        'acceptsFragments: $acceptsFragments)';
   }
 }
 
 /// Join response sent from relay to client.
-class RelayWelcomeMessage extends RelayMessage {
+class RelayWelcomeMessage extends RelayMessage implements OpeningMessage {
   /// Constructor
   const RelayWelcomeMessage({
     required String documentId,
@@ -140,6 +150,7 @@ class RelayWelcomeMessage extends RelayMessage {
     required this.compact,
     this.snapshot,
     this.protocolVersion = Protocol.protocolVersion,
+    this.acceptsFragments = false,
   }) : super(RelayMessageType.relayWelcome, documentId);
 
   /// Create a welcome message from a JSON map
@@ -153,6 +164,7 @@ class RelayWelcomeMessage extends RelayMessage {
       logLength: json['logLength'] as int,
       compact: json['compact'] as bool,
       protocolVersion: Protocol.readVersion(json),
+      acceptsFragments: json['acceptsFragments'] as bool? ?? false,
     );
   }
 
@@ -178,6 +190,11 @@ class RelayWelcomeMessage extends RelayMessage {
   /// The wire protocol major version the relay speaks.
   final int protocolVersion;
 
+  /// Whether the relay joins [FragmentMessage]s; absent on the wire means
+  /// `false`.
+  @override
+  final bool acceptsFragments;
+
   @override
   Map<String, dynamic> toJson() {
     return {
@@ -190,6 +207,7 @@ class RelayWelcomeMessage extends RelayMessage {
       'logLength': logLength,
       'compact': compact,
       'protocolVersion': protocolVersion,
+      if (acceptsFragments) 'acceptsFragments': true,
     };
   }
 
@@ -199,7 +217,8 @@ class RelayWelcomeMessage extends RelayMessage {
         'sessionId: $sessionId, snapshot: ${snapshot != null}, '
         'changes: ${changes.length}, seq: $seq, '
         'logLength: $logLength, compact: $compact, '
-        'protocolVersion: $protocolVersion)';
+        'protocolVersion: $protocolVersion, '
+        'acceptsFragments: $acceptsFragments)';
   }
 }
 

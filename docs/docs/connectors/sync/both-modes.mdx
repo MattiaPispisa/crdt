@@ -15,7 +15,7 @@ both. The pages of this group apply whatever mode you picked.
 | --- | --- | --- |
 | [Server frameworks](./server-frameworks.mdx) | serve the sync from Dart Frog or Serverpod: routes, authentication, lifecycle | one section per mode: [server–client](./server-frameworks.mdx#serverclient-mode), [relay](./server-frameworks.mdx#relay-mode) |
 | [Plugins and awareness](./plugins.mdx) | extend the client and the server; presence and remote cursors | a relay rebroadcasts awareness and stores none of it |
-| [Connection and errors](./connection.mdx) | connection status, reconnection, liveness, the data that did not make it in | the relay client retries forever, with backoff |
+| [Connection and errors](./connection.mdx) | connection status, reconnection, liveness, the data that did not make it in, large messages | the relay client retries forever, with backoff |
 | [Versions and compatibility](./compatibility.mdx) | the handshake, what it refuses, the wire format | a relay checks the protocol version only |
 | [Compression](./compression.mdx) | plug a compressor into the clients and the servers | a relay in another language must decode it too |
 | [Custom transport](./custom-transport.mdx) | the protocol on a transport you do not own, or one the host binds; a client on your own transport | `DocumentSessionHost` and `TransportClient`, or `RelaySessionHost` and `TransportRelayClient` |

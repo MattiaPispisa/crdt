@@ -28,6 +28,8 @@ class DocumentClientSession extends ClientSession {
     super.compressor,
     MessageCodec<Message>? messageCodec,
     super.maxBufferSize,
+    super.maxFrameSize,
+    super.maxMessageSize,
     super.plugins,
   })  : _serverRegistry = serverRegistry,
         super.base(
@@ -170,6 +172,7 @@ class DocumentClientSession extends ClientSession {
       snapshot: snapshot,
       sessionId: id,
       versionVector: serverVersionVector,
+      acceptsFragments: true,
     );
 
     await sendMessage(response);

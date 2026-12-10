@@ -6,11 +6,20 @@ import 'dart:async';
 import 'package:crdt_lf_sync/client.dart';
 
 class InMemoryConnection implements TransportConnection {
-  InMemoryConnection._({this.onSend})
-      : _incoming = StreamController<List<int>>.broadcast();
+  InMemoryConnection._({this.onSend, this.sendDelay, this.bandwidth})
+      : _incoming = StreamController<List<int>>.broadcast(),
+        _delivered = Future<void>.value();
 
   final void Function(List<int> data)? onSend;
+
+  /// How long each send takes, like a slow network.
+  final Duration? sendDelay;
+
+  /// Bytes per second the peer receives, in order, while each send completes
+  /// at once, like a socket that buffers.
+  final int? bandwidth;
   final StreamController<List<int>> _incoming;
+  Future<void> _delivered;
   late final InMemoryConnection _peer;
   bool _isConnected = true;
 
@@ -22,11 +31,24 @@ class InMemoryConnection implements TransportConnection {
 
   @override
   Future<void> send(List<int> data) async {
+    final delay = sendDelay;
+    if (delay != null) {
+      await Future<void>.delayed(delay);
+    }
     if (!_isConnected) {
       throw StateError('The in-memory connection is closed.');
     }
     onSend?.call(data);
-    _peer.receive(data);
+
+    final rate = bandwidth;
+    if (rate == null) {
+      _peer.receive(data);
+      return;
+    }
+    final upload = Duration(microseconds: data.length * 1000000 ~/ rate);
+    _delivered = _delivered
+        .then((_) => Future<void>.delayed(upload))
+        .then((_) => _isConnected ? _peer.receive(data) : null);
   }
 
   void receive(List<int> data) {
@@ -61,9 +83,16 @@ class InMemoryLink {
   factory InMemoryLink({
     void Function(List<int> data)? onLocalSend,
     void Function(List<int> data)? onRemoteSend,
+    Duration? sendDelay,
+    int? uploadBandwidth,
   }) {
-    final local = InMemoryConnection._(onSend: onLocalSend);
-    final remote = InMemoryConnection._(onSend: onRemoteSend);
+    final local = InMemoryConnection._(
+      onSend: onLocalSend,
+      sendDelay: sendDelay,
+      bandwidth: uploadBandwidth,
+    );
+    final remote =
+        InMemoryConnection._(onSend: onRemoteSend, sendDelay: sendDelay);
     local._peer = remote;
     remote._peer = local;
     return InMemoryLink._(local, remote);
@@ -86,6 +115,8 @@ class InMemoryConnector implements TransportConnector {
     required void Function(TransportConnection connection) accept,
     this.onLocalSend,
     this.onRemoteSend,
+    this.sendDelay,
+    this.uploadBandwidth,
   })  : _accept = accept,
         links = [],
         reachable = true;
@@ -93,6 +124,11 @@ class InMemoryConnector implements TransportConnector {
   final void Function(TransportConnection connection) _accept;
   final void Function(List<int> data)? onLocalSend;
   final void Function(List<int> data)? onRemoteSend;
+  final Duration? sendDelay;
+
+  /// Bytes per second from the client to the host; see
+  /// [InMemoryConnection.bandwidth].
+  final int? uploadBandwidth;
   final List<InMemoryLink> links;
   bool reachable;
 
@@ -111,6 +147,8 @@ class InMemoryConnector implements TransportConnector {
     final link = InMemoryLink(
       onLocalSend: onLocalSend,
       onRemoteSend: onRemoteSend,
+      sendDelay: sendDelay,
+      uploadBandwidth: uploadBandwidth,
     );
     links.add(link);
     _accept(link.remote);

@@ -14,9 +14,11 @@ import 'src/utils/directives.dart';
 /// Each folder of `lib/src` is a module, mapped to the modules it may import.
 const _allowedImports = <String, Set<String>>{
   'common': {},
+  'peer': {'common', 'signaling'},
   'plugins': {'common'},
   'relay': {'common'},
   'server_client': {'common'},
+  'signaling': {'common'},
 };
 
 void main() {

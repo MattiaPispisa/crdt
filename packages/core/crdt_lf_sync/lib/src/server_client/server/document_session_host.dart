@@ -36,6 +36,8 @@ class DocumentSessionHost extends SessionHostServer<DocumentClientSession> {
     super.compressor,
     super.messageCodec,
     super.maxBufferSize,
+    super.maxFrameSize,
+    super.maxMessageSize,
     super.plugins,
   }) : _serverRegistry = serverRegistry;
 
@@ -64,6 +66,8 @@ class DocumentSessionHost extends SessionHostServer<DocumentClientSession> {
       plugins: plugins,
       messageCodec: messageCodec,
       maxBufferSize: maxBufferSize,
+      maxFrameSize: maxFrameSize,
+      maxMessageSize: maxMessageSize,
     );
   }
 

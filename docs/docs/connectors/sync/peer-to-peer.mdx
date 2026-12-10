@@ -1,0 +1,161 @@
+---
+title: Peer-to-peer
+description: Peers send their changes straight to each other over WebRTC. No server keeps or forwards the data; a small signaling server only introduces the peers.
+---
+
+import NextSteps from '@site/src/components/NextSteps';
+import RecipeSnippet from '@site/src/components/RecipeSnippet';
+
+# Peer-to-peer
+
+In peer-to-peer mode the peers of a document talk to each other directly, over
+WebRTC. **No server keeps or forwards the data**: it lives only on the devices.
+A small signaling server only introduces the peers of each document to each
+other. Then each pair of peers opens a WebRTC data channel and sends its changes
+on it.
+
+Pick it when privacy matters most: the text, the list, the notes never reach a
+server. The price is that two peers sync only while both are online.
+
+[`crdt_webrtc_sync`](https://pub.dev/packages/crdt_webrtc_sync) has everything:
+the client, the signaling server and good defaults.
+
+## Quick start
+
+```sh
+dart pub add crdt_lf crdt_webrtc_sync dart_webrtc web
+```
+
+### Signaling server
+
+A `dart:io` server. Any document id is a room, with no setup:
+
+<RecipeSnippet id="peer-to-peer-text" file="lib/server.dart" region="server" />
+
+### Client
+
+Open the document in a [replica](../replica.mdx), with a `WebRtcPeerClient` as
+its client. In the browser, `createPeerConnection` comes from `dart_webrtc`; in
+a Flutter app, pass the one of `flutter_webrtc`. The example binds a page
+element, so it also uses `web`: a Flutter app does not need it.
+
+<RecipeSnippet id="peer-to-peer-text" file="lib/shared_text.dart" region="open" />
+
+`replica.client` is a `WebRtcPeerClient`, so it gives the linked peers too. Its
+status is `connected` once it is in the room, also when it is alone there.
+
+### Two tabs
+
+The [shared text recipe](../../recipes/peer-to-peer-text.mdx) is the complete
+example: the server, the page, and how to run them. Open the page in two tabs
+and type in either one.
+
+## What to know
+
+### The data lives only on the devices
+
+Two peers sync only while both are online. When two peers meet, each sends the
+other what it lacks, also the edits it got from peers that are offline now. To
+keep a document between two sessions, open the replica with a
+[storage](../persistence/index.mdx).
+
+### Do not prune the history
+
+Leave `compactAfter` off, and do not call `takeSnapshot`, on a document that
+syncs peer to peer. The peers do not agree yet on when to prune. When the
+snapshots of two peers cannot be merged, the link between them closes, and the
+client reports a [fault](./connection.mdx#faults-data-that-did-not-make-it-in).
+The two peers then stay apart until one of them joins the room again.
+
+### Room size
+
+A room holds 8 peers by default. The next peer cannot join, and tries again
+later. Each peer keeps one link with every other peer, so the cost grows with
+the size of the room. Change the limit with `maxPeers` on the server.
+
+### What each party sees
+
+| Party | Sees |
+| --- | --- |
+| The signaling server | the room names (the document ids), the peer ids and the IP addresses of the peers |
+| The STUN server | the IP address of each peer |
+| The other peers | the data, and the IP address |
+| Anyone else on the network | the traffic, never the data: WebRTC encrypts the data channel (DTLS) |
+
+The peers trust the signaling server: it decides who is in a room, and it
+carries the messages that set up each link. Run your own, and serve it on
+`wss://` behind a proxy that ends TLS.
+
+### Who can join a room
+
+Anyone who knows a document id, and can reach the signaling server, joins its
+room and gets the data. So:
+
+- **Use document ids that are hard to guess**, such as a random UUID.
+- **Check each join on the server.** Pass `authorize` to
+  `WebSocketSignalingServer`: it gets the room, the peer id and the `token` the
+  client sends (the `token` of `WebRtcPeerClient`), and returns `false` to
+  refuse.
+- **Bind the token to the peer id.** A peer that joins with the peer id of a
+  member already in the room replaces it. Accept a token only with the peer id
+  it was issued for.
+
+### Your own STUN and TURN servers
+
+`configuration` is the RTC configuration of each peer connection. The default
+is Google's public STUN server. Pass your own servers:
+
+```dart
+WebRtcPeerClient(
+  url: 'wss://signaling.example.com',
+  document: document,
+  createPeerConnection: createPeerConnection,
+  configuration: {
+    'iceServers': [
+      {'urls': 'stun:stun.example.com:3478'},
+      {
+        'urls': 'turn:turn.example.com:3478',
+        'username': 'user',
+        'credential': 'secret',
+      },
+    ],
+    // Only TURN: the peers never see each other's IP address.
+    'iceTransportPolicy': 'relay',
+  },
+);
+```
+
+With `iceTransportPolicy: 'relay'` the data passes through your TURN server,
+still encrypted.
+
+### Limits
+
+- **Large messages** are split and joined back for you. `maxFrameSize` is at
+  most 255 KiB: a data channel refuses a larger message. See
+  [Large messages](./connection.mdx#large-messages).
+- **The connection to the signaling server** keeps its defaults: it reconnects
+  forever, with backoff. The links between peers stay up while it reconnects.
+- **Platforms.** The package is tested on Chrome. Other browsers are not tested
+  yet. The peers run in a browser or in a Flutter app; the signaling server runs
+  on the Dart VM.
+- **No plugins yet.** There is no awareness, so no shared cursors or presence.
+
+<NextSteps
+  items={[
+    {
+      title: 'A shared text, peer to peer',
+      to: '/docs/recipes/peer-to-peer-text',
+      description: 'The complete example, and how to run it.',
+    },
+    {
+      title: 'Open a replica',
+      to: '/docs/connectors/replica',
+      description: 'The document, its storage and its client together.',
+    },
+    {
+      title: 'Connection and errors',
+      to: '/docs/connectors/sync/connection',
+      description: 'Status, faults and large messages.',
+    },
+  ]}
+/>

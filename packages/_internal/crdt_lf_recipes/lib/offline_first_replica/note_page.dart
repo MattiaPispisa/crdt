@@ -4,7 +4,6 @@
 import 'dart:async';
 
 import 'package:crdt_lf_flutter/crdt_lf_flutter.dart';
-import 'package:crdt_socket_sync/client.dart';
 import 'package:crdt_socket_sync/replica.dart';
 import 'package:flutter/material.dart';
 
@@ -81,7 +80,7 @@ class ConnectionChip extends StatelessWidget {
   const ConnectionChip({required this.client, super.key});
 
   /// The client to follow.
-  final CRDTSocketClient client;
+  final CRDTSyncClient client;
 
   @override
   Widget build(BuildContext context) {
