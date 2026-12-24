@@ -128,6 +128,7 @@ const sidebars: SidebarsConfig = {
       'deep-dive/custom-handlers',
       'deep-dive/flutter-internals',
       'deep-dive/editor-binding',
+      'deep-dive/sync-architecture',
       'deep-dive/devtools',
     ]),
     section('Benchmarks', 'benchmarks/index', [
