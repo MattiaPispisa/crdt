@@ -5,15 +5,17 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_sync/src/common/client/incompatibility.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
-import 'package:crdt_lf_sync/src/common/common/fragment.dart';
+import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_authenticator.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_link.dart';
 import 'package:crdt_lf_sync/src/peer/common/common.dart';
 import 'package:test/test.dart';
 
 import '../../utils/in_memory_transport.dart';
+import '../../utils/wire.dart';
 
 const _documentId = 'doc-1';
 
@@ -25,23 +27,27 @@ final _codec = JsonMessageCodec<Message>(
   fromJson: (json) => PeerMessage.fromJson(json) ?? Message.fromJson(json),
 );
 
-/// Decodes the frames sent on one side of a link.
+/// The data sent on one side of a link.
 class _Sent {
-  final List<Message> messages = [];
+  final List<List<int>> data = [];
 
-  void call(List<int> data) => messages.add(_codec.decode(data)!);
+  void call(List<int> data) => this.data.add(data);
 
-  Iterable<T> of<T extends Message>() => messages.whereType<T>();
+  /// The messages of type [T] sent whole.
+  Iterable<T> of<T extends Message>() => data.messages(_codec).whereType<T>();
 }
 
 /// A peer that speaks raw frames, to drive one [PeerLink].
 class _RawPeer {
   _RawPeer(this.connection) {
-    connection.incoming.listen((data) => received.add(_codec.decode(data)!));
+    connection.incoming.listen(_data.add);
   }
 
   final InMemoryConnection connection;
-  final List<Message> received = [];
+  final List<List<int>> _data = [];
+
+  /// The messages received whole.
+  Iterable<Message> get received => _data.messages(_codec);
 
   Future<void> send(Message message) =>
       connection.send(_codec.encode(message)!);
@@ -50,7 +56,6 @@ class _RawPeer {
     PeerId? author,
     String documentId = _documentId,
     int protocolVersion = Protocol.protocolVersion,
-    bool acceptsFragments = true,
   }) {
     return send(
       PeerHelloMessage(
@@ -58,7 +63,6 @@ class _RawPeer {
         author: author ?? _peerId(99),
         versionVector: VersionVector({}),
         protocolVersion: protocolVersion,
-        acceptsFragments: acceptsFragments,
       ),
     );
   }
@@ -150,6 +154,7 @@ void main() {
       Duration? pingInterval,
       Duration? pingTimeout,
       int? maxBufferSize,
+      int? maxFrameSize,
       int? maxMessageSize,
     }) {
       final link = PeerLink(
@@ -162,6 +167,7 @@ void main() {
         pingInterval: pingInterval,
         pingTimeout: pingTimeout,
         maxBufferSize: maxBufferSize,
+        maxFrameSize: maxFrameSize,
         maxMessageSize: maxMessageSize,
       );
       links.add(link);
@@ -186,6 +192,7 @@ void main() {
       Duration? pingIntervalA,
       Duration? pingIntervalB,
       int? maxBufferSize,
+      int? maxFrameSizeA,
       int? maxMessageSizeB,
     }) async {
       final sentByA = _Sent();
@@ -198,6 +205,7 @@ void main() {
         authenticator: authA,
         pingInterval: pingIntervalA,
         maxBufferSize: maxBufferSize,
+        maxFrameSize: maxFrameSizeA,
       );
       final linkB = link(
         pipe.remote,
@@ -465,26 +473,106 @@ void main() {
       final linked = await connect(a, b, maxBufferSize: 128 * 1024);
 
       await _waitUntil(() => textB.value.length == large.length);
-      expect(linked.sentByA.of<FragmentMessage>().length, greaterThan(4));
+      expect(linked.sentByA.data.fragments.length, greaterThan(2));
       expect(linked.a.state, PeerLinkState.open);
     });
 
-    test('a peer that does not accept fragments gets whole frames', () async {
-      final a = doc(1);
-      text(a).insert(0, List.filled(10 * 1024, 'x').join());
-      final pipe = InMemoryLink();
-      final raw = _RawPeer(pipe.remote);
-      final peer = link(pipe.local, a);
-
-      final opened = peer.open();
-      await raw.hello(acceptsFragments: false);
-      expect(await opened, isTrue);
-
-      await _waitUntil(
-        () => raw.received.whereType<PeerStateMessage>().isNotEmpty,
+    test('a hello over maxFrameSize goes as fragments, the link opens',
+        () async {
+      final auth = 'x' * 4000;
+      final linked = await connect(
+        doc(1),
+        doc(2),
+        authA: _SecretAuthenticator(sends: auth),
+        authB: _SecretAuthenticator(expects: auth),
+        maxFrameSizeA: FrameFragmenter.minFrameSize,
       );
-      expect(raw.received.whereType<FragmentMessage>(), isEmpty);
+
+      expect(linked.opened, [true, true]);
+      expect(linked.sentByA.data.fragments.length, greaterThan(3));
+      expect(linked.sentByA.of<PeerHelloMessage>(), isEmpty);
     });
+
+    test('a hello that keeps arriving past handshakeTimeout opens the link',
+        () async {
+      const handshakeTimeout = Duration(milliseconds: 200);
+      final pipe = InMemoryLink();
+      final peer = link(
+        pipe.local,
+        doc(1),
+        handshakeTimeout: handshakeTimeout,
+      );
+      final hello = _codec.encode(
+        PeerHelloMessage(
+          documentId: _documentId,
+          author: _peerId(99),
+          versionVector: VersionVector({}),
+          auth: 'x' * 10000,
+        ),
+      )!;
+
+      final watch = Stopwatch()..start();
+      final opened = peer.open();
+      final fragmenter =
+          FrameFragmenter(maxFrameSize: FrameFragmenter.minFrameSize);
+      for (final fragment in fragmenter.split(hello)) {
+        await _settle(40);
+        await pipe.remote.send(fragment);
+      }
+
+      expect(await opened, isTrue);
+      expect(watch.elapsed, greaterThan(handshakeTimeout));
+    });
+
+    test('a hello over the receiver maxMessageSize closes both links',
+        () async {
+      final linked = await connect(
+        doc(1),
+        doc(2),
+        authA: _SecretAuthenticator(sends: 'x' * 8000),
+        maxFrameSizeA: FrameFragmenter.minFrameSize,
+        maxMessageSizeB: 4096,
+      );
+      await Future.wait([linked.a.done, linked.b.done])
+          .timeout(const Duration(seconds: 2));
+
+      expect(linked.opened.last, isFalse);
+      for (final side in [linked.a, linked.b]) {
+        expect(side.refusal?.code, PeerProtocol.errorHelloTooLarge);
+        expect(side.lastFault?.reason, contains('maxMessageSize'));
+        expect(side.incompatibility, isNull);
+      }
+      expect(PeerProtocol.refusalErrors, contains('HELLO_TOO_LARGE'));
+    });
+
+    for (final code in [
+      PeerProtocol.errorPeerRefused,
+      Protocol.errorUnsupportedClient,
+    ]) {
+      test('$code is kept when the link closes during a slow accept', () async {
+        final authenticator = _SlowAuthenticator();
+        final pipe = InMemoryLink();
+        final raw = _RawPeer(pipe.remote);
+        final peer = link(pipe.local, doc(1), authenticator: authenticator);
+
+        final opened = peer.open();
+        await raw.hello();
+        await _waitUntil(() => authenticator.asked);
+        await raw.send(
+          ErrorMessage(documentId: _documentId, code: code, message: 'no'),
+        );
+        await pipe.remote.close();
+
+        await peer.done.timeout(const Duration(seconds: 2));
+        authenticator.answer.complete(true);
+        expect(await opened, isFalse);
+        expect(peer.refusal?.code, code);
+        expect(
+          peer.incompatibility?.code,
+          SyncIncompatibility.isTerminalCode(code) ? code : null,
+        );
+      });
+    }
 
     test('a state over the receiver maxMessageSize goes in several messages',
         () async {
@@ -575,9 +663,10 @@ void main() {
           change: other.exportChanges().single,
         ),
       )!;
-      for (final fragment
-          in Fragmenter(maxFrameSize: Fragmenter.minFrameSize).split(frame)) {
-        await raw.send(fragment);
+      final fragmenter =
+          FrameFragmenter(maxFrameSize: FrameFragmenter.minFrameSize);
+      for (final fragment in fragmenter.split(frame)) {
+        await pipe.remote.send(fragment);
       }
 
       await _waitUntil(() => raw.received.whereType<ErrorMessage>().isNotEmpty);
@@ -672,7 +761,6 @@ void main() {
       expect(peer.state, PeerLinkState.closed);
       final hello = raw.received.whereType<PeerHelloMessage>().single;
       expect(hello.author, _peerId(1));
-      expect(hello.acceptsFragments, isTrue);
       expect(hello.capabilities!.complete, isFalse);
     });
 
@@ -847,19 +935,34 @@ void main() {
       await peer.done.timeout(const Duration(seconds: 2));
     });
 
-    test('a whole frame that overflows the queue closes the link', () async {
+    test('messages that overflow a queue that does not move close the link',
+        () async {
+      final connection = _StuckConnection();
       final a = doc(1);
-      text(a).insert(0, List.filled(10 * 1024, 'x').join());
-      final pipe = InMemoryLink();
-      final raw = _RawPeer(pipe.remote);
-      final peer = link(pipe.local, a, maxBufferSize: 64 * 1024);
+      final textA = text(a);
+      final peer = PeerLink(
+        connection: connection,
+        document: a,
+        maxBufferSize: 8 * 1024,
+      );
+      links.add(peer);
 
       final opened = peer.open();
-      await raw.hello(acceptsFragments: false);
-      await opened;
+      connection.receive(
+        PeerHelloMessage(
+          documentId: _documentId,
+          author: _peerId(99),
+          versionVector: VersionVector({}),
+        ),
+      );
+      expect(await opened, isTrue);
+
+      for (var i = 0; i < 100; i++) {
+        textA.insert(0, 'x');
+      }
 
       await peer.done.timeout(const Duration(seconds: 2));
-      expect(raw.received.whereType<PeerStateMessage>(), isEmpty);
+      expect(connection.sent, hasLength(1));
     });
 
     test('open runs once', () async {
@@ -889,8 +992,26 @@ class _StuckConnection implements TransportConnection {
     return Completer<void>().future;
   }
 
+  void receive(Message message) => _incoming.add(_codec.encode(message)!);
+
   @override
   Future<void> close() => _incoming.close();
+}
+
+/// Accepts a peer once [answer] completes.
+class _SlowAuthenticator extends _SecretAuthenticator {
+  final Completer<bool> answer = Completer<bool>();
+  bool asked = false;
+
+  @override
+  Future<bool> accept({
+    required String documentId,
+    required PeerId peerId,
+    required String? credentials,
+  }) {
+    asked = true;
+    return answer.future;
+  }
 }
 
 class _ThrowingCredentials extends _SecretAuthenticator {

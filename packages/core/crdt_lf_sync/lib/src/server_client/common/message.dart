@@ -5,7 +5,8 @@ import 'dart:convert';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
-import 'package:crdt_lf_sync/src/common/common/fragment.dart';
+import 'package:crdt_lf_sync/src/common/common/message.dart'
+    show OpeningMessage;
 
 /// Base64-encodes the binary representation of [change].
 String _encodeChange(Change change) => base64Encode(change.toBytes());

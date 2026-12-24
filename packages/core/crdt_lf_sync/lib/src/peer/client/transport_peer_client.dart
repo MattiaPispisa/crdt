@@ -9,7 +9,7 @@ import 'package:crdt_lf_sync/src/common/client/status.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_client.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
-import 'package:crdt_lf_sync/src/common/common/fragment.dart';
+import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_authenticator.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_connector.dart';
@@ -88,7 +88,7 @@ class TransportPeerClient implements CRDTSyncClient {
         _status = StreamController<ConnectionStatus>.broadcast(),
         _faults = StreamController<SyncFault>.broadcast(),
         _peers = StreamController<Set<PeerId>>.broadcast() {
-    Fragmenter.checkMaxFrameSize(maxFrameSize ?? Protocol.maxFrameSize);
+    FrameFragmenter.checkMaxFrameSize(maxFrameSize ?? Protocol.maxFrameSize);
   }
 
   @override

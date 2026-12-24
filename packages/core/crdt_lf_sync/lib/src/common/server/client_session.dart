@@ -5,8 +5,9 @@ import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
-import 'package:crdt_lf_sync/src/common/common/fragment.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_channel.dart';
+import 'package:crdt_lf_sync/src/common/common/message.dart'
+    show OpeningMessage;
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/plugin/common.dart';
 import 'package:crdt_lf_sync/src/common/plugin/server.dart';

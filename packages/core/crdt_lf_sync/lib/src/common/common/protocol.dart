@@ -40,8 +40,8 @@ class Protocol {
 
   /// The default largest frame sent whole, in bytes.
   ///
-  /// A larger frame goes as fragments to a peer that declared
-  /// `acceptsFragments`, and whole to any other peer.
+  /// A larger frame goes as fragments to a side that joins them, and whole to
+  /// any other.
   static const int maxFrameSize = 64 * 1024; // 64 KiB
 
   /// The default cap, in bytes, on the fragmented messages a peer is joining.

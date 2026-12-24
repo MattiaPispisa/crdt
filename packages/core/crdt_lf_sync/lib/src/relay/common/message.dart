@@ -3,7 +3,8 @@
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
-import 'package:crdt_lf_sync/src/common/common/fragment.dart';
+import 'package:crdt_lf_sync/src/common/common/message.dart'
+    show OpeningMessage;
 
 /// Relay message types (range `20-39`).
 enum RelayMessageType implements MessageTypeValue {

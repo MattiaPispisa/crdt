@@ -205,6 +205,27 @@ class _FlakyAuthenticator implements PeerAuthenticator {
   }
 }
 
+/// Sends a hello of more than 8000 bytes, and accepts a peer once [answer]
+/// completes.
+class _LargeHelloAuthenticator implements PeerAuthenticator {
+  final Completer<bool> answer = Completer<bool>();
+
+  @override
+  Future<String?> credentials({
+    required String documentId,
+    required PeerId peerId,
+  }) async =>
+      'x' * 8000;
+
+  @override
+  Future<bool> accept({
+    required String documentId,
+    required PeerId peerId,
+    required String? credentials,
+  }) =>
+      answer.future;
+}
+
 /// A peer: its document, its client and what the client reported.
 class _Node {
   _Node(this.client, this.signaling) {
@@ -271,6 +292,7 @@ void main() {
       Duration? dialTimeout,
       Duration? reconnectBaseDelay,
       int? maxFrameSize,
+      int? maxMessageSize,
     }) {
       return TransportPeerClient(
         document: document,
@@ -287,6 +309,7 @@ void main() {
         reconnectMaxDelay: const Duration(milliseconds: 400),
         reconnectJitter: Duration.zero,
         maxFrameSize: maxFrameSize,
+        maxMessageSize: maxMessageSize,
       );
     }
 
@@ -303,6 +326,8 @@ void main() {
       DocumentCapabilities? capabilities,
       Duration? dialTimeout,
       Duration? reconnectBaseDelay,
+      int? maxFrameSize,
+      int? maxMessageSize,
     }) {
       final signaling = signalingClient();
       final client = peerClient(
@@ -312,6 +337,8 @@ void main() {
         capabilities: capabilities,
         dialTimeout: dialTimeout,
         reconnectBaseDelay: reconnectBaseDelay,
+        maxFrameSize: maxFrameSize,
+        maxMessageSize: maxMessageSize,
       );
       final created = _Node(client, signaling);
       nodes.add(created);
@@ -583,6 +610,42 @@ void main() {
       expect(network.dialsBetween(a.id, b.id), 2);
       expect(b.client.lastFault!.reason, 'authenticate the peer');
     });
+
+    for (final (sender, receiver) in [(1, 2), (2, 1)]) {
+      for (final slowAccept in [false, true]) {
+        test(
+            'a hello too large from the peer that '
+            '${sender < receiver ? 'dials' : 'is dialed'} is not dialed again'
+            '${slowAccept ? ', also while its accept runs' : ''}', () async {
+          final authenticator = _LargeHelloAuthenticator();
+          if (!slowAccept) {
+            authenticator.answer.complete(true);
+          }
+          final large = node(
+            sender,
+            authenticator: authenticator,
+            maxFrameSize: 1024,
+          );
+          final small = node(receiver, maxMessageSize: 4096);
+          await large.client.connect();
+          await small.client.connect();
+
+          await _waitUntil(() => network.pipes.isNotEmpty);
+          // Redials would wait 10 ms, then 20, then 40.
+          await _settle(200);
+          expect(network.attempts, [(_peerId(1), _peerId(2))]);
+          expect(network.openBetween(large.id, small.id), isEmpty);
+          for (final client in [large.client, small.client]) {
+            expect(client.lastFault?.reason, contains('maxMessageSize'));
+            expect(client.peersValue, isEmpty);
+            expect(client.connectionStatusValue, ConnectionStatus.connected);
+          }
+          if (slowAccept) {
+            authenticator.answer.complete(true);
+          }
+        });
+      }
+    }
 
     test('a stale connection does not close the open link', () async {
       final a = await joined(1);

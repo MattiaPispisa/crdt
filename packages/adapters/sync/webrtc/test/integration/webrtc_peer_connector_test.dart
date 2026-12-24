@@ -137,6 +137,36 @@ void main() {
       timeout: const Timeout(Duration(minutes: 1)),
     );
 
+    test('a large state goes in frames of exactly 256 KiB', () async {
+      const maxFrameSize = 256 * 1024;
+      final (atA, atB) = await link();
+      final sentByA = _CountingConnection(atA);
+      final documentA = CRDTDocument(documentId: _room, peerId: _peerId(1));
+      final documentB = CRDTDocument(documentId: _room, peerId: _peerId(2));
+      final linkA = PeerLink(
+        connection: sentByA,
+        document: documentA,
+        maxFrameSize: maxFrameSize,
+      );
+      final linkB = PeerLink(connection: atB.connection, document: documentB);
+      addTearDown(() async {
+        await linkA.close();
+        await linkB.close();
+        documentA.dispose();
+        documentB.dispose();
+      });
+
+      final large = 'abcdefghij' * (300 * 1024 ~/ 10);
+      _textOf(documentA).insert(0, large);
+      expect(await Future.wait([linkA.open(), linkB.open()]), [true, true]);
+
+      await _waitUntil(() => _textOf(documentB).value == large);
+      expect(sentByA.sizes, contains(maxFrameSize));
+      expect(linkA.state, PeerLinkState.open);
+      expect(linkA.lastFault, isNull);
+      expect(linkB.lastFault, isNull);
+    });
+
     test('closing one side ends both, then frees both peer connections',
         () async {
       final (atA, atB) = await link();
@@ -207,6 +237,29 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 1)),
   );
+}
+
+/// Records the size of each frame sent.
+class _CountingConnection implements TransportConnection {
+  _CountingConnection(this._inner) : sizes = [];
+
+  final TransportConnection _inner;
+  final List<int> sizes;
+
+  @override
+  Stream<List<int>> get incoming => _inner.incoming;
+
+  @override
+  bool get isConnected => _inner.isConnected;
+
+  @override
+  Future<void> send(List<int> data) {
+    sizes.add(data.length);
+    return _inner.send(data);
+  }
+
+  @override
+  Future<void> close() => _inner.close();
 }
 
 /// Waits until every peer connection of [connections] is closed; the

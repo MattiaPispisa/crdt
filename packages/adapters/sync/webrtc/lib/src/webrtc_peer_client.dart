@@ -46,8 +46,8 @@ class WebRtcPeerClient extends TransportPeerClient {
   /// defaults: it reconnects forever, with backoff.
   ///
   /// `null` limits take the `Protocol` defaults. Throws an [ArgumentError]
-  /// for a [maxFrameSize] below 1 KiB or above 255 KiB (261120 bytes): a
-  /// data channel refuses a message over 256 KiB.
+  /// for a [maxFrameSize] below 1 KiB or above 256 KiB, the largest message
+  /// a data channel takes.
   WebRtcPeerClient({
     required String url,
     required CRDTDocument document,
@@ -130,9 +130,9 @@ class WebRtcPeerClient extends TransportPeerClient {
           ),
         );
 
-  // Chrome refuses a data channel message over 256 KiB. The 1 KiB margin
-  // leaves room for what a compressor adds to a fragment.
-  static const int _maxFrameSizeLimit = 255 * 1024;
+  // Chrome refuses a data channel message over 256 KiB. No margin: a fragment
+  // counts its header and skips the compressor.
+  static const int _maxFrameSizeLimit = 256 * 1024;
 
   /// The URL of the signaling server, such as `ws://localhost:8080`.
   final String url;

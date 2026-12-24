@@ -50,7 +50,6 @@ void main() {
             document.describeBuildCapabilities(),
             complete: true,
           ),
-          acceptsFragments: true,
           auth: 'proof',
           maxMessageSize: 4096,
         ),
@@ -64,7 +63,6 @@ void main() {
         hello.capabilities!.capabilities.byHandlerType.keys,
         contains('CRDTFugueTextHandler'),
       );
-      expect(hello.acceptsFragments, isTrue);
       expect(hello.auth, 'proof');
       expect(hello.maxMessageSize, 4096);
     });
@@ -85,7 +83,6 @@ void main() {
       });
       final decoded = roundTrip(hello);
       expect(decoded.capabilities, isNull);
-      expect(decoded.acceptsFragments, isFalse);
       expect(decoded.auth, isNull);
       expect(decoded.maxMessageSize, isNull);
     });

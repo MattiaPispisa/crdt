@@ -9,8 +9,7 @@ import 'package:crdt_lf_sync/src/common/client/handshake_gate.dart';
 import 'package:crdt_lf_sync/src/common/client/incompatibility.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
-import 'package:crdt_lf_sync/src/common/common/fragment.dart';
-import 'package:crdt_lf_sync/src/common/common/liveness.dart';
+import 'package:crdt_lf_sync/src/common/common/frame_channel.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_authenticator.dart';
 import 'package:crdt_lf_sync/src/peer/common/common.dart';
@@ -71,21 +70,18 @@ class PeerLink {
         ),
         _handshakeTimeout = handshakeTimeout ?? Protocol.handshakeTimeout,
         _pingInterval = pingInterval ?? Protocol.pingInterval,
-        _liveness = Liveness(timeout: pingTimeout ?? Protocol.pingTimeout),
-        _fragmenter =
-            Fragmenter(maxFrameSize: maxFrameSize ?? Protocol.maxFrameSize),
-        _reassembler = FragmentReassembler(
+        _channel = FrameChannel(
+          onSend: connection.send,
+          timeout: pingTimeout ?? Protocol.pingTimeout,
+          maxBufferSize: maxBufferSize ?? Protocol.maxBufferSize,
+          maxFrameSize: maxFrameSize ?? Protocol.maxFrameSize,
           maxMessageSize: maxMessageSize ?? Protocol.maxMessageSize,
+          peerJoinsFragments: true,
         ),
         _gate = HandshakeGate(),
         _faults = StreamController<SyncFault>.broadcast(),
         _done = Completer<void>(),
-        _inbox = Future<void>.value() {
-    _queue = OutboundQueue(
-      onSend: connection.send,
-      maxBufferSize: maxBufferSize ?? Protocol.maxBufferSize,
-    );
-  }
+        _inbox = Future<void>.value();
 
   /// The document this link syncs.
   final CRDTDocument document;
@@ -99,13 +95,10 @@ class PeerLink {
   final CompressedCodec<Message> _codec;
   final Duration _handshakeTimeout;
   final Duration _pingInterval;
-  final Liveness _liveness;
-  final Fragmenter _fragmenter;
-  final FragmentReassembler _reassembler;
+  final FrameChannel _channel;
   final HandshakeGate _gate;
   final StreamController<SyncFault> _faults;
   final Completer<void> _done;
-  late final OutboundQueue _queue;
 
   // Incoming messages are handled one at a time, in order, behind this.
   Future<void> _inbox;
@@ -115,7 +108,7 @@ class PeerLink {
   SyncFault? _lastFault;
   SyncIncompatibility? _incompatibility;
   ErrorMessage? _refusal;
-  bool _peerAcceptsFragments = false;
+  bool _helloReceived = false;
   StreamSubscription<List<int>>? _incoming;
   StreamSubscription<Change>? _localChanges;
   Timer? _pingTimer;
@@ -167,7 +160,7 @@ class PeerLink {
     // goes before anything this peer answers.
     final helloQueued = Completer<void>();
     _inbox = helloQueued.future;
-    _liveness.touch();
+    _channel.touch();
     _incoming = _connection.incoming.listen(
       _receive,
       onError: (Object _) => unawaited(_close()),
@@ -195,9 +188,8 @@ class PeerLink {
       author: document.peerId,
       versionVector: document.getVersionVector(),
       capabilities: _statedCapabilities,
-      acceptsFragments: true,
       auth: credentials,
-      maxMessageSize: _reassembler.maxMessageSize,
+      maxMessageSize: _channel.maxMessageSize,
     );
 
     final opened = await _gate.perform(
@@ -237,19 +229,15 @@ class PeerLink {
     if (_state == PeerLinkState.closed) {
       return;
     }
-    _liveness.touch();
 
-    Message? message;
+    final List<int>? frame;
     try {
-      message = _codec.decode(data);
-      if (message is FragmentMessage) {
-        final joined = _reassembler.join(message, _codec);
-        if (joined == null) {
-          return;
-        }
-        message = joined.message;
-      }
+      frame = _channel.receive(data);
     } on FragmentReassemblyException catch (error, stackTrace) {
+      if (error.tooLarge && !_helloReceived) {
+        _refuseLargeHello(error, stackTrace);
+        return;
+      }
       _reportFault('join a fragmented message', error, stackTrace);
       unawaited(
         _send(
@@ -263,6 +251,17 @@ class PeerLink {
         ),
       );
       return;
+    }
+    if (frame == null) {
+      // A long transfer must not trip the handshake timeout when it carries
+      // the hello.
+      _gate.progress();
+      return;
+    }
+
+    final Message? message;
+    try {
+      message = _codec.decode(frame);
     } catch (error, stackTrace) {
       _reportFault('read a frame from the peer', error, stackTrace);
       return;
@@ -276,8 +275,39 @@ class PeerLink {
       return;
     }
 
+    if (message is PeerHelloMessage) {
+      _helloReceived = true;
+    }
+    if (message is ErrorMessage &&
+        PeerProtocol.refusalErrors.contains(message.code)) {
+      // Not behind the inbox: the connection can close while an `accept`
+      // still holds it.
+      _recordRefusal(message);
+    }
+
     final received = message;
     _inbox = _inbox.then((_) => _handle(received));
+  }
+
+  /// Refuses the peer: each new link would download its hello again.
+  void _refuseLargeHello(
+    FragmentReassemblyException error,
+    StackTrace stackTrace,
+  ) {
+    final max = _channel.maxMessageSize;
+    _reportFault(
+      'The hello of the peer is larger than maxMessageSize ($max bytes): '
+      'raise maxMessageSize',
+      error,
+      stackTrace,
+    );
+    unawaited(
+      _refuse(
+        code: PeerProtocol.errorHelloTooLarge,
+        reason: 'The hello is larger than the maxMessageSize of '
+            '${document.peerId}, $max bytes.',
+      ),
+    );
   }
 
   Future<void> _handle(Message message) async {
@@ -314,7 +344,6 @@ class PeerLink {
     if (_state != PeerLinkState.opening) {
       return;
     }
-    _peerAcceptsFragments = hello.acceptsFragments;
     _remoteMaxMessageSize = hello.maxMessageSize;
     _remotePeer = hello.author;
 
@@ -405,13 +434,24 @@ class PeerLink {
     unawaited(_sendState(hello.versionVector));
   }
 
-  Future<void> _handleError(ErrorMessage error) async {
+  /// Keeps why the peer refused this one, and tells a refused hello.
+  void _recordRefusal(ErrorMessage error) {
+    _refusal ??= error;
     if (SyncIncompatibility.isTerminalCode(error.code)) {
       _incompatibility ??=
           SyncIncompatibility(code: error.code, message: error.message);
     }
+    if (error.code == PeerProtocol.errorHelloTooLarge) {
+      _reportFault(
+        'The hello of this peer is larger than the maxMessageSize of the '
+        'other one: raise its maxMessageSize',
+        error,
+      );
+    }
+  }
+
+  Future<void> _handleError(ErrorMessage error) async {
     if (PeerProtocol.refusalErrors.contains(error.code)) {
-      _refusal ??= error;
       return _close();
     }
 
@@ -621,7 +661,7 @@ class PeerLink {
     if (_state != PeerLinkState.open) {
       return;
     }
-    if (_liveness.isExpired) {
+    if (_channel.isExpired) {
       unawaited(_close());
       return;
     }
@@ -642,13 +682,12 @@ class PeerLink {
       return;
     }
     try {
-      final frame = _codec.encode(message)!;
-      await _fragmenter.enqueue(
-        _queue,
-        message: message,
-        frame: frame,
-        codec: _codec,
-        peerAcceptsFragments: _peerAcceptsFragments,
+      await _channel.send(
+        _codec.encode(message)!,
+        // Only ping and pong skip the line: the order of every other message
+        // matters.
+        urgent: message.type == MessageType.ping ||
+            message.type == MessageType.pong,
       );
     } catch (_) {
       await _close();
@@ -683,7 +722,7 @@ class PeerLink {
     _state = PeerLinkState.closed;
     _gate.reset();
     _pingTimer?.cancel();
-    _queue.close();
+    _channel.close();
     await _localChanges?.cancel();
     await _incoming?.cancel();
     await tryCatchIgnore(_connection.close);

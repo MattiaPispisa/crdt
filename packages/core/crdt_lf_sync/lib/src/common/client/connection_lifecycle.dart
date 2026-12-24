@@ -7,9 +7,10 @@ import 'package:crdt_lf_sync/src/common/client/handshake_gate.dart';
 import 'package:crdt_lf_sync/src/common/client/status.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
-import 'package:crdt_lf_sync/src/common/common/fragment.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_channel.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
+import 'package:crdt_lf_sync/src/common/common/message.dart'
+    show OpeningMessage;
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 
 /// The connection lifecycle of a client: connect, disconnect, send, ping,

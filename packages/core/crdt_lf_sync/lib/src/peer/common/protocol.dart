@@ -30,11 +30,16 @@ class PeerProtocol {
   /// their histories cannot be merged.
   static const String errorConcurrentSnapshot = 'CONCURRENT_SNAPSHOT';
 
+  /// Error: the hello of the other peer is larger than the `maxMessageSize`
+  /// of this one.
+  static const String errorHelloTooLarge = 'HELLO_TOO_LARGE';
+
   /// The error codes that end a link.
   static const Set<String> refusalErrors = {
     errorSamePeerId,
     errorPeerRefused,
     errorConcurrentSnapshot,
+    errorHelloTooLarge,
     Protocol.errorDocumentNotFound,
     ...Protocol.terminalErrors,
   };

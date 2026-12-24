@@ -4,8 +4,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:crdt_lf_sync/src/common/common/fragment.dart'
-    show FragmentReassemblyException;
 import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 import 'package:crdt_lf_sync/src/common/common/protocol.dart';
 import 'package:test/test.dart';

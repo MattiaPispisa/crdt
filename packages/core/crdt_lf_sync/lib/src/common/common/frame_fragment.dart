@@ -5,8 +5,6 @@ import 'dart:collection';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:crdt_lf_sync/src/common/common/fragment.dart'
-    show FragmentReassemblyException;
 import 'package:crdt_lf_sync/src/common/common/protocol.dart';
 
 const int _marker = 0x00435246;
@@ -78,6 +76,29 @@ class FrameFragmenter {
       return fragment..setRange(headerSize, fragment.length, frame, start);
     });
   }
+}
+
+/// A fragmented message dropped while it was joined: its fragments were
+/// malformed or out of order, or it grew past `maxMessageSize`.
+class FragmentReassemblyException implements Exception {
+  /// Reports the dropped message [messageId] and why.
+  const FragmentReassemblyException(
+    this.messageId,
+    this.message, {
+    this.tooLarge = false,
+  });
+
+  /// The id of the dropped message.
+  final int messageId;
+
+  /// What went wrong.
+  final String message;
+
+  /// Whether the message grew past `maxMessageSize`.
+  final bool tooLarge;
+
+  @override
+  String toString() => 'FragmentReassemblyException: $message';
 }
 
 /// Joins the fragments of [FrameFragmenter] back into whole frames.

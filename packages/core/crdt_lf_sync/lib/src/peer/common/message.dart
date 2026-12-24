@@ -5,7 +5,6 @@ import 'dart:convert';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
-import 'package:crdt_lf_sync/src/common/common/fragment.dart';
 
 String _encodeChange(Change change) => base64Encode(change.toBytes());
 
@@ -56,7 +55,7 @@ abstract class PeerMessage extends Message {
 }
 
 /// The opening message of a peer: who it is and what it holds and reads.
-class PeerHelloMessage extends PeerMessage implements OpeningMessage {
+class PeerHelloMessage extends PeerMessage {
   /// The hello of [author], which holds [versionVector] of [documentId].
   const PeerHelloMessage({
     required String documentId,
@@ -64,7 +63,6 @@ class PeerHelloMessage extends PeerMessage implements OpeningMessage {
     required this.versionVector,
     this.protocolVersion = Protocol.protocolVersion,
     this.capabilities,
-    this.acceptsFragments = false,
     this.auth,
     this.maxMessageSize,
   }) : super(PeerMessageType.peerHello, documentId);
@@ -87,7 +85,6 @@ class PeerHelloMessage extends PeerMessage implements OpeningMessage {
               complete: json['capabilitiesComplete'] as bool? ?? false,
             )
           : null,
-      acceptsFragments: json['acceptsFragments'] as bool? ?? false,
       auth: json['auth'] as String?,
       maxMessageSize: json['maxMessageSize'] as int?,
     );
@@ -104,11 +101,6 @@ class PeerHelloMessage extends PeerMessage implements OpeningMessage {
 
   /// What the sender can read, or `null` when it declares nothing.
   final SyncCapabilities? capabilities;
-
-  /// Whether the sender joins [FragmentMessage]s; absent on the wire means
-  /// `false`.
-  @override
-  final bool acceptsFragments;
 
   /// The data of the sender's peer authenticator, if any.
   final String? auth;
@@ -129,7 +121,6 @@ class PeerHelloMessage extends PeerMessage implements OpeningMessage {
         'capabilities': capabilities!.toJson(),
         if (capabilities!.complete) 'capabilitiesComplete': true,
       },
-      if (acceptsFragments) 'acceptsFragments': true,
       if (auth != null) 'auth': auth,
       if (maxMessageSize != null) 'maxMessageSize': maxMessageSize,
     };
@@ -139,8 +130,8 @@ class PeerHelloMessage extends PeerMessage implements OpeningMessage {
   String toString() {
     return 'PeerHelloMessage(documentId: $documentId, author: $author, '
         'versionVector: $versionVector, protocolVersion: $protocolVersion, '
-        'capabilities: $capabilities, acceptsFragments: $acceptsFragments, '
-        'auth: ${auth != null}, maxMessageSize: $maxMessageSize)';
+        'capabilities: $capabilities, auth: ${auth != null}, '
+        'maxMessageSize: $maxMessageSize)';
   }
 }
 
