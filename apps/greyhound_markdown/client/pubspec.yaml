@@ -7,44 +7,25 @@ environment:
   sdk: ^3.11.5
 
 dependencies:
-  crdt_lf: "^5.3.0"
-  crdt_lf_flutter: ^0.7.0
   crdt_lf_hive: ^0.5.0
-  crdt_socket_sync: ^0.10.0
-  
+
   flutter:
     sdk: flutter
-  flutter_highlight: ^0.7.0
-  flutter_localizations:
-    sdk: flutter
-  flutter_markdown_plus: ^1.0.3
-  highlight: ^0.7.0
-  hive: ^2.2.3
-  intl: any
-  markdown: ^7.3.1
-  package_info_plus: ^8.0.0
+  greyhound_core:
+    path: ../packages/greyhound_core
   path_provider: ^2.1.5
-  pdf: ^3.11.0
-  url_launcher: ^6.3.0
-  web: ^1.1.0
-  web_socket_channel: ^3.0.0
 
   # state management
-  bloc: ^9.0.0
-  equatable: ^3.0.0
   flutter_bloc: ^9.1.0
   hydrated_bloc: ^11.0.0
-
-  # dependency injection
-  get_it: ^9.3.0
 
   # navigation
   go_router: ^18.0.2
 
-  # logging
-  en_logger: ^2.1.0
-
 dev_dependencies:
+  crdt_lf: "^5.3.0"
+  crdt_socket_sync: ^0.10.0
+  flutter_markdown_plus: ^1.0.3
   flutter_test:
     sdk: flutter
   ws_lint:
@@ -52,14 +33,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-  generate: true
   assets:
     - assets/images/greyhound_markdown_logo.png
     - CHANGELOG.md
-    # Embedded in exported PDFs. Loaded on demand by the exporter, so they
-    # never weigh on the initial web payload. The built-in PDF fonts only
-    # cover WinAnsi and would drop accented characters.
-    - fonts/Roboto-Regular.ttf
-    - fonts/Roboto-Bold.ttf
-    - fonts/Roboto-Italic.ttf
-    - fonts/Roboto-BoldItalic.ttf
