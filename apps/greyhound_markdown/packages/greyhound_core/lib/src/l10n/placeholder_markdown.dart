@@ -3,6 +3,9 @@
 
 import 'package:flutter/widgets.dart';
 
+import 'package:greyhound_core/src/di/service_locator.dart';
+import 'package:greyhound_core/src/greyhound_config.dart';
+
 /// The welcome document for [locale], falling back to English for a language
 /// it is not written in.
 ///
@@ -17,10 +20,12 @@ import 'package:flutter/widgets.dart';
 /// placeholder. Escaping each brace would make the markdown unreadable in the
 /// one place where it is meant to be read as markdown.
 String placeholderMarkdown(Locale locale) {
-  return switch (locale.languageCode) {
+  final config = getIt<GreyhoundConfig>();
+  final body = switch (locale.languageCode) {
     'it' => _kPlaceholderIt,
     _ => _kPlaceholderEn,
   };
+  return '# ${config.appName}\n\n${config.welcomeIntro.of(locale)}\n\n$body';
 }
 
 /// Welcome document shown while a room is still empty: the raw markdown as the
@@ -30,12 +35,6 @@ String placeholderMarkdown(Locale locale) {
 /// shared across every peer of the room, so seeding it would duplicate on each
 /// joiner). It doubles as a live showcase of the supported markdown features.
 const String _kPlaceholderEn = '''
-# Greyhound Markdown
-
-**Greyhound Markdown** is a *real-time collaborative* editor built on
-[`crdt_lf`](https://mattiapispisa.it/crdt/). Copy the **room link** from the
-top bar and share it — everyone edits the same document live.
-
 ![crdt_lf](https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/logo.png)
 
 ## Formatting
@@ -77,13 +76,6 @@ document has any content.
 /// The Italian [_kPlaceholderEn]. The code sample, the links and the `crdt_lf`
 /// API names stay as they are: they are the same in every language.
 const String _kPlaceholderIt = '''
-# Greyhound Markdown
-
-**Greyhound Markdown** è un editor *collaborativo in tempo reale* costruito su
-[`crdt_lf`](https://mattiapispisa.it/crdt/). Copia il **link della stanza**
-dalla barra in alto e condividilo — tutti scrivono sullo stesso documento, dal
-vivo.
-
 ![crdt_lf](https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/logo.png)
 
 ## Formattazione

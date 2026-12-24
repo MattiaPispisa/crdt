@@ -213,12 +213,6 @@ abstract class AppL10n {
   /// **'—'**
   String get versionUnknown;
 
-  /// One-line description of the app on the settings page.
-  ///
-  /// In en, this message translates to:
-  /// **'A real-time collaborative markdown editor built on crdt_lf.'**
-  String get appTagline;
-
   /// Credit line, up to the author's name, which follows it as a link.
   ///
   /// In en, this message translates to:
@@ -351,13 +345,13 @@ abstract class AppL10n {
   /// **'Could not load the changelog.'**
   String get changelogLoadError;
 
-  /// The room is in sync with the relay.
+  /// The room is connected and in sync.
   ///
   /// In en, this message translates to:
   /// **'Connected'**
   String get statusConnected;
 
-  /// The first connection to the relay is being opened.
+  /// The first connection is being opened.
   ///
   /// In en, this message translates to:
   /// **'Connecting…'**
@@ -369,19 +363,19 @@ abstract class AppL10n {
   /// **'Reconnecting…'**
   String get statusReconnecting;
 
-  /// There is no connection to the relay.
+  /// There is no connection.
   ///
   /// In en, this message translates to:
   /// **'Disconnected'**
   String get statusDisconnected;
 
-  /// The connection to the relay failed.
+  /// The connection failed.
   ///
   /// In en, this message translates to:
   /// **'Connection error'**
   String get statusError;
 
-  /// The relay refused this app build: it is too old to read what the room holds, or it speaks another protocol version. Reconnecting cannot fix it.
+  /// The other side refused this app build: it is too old to read what the room holds, or it speaks another protocol version. Reconnecting cannot fix it.
   ///
   /// In en, this message translates to:
   /// **'Update required'**

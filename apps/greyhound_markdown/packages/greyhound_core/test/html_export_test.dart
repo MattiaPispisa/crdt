@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:greyhound_core/src/services/export/html_export.dart';
 
+import 'helpers/test_config.dart';
+
 void main() {
   group('markdownToHtmlDocument', () {
     test('wraps the rendered markdown in a standalone page', () {
@@ -55,6 +57,15 @@ void main() {}
       );
 
       expect(html, contains('<html lang="it">'));
+    });
+
+    test('names the app that made the page', () async {
+      await useOtherConfig();
+
+      expect(
+        markdownToHtmlDocument('# Hi', title: 'Notes'),
+        contains('<meta name="generator" content="Other App">'),
+      );
     });
 
     test('escapes markup coming from the document and from the title', () {

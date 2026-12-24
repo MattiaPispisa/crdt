@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:greyhound_core/src/di/service_locator.dart';
+import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/l10n/l10n_extension.dart';
 import 'package:greyhound_core/src/routing/app_navigation.dart';
 import 'package:greyhound_core/src/services/room/room_session.dart';
@@ -26,7 +28,7 @@ class EditorScreen extends StatefulWidget {
   /// Creates the editor of the room named by [roomId].
   const EditorScreen({required this.roomId, super.key});
 
-  /// The room to draw. It is the document id and the relay room key.
+  /// The room to draw. It is the document id and the key peers meet under.
   final String roomId;
 
   @override
@@ -64,7 +66,10 @@ class _EditorScreenState extends State<EditorScreen> {
             icon: const Icon(Icons.history),
             onPressed: () => context.goHistory(widget.roomId),
           ),
-          ExportMenu(fallbackName: 'greyhound-${widget.roomId}'),
+          ExportMenu(
+            fallbackName:
+                '${getIt<GreyhoundConfig>().exportPrefix}-${widget.roomId}',
+          ),
         ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(52),

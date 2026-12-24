@@ -28,7 +28,7 @@ import 'package:greyhound_core/src/widgets/room_shell.dart';
 /// A room is a shell: [roomShell] opens the room and keeps it open while
 /// its pages, the editor and the history, replace each other inside it.
 /// [roomBuilder] and [historyBuilder] build those two pages. Tests replace all
-/// three, because opening a room needs a relay.
+/// three, because opening a room needs a connection.
 GoRouter createAppRouter({
   String initialLocation = '/',
   Widget Function(String roomId, Widget child) roomShell = _roomShell,

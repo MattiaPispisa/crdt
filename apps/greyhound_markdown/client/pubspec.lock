@@ -90,7 +90,7 @@ packages:
     source: hosted
     version: "1.19.1"
   crdt_lf:
-    dependency: "direct dev"
+    dependency: "direct main"
     description:
       path: "../../../packages/core/crdt_lf"
       relative: true
@@ -125,7 +125,7 @@ packages:
     source: path
     version: "0.1.0"
   crdt_socket_sync:
-    dependency: "direct dev"
+    dependency: "direct main"
     description:
       path: "../../../packages/adapters/sync/socket"
       relative: true
@@ -185,7 +185,7 @@ packages:
     source: sdk
     version: "0.0.0"
   flutter_bloc:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: flutter_bloc
       sha256: cf51747952201a455a1c840f8171d273be009b932c75093020f9af64f2123e38
@@ -240,7 +240,7 @@ packages:
     source: hosted
     version: "9.3.0"
   go_router:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: go_router
       sha256: "530dcbb298dc7c319aea9e3b7c580a61effb2abee2c93825d2dd8d5af0e230f1"
@@ -263,7 +263,7 @@ packages:
     source: hosted
     version: "0.7.0"
   hive:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       name: hive
       sha256: "8dcf6db979d7933da8217edcec84e9df1bdb4e4edc7fc77dbd5aa74356d6d941"
@@ -310,7 +310,7 @@ packages:
     source: hosted
     version: "4.1.2"
   hydrated_bloc:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: hydrated_bloc
       sha256: "1444375ee775d25e1c2ad175f8fe3b2041b3d5db63b27ca939a927020c90a208"
@@ -510,7 +510,7 @@ packages:
     source: hosted
     version: "1.1.0"
   path_provider:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: path_provider
       sha256: a7f4874f987173da295a61c181b8ee71dab59b332a486b391babf26a1b884825

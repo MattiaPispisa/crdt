@@ -7,27 +7,20 @@ environment:
   sdk: ^3.11.5
 
 dependencies:
+  crdt_lf: "^5.3.0"
   crdt_lf_hive: ^0.5.0
+  crdt_socket_sync: ^0.10.0
 
   flutter:
     sdk: flutter
   greyhound_core:
     path: ../packages/greyhound_core
-  path_provider: ^2.1.5
-
-  # state management
-  flutter_bloc: ^9.1.0
-  hydrated_bloc: ^11.0.0
-
-  # navigation
-  go_router: ^18.0.2
 
 dev_dependencies:
-  crdt_lf: "^5.3.0"
-  crdt_socket_sync: ^0.10.0
   flutter_markdown_plus: ^1.0.3
   flutter_test:
     sdk: flutter
+  hive: ^2.0.0
   ws_lint:
     path: ../../../packages/_internal/ws_lint
 

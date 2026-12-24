@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:greyhound_core/src/application/application.dart';
 
 import 'helpers/router_app.dart';
+import 'helpers/test_config.dart';
 
 /// The field labelled [label].
 Finder _field(String label) =>
@@ -33,6 +34,17 @@ bool _isFocused(WidgetTester tester, String label) {
 
 void main() {
   group('HomeScreen', () {
+    testWidgets('shows the logo and the name of the app', (tester) async {
+      await useOtherConfig();
+      await pumpRouterApp(tester);
+
+      expect(
+        find.image(const AssetImage('assets/images/other_logo.png')),
+        findsOneWidget,
+      );
+      expect(find.text('Other App'), findsOneWidget);
+    });
+
     testWidgets('focuses the name on a first visit', (tester) async {
       await pumpRouterApp(tester);
 

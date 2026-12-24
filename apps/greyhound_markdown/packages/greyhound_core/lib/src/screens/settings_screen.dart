@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:greyhound_core/src/application/application.dart';
 import 'package:greyhound_core/src/config.dart';
+import 'package:greyhound_core/src/di/service_locator.dart';
+import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/l10n/l10n_extension.dart';
 import 'package:greyhound_core/src/l10n/labels.dart';
 import 'package:greyhound_core/src/routing/app_navigation.dart';
@@ -30,16 +32,17 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = context.l10n;
+    final config = getIt<GreyhoundConfig>();
     return Scaffold(
       appBar: AppBar(title: Text(l10n.settings)),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(24),
           children: [
-            Center(child: Image.asset(kLogoAsset, height: 160)),
+            Center(child: Image.asset(config.logoAsset, height: 160)),
             const SizedBox(height: 8),
             Text(
-              kAppName,
+              config.appName,
               style: theme.textTheme.headlineSmall,
               textAlign: TextAlign.center,
             ),
@@ -47,7 +50,7 @@ class SettingsScreen extends StatelessWidget {
             const Center(child: _VersionLabel()),
             const SizedBox(height: 16),
             Text(
-              l10n.appTagline,
+              config.tagline.of(Localizations.localeOf(context)),
               style: theme.textTheme.bodyMedium,
               textAlign: TextAlign.center,
             ),
@@ -98,14 +101,15 @@ class SettingsScreen extends StatelessWidget {
   Future<void> _showLicenses(BuildContext context) async {
     final info = await PackageInfo.fromPlatform();
     if (!context.mounted) return;
+    final config = getIt<GreyhoundConfig>();
     showLicensePage(
       context: context,
-      applicationName: kAppName,
+      applicationName: config.appName,
       applicationVersion: formatVersion(info),
       applicationLegalese: kAppLegalese,
       applicationIcon: Padding(
         padding: const EdgeInsets.all(8),
-        child: Image.asset(kLogoAsset, height: 64),
+        child: Image.asset(config.logoAsset, height: 64),
       ),
     );
   }

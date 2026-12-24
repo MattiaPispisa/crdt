@@ -3,6 +3,8 @@
 
 import 'dart:ui' show Color;
 
+import 'package:greyhound_core/src/di/service_locator.dart';
+import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:markdown/markdown.dart' as md;
 
 /// The markdown dialect of the app: GitHub flavored, so tables, fenced code
@@ -16,9 +18,6 @@ final md.ExtensionSet kMarkdownExtensionSet = md.ExtensionSet.gitHubFlavored;
 /// The single fugue text handler shared by every client of a room.
 /// Must be identical across peers for the Fugue merge to converge.
 const String kHandlerId = 'content';
-
-/// Asset path of the app logo (home screen, about page, licenses page).
-const String kLogoAsset = 'assets/images/greyhound_markdown_logo.png';
 
 /// Monospace font family used by the editor and the rendered code blocks.
 const String kMonospaceFontFamily = 'monospace';
@@ -56,9 +55,6 @@ const String kAuthor = 'Mattia Pispisa';
 /// The author's personal site, linked from the credit line.
 const String kAuthorUrl = 'https://mattiapispisa.it';
 
-/// Display name of the application (title bars, about/licenses pages).
-const String kAppName = 'Greyhound Markdown';
-
 /// Legal line shown on the about/settings and licenses pages.
 const String kAppLegalese = '© $kAuthor';
 
@@ -68,48 +64,22 @@ const String kAppLegalese = '© $kAuthor';
 /// draws a link reads it from the app's localizations.
 enum ProjectLink {
   /// The monorepo.
-  repo(kRepoUrl),
+  repo,
 
   /// This app's own source folder.
-  appSource(kAppSourceUrl),
+  appSource,
 
   /// The crdt_lf documentation site.
-  docs(kDocsUrl);
-
-  const ProjectLink(this.url);
+  docs;
 
   /// The address opened on tap.
-  final String url;
+  String get url => switch (this) {
+    repo => kRepoUrl,
+    appSource => getIt<GreyhoundConfig>().sourceUrl,
+    docs => kDocsUrl,
+  };
 }
 
 /// Project and documentation link targets.
 const String kRepoUrl = 'https://github.com/MattiaPispisa/crdt';
-const String kAppSourceUrl =
-    'https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown';
 const String kDocsUrl = 'https://mattiapispisa.it/crdt/';
-
-/// WebSocket endpoint of the signaling server.
-/// WebSocket endpoint of the relay server.
-///
-/// Override at build time with
-/// `--dart-define=GREYHOUND_WS=wss://your-worker.example.com`.
-const String kServerUrl = String.fromEnvironment(
-  'GREYHOUND_WS',
-  defaultValue: 'ws://localhost:8787',
-);
-
-/// The WebSocket URL of a room on the relay server.
-///
-/// Appends the `/room/<id>` path and normalizes http(s) schemes to ws(s).
-String roomUrl(String serverUrl, String roomId) {
-  final uri = Uri.parse('$serverUrl/room/$roomId');
-  return uri
-      .replace(
-        scheme: switch (uri.scheme) {
-          'https' => 'wss',
-          'http' => 'ws',
-          _ => uri.scheme,
-        },
-      )
-      .toString();
-}

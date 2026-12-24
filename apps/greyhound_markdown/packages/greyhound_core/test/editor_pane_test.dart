@@ -3,7 +3,6 @@
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_flutter/crdt_lf_flutter.dart';
-import 'package:crdt_socket_sync/web_socket_relay_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -16,6 +15,7 @@ import 'package:greyhound_core/src/services/awareness/awareness_service.dart';
 import 'package:greyhound_core/src/widgets/editor_pane.dart';
 import 'package:greyhound_core/src/widgets/line_number_gutter.dart';
 
+import 'helpers/fake_sync_client.dart';
 import 'helpers/localized_app.dart';
 import 'helpers/memory_storage.dart';
 
@@ -63,7 +63,7 @@ Widget _app({
 
 /// A document plus an awareness service wired like `EditorScreen` does.
 ///
-/// The (never connected) relay client is what attaches the awareness plugin;
+/// The (never connected) sync client is what attaches the awareness plugin;
 /// without it every cursor publication throws, since the plugin reads its
 /// client as soon as the selection moves.
 ({CRDTDocument document, AwarenessService awareness, CRDTUndoManager undo})
@@ -72,11 +72,10 @@ _room() {
   final text = CRDTFugueTextHandler(document, kHandlerId);
   final undo = CRDTUndoManager(document)..track(text);
   final awareness = AwarenessService(name: 'me', color: Colors.teal);
-  final sync = WebSocketRelayClient(
-    url: 'ws://localhost',
+  final sync = FakeSyncClient(
     document: document,
-    author: document.peerId,
     plugins: [awareness.plugin],
+    sessionId: null,
   );
   addTearDown(sync.dispose);
   addTearDown(awareness.dispose);

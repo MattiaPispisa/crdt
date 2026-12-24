@@ -5,7 +5,7 @@ import 'dart:async';
 import 'dart:ui';
 
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_socket_sync/web_socket_relay_client.dart';
+import 'package:crdt_lf_sync/peer.dart';
 import 'package:en_logger/en_logger.dart';
 import 'package:flutter/foundation.dart';
 
@@ -59,7 +59,7 @@ class PeerState {
 /// UI: exposes remote peers as a [ValueNotifier] of [PeerState]s and
 /// publishes the local state (name, color, text cursor) as plugin metadata.
 ///
-/// Attach [plugin] to the room's `WebSocketRelayClient`; the client owns the
+/// Attach [plugin] to the room's sync client; the client owns the
 /// plugin lifecycle (it disposes it).
 class AwarenessService {
   AwarenessService({

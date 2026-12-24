@@ -18,7 +18,7 @@ class RoomShell extends StatelessWidget {
   /// Creates the shell of the room named by [roomId], around its pages.
   const RoomShell({required this.roomId, required this.child, super.key});
 
-  /// The room to open. It is the document id and the relay room key.
+  /// The room to open. It is the document id and the key peers meet under.
   final String roomId;
 
   /// The pages of the room.

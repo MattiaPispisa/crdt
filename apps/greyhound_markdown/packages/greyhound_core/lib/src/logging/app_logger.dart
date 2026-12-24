@@ -16,7 +16,7 @@ enum LogScope {
   /// Opening and closing a room, and its local storage.
   room('Room'),
 
-  /// The relay client and its connection status.
+  /// The sync client and its connection status.
   sync('Sync'),
 
   /// Peers joining and leaving a room.

@@ -73,10 +73,6 @@
   "@versionUnknown": {
     "description": "Placeholder shown while the app version is still loading."
   },
-  "appTagline": "A real-time collaborative markdown editor built on crdt_lf.",
-  "@appTagline": {
-    "description": "One-line description of the app on the settings page."
-  },
   "creditPrefix": "Powered by crdt_lf · created by ",
   "@creditPrefix": {
     "description": "Credit line, up to the author's name, which follows it as a link."
@@ -184,11 +180,11 @@
 
   "statusConnected": "Connected",
   "@statusConnected": {
-    "description": "The room is in sync with the relay."
+    "description": "The room is connected and in sync."
   },
   "statusConnecting": "Connecting…",
   "@statusConnecting": {
-    "description": "The first connection to the relay is being opened."
+    "description": "The first connection is being opened."
   },
   "statusReconnecting": "Reconnecting…",
   "@statusReconnecting": {
@@ -196,16 +192,16 @@
   },
   "statusDisconnected": "Disconnected",
   "@statusDisconnected": {
-    "description": "There is no connection to the relay."
+    "description": "There is no connection."
   },
   "statusError": "Connection error",
   "@statusError": {
-    "description": "The connection to the relay failed."
+    "description": "The connection failed."
   },
 
   "statusUnsupported": "Update required",
   "@statusUnsupported": {
-    "description": "The relay refused this app build: it is too old to read what the room holds, or it speaks another protocol version. Reconnecting cannot fix it."
+    "description": "The other side refused this app build: it is too old to read what the room holds, or it speaks another protocol version. Reconnecting cannot fix it."
   },
 
   "exportDocument": "Export document",

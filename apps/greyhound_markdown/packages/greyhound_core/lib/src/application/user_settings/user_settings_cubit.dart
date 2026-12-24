@@ -10,6 +10,7 @@ import 'package:greyhound_core/src/application/room/room_id.dart';
 import 'package:greyhound_core/src/application/user_settings/app_language.dart';
 import 'package:greyhound_core/src/config.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
+import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/logging/app_logger.dart';
 import 'package:hydrated_bloc/hydrated_bloc.dart';
 
@@ -39,7 +40,7 @@ class UserSettingsCubit extends HydratedCubit<UserSettingsState> {
   /// which dart2js minifies on a web release build — the key would then change
   /// from build to build and silently drop everyone's settings.
   @override
-  String get storagePrefix => 'UserSettings';
+  String get storagePrefix => getIt<GreyhoundConfig>().settingsKey;
 
   /// Sets the display name shown to the other peers of a room.
   void setName(String name) => emit(state.copyWith(name: name));

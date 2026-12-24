@@ -3,7 +3,7 @@
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_hive/crdt_lf_hive.dart';
-import 'package:crdt_socket_sync/web_socket_relay_client.dart';
+import 'package:crdt_lf_sync/replica.dart';
 import 'package:flutter/foundation.dart';
 
 import 'package:greyhound_core/src/services/awareness/awareness_service.dart';
@@ -26,8 +26,8 @@ class RoomSession {
 
   /// The room this session is for.
   ///
-  /// It is the document id **and** the relay room key: every client of the
-  /// room uses the same one.
+  /// It is the document id **and** the key peers meet under: every client
+  /// of the room uses the same one.
   final String roomId;
 
   /// The document, already holding what the last session left on this device.
@@ -45,7 +45,7 @@ class RoomSession {
   /// The remote cursors and who is in the room.
   final AwarenessService awareness;
 
-  /// Whether the relay is reachable right now.
+  /// The state of the connection right now.
   final ValueListenable<ConnectionStatus> status;
 
   /// What writes the document down as it changes.

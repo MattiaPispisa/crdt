@@ -65,10 +65,6 @@ class AppL10nEn extends AppL10n {
   String get versionUnknown => '—';
 
   @override
-  String get appTagline =>
-      'A real-time collaborative markdown editor built on crdt_lf.';
-
-  @override
   String get creditPrefix => 'Powered by crdt_lf · created by ';
 
   @override

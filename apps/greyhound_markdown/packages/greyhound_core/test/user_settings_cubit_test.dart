@@ -8,6 +8,7 @@ import 'package:greyhound_core/src/application/application.dart';
 import 'package:greyhound_core/src/config.dart';
 
 import 'helpers/memory_storage.dart';
+import 'helpers/test_config.dart';
 
 void main() {
   group('UserSettingsCubit', () {
@@ -68,6 +69,15 @@ void main() {
       expect(cubit.state.wordWrap, isTrue);
       expect(cubit.state.showPlaceholder, isTrue);
       expect(cubit.state.recentRooms.map((room) => room.roomId), ['kept']);
+    });
+
+    test('stores under the settings key of the app', () async {
+      await useOtherConfig();
+      final storage = MemoryStorage();
+      UserSettingsCubit(storage: storage).setName('Ada');
+
+      expect(storage.read('UserSettings'), isNull);
+      expect(storage.read('OtherUserSettings'), containsPair('name', 'Ada'));
     });
 
     test('drops a recentRooms payload it cannot read at all', () {

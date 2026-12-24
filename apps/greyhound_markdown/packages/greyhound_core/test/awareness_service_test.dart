@@ -4,72 +4,22 @@
 @TestOn('vm')
 library;
 
-import 'dart:async';
 import 'dart:ui';
 
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_socket_sync/relay_client.dart';
+import 'package:crdt_lf_sync/peer.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:greyhound_core/src/services/awareness/awareness_service.dart';
 
-/// Minimal in-memory [RelaySocketClient] to drive the awareness plugin
-/// without a real transport. Extends the abstract class so the plugin
-/// back-reference is wired in the constructor.
-class _FakeClient extends RelaySocketClient {
-  _FakeClient({required this.document, super.plugins});
-
-  @override
-  final CRDTDocument document;
-
-  final List<Message> sent = [];
-
-  @override
-  PeerId get author => document.peerId;
-
-  @override
-  String? get sessionId => 'me';
-
-  @override
-  int get pendingChangesCount => 0;
-
-  @override
-  int get lastKnownSeq => 0;
-
-  @override
-  ConnectionStatus get connectionStatusValue => ConnectionStatus.connected;
-
-  @override
-  Stream<ConnectionStatus> get connectionStatus => const Stream.empty();
-
-  @override
-  Stream<Message> get messages => const Stream.empty();
-
-  @override
-  Future<bool> connect() async => true;
-
-  @override
-  Future<void> disconnect() async {}
-
-  @override
-  Future<void> sendMessage(Message message) async => sent.add(message);
-
-  @override
-  Future<void> sendChange(Change change) async {}
-
-  @override
-  Future<void> requestSync() async {}
-
-  @override
-  void dispose() {}
-}
+import 'helpers/fake_sync_client.dart';
 
 void main() {
   const roomId = 'room-1';
 
   late CRDTDocument document;
   late AwarenessService service;
-  late _FakeClient client;
+  late FakeSyncClient client;
 
   setUp(() {
     document = CRDTDocument(documentId: roomId);
@@ -79,7 +29,7 @@ void main() {
       throttle: Duration.zero,
     );
     // Attaching the plugin wires its back-reference to the client.
-    client = _FakeClient(document: document, plugins: [service.plugin]);
+    client = FakeSyncClient(document: document, plugins: [service.plugin]);
   });
 
   tearDown(() {

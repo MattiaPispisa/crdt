@@ -11,6 +11,7 @@ import 'package:greyhound_core/src/widgets/select.dart';
 
 import 'helpers/localized_app.dart';
 import 'helpers/memory_storage.dart';
+import 'helpers/test_config.dart';
 
 void main() {
   testWidgets('SettingsScreen stores the picked theme mode', (tester) async {
@@ -94,5 +95,26 @@ void main() {
     expect(find.text('Impostazioni'), findsOneWidget);
     expect(find.text('Aspetto'), findsOneWidget);
     expect(find.text('Scuro'), findsOneWidget);
+  });
+
+  testWidgets('SettingsScreen presents the app of the configuration', (
+    tester,
+  ) async {
+    await useOtherConfig();
+    await tester.pumpWidget(
+      BlocProvider(
+        create: (_) => UserSettingsCubit(storage: MemoryStorage()),
+        child: localizedApp(const SettingsScreen(), locale: const Locale('it')),
+      ),
+    );
+
+    expect(
+      find.image(const AssetImage('assets/images/other_logo.png')),
+      findsOneWidget,
+    );
+    expect(find.text('Other App'), findsOneWidget);
+    expect(find.text("Un'altra app."), findsOneWidget);
+    await tester.scrollUntilVisible(find.text("Sorgente dell'app"), 100);
+    expect(find.text('https://example.com/other'), findsOneWidget);
   });
 }

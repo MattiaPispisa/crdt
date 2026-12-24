@@ -4,9 +4,7 @@
 import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_lf_hive/crdt_lf_hive.dart';
-import 'package:crdt_socket_sync/replica.dart';
-import 'package:crdt_socket_sync/web_socket_relay_client.dart';
+import 'package:crdt_lf_sync/replica.dart';
 import 'package:en_logger/en_logger.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -14,6 +12,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:greyhound_core/src/application/application.dart';
 import 'package:greyhound_core/src/config.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
+import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/logging/app_logger.dart';
 import 'package:greyhound_core/src/services/awareness/'
     'awareness_service.dart';
@@ -23,7 +22,7 @@ import 'package:greyhound_core/src/services/room/room_session.dart';
 /// the tree.
 ///
 /// A room is a [CRDTReplica] — the document restored from this device, and
-/// the relay client on it — plus what the app builds on top: the undo
+/// the sync client on it — plus what the app builds on top: the undo
 /// history and the awareness service. [room] is `null` until all of it is
 /// ready, and disposing the state closes all of it.
 ///
@@ -58,26 +57,20 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
     _roomLogger.info('Opening room $roomId');
     final settings = context.read<UserSettingsCubit>();
     final profile = settings.state;
-    // Before the replica: the relay client carries its plugin.
+    // Before the replica: the sync client carries its plugin.
     final awareness = _awareness = AwarenessService(
       name: profile.displayName,
       color: profile.color,
     );
+    final config = getIt<GreyhoundConfig>();
+    final plugins = [awareness.plugin];
     final replica = _replica = CRDTReplica.open(
       documentId: roomId,
-      storage: CRDTHive.open,
-      sync: (document) {
-        final url = roomUrl(kServerUrl, roomId);
-        _syncLogger.info('Relay client created for $url');
-        return WebSocketRelayClient(
-          url: url,
-          document: document,
-          author: document.peerId,
-          plugins: [awareness.plugin],
-        );
-      },
+      storage: config.openRoomStorage,
+      sync: (document) => config.createClient(document, plugins),
       // A device that cannot read its storage still edits the room. It starts
-      // empty, fills up from the relay, and keeps nothing for the next launch.
+      // empty, fills up from the other peers, and keeps nothing for the next
+      // launch.
       onStorageError: reportRoomError,
     );
     unawaited(_showRoom(replica, settings, awareness));
@@ -143,7 +136,7 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
       FlutterErrorDetails(
         exception: error,
         stack: stackTrace,
-        library: 'greyhound_markdown',
+        library: 'greyhound_core',
         context: ErrorDescription('storing room $roomId'),
       ),
     );

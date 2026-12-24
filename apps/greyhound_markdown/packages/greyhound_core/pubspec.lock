@@ -118,19 +118,12 @@ packages:
     source: path
     version: "0.2.1"
   crdt_lf_sync:
-    dependency: "direct overridden"
+    dependency: "direct main"
     description:
       path: "../../../../packages/core/crdt_lf_sync"
       relative: true
     source: path
     version: "0.1.0"
-  crdt_socket_sync:
-    dependency: "direct main"
-    description:
-      path: "../../../../packages/adapters/sync/socket"
-      relative: true
-    source: path
-    version: "0.11.0"
   crypto:
     dependency: transitive
     description:
@@ -256,7 +249,7 @@ packages:
     source: hosted
     version: "0.7.0"
   hive:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: hive
       sha256: "8dcf6db979d7933da8217edcec84e9df1bdb4e4edc7fc77dbd5aa74356d6d941"
@@ -779,22 +772,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.1"
-  web_socket:
-    dependency: transitive
-    description:
-      name: web_socket
-      sha256: "34d64019aa8e36bf9842ac014bb5d2f5586ca73df5e4d9bf5c936975cae6982c"
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.0.1"
-  web_socket_channel:
-    dependency: transitive
-    description:
-      name: web_socket_channel
-      sha256: d645757fb0f4773d602444000a8131ff5d48c9e47adfe9772652dd1a4f2d45c8
-      url: "https://pub.dev"
-    source: hosted
-    version: "3.0.3"
   win32:
     dependency: transitive
     description:

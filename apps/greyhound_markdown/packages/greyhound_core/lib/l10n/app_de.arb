@@ -19,7 +19,6 @@
   "viewChangelog": "Changelog ansehen",
   "viewLicenses": "Lizenzen ansehen",
   "versionUnknown": "—",
-  "appTagline": "Ein kollaborativer Markdown-Editor in Echtzeit, gebaut auf crdt_lf.",
   "creditPrefix": "Powered by crdt_lf · erstellt von ",
   "linkRepo": "GitHub",
   "linkAppSource": "Quellcode der App",

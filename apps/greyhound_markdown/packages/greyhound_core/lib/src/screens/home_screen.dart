@@ -6,6 +6,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:greyhound_core/src/application/application.dart';
 import 'package:greyhound_core/src/config.dart';
+import 'package:greyhound_core/src/di/service_locator.dart';
+import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/l10n/l10n_extension.dart';
 import 'package:greyhound_core/src/routing/app_navigation.dart';
 import 'package:greyhound_core/src/widgets/app_footer.dart';
@@ -65,6 +67,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final config = getIt<GreyhoundConfig>();
     return Scaffold(
       bottomNavigationBar: const AppFooter(),
       // Scroll on short viewports (mobile landscape / small phones) so the
@@ -84,10 +87,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Image.asset(kLogoAsset, height: _logoWidth),
+                        Image.asset(config.logoAsset, height: _logoWidth),
                         const SizedBox(height: 16),
                         Text(
-                          kAppName,
+                          config.appName,
                           style: Theme.of(context).textTheme.headlineMedium,
                           textAlign: TextAlign.center,
                         ),

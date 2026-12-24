@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:greyhound_core/src/config.dart';
+import 'package:greyhound_core/src/di/service_locator.dart';
+import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:markdown/markdown.dart' as md;
 
 /// Renders [markdown] as a standalone HTML page titled [title], declared as
@@ -22,7 +24,7 @@ String markdownToHtmlDocument(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="generator" content="$kAppName">
+<meta name="generator" content="${getIt<GreyhoundConfig>().appName}">
 <title>${_escape(title)}</title>
 <style>
 $_kStyle</style>

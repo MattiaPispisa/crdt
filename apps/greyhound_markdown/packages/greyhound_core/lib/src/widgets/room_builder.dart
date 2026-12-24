@@ -10,7 +10,7 @@ import 'package:greyhound_core/src/services/room/room_session.dart';
 /// Opens the room named by [roomId] and builds the UI with it.
 ///
 /// It owns the whole room for as long as it is in the tree — the document,
-/// its undo history, the awareness service, the relay client — and hands them
+/// its undo history, the awareness service, the sync client — and hands them
 /// out as a [RoomSession]. A screen under it gets all of that ready to use
 /// and closes none of it.
 ///
@@ -37,7 +37,7 @@ class RoomBuilder extends StatefulWidget {
     super.key,
   });
 
-  /// The room to open. It is the document id and the relay room key.
+  /// The room to open. It is the document id and the key peers meet under.
   final String roomId;
 
   /// Builds the UI of an open room.

@@ -1,0 +1,55 @@
+// Copyright 2025 Mattia Pispisa
+// SPDX-License-Identifier: MIT
+
+import 'package:crdt_lf_hive/crdt_lf_hive.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:greyhound_core/greyhound_core.dart';
+
+import 'fake_sync_client.dart';
+
+/// The configuration every test file starts with.
+final GreyhoundConfig testConfig = GreyhoundConfig(
+  appName: 'Greyhound Markdown',
+  logoAsset: 'assets/images/greyhound_markdown_logo.png',
+  themeSeed: Colors.teal,
+  sourceUrl: 'https://example.com/greyhound',
+  exportPrefix: 'greyhound',
+  tagline: const LocalizedText(en: 'A test app.'),
+  welcomeIntro: const LocalizedText(en: 'Welcome to the tests.'),
+  settingsKey: 'UserSettings',
+  openRoomStorage: CRDTHive.open,
+  createClient: (document, plugins) =>
+      FakeSyncClient(document: document, plugins: plugins),
+  serverDescription: 'no server',
+);
+
+/// A configuration that shares no value with [testConfig].
+final GreyhoundConfig otherConfig = GreyhoundConfig(
+  appName: 'Other App',
+  logoAsset: 'assets/images/other_logo.png',
+  themeSeed: const Color(0xFF2C3E6B),
+  sourceUrl: 'https://example.com/other',
+  exportPrefix: 'other',
+  tagline: const LocalizedText(en: 'Another app.', it: "Un'altra app."),
+  welcomeIntro: const LocalizedText(
+    en: 'Peers talk to each other.',
+    it: 'I peer si parlano.',
+  ),
+  settingsKey: 'OtherUserSettings',
+  openRoomStorage: () => CRDTHive.open(registryBoxName: 'other_documents'),
+  createClient: testConfig.createClient,
+  serverDescription: 'other server',
+);
+
+/// Registers [otherConfig] until the end of the current test.
+Future<void> useOtherConfig() async {
+  Future<void> register(GreyhoundConfig config) async {
+    await getIt.unregister<GreyhoundConfig>();
+    getIt.registerSingleton<GreyhoundConfig>(config);
+  }
+
+  await register(otherConfig);
+  addTearDown(() => register(testConfig));
+}
