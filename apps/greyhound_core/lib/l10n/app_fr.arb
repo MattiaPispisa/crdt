@@ -73,5 +73,14 @@
   "historyYou": "Vous",
   "historyPrevious": "Modification précédente",
   "historyNext": "Modification suivante",
-  "historyEmpty": "Aucune modification"
+  "historyEmpty": "Aucune modification",
+
+  "seeAllRooms": "Voir tout",
+  "roomsTitle": "Vos salons",
+  "noRooms": "Aucun salon sur cet appareil",
+  "deleteRoom": "Supprimer le salon {roomId}",
+  "deleteRoomTitle": "Supprimer le salon {roomId} ?",
+  "delete": "Supprimer",
+  "deleteRoomPending": "Suppression en attente : fermez le salon dans les autres onglets",
+  "deleteRoomFailed": "Impossible de supprimer le salon {roomId}"
 }

@@ -542,6 +542,54 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'No changes yet'**
   String get historyEmpty;
+
+  /// Home screen button opening the list of all the rooms.
+  ///
+  /// In en, this message translates to:
+  /// **'See all'**
+  String get seeAllRooms;
+
+  /// Title of the page listing all the rooms.
+  ///
+  /// In en, this message translates to:
+  /// **'Your rooms'**
+  String get roomsTitle;
+
+  /// The rooms page has nothing to list.
+  ///
+  /// In en, this message translates to:
+  /// **'No rooms on this device'**
+  String get noRooms;
+
+  /// Tooltip of the button deleting a room.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete room {roomId}'**
+  String deleteRoom(String roomId);
+
+  /// Title of the confirmation before a room is deleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete room {roomId}?'**
+  String deleteRoomTitle(String roomId);
+
+  /// Confirms a deletion.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get delete;
+
+  /// A room whose deletion waits for other tabs to close it.
+  ///
+  /// In en, this message translates to:
+  /// **'Deletion pending: close the room in the other tabs'**
+  String get deleteRoomPending;
+
+  /// Shown when a room could not be deleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not delete room {roomId}'**
+  String deleteRoomFailed(String roomId);
 }
 
 class _AppL10nDelegate extends LocalizationsDelegate<AppL10n> {

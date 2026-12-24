@@ -262,4 +262,35 @@ class AppL10nPt extends AppL10n {
 
   @override
   String get historyEmpty => 'Nenhuma alteração ainda';
+
+  @override
+  String get seeAllRooms => 'Ver todas';
+
+  @override
+  String get roomsTitle => 'Suas salas';
+
+  @override
+  String get noRooms => 'Nenhuma sala neste dispositivo';
+
+  @override
+  String deleteRoom(String roomId) {
+    return 'Excluir a sala $roomId';
+  }
+
+  @override
+  String deleteRoomTitle(String roomId) {
+    return 'Excluir a sala $roomId?';
+  }
+
+  @override
+  String get delete => 'Excluir';
+
+  @override
+  String get deleteRoomPending =>
+      'Exclusão pendente: feche a sala nas outras abas';
+
+  @override
+  String deleteRoomFailed(String roomId) {
+    return 'Não foi possível excluir a sala $roomId';
+  }
 }

@@ -16,6 +16,7 @@ import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/logging/app_logger.dart';
 import 'package:greyhound_core/src/services/awareness/'
     'awareness_service.dart';
+import 'package:greyhound_core/src/services/room/room_library.dart';
 import 'package:greyhound_core/src/services/room/room_session.dart';
 
 /// Opens a room and keeps it alive for as long as the [State] using it is in
@@ -151,7 +152,10 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
     // Not awaited: `dispose` cannot wait. The replica writes what is still
     // waiting before it lets the document go.
     _roomLogger.info('Closing room $roomId');
-    unawaited(_replica?.then((replica) => replica.close()));
+    final closing = _replica?.then((replica) => replica.close());
+    if (closing != null) {
+      getIt<RoomLibrary>().trackClosing(roomId, closing);
+    }
     super.dispose();
   }
 

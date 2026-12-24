@@ -261,4 +261,35 @@ class AppL10nDe extends AppL10n {
 
   @override
   String get historyEmpty => 'Noch keine Änderungen';
+
+  @override
+  String get seeAllRooms => 'Alle anzeigen';
+
+  @override
+  String get roomsTitle => 'Deine Räume';
+
+  @override
+  String get noRooms => 'Keine Räume auf diesem Gerät';
+
+  @override
+  String deleteRoom(String roomId) {
+    return 'Raum $roomId löschen';
+  }
+
+  @override
+  String deleteRoomTitle(String roomId) {
+    return 'Raum $roomId löschen?';
+  }
+
+  @override
+  String get delete => 'Löschen';
+
+  @override
+  String get deleteRoomPending =>
+      'Löschen ausstehend: Schließe den Raum in den anderen Tabs';
+
+  @override
+  String deleteRoomFailed(String roomId) {
+    return 'Raum $roomId konnte nicht gelöscht werden';
+  }
 }

@@ -42,9 +42,30 @@ top bar and share it — everyone edits the same document live.''',
 dalla barra in alto e condividilo — tutti scrivono sullo stesso documento, dal
 vivo.''',
   ),
+  deleteRoomNotice: LocalizedText(
+    en:
+        'The copy on this device is deleted. The copy on the relay stays and '
+        'comes back when you open the room again.',
+    de:
+        'Die Kopie auf diesem Gerät wird gelöscht. Die Kopie auf dem Relay '
+        'bleibt und kommt zurück, wenn du den Raum wieder öffnest.',
+    es:
+        'La copia en este dispositivo se elimina. La copia en el relay se '
+        'conserva y vuelve cuando abres la sala de nuevo.',
+    fr:
+        'La copie sur cet appareil est supprimée. La copie sur le relais reste '
+        'et revient quand vous rouvrez le salon.',
+    it:
+        'La copia su questo dispositivo viene eliminata. La copia sul relay '
+        'resta e torna aprendo di nuovo la stanza.',
+    pt:
+        'A cópia neste dispositivo é excluída. A cópia no relay permanece e '
+        'volta quando você abre a sala de novo.',
+  ),
   settingsKey: 'UserSettings',
   openRoomStorage: CRDTHive.open,
   createClient: _createRelayClient,
+  onRoomDeleted: _onRoomDeleted,
   serverDescription: 'relay server at $kServerUrl',
 );
 
@@ -72,6 +93,9 @@ String roomUrl(String serverUrl, String roomId) {
       )
       .toString();
 }
+
+// The app keeps nothing of a room beside its storage.
+Future<void> _onRoomDeleted(String roomId) async {}
 
 CRDTSyncClient _createRelayClient(
   CRDTDocument document,

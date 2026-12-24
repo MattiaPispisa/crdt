@@ -262,4 +262,35 @@ class AppL10nEs extends AppL10n {
 
   @override
   String get historyEmpty => 'Aún no hay cambios';
+
+  @override
+  String get seeAllRooms => 'Ver todas';
+
+  @override
+  String get roomsTitle => 'Tus salas';
+
+  @override
+  String get noRooms => 'No hay salas en este dispositivo';
+
+  @override
+  String deleteRoom(String roomId) {
+    return 'Eliminar la sala $roomId';
+  }
+
+  @override
+  String deleteRoomTitle(String roomId) {
+    return '¿Eliminar la sala $roomId?';
+  }
+
+  @override
+  String get delete => 'Eliminar';
+
+  @override
+  String get deleteRoomPending =>
+      'Eliminación pendiente: cierra la sala en las otras pestañas';
+
+  @override
+  String deleteRoomFailed(String roomId) {
+    return 'No se pudo eliminar la sala $roomId';
+  }
 }

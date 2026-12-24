@@ -81,8 +81,7 @@ class UserSettingsCubit extends HydratedCubit<UserSettingsState> {
     emit(state.copyWith(showPlaceholder: value));
   }
 
-  /// Puts [roomId] at the front of the recent rooms, dropping the oldest one
-  /// past [kRecentRoomsLimit].
+  /// Puts [roomId] at the front of the recent rooms.
   ///
   /// Opening a room again moves it back to the front instead of listing it
   /// twice.
@@ -92,7 +91,20 @@ class UserSettingsCubit extends HydratedCubit<UserSettingsState> {
       RecentRoom(roomId: roomId, openedAt: DateTime.now().toUtc()),
       ...state.recentRooms.where((room) => room.roomId != roomId),
     ];
-    emit(state.copyWith(recentRooms: rooms.take(kRecentRoomsLimit).toList()));
+    emit(state.copyWith(recentRooms: rooms));
+  }
+
+  /// Removes [roomId] from the recent rooms.
+  void forgetRoom(String roomId) {
+    _logger.info('Room $roomId removed from the recent rooms');
+    emit(
+      state.copyWith(
+        recentRooms: [
+          for (final room in state.recentRooms)
+            if (room.roomId != roomId) room,
+        ],
+      ),
+    );
   }
 
   @override
@@ -164,9 +176,6 @@ AppLanguage? _languageFrom(Object? value) {
 }
 
 /// The recent rooms [value] holds, skipping anything it cannot read.
-///
-/// The limit is applied here too, so lowering [kRecentRoomsLimit] takes effect
-/// on the next launch without a migration.
 List<RecentRoom> _recentRoomsFrom(Object? value) {
   if (value is! List<dynamic>) {
     return const [];
@@ -191,5 +200,5 @@ List<RecentRoom> _recentRoomsFrom(Object? value) {
       ),
     );
   }
-  return rooms.take(kRecentRoomsLimit).toList();
+  return rooms;
 }

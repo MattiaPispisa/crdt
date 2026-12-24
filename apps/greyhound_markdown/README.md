@@ -27,7 +27,10 @@ Real-time collaborative markdown editor built on
   **undo/redo** (`crdt_lf`'s `CRDTUndoManager`, so an undo takes back only what
   this peer wrote); the room toolbar exports the document as `.md`, `.html` or
   `.pdf`; Settings holds the local editor options (line numbers, word wrap,
-  markdown preview). Pages are `go_router` routes (`/room/<id>`, `/settings`).
+  markdown preview). Pages are `go_router` routes (`/room/<id>`, `/rooms`,
+  `/settings`).
+  The home shows the last three rooms. `/rooms` lists all the rooms kept on the
+  device. Both can delete a room from the device; the relay keeps its copy.
 - `server/` — Cloudflare Worker + Durable Object acting as a relay server:
   it rebroadcasts opaque CRDT blobs to the other clients of a room and
   persists them (change log + compacted snapshots) in Durable Object

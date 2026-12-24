@@ -80,5 +80,14 @@
   "historyYou": "Tu",
   "historyPrevious": "Modifica precedente",
   "historyNext": "Modifica successiva",
-  "historyEmpty": "Nessuna modifica"
+  "historyEmpty": "Nessuna modifica",
+
+  "seeAllRooms": "Vedi tutte",
+  "roomsTitle": "Le tue stanze",
+  "noRooms": "Nessuna stanza su questo dispositivo",
+  "deleteRoom": "Elimina la stanza {roomId}",
+  "deleteRoomTitle": "Eliminare la stanza {roomId}?",
+  "delete": "Elimina",
+  "deleteRoomPending": "Eliminazione in attesa: chiudi la stanza nelle altre schede",
+  "deleteRoomFailed": "Impossibile eliminare la stanza {roomId}"
 }

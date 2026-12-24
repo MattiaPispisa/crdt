@@ -73,5 +73,14 @@
   "historyYou": "Você",
   "historyPrevious": "Alteração anterior",
   "historyNext": "Próxima alteração",
-  "historyEmpty": "Nenhuma alteração ainda"
+  "historyEmpty": "Nenhuma alteração ainda",
+
+  "seeAllRooms": "Ver todas",
+  "roomsTitle": "Suas salas",
+  "noRooms": "Nenhuma sala neste dispositivo",
+  "deleteRoom": "Excluir a sala {roomId}",
+  "deleteRoomTitle": "Excluir a sala {roomId}?",
+  "delete": "Excluir",
+  "deleteRoomPending": "Exclusão pendente: feche a sala nas outras abas",
+  "deleteRoomFailed": "Não foi possível excluir a sala {roomId}"
 }

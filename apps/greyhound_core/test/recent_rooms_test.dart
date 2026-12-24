@@ -9,6 +9,7 @@ import 'package:greyhound_core/src/application/application.dart';
 import 'package:greyhound_core/src/widgets/recent_rooms.dart';
 import 'package:intl/intl.dart';
 
+import 'helpers/fake_rooms.dart';
 import 'helpers/localized_app.dart';
 import 'helpers/memory_storage.dart';
 
@@ -18,6 +19,7 @@ import 'helpers/memory_storage.dart';
 /// reads in place, so a stricter element type makes the whole payload fail to
 /// load — which is not what these tests are about.
 Future<List<String>> _pumpRooms(WidgetTester tester, List<Object> rooms) async {
+  await useFakeRooms();
   final opened = <String>[];
   await tester.pumpWidget(
     BlocProvider(
@@ -26,7 +28,11 @@ Future<List<String>> _pumpRooms(WidgetTester tester, List<Object> rooms) async {
           'UserSettings': {'recentRooms': rooms},
         }),
       ),
-      child: localizedApp(Scaffold(body: RecentRooms(onOpen: opened.add))),
+      child: localizedApp(
+        Scaffold(
+          body: RecentRooms(onOpen: opened.add, onSeeAll: () {}),
+        ),
+      ),
     ),
   );
   return opened;

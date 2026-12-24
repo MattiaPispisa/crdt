@@ -73,5 +73,14 @@
   "historyYou": "Du",
   "historyPrevious": "Vorherige Änderung",
   "historyNext": "Nächste Änderung",
-  "historyEmpty": "Noch keine Änderungen"
+  "historyEmpty": "Noch keine Änderungen",
+
+  "seeAllRooms": "Alle anzeigen",
+  "roomsTitle": "Deine Räume",
+  "noRooms": "Keine Räume auf diesem Gerät",
+  "deleteRoom": "Raum {roomId} löschen",
+  "deleteRoomTitle": "Raum {roomId} löschen?",
+  "delete": "Löschen",
+  "deleteRoomPending": "Löschen ausstehend: Schließe den Raum in den anderen Tabs",
+  "deleteRoomFailed": "Raum {roomId} konnte nicht gelöscht werden"
 }

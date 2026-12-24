@@ -124,18 +124,53 @@ void main() {
       ]);
     });
 
-    test('recordRoomOpened keeps at most kRecentRoomsLimit rooms', () {
-      final cubit = UserSettingsCubit(storage: MemoryStorage());
-      for (var i = 0; i <= kRecentRoomsLimit; i++) {
+    test('recordRoomOpened keeps every room', () {
+      final storage = MemoryStorage();
+      final cubit = UserSettingsCubit(storage: storage);
+      for (var i = 0; i < 5; i++) {
         cubit.recordRoomOpened('room$i');
       }
 
-      expect(cubit.state.recentRooms, hasLength(kRecentRoomsLimit));
-      // The very first room is the one that fell off the end.
-      expect(
-        cubit.state.recentRooms.map((room) => room.roomId),
-        isNot(contains('room0')),
-      );
+      final restored = UserSettingsCubit(storage: storage).state;
+      expect(restored.recentRooms.map((room) => room.roomId), [
+        'room4',
+        'room3',
+        'room2',
+        'room1',
+        'room0',
+      ]);
+    });
+
+    // The JSON of the versions that kept three rooms.
+    test('restores the rooms saved by a previous version', () {
+      final cubit = UserSettingsCubit(
+        storage: MemoryStorage({
+          'UserSettings': {
+            'name': 'Ada',
+            'recentRooms': <Object>[
+              {'roomId': 'abc123', 'openedAt': 3000},
+              {'roomId': 'def456', 'openedAt': 2000},
+              {'roomId': 'ghi789', 'openedAt': 1000},
+            ],
+          },
+        }),
+      )..recordRoomOpened('newroom');
+
+      expect(cubit.state.recentRooms.map((room) => room.roomId), [
+        'newroom',
+        'abc123',
+        'def456',
+        'ghi789',
+      ]);
+    });
+
+    test('forgetRoom removes one room', () {
+      final cubit = UserSettingsCubit(storage: MemoryStorage())
+        ..recordRoomOpened('first')
+        ..recordRoomOpened('second')
+        ..forgetRoom('first');
+
+      expect(cubit.state.recentRooms.map((room) => room.roomId), ['second']);
     });
   });
 }

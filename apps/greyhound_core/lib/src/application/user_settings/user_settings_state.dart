@@ -76,10 +76,9 @@ class UserSettingsState extends Equatable {
   /// the preview.
   final bool showPlaceholder;
 
-  /// The rooms this device opened last, most recent first.
+  /// The rooms this device opened, most recent first.
   ///
-  /// At most [kRecentRoomsLimit] long, and a room appears once however many
-  /// times it was opened.
+  /// A room appears once however many times it was opened.
   final List<RecentRoom> recentRooms;
 
   /// [name], or [kDefaultUserName] while the user has not picked one.

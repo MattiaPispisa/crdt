@@ -16,7 +16,8 @@ import 'package:greyhound_core/src/widgets/recent_rooms.dart';
 const _logoWidth = 300.0;
 
 /// Landing page: pick a display name and color, then create a new room, join
-/// an existing one by id, or go back into a recently opened one.
+/// an existing one by id, or go back into a recently opened one. It leads to
+/// the list of all the rooms when there are more.
 ///
 /// Name and color are kept in [UserSettingsCubit], so they come back on the
 /// next visit and the editor reads them straight from there.
@@ -123,7 +124,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         // Its own top spacing, so an empty list leaves the
                         // page exactly as it was.
-                        RecentRooms(onOpen: _openRoom),
+                        RecentRooms(
+                          onOpen: _openRoom,
+                          onSeeAll: context.goRooms,
+                        ),
                       ],
                     ),
                   ),
