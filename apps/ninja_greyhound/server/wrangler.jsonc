@@ -1,0 +1,33 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ninja-greyhound-signaling",
+  "main": "src/index.ts",
+  // At most the date of the runtime inside `@cloudflare/vitest-plugin`:
+  // the tests must run with the rules of the deployed Worker.
+  "compatibility_date": "2026-08-15",
+  "dev": {
+    "port": 8788
+  },
+  "vars": {
+    // Browser origins allowed to open rooms (comma-separated).
+    // localhost/127.0.0.1 are always allowed for development. Requests
+    // without an Origin header (native apps) pass.
+    "ALLOWED_ORIGINS": "https://mattiapispisa.it"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "ROOM",
+        "class_name": "RoomDO"
+      }
+    ]
+  },
+  // SQLite is the only kind of object of the free plan. The room writes
+  // nothing in it.
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["RoomDO"]
+    }
+  ]
+}
