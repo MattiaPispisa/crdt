@@ -41,10 +41,14 @@ void main() {
     });
   });
 
-  test('the client joins the signaling room named by the document', () {
+  test('the client joins the signaling room with the token of its key', () {
     final document = CRDTDocument(documentId: 'abc123');
-    final client = ninjaConfig.createClient(document, []);
     addTearDown(document.dispose);
+    final client = ninjaConfig.access!.createClient(
+      document,
+      [],
+      const RoomKey(password: 'secret-word', token: 'code'),
+    );
     addTearDown(client.dispose);
 
     expect(
@@ -53,6 +57,13 @@ void main() {
           .having((c) => c.url, 'url', 'ws://localhost:8788/room/abc123')
           .having((c) => c.document, 'document', same(document)),
     );
+  });
+
+  test('no client can be made without a key', () {
+    final document = CRDTDocument(documentId: 'abc123');
+    addTearDown(document.dispose);
+
+    expect(() => ninjaConfig.createClient(document, []), throwsStateError);
   });
 
   test('roomUrl turns an http address into a WebSocket one', () {

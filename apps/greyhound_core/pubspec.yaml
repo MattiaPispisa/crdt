@@ -48,6 +48,8 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  persistence_conformance:
+    path: ../../packages/_internal/persistence_conformance
   ws_lint:
     path: ../../packages/_internal/ws_lint
 

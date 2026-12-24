@@ -105,9 +105,14 @@ class RoomsCubit extends HydratedCubit<RoomsState> {
   /// returns the pending result.
   Future<bool> delete(String roomId) => _deletions[roomId] ??= _delete(roomId);
 
-  /// Makes [delete] wait for [closing] before it deletes [roomId].
+  /// The closing of [roomId] still in progress, if any. It never fails.
+  ///
+  /// Open the room after it: the storage may still get its last writes.
+  Future<void>? closingOf(String roomId) => _closing[roomId];
+
+  /// Makes [delete] and [closingOf] wait for [closing].
   void trackClosing(String roomId, Future<void> closing) {
-    _closing[roomId] = Future.wait([
+    final all = Future.wait([
       ?_closing[roomId],
       closing.catchError((Object error, StackTrace stackTrace) {
         _logger.error(
@@ -117,6 +122,14 @@ class RoomsCubit extends HydratedCubit<RoomsState> {
         );
       }),
     ]);
+    _closing[roomId] = all;
+    unawaited(
+      all.whenComplete(() {
+        if (identical(_closing[roomId], all)) {
+          unawaited(_closing.remove(roomId));
+        }
+      }),
+    );
   }
 
   Future<bool> _delete(String roomId) async {
@@ -144,8 +157,6 @@ class RoomsCubit extends HydratedCubit<RoomsState> {
     unawaited(_deletions.remove(roomId));
     if (deleted) {
       _logger.info('Room $roomId deleted');
-      // Awaited above already.
-      unawaited(_closing.remove(roomId));
       _emitRooms(_without(roomId));
     } else {
       _setDeletion(roomId, RoomDeletion.none);

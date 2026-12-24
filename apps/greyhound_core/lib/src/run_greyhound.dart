@@ -78,6 +78,7 @@ class GreyhoundApp extends StatelessWidget {
         // First and not lazy: it reads what the settings are about to drop.
         BlocProvider(create: (_) => RoomsCubit(config: config), lazy: false),
         BlocProvider(create: (_) => UserSettingsCubit(config: config)),
+        BlocProvider(create: (_) => OfferedPasswordCubit()),
       ],
       // Only what the MaterialApp itself needs is read here, so typing a name
       // does not rebuild the whole app. A record compares by value, so the

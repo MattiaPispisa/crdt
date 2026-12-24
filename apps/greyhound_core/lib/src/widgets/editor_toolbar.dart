@@ -25,6 +25,7 @@ class EditorToolbar extends StatefulWidget {
     required this.controller,
     required this.focusNode,
     required this.undo,
+    this.enabled = true,
     super.key,
   });
 
@@ -36,6 +37,9 @@ class EditorToolbar extends StatefulWidget {
 
   /// The room's undo history.
   final CRDTUndoManager undo;
+
+  /// Whether the buttons can run; `false` greys all of them out.
+  final bool enabled;
 
   @override
   State<EditorToolbar> createState() => _EditorToolbarState();
@@ -93,7 +97,7 @@ class _EditorToolbarState extends State<EditorToolbar> {
               icon: Icon(shortcut.icon),
               tooltip: shortcut.tooltipFor(context.l10n, platform),
               iconSize: 20,
-              onPressed: shortcut.isEnabled(target)
+              onPressed: widget.enabled && shortcut.isEnabled(target)
                   ? () => _run(shortcut, target)
                   : null,
             ),

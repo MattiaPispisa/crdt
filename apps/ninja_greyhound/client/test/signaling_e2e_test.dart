@@ -12,6 +12,7 @@ import 'dart:math';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_webrtc_sync/crdt_webrtc_sync.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:greyhound_core/greyhound_core.dart';
 import 'package:ninja_greyhound_client/config.dart';
 
 const _e2e = bool.fromEnvironment('E2E');
@@ -70,6 +71,58 @@ void main() {
       expect(seen, isEmpty);
       expect(a.peers, {bId});
       expect(b.peers, {aId});
+    },
+  );
+
+  test(
+    'the client of the app joins with its key, and reads each refusal',
+    skip: _e2e ? false : 'requires `wrangler dev` (run with -DE2E=true)',
+    () async {
+      final access = ninjaConfig.access!;
+      final room = 'e2e${Random().nextInt(1 << 30)}';
+      final peerId = PeerId.generate();
+      CRDTSyncClient open(RoomKey key, {PeerId? peerId}) {
+        final document = CRDTDocument(documentId: room, peerId: peerId);
+        final client = access.createClient(document, [], key);
+        addTearDown(document.dispose);
+        addTearDown(client.dispose);
+        client.connect().ignore();
+        return client;
+      }
+
+      Future<void> refusedFor(
+        CRDTSyncClient client,
+        RoomRefusalReason reason,
+      ) => _eventually(
+        () => access.refusalOf(client)?.reason == reason,
+        reason: '$reason',
+      );
+
+      final right = await access.createKey(room, 'secret-word');
+      final wrong = await access.createKey(room, 'another-word');
+
+      final first = open(right, peerId: peerId);
+      await _eventually(() => first.connectionStatusValue.isConnected);
+      expect(access.refusalOf(first), isNull);
+
+      final stranger = open(wrong);
+      await refusedFor(stranger, RoomRefusalReason.password);
+      expect(stranger.connectionStatusValue, ConnectionStatus.error);
+
+      final otherTab = open(right, peerId: peerId);
+      await refusedFor(first, RoomRefusalReason.replaced);
+      expect(first.connectionStatusValue, ConnectionStatus.error);
+      await _eventually(() => otherTab.connectionStatusValue.isConnected);
+
+      // It would call the next peers over WebRTC, which a test does not have.
+      otherTab.dispose();
+      for (var i = 0; i < 8; i++) {
+        final peer = _makeClient(room, right.token);
+        expect(await peer.join(room: room, peerId: PeerId.generate()), isTrue);
+      }
+      final late = open(right);
+      await refusedFor(late, RoomRefusalReason.full);
+      expect(late.connectionStatusValue, isNot(ConnectionStatus.error));
     },
   );
 }

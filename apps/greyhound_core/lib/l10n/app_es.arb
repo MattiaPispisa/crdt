@@ -85,5 +85,26 @@
   "deleteRoomTitle": "¿Eliminar la sala {roomId}?",
   "delete": "Eliminar",
   "deleteRoomPending": "Eliminación pendiente: cierra la sala en las otras pestañas",
-  "deleteRoomFailed": "No se pudo eliminar la sala {roomId}"
+  "deleteRoomFailed": "No se pudo eliminar la sala {roomId}",
+
+  "create": "Crear",
+  "password": "Contraseña",
+  "passwordMinLength": "Al menos {count} caracteres",
+  "passwordNote": "Quien la conoce puede entrar en la sala. Este dispositivo la guarda sin cifrar.",
+  "enterPasswordTitle": "Contraseña de la sala",
+  "enterPasswordNote": "Escribe la contraseña que has recibido. Si ahora no hay nadie en la sala, la que escribas pasa a ser la contraseña en uso.",
+  "roomIdOrInvite": "ID de la sala o invitación",
+  "inviteInvalid": "Esta dirección no es una invitación a una sala",
+  "copyInvite": "Copiar la invitación",
+  "inviteCopied": "Invitación copiada. Contiene la contraseña.",
+  "otherPasswordTitle": "Otra contraseña para esta sala",
+  "otherPasswordNote": "La invitación tiene una contraseña distinta de la guardada en este dispositivo. Si la nueva abre la sala, sustituye a la guardada.",
+  "keepSavedPassword": "Mantener la guardada",
+  "useInvitePassword": "Usar la de la invitación",
+  "roomPasswordRefused": "No es la contraseña en uso ahora en la sala. Puede que alguien la haya escrito mal, o que un extraño haya entrado primero. Puedes seguir escribiendo: los cambios se quedan en este dispositivo. Después de muchos intentos, espera un minuto.",
+  "roomFull": "La sala está llena. La app sigue intentando entrar, y tus cambios se quedan en este dispositivo.",
+  "roomReplaced": "Esta sala está abierta ahora en otra pestaña de este navegador. Aquí solo puedes leer.",
+  "tryAgain": "Reintentar",
+  "changePassword": "Cambiar contraseña",
+  "useHere": "Usar aquí"
 }

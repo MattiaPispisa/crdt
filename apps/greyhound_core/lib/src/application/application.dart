@@ -1,6 +1,7 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+export 'room/offered_password_cubit.dart';
 export 'room/room.dart';
 export 'room/room_id.dart';
 export 'rooms/rooms_cubit.dart';

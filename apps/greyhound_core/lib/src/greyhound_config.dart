@@ -7,6 +7,7 @@ import 'package:crdt_lf_sync/peer.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:greyhound_core/src/l10n/localized_text.dart';
+import 'package:greyhound_core/src/services/room/room_access.dart';
 
 /// What tells one greyhound app apart from another.
 ///
@@ -14,6 +15,8 @@ import 'package:greyhound_core/src/l10n/localized_text.dart';
 @immutable
 class GreyhoundConfig {
   /// Describes one app.
+  ///
+  /// Give either [createClient] or [access].
   const GreyhoundConfig({
     required this.appName,
     required this.logoAsset,
@@ -27,10 +30,19 @@ class GreyhoundConfig {
     required this.deleteRoomNotice,
     required this.settingsKey,
     required this.openRoomStorage,
-    required this.createClient,
     required this.onRoomDeleted,
     required this.serverDescription,
-  });
+    CRDTSyncClient Function(
+      CRDTDocument document,
+      List<ClientSyncPlugin> plugins,
+    )?
+    createClient,
+    this.access,
+  }) : assert(
+         (createClient == null) != (access == null),
+         'give either createClient or access',
+       ),
+       createClient = createClient ?? _needsKey;
 
   /// The display name of the app.
   final String appName;
@@ -73,7 +85,8 @@ class GreyhoundConfig {
 
   /// Creates the sync client of a room, carrying `plugins`.
   ///
-  /// The room id is `document.documentId`.
+  /// The room id is `document.documentId`. With [access] set this throws, so
+  /// no room is joined without its key: use [RoomAccess.createClient].
   final CRDTSyncClient Function(
     CRDTDocument document,
     List<ClientSyncPlugin> plugins,
@@ -89,4 +102,15 @@ class GreyhoundConfig {
 
   /// Names the server the app connects to, for the log.
   final String serverDescription;
+
+  /// How a password opens the rooms; `null` when the room id is enough.
+  final RoomAccess? access;
+
+  static CRDTSyncClient _needsKey(
+    CRDTDocument document,
+    List<ClientSyncPlugin> plugins,
+  ) => throw StateError(
+    '[GreyhoundConfig] room ${document.documentId} needs a key: '
+    'use access.createClient.',
+  );
 }

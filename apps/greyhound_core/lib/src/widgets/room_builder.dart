@@ -4,6 +4,7 @@
 import 'package:crdt_lf_flutter/crdt_lf_flutter.dart';
 import 'package:flutter/material.dart';
 
+import 'package:greyhound_core/src/services/room/room_access.dart';
 import 'package:greyhound_core/src/services/room/room_host.dart';
 import 'package:greyhound_core/src/services/room/room_session.dart';
 
@@ -17,8 +18,8 @@ import 'package:greyhound_core/src/services/room/room_session.dart';
 /// The document is also put in the tree with `CrdtProvider`, so anything below
 /// reaches it without being handed it.
 ///
-/// It rebuilds once, when the room opens. The panes below it follow the
-/// document themselves.
+/// It rebuilds when the room opens, and when [RoomSession.reopen] opens it
+/// again. The panes below it follow the document themselves.
 ///
 /// ```dart
 /// RoomBuilder(
@@ -33,12 +34,16 @@ class RoomBuilder extends StatefulWidget {
   const RoomBuilder({
     required this.roomId,
     required this.builder,
+    this.roomKey,
     this.loading,
     super.key,
   });
 
   /// The room to open. It is the document id and the key peers meet under.
   final String roomId;
+
+  /// What opens the room; needed when the app has a [RoomAccess].
+  final RoomKey? roomKey;
 
   /// Builds the UI of an open room.
   final Widget Function(BuildContext context, RoomSession room) builder;
@@ -56,6 +61,9 @@ class RoomBuilder extends StatefulWidget {
 class _RoomBuilderState extends State<RoomBuilder> with RoomHost<RoomBuilder> {
   @override
   String get roomId => widget.roomId;
+
+  @override
+  RoomKey? get roomKey => widget.roomKey;
 
   @override
   Widget build(BuildContext context) {

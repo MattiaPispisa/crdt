@@ -16,7 +16,11 @@ import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/logging/app_logger.dart';
 import 'package:greyhound_core/src/services/awareness/'
     'awareness_service.dart';
+import 'package:greyhound_core/src/services/room/room_access.dart';
 import 'package:greyhound_core/src/services/room/room_session.dart';
+
+/// How often a client that is connecting is asked for its refusal.
+const _refusalPollInterval = Duration(seconds: 1);
 
 /// Opens a room and keeps it alive for as long as the [State] using it is in
 /// the tree.
@@ -35,13 +39,16 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
   /// The room to open.
   String get roomId;
 
+  /// What opens the room first; needed when [GreyhoundConfig.access] is set.
+  RoomKey? get roomKey => null;
+
   // Kept because `dispose` cannot read the context.
   late RoomsCubit _rooms;
-  Future<CRDTReplica>? _replica;
-  AwarenessService? _awareness;
+  RoomKey? _key;
+  _OpenRoom? _open;
   RoomSession? _room;
-  ValueNotifier<ConnectionStatus>? _status;
-  StreamSubscription<ConnectionStatus>? _statusSubscription;
+  Future<void>? _reopening;
+  AppLifecycleListener? _lifecycle;
 
   /// The open room, or `null` while the local copy is still being read.
   ///
@@ -49,40 +56,119 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
   /// document that is about to be replaced.
   RoomSession? get room => _room;
 
+  RoomAccess? get _access => getIt<GreyhoundConfig>().access;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_replica != null) {
+    if (_open != null || _reopening != null) {
       return;
     }
 
-    _roomLogger.info('Opening room $roomId');
     _rooms = context.read<RoomsCubit>();
+    _key = roomKey;
+    if (_access != null) {
+      _lifecycle = AppLifecycleListener(onShow: _onShow);
+    }
+    unawaited(_openRoom());
+  }
+
+  /// Closes the room, waits until the storage is closed, and opens it again:
+  /// see [RoomSession.reopen].
+  Future<void> reopen({String? password}) {
+    final running = _reopening;
+    if (running != null) {
+      // Two taps are one. A password still gets its turn.
+      return password == null
+          ? running
+          : running.then((_) => reopen(password: password));
+    }
+    if (!mounted) {
+      return Future.value();
+    }
+    return _reopening = _reopen(password).whenComplete(() => _reopening = null);
+  }
+
+  Future<void> _reopen(String? password) async {
+    _roomLogger.info('Reopening room $roomId');
+    setState(() => _room = null);
+    // The pages leave the tree before their document closes.
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) {
+      return;
+    }
+    _closeRoom();
+
+    if (password != null) {
+      try {
+        _key = await _access!.createKey(roomId, password);
+      } catch (error, stackTrace) {
+        _roomLogger.error(
+          'Cannot create the key of room $roomId',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+      if (!mounted) {
+        return;
+      }
+    }
+    await _openRoom();
+  }
+
+  void _onShow() {
+    // Not after `replaced`: two tabs would take the room from each other.
+    if (_open?.refusal.value == RoomRefusalReason.password) {
+      unawaited(reopen());
+    }
+  }
+
+  Future<void> _openRoom() {
+    _roomLogger.info('Opening room $roomId');
     final profile = context.read<UserSettingsCubit>().state;
     // Before the replica: the sync client carries its plugin.
-    final awareness = _awareness = AwarenessService(
+    final awareness = AwarenessService(
       name: profile.displayName,
       color: profile.color,
     );
+    // Hive hands out a box that is still open with what it held: a room opened
+    // before its last close ends would miss the last writes.
+    final closing = _rooms.closingOf(roomId);
+    final open = _open = _OpenRoom(
+      awareness: awareness,
+      replica: closing == null
+          ? _openReplica(awareness)
+          : closing.then(
+              (_) => mounted && !_rooms.state.deletionOf(roomId).isPending
+                  ? _openReplica(awareness)
+                  : null,
+            ),
+    );
+    return _showRoom(open);
+  }
+
+  Future<CRDTReplica> _openReplica(AwarenessService awareness) {
     final config = getIt<GreyhoundConfig>();
+    final access = config.access;
     final plugins = [awareness.plugin];
-    final replica = _replica = CRDTReplica.open(
+    return CRDTReplica.open(
       documentId: roomId,
       storage: config.openRoomStorage,
-      sync: (document) => config.createClient(document, plugins),
+      sync: (document) => access == null
+          ? config.createClient(document, plugins)
+          : access.createClient(document, plugins, _key!),
       // A device that cannot read its storage still edits the room. It starts
       // empty, fills up from the other peers, and keeps nothing for the next
       // launch.
       onStorageError: reportRoomError,
     );
-    unawaited(_showRoom(replica, awareness));
   }
 
-  Future<void> _showRoom(
-    Future<CRDTReplica> opening,
-    AwarenessService awareness,
-  ) async {
-    final replica = await opening;
+  Future<void> _showRoom(_OpenRoom open) async {
+    final replica = await open.replica;
+    if (replica == null) {
+      return;
+    }
 
     // After the first await on purpose: the cubit is read while the tree is
     // building, and emitting there would change state mid-build. The room is
@@ -92,16 +178,19 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
 
     // `dispose` ran while the storage was being read, and closes the replica
     // on its own.
-    if (!mounted) {
+    if (!mounted || !identical(_open, open)) {
       return;
     }
 
     final sync = replica.client!;
-    final status = _status = ValueNotifier(sync.connectionStatusValue);
-    _statusSubscription = sync.connectionStatus.listen((value) {
-      _logStatus(value);
-      status.value = value;
-    });
+    open
+      ..status.value = sync.connectionStatusValue
+      ..statusSubscription = sync.connectionStatus.listen((value) {
+        _logStatus(value);
+        open.status.value = value;
+        _followAccess(open, sync);
+      });
+    _followAccess(open, sync);
 
     final text = CRDTFugueTextHandler(replica.document, kHandlerId);
     _roomLogger.info(
@@ -109,17 +198,76 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
       '${text.value.length} characters, '
       '${replica.persistence == null ? 'no' : 'with'} local storage',
     );
+    final undo = open.undo = CRDTUndoManager(replica.document)..track(text);
     setState(() {
       _room = RoomSession(
         roomId: roomId,
         document: replica.document,
         text: text,
-        undo: CRDTUndoManager(replica.document)..track(text),
-        awareness: awareness,
-        status: status,
+        undo: undo,
+        awareness: open.awareness,
+        status: open.status,
         persistence: replica.persistence,
+        key: _key,
+        refusal: open.refusal,
+        reopen: reopen,
       );
     });
+  }
+
+  /// Takes in what [client] says of the access to the room: a refusal, or that
+  /// the key in use is right.
+  void _followAccess(_OpenRoom open, CRDTSyncClient client) {
+    final access = _access;
+    if (access == null) {
+      return;
+    }
+
+    final status = client.connectionStatusValue;
+    final refusal = access.refusalOf(client);
+    if (status.isConnected) {
+      // The client keeps the refusal it got over.
+      open
+        ..pastRefusal = refusal?.source
+        ..refusal.value = null;
+      if (!open.keySaved) {
+        open.keySaved = true;
+        unawaited(_saveKey(access, _key!));
+      }
+    } else {
+      open.refusal.value =
+          refusal != null &&
+              refusal.reason == RoomRefusalReason.full &&
+              identical(refusal.source, open.pastRefusal)
+          ? null
+          : refusal?.reason;
+    }
+
+    // A retry can be refused without any change of status.
+    final retrying =
+        status == ConnectionStatus.connecting ||
+        status == ConnectionStatus.reconnecting;
+    if (!retrying) {
+      open.refusalPoll?.cancel();
+      open.refusalPoll = null;
+    } else {
+      open.refusalPoll ??= Timer.periodic(
+        _refusalPollInterval,
+        (_) => _followAccess(open, client),
+      );
+    }
+  }
+
+  Future<void> _saveKey(RoomAccess access, RoomKey key) async {
+    try {
+      await access.saveKey(roomId, key);
+    } catch (error, stackTrace) {
+      _roomLogger.error(
+        'Cannot save the key of room $roomId',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   /// Reports a failure of the local copy, which never stops the room.
@@ -145,18 +293,26 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
 
   @override
   void dispose() {
-    unawaited(_statusSubscription?.cancel());
-    _status?.dispose();
-    _room?.undo.dispose();
-    _awareness?.dispose();
+    _lifecycle?.dispose();
+    _closeRoom();
+    super.dispose();
+  }
+
+  /// Closes what is open, if anything. The [RoomsCubit] knows when it is over.
+  void _closeRoom() {
+    final open = _open;
+    if (open == null) {
+      return;
+    }
+    _open = null;
+    open.dispose();
     // Not awaited: `dispose` cannot wait. The replica writes what is still
     // waiting before it lets the document go.
     _roomLogger.info('Closing room $roomId');
-    final closing = _replica?.then((replica) => replica.close());
-    if (closing != null) {
-      _rooms.trackClosing(roomId, closing);
-    }
-    super.dispose();
+    _rooms.trackClosing(
+      roomId,
+      open.replica.then((replica) => replica?.close()),
+    );
   }
 
   EnLogger get _roomLogger => loggerFor(LogScope.room);
@@ -175,5 +331,37 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
       case ConnectionStatus.unsupported:
         _syncLogger.warning(message);
     }
+  }
+}
+
+/// What one opening of a room holds.
+class _OpenRoom {
+  _OpenRoom({required this.awareness, required this.replica})
+    : status = ValueNotifier(ConnectionStatus.disconnected),
+      refusal = ValueNotifier(null);
+
+  final AwarenessService awareness;
+
+  /// `null` when the room did not have to open any more.
+  final Future<CRDTReplica?> replica;
+
+  final ValueNotifier<ConnectionStatus> status;
+  final ValueNotifier<RoomRefusalReason?> refusal;
+  CRDTUndoManager? undo;
+  StreamSubscription<ConnectionStatus>? statusSubscription;
+  Timer? refusalPoll;
+
+  /// The source of the refusal that came before the last successful join.
+  Object? pastRefusal;
+  bool keySaved = false;
+
+  /// Disposes everything but [replica], which comes after.
+  void dispose() {
+    unawaited(statusSubscription?.cancel());
+    refusalPoll?.cancel();
+    status.dispose();
+    refusal.dispose();
+    undo?.dispose();
+    awareness.dispose();
   }
 }

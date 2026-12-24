@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:greyhound_core/src/application/application.dart';
@@ -9,6 +11,7 @@ import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/screens/changelog_screen.dart';
 import 'package:greyhound_core/src/screens/home_screen.dart';
 
+import 'helpers/fake_access.dart';
 import 'helpers/fake_rooms.dart';
 import 'helpers/memory_storage.dart';
 import 'helpers/router_app.dart';
@@ -155,4 +158,107 @@ void main() {
       expect(find.byType(BackButton), findsOneWidget);
     });
   });
+
+  group('an invite', () {
+    testWidgets('gives its password to the room, and leaves the address', (
+      tester,
+    ) async {
+      for (final (location, clean) in [
+        ('/room/abc123?key=secret%2Dword', '/room/abc123'),
+        ('/room/AbC123?key=secret-word', '/room/abc123'),
+        ('/room/AbC123/history?key=secret-word', '/room/abc123/history'),
+        ('/room/abc123?key=short', '/room/abc123'),
+      ]) {
+        await useAccess(FakeAccess());
+        final logs = await recordLogs();
+        final router = await pumpRouterApp(tester, initialLocation: location);
+
+        expect(locationOf(router), clean, reason: location);
+        expect(
+          contextOf(router).read<OfferedPasswordCubit>().take('abc123'),
+          location.contains('short') ? isNull : 'secret-word',
+          reason: location,
+        );
+        await tester.runAsync(pumpEventQueue);
+        expect(logs.join(), isNot(contains('secret')), reason: location);
+      }
+    });
+
+    for (final location in [
+      '/nope?key=secret-word',
+      '/nope%3Fkey=secret-word',
+      '/room/a!?key=secret-word',
+      '/room/abc123%3Fkey%3Dsecret-word',
+      '/room/abc123%253Fkey%253Dsecret-word',
+      '/room/?key=secret-word',
+    ]) {
+      testWidgets('that names no room is not logged whole: $location', (
+        tester,
+      ) async {
+        await useAccess(FakeAccess());
+        final logs = await recordLogs();
+        final router = await pumpRouterApp(tester);
+        final reports = _recordHistory(tester);
+        await _openInBrowser(tester, location);
+
+        expect(locationOf(router), '/');
+        expect(logs.join(), contains('Location /'));
+        expect(logs.join(), contains('going home'));
+        expect(logs.join(), isNot(contains('secret')));
+        expect(reports.join(), isNot(contains('secret')));
+        expect(reports.first['replace'], isTrue);
+      });
+    }
+
+    for (final initial in [null, '/', '/room/abc123', '/rooms']) {
+      testWidgets('is replaced in the history of the browser, from $initial', (
+        tester,
+      ) async {
+        await useAccess(FakeAccess());
+        final logs = await recordLogs();
+        const invite = '/room/AbC123?key=secret-word';
+        var reports = _recordHistory(tester);
+        await pumpRouterApp(tester, initialLocation: initial ?? invite);
+        await tester.pumpAndSettle();
+        if (initial != null) {
+          reports = _recordHistory(tester);
+          await _openInBrowser(tester, invite);
+        }
+
+        expect(reports.single['uri'], '/room/abc123');
+        expect(reports.single['replace'], isTrue);
+        expect(reports.join(), isNot(contains('secret')));
+        expect(logs.join(), contains('Room id "AbC123" normalized'));
+        expect(logs.join(), isNot(contains('secret')));
+      });
+    }
+  });
+}
+
+/// What the router tells the browser about its history from now on.
+List<Map<Object?, Object?>> _recordHistory(WidgetTester tester) {
+  final reports = <Map<Object?, Object?>>[];
+  final messenger = tester.binding.defaultBinaryMessenger
+    ..setMockMethodCallHandler(SystemChannels.navigation, (call) async {
+      if (call.method == 'routeInformationUpdated') {
+        reports.add(call.arguments as Map<Object?, Object?>);
+      }
+      return null;
+    });
+  addTearDown(
+    () => messenger.setMockMethodCallHandler(SystemChannels.navigation, null),
+  );
+  return reports;
+}
+
+/// Opens [location] the way a browser does when its address changes.
+Future<void> _openInBrowser(WidgetTester tester, String location) async {
+  await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+    'flutter/navigation',
+    const JSONMethodCodec().encodeMethodCall(
+      MethodCall('pushRouteInformation', {'location': location}),
+    ),
+    (_) {},
+  );
+  await tester.pumpAndSettle();
 }

@@ -85,5 +85,26 @@
   "deleteRoomTitle": "Supprimer le salon {roomId} ?",
   "delete": "Supprimer",
   "deleteRoomPending": "Suppression en attente : fermez le salon dans les autres onglets",
-  "deleteRoomFailed": "Impossible de supprimer le salon {roomId}"
+  "deleteRoomFailed": "Impossible de supprimer le salon {roomId}",
+
+  "create": "Créer",
+  "password": "Mot de passe",
+  "passwordMinLength": "Au moins {count} caractères",
+  "passwordNote": "Toute personne qui le connaît peut entrer dans le salon. Cet appareil l'enregistre sans le chiffrer.",
+  "enterPasswordTitle": "Mot de passe du salon",
+  "enterPasswordNote": "Écrivez le mot de passe que vous avez reçu. Si personne n'est dans le salon en ce moment, le vôtre devient le mot de passe en cours.",
+  "roomIdOrInvite": "ID du salon ou invitation",
+  "inviteInvalid": "Cette adresse n'est pas une invitation à un salon",
+  "copyInvite": "Copier l'invitation",
+  "inviteCopied": "Invitation copiée. Elle contient le mot de passe.",
+  "otherPasswordTitle": "Un autre mot de passe pour ce salon",
+  "otherPasswordNote": "L'invitation a un mot de passe différent de celui enregistré sur cet appareil. Si le nouveau ouvre le salon, il remplace celui enregistré.",
+  "keepSavedPassword": "Garder celui enregistré",
+  "useInvitePassword": "Utiliser celui de l'invitation",
+  "roomPasswordRefused": "Ce n'est pas le mot de passe utilisé en ce moment dans le salon. Quelqu'un l'a peut-être mal écrit, ou un inconnu est peut-être entré en premier. Vous pouvez continuer à écrire : les modifications restent sur cet appareil. Après de nombreux essais, attendez une minute.",
+  "roomFull": "Le salon est plein. L'app continue d'essayer d'entrer, et vos modifications restent sur cet appareil.",
+  "roomReplaced": "Ce salon est maintenant ouvert dans un autre onglet de ce navigateur. Ici, vous pouvez seulement lire.",
+  "tryAgain": "Réessayer",
+  "changePassword": "Changer le mot de passe",
+  "useHere": "Utiliser ici"
 }

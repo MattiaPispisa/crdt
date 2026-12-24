@@ -304,4 +304,72 @@ class AppL10nEs extends AppL10n {
   String deleteRoomFailed(String roomId) {
     return 'No se pudo eliminar la sala $roomId';
   }
+
+  @override
+  String get create => 'Crear';
+
+  @override
+  String get password => 'Contraseña';
+
+  @override
+  String passwordMinLength(int count) {
+    return 'Al menos $count caracteres';
+  }
+
+  @override
+  String get passwordNote =>
+      'Quien la conoce puede entrar en la sala. Este dispositivo la guarda sin cifrar.';
+
+  @override
+  String get enterPasswordTitle => 'Contraseña de la sala';
+
+  @override
+  String get enterPasswordNote =>
+      'Escribe la contraseña que has recibido. Si ahora no hay nadie en la sala, la que escribas pasa a ser la contraseña en uso.';
+
+  @override
+  String get roomIdOrInvite => 'ID de la sala o invitación';
+
+  @override
+  String get inviteInvalid => 'Esta dirección no es una invitación a una sala';
+
+  @override
+  String get copyInvite => 'Copiar la invitación';
+
+  @override
+  String get inviteCopied => 'Invitación copiada. Contiene la contraseña.';
+
+  @override
+  String get otherPasswordTitle => 'Otra contraseña para esta sala';
+
+  @override
+  String get otherPasswordNote =>
+      'La invitación tiene una contraseña distinta de la guardada en este dispositivo. Si la nueva abre la sala, sustituye a la guardada.';
+
+  @override
+  String get keepSavedPassword => 'Mantener la guardada';
+
+  @override
+  String get useInvitePassword => 'Usar la de la invitación';
+
+  @override
+  String get roomPasswordRefused =>
+      'No es la contraseña en uso ahora en la sala. Puede que alguien la haya escrito mal, o que un extraño haya entrado primero. Puedes seguir escribiendo: los cambios se quedan en este dispositivo. Después de muchos intentos, espera un minuto.';
+
+  @override
+  String get roomFull =>
+      'La sala está llena. La app sigue intentando entrar, y tus cambios se quedan en este dispositivo.';
+
+  @override
+  String get roomReplaced =>
+      'Esta sala está abierta ahora en otra pestaña de este navegador. Aquí solo puedes leer.';
+
+  @override
+  String get tryAgain => 'Reintentar';
+
+  @override
+  String get changePassword => 'Cambiar contraseña';
+
+  @override
+  String get useHere => 'Usar aquí';
 }

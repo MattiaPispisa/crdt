@@ -4,10 +4,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:greyhound_core/src/application/application.dart';
 import 'package:greyhound_core/src/config.dart';
 
+import 'helpers/fake_access.dart';
 import 'helpers/router_app.dart';
 import 'helpers/test_config.dart';
 
@@ -163,6 +165,112 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(router.state.uri.pathSegments.first, 'room');
+    });
+  });
+
+  group('HomeScreen of an app with passwords', () {
+    final joinField = _field('Room id or invite');
+
+    /// The password waiting for the room [router] shows.
+    String? offeredTo(GoRouter router) => contextOf(
+      router,
+    ).read<OfferedPasswordCubit>().take(router.state.uri.pathSegments.last);
+
+    Future<void> tapCreate(WidgetTester tester) async {
+      await tester.ensureVisible(find.text('Create a new room'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Create a new room'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('proposes the password of a new room', (tester) async {
+      await useAccess(FakeAccess());
+      final router = await pumpRouterApp(tester);
+
+      await tapCreate(tester);
+      expect(find.widgetWithText(TextField, kProposedPassword), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Create'));
+      await tester.pumpAndSettle();
+
+      expect(router.state.uri.pathSegments.first, 'room');
+      expect(offeredTo(router), kProposedPassword);
+    });
+
+    testWidgets('takes another password, not a short one', (tester) async {
+      await useAccess(FakeAccess());
+      final router = await pumpRouterApp(tester);
+      await tapCreate(tester);
+      final password = _field('Password');
+      final create = find.widgetWithText(FilledButton, 'Create');
+
+      await tester.enterText(password, ' short ');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(create).onPressed, isNull);
+      expect(locationOf(router), '/');
+
+      await tester.enterText(password, ' my own words ');
+      await tester.pump();
+      await tester.tap(create);
+      await tester.pumpAndSettle();
+      expect(offeredTo(router), 'my own words');
+    });
+
+    testWidgets('creates nothing when the dialog is cancelled', (tester) async {
+      await useAccess(FakeAccess());
+      final router = await pumpRouterApp(tester);
+
+      await tapCreate(tester);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(locationOf(router), '/');
+    });
+
+    testWidgets('joins by invite and by id', (tester) async {
+      for (final (text, password) in [
+        (' https://example.com/#/room/AbC123?key=secret-word ', 'secret-word'),
+        ('http://localhost:5001/#/room/abc123?key=secret-word', 'secret-word'),
+        ('https://example.com/#/room/abc123', null),
+        (' AbC123 ', null),
+      ]) {
+        await useAccess(FakeAccess());
+        final router = await pumpRouterApp(tester);
+
+        await tester.enterText(joinField, text);
+        await tester.pumpAndSettle();
+        final join = find.widgetWithText(FilledButton, 'Join');
+        await tester.ensureVisible(join);
+        await tester.pumpAndSettle();
+        await tester.tap(join);
+        await tester.pumpAndSettle();
+
+        expect(locationOf(router), '/room/abc123', reason: text);
+        expect(offeredTo(router), password, reason: text);
+      }
+    });
+
+    testWidgets('says that an address is no invite', (tester) async {
+      await useAccess(FakeAccess());
+      final router = await pumpRouterApp(tester);
+
+      for (final text in [
+        'https://example.com/#/rooms/abc123?key=secret-word',
+        'https://example.com/#/room/a!?key=secret-word',
+        'https://example.com/#/room/%zz',
+      ]) {
+        await tester.enterText(joinField, text);
+        await tester.testTextInput.receiveAction(TextInputAction.go);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('This address is not an invite to a room'),
+          findsOneWidget,
+          reason: text,
+        );
+        expect(find.widgetWithText(FilledButton, 'Join'), findsNothing);
+        expect(locationOf(router), '/', reason: text);
+      }
     });
   });
 }
