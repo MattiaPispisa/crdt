@@ -14,6 +14,17 @@ const int _countOffset = 12;
 const int _maxUint32 = 0xFFFFFFFF;
 
 /// Splits a frame into binary fragments of at most [maxFrameSize] bytes.
+///
+/// A fragment is a header, then a piece of the frame. The integers are
+/// unsigned, 32 bits, big-endian.
+///
+/// | Offset | Field |
+/// | --- | --- |
+/// | 0 | marker `00 43 52 46` |
+/// | 4 | message id |
+/// | 8 | index, from 0 |
+/// | 12 | count of fragments |
+/// | 16 | data |
 class FrameFragmenter {
   /// Throws an [ArgumentError] when [maxFrameSize] is below [minFrameSize].
   FrameFragmenter({

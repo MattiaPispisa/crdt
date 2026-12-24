@@ -32,6 +32,8 @@ class PeerProtocol {
 
   /// Error: the hello of the other peer is larger than the `maxMessageSize`
   /// of this one.
+  ///
+  /// To fix it, raise the `maxMessageSize` of the peer that sends this code.
   static const String errorHelloTooLarge = 'HELLO_TOO_LARGE';
 
   /// The error codes that end a link.

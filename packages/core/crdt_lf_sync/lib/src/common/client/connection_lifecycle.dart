@@ -16,27 +16,52 @@ import 'package:crdt_lf_sync/src/common/common/utils.dart';
 /// The connection lifecycle of a client: connect, disconnect, send, ping,
 /// transport errors and reconnect.
 ///
-/// Each connect builds a new [Transport]. A transport error or a missed pong
-/// starts the reconnect loop, which stops on [disconnect].
+/// Each connect builds a new [Transport]. A transport error or a peer silent
+/// for too long starts the reconnect loop, which stops on [disconnect].
 class ConnectionLifecycle {
   /// Drives one connection.
   ///
-  /// [status] reads the current status, and [updateStatus] sets it.
-  /// [isUnsupported] tells whether the peer refused this build: no connect or
-  /// reconnect runs while it is `true`. [onConnected] runs once a connect
-  /// succeeds, and [onDisconnected] once [disconnect] closes the transport.
-  /// [name] prefixes the assert texts. [open] runs the opening exchange, and
-  /// only messages of [openingType] and pongs are sent before it completes.
-  /// The reconnect loop calls [reconnect], waits [reconnectDelay] before each
-  /// attempt, and gives up after [maxReconnectAttempts]; `null` for no limit.
-  /// [ping] sends one ping. [onConnectionLost] runs on [disconnect] and on
-  /// every transport error. A frame larger than [maxFrameSize] goes as
-  /// fragments once the peer's [OpeningMessage] accepts them; an incoming
-  /// fragmented message larger than [maxMessageSize] is dropped and reported
-  /// to [reportFault]; an opening reply that large also stops the reconnect
-  /// loop and sets [ConnectionStatus.error].
-  /// Throws an [ArgumentError] for a [maxFrameSize] below
-  /// [FrameFragmenter.minFrameSize].
+  /// Connection:
+  /// - [name]: the prefix of the assert texts.
+  /// - [transportFactory]: builds the transport of each connect.
+  /// - [codec]: encodes and decodes the messages.
+  /// - [reportFault]: told of each dropped incoming message.
+  ///
+  /// State:
+  /// - [status] and [updateStatus]: read and set the current status.
+  /// - [isUnsupported]: `true` once the peer refused this build; it stops
+  ///   every connect and reconnect.
+  ///
+  /// Opening:
+  /// - [handshake]: tracks the opening exchange.
+  /// - [open]: runs the opening exchange.
+  /// - [openingType]: the message type sent, with pongs, before [open]
+  ///   completes.
+  ///
+  /// Reconnect:
+  /// - [reconnect]: called by each attempt.
+  /// - [reconnectDelay]: the wait before each attempt.
+  /// - [maxReconnectAttempts]: `null` for no limit.
+  ///
+  /// Ping:
+  /// - [ping]: sends one ping.
+  /// - [pingInterval]: the time between two pings.
+  /// - [pingTimeout]: the silence after which the connection is lost. A large
+  ///   upload extends it.
+  ///
+  /// Limits, in bytes:
+  /// - [maxBufferSize]: the bound of the outbound queue.
+  /// - [maxFrameSize]: a larger frame goes as fragments once the peer's
+  ///   [OpeningMessage] accepts them. Throws an [ArgumentError] below
+  ///   [FrameFragmenter.minFrameSize].
+  /// - [maxMessageSize]: a larger fragmented message is dropped. A larger
+  ///   opening reply also stops the reconnect loop and sets
+  ///   [ConnectionStatus.error].
+  ///
+  /// Callbacks:
+  /// - [onConnected]: a connect succeeded.
+  /// - [onDisconnected]: [disconnect] closed the transport.
+  /// - [onConnectionLost]: runs on [disconnect] and on every transport error.
   ConnectionLifecycle({
     required String name,
     required HandshakeGate handshake,
@@ -492,7 +517,9 @@ class ConnectionLifecycle {
 
     if (_channel?.isExpired ?? false) {
       _handleTransportError(
-        TimeoutException('No pong received within $_pingTimeout'),
+        TimeoutException(
+          'Nothing received for longer than the ping timeout ($_pingTimeout)',
+        ),
       );
       return;
     }

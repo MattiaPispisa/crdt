@@ -16,7 +16,7 @@
   with each peer of a room, over a `PeerConnector`, with a `PeerAuthenticator` hook. [225](https://github.com/MattiaPispisa/crdt/issues/225)
 - Signaling with no transport inside: `SignalingChannel` and `TransportSignalingClient` (`signaling.dart`),
   and `SignalingHost` with rooms, `maxPeers` and `authorize` (`signaling_server.dart`). [225](https://github.com/MattiaPispisa/crdt/issues/225)
-- Large messages pass in both modes: a frame over `maxFrameSize` goes as fragments, up to `maxMessageSize`
+- Large messages pass in every sync mode: a frame over `maxFrameSize` goes as binary fragments, up to `maxMessageSize`
   (new on the clients and hosts; a larger opening reply stops the client with a `SyncFault`). See [Large messages](https://mattiapispisa.it/crdt/docs/connectors/sync/connection#large-messages). [225](https://github.com/MattiaPispisa/crdt/issues/225)
 - `OutboundQueue.addAll` sends one message as several frames, and `add(urgent: true)` sends a frame
   ahead of the waiting ones. [225](https://github.com/MattiaPispisa/crdt/issues/225)

@@ -36,11 +36,13 @@ class OutboundBufferOverflow implements Exception {
 /// A serialized, byte-bounded outbound send queue.
 ///
 /// Messages are sent one at a time, in order; an urgent [add] goes ahead of
-/// the messages that wait. This gives a natural back-pressure point: when a
-/// consumer is slow, its `onSend` futures complete slowly and the queued byte
-/// count grows. If the queued (not-yet-sent) bytes would exceed
+/// the messages that wait. If the queued (not-yet-sent) bytes would exceed
 /// `maxBufferSize`, [add] and [addAll] reject with [OutboundBufferOverflow]
 /// instead of buffering without bound.
+///
+/// The bound catches a slow consumer only when `onSend` completes once the
+/// data has left. A WebSocket send completes at once, so a slow consumer goes
+/// unnoticed there.
 /// {@endtemplate}
 class OutboundQueue {
   /// {@macro outbound_queue}

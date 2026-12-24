@@ -4,6 +4,9 @@
 import 'package:crdt_lf_sync/src/common/common/codec.dart';
 
 /// Interface for data compression
+///
+/// The output of [compress] must not start with the bytes `00 43 52 46`: they
+/// mark a fragment of a large frame.
 abstract class Compressor {
   /// Compress data
   List<int> compress(List<int> data);

@@ -184,7 +184,7 @@
 ### Breaking
 
 Source only: changes and snapshot blobs keep the same bytes, so a stored document opens as it is.
-See [Migrating from 4.x to 5.0](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf#migrating-from-4x-to-50).
+See [Migrating from 4.x to 5.0](https://mattiapispisa.it/crdt/docs/migrations/crdt_lf/v5-0).
 
 - `handlerType:` is **required** on every generic handler. Its default carried the type argument,
   which dart2js minifies away in a Flutter web release build.
@@ -313,8 +313,8 @@ See [Migrating from 4.x to 5.0](https://github.com/MattiaPispisa/crdt/tree/main/
 ### Breaking
 
 A v3 document does not open in v4 — not from its history, not from a snapshot, not from the bytes an
-adapter saved — so peers have to move together and existing documents have to be recreated; the
-[README](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf#migrating-from-3x-to-40) lists the
+adapter saved — so peers have to move together and existing documents have to be recreated.
+[Migrating from 3.x to 4.0](https://mattiapispisa.it/crdt/docs/migrations/crdt_lf/v4-0) lists the
 renamed and removed symbols. The Dart floor moves to `>=3.0.0`.
 
 ## [3.5.0](https://github.com/MattiaPispisa/crdt/tree/crdt_lf-v3.5.0/packages/crdt_lf)

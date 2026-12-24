@@ -130,8 +130,8 @@ class WebRtcPeerClient extends TransportPeerClient {
           ),
         );
 
-  // Chrome refuses a data channel message over 256 KiB. No margin: a fragment
-  // counts its header and skips the compressor.
+  // Chrome refuses a data channel message over 256 KiB. A fragment needs no
+  // margin: its size counts the header, and it skips the compressor.
   static const int _maxFrameSizeLimit = 256 * 1024;
 
   /// The URL of the signaling server, such as `ws://localhost:8080`.
