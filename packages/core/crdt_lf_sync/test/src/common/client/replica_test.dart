@@ -267,14 +267,14 @@ void main() {
       final connector = InMemoryConnector(accept: (_) {})..reachable = false;
       final replica = await CRDTReplica.open(
         documentId: 'doc',
-        sync: (document) => TransportClient(
+        sync: (document) => TransportServerClient(
           connector: connector,
           document: document,
           author: document.peerId,
         ),
       );
 
-      expect(replica, isA<CRDTReplica<TransportClient>>());
+      expect(replica, isA<CRDTReplica<TransportServerClient>>());
       // Compiles only with the concrete type: `author` is not on the
       // interface.
       expect(replica.client!.author, replica.document.peerId);

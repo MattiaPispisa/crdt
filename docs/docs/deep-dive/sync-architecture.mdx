@@ -70,7 +70,7 @@ flowchart TB
     REP["CRDTReplica"] -->|"uses"| I["CRDTSyncClient"]
     I -.- SOCK["CRDTSocketClient<br/>status, plugins, faults"]
     I -.- PC["TransportPeerClient"]
-    SOCK -.- TC["TransportClient"]
+    SOCK -.- TC["TransportServerClient"]
     SOCK -.- RC["TransportRelayClient"]
     PC -->|"one per peer"| LK["PeerLink<br/>(see Peer-to-peer)"]
     TC --> SM["SyncManager"]

@@ -129,7 +129,7 @@ class _GatedTransport extends _FakeTransport {
 }
 
 void main() {
-  group('TransportClient ping/pong liveness', () {
+  group('TransportServerClient ping/pong liveness', () {
     const documentId = 'doc';
     // Short, injected durations keep the test fast and deterministic.
     //
@@ -141,12 +141,12 @@ void main() {
     const pingInterval = Duration(milliseconds: 50);
     const pingTimeout = Duration(milliseconds: 500);
 
-    TransportClient buildClient({required bool respondToPings}) {
+    TransportServerClient buildClient({required bool respondToPings}) {
       final doc = CRDTDocument(
         peerId: PeerId.generate(),
         documentId: documentId,
       );
-      return TransportClient.test(
+      return TransportServerClient.test(
         document: doc,
         author: doc.peerId,
         pingInterval: pingInterval,
@@ -205,7 +205,7 @@ void main() {
         respondToPings: false,
       );
       final doc = CRDTDocument(documentId: documentId);
-      final client = TransportClient.test(
+      final client = TransportServerClient.test(
         document: doc,
         author: doc.peerId,
         pingInterval: pingInterval,
@@ -239,7 +239,7 @@ void main() {
         respondToPings: false,
       );
       final doc = CRDTDocument(documentId: documentId);
-      final client = TransportClient.test(
+      final client = TransportServerClient.test(
         document: doc,
         author: doc.peerId,
         pingInterval: pingInterval,
@@ -269,7 +269,7 @@ void main() {
         () async {
       const timeout = Duration(milliseconds: 100);
       final doc = CRDTDocument(documentId: documentId);
-      final client = TransportClient.test(
+      final client = TransportServerClient.test(
         document: doc,
         author: doc.peerId,
         pingInterval: const Duration(milliseconds: 20),
@@ -299,7 +299,7 @@ void main() {
       const timeout = Duration(milliseconds: 200);
       final transports = <_FakeTransport>[];
       final doc = CRDTDocument(documentId: documentId);
-      final client = TransportClient.test(
+      final client = TransportServerClient.test(
         document: doc,
         author: doc.peerId,
         pingInterval: const Duration(milliseconds: 20),
@@ -360,13 +360,13 @@ void main() {
     });
   });
 
-  group('TransportClient transport error', () {
+  group('TransportServerClient transport error', () {
     test('messages queued on a broken transport never reach the next one',
         () async {
       const documentId = 'doc';
       final transports = <_GatedTransport>[];
       final doc = CRDTDocument(documentId: documentId);
-      final client = TransportClient.test(
+      final client = TransportServerClient.test(
         document: doc,
         author: doc.peerId,
         transportFactory: () {
@@ -406,15 +406,15 @@ void main() {
     });
   });
 
-  group('TransportClient first connect', () {
+  group('TransportServerClient first connect', () {
     const documentId = 'doc';
 
-    TransportClient buildClient(Transport Function() transportFactory) {
+    TransportServerClient buildClient(Transport Function() transportFactory) {
       final doc = CRDTDocument(
         peerId: PeerId.generate(),
         documentId: documentId,
       );
-      final client = TransportClient.test(
+      final client = TransportServerClient.test(
         document: doc,
         author: doc.peerId,
         transportFactory: transportFactory,
@@ -479,7 +479,7 @@ void main() {
     });
   });
 
-  group('TransportClient refused build', () {
+  group('TransportServerClient refused build', () {
     const documentId = 'doc';
     const pingInterval = Duration(milliseconds: 50);
     const pingTimeout = Duration(milliseconds: 500);
@@ -489,7 +489,7 @@ void main() {
         peerId: PeerId.generate(),
         documentId: documentId,
       );
-      final client = TransportClient.test(
+      final client = TransportServerClient.test(
         document: doc,
         author: doc.peerId,
         pingInterval: pingInterval,
@@ -533,7 +533,7 @@ void main() {
     });
   });
 
-  group('TransportClient fault reporting', () {
+  group('TransportServerClient fault reporting', () {
     const documentId = 'doc';
 
     test('a change it cannot apply is reported, not thrown into the zone',
@@ -551,7 +551,7 @@ void main() {
             documentId: documentId,
           );
           late _FakeTransport transport;
-          final client = TransportClient.test(
+          final client = TransportServerClient.test(
             document: doc,
             author: doc.peerId,
             transportFactory: () => transport = _FakeTransport(

@@ -46,7 +46,7 @@ abstract class TransportConnector {
 /// raw TCP socket does not — it delivers whatever chunks it pleases, so it
 /// needs a framing layer of its own underneath.
 ///
-/// The data is any bytes, not always UTF-8 text: send it as binary.
+/// Send the data as binary.
 abstract class TransportConnection {
   /// Stream of incoming data, one event per message sent by the peer.
   Stream<List<int>> get incoming;

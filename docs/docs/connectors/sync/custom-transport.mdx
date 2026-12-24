@@ -151,7 +151,7 @@ override.
 
 ## Client
 
-[`TransportClient`](https://pub.dev/documentation/crdt_lf_sync/latest/client/TransportClient-class.html)
+[`TransportServerClient`](https://pub.dev/documentation/crdt_lf_sync/latest/client/TransportServerClient-class.html)
 (server–client) and
 [`TransportRelayClient`](https://pub.dev/documentation/crdt_lf_sync/latest/relay_client/TransportRelayClient-class.html)
 (relay) are the clients of `crdt_lf_sync`. They take a `TransportConnector`
@@ -170,7 +170,7 @@ class MyConnector implements TransportConnector {
   }
 }
 
-final client = TransportClient(
+final client = TransportServerClient(
   connector: MyConnector(),
   document: document,
   author: document.peerId,

@@ -4,8 +4,8 @@
 import 'package:crdt_lf_sync/client.dart';
 import 'package:crdt_socket_sync/src/common/client/web_socket/channel_connector.dart';
 
-/// A [TransportClient] that connects to the WebSocket server at [url].
-class WebSocketClient extends TransportClient {
+/// A [TransportServerClient] that connects to the WebSocket server at [url].
+class WebSocketClient extends TransportServerClient {
   /// Syncs [document] as [author] with the server at [url].
   WebSocketClient({
     required this.url,

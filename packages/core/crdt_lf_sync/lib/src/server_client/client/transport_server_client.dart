@@ -17,22 +17,26 @@ import 'package:crdt_lf_sync/src/server_client/common/common.dart';
 
 /// The client of the server–client mode, on any transport.
 ///
+/// Retries a failed connection up to [Protocol.maxReconnectAttempts] times,
+/// [Protocol.reconnectInterval] apart.
+///
+/// {@template transport_client}
 /// Every [connect], and every reconnect, opens a new [TransportConnection]
 /// through the [TransportConnector]. See
 /// [Custom transport](https://mattiapispisa.it/crdt/docs/connectors/sync/custom-transport).
 ///
-/// Retries a failed connection up to [Protocol.maxReconnectAttempts] times,
-/// [Protocol.reconnectInterval] apart. A first [connect] that fails retries the
-/// same way. [disconnect] and [dispose] stop the retries.
+/// A first [connect] that fails retries the same way as a lost connection.
+/// [disconnect] and [dispose] stop the retries.
 ///
-/// A message larger than `maxFrameSize` goes as fragments to a server that
-/// joins them. See
+/// A message larger than `maxFrameSize` goes as fragments to a remote side
+/// that joins them. See
 /// [Large messages](https://mattiapispisa.it/crdt/docs/connectors/sync/connection#large-messages).
-class TransportClient extends CRDTSocketClient {
+/// {@endtemplate}
+class TransportServerClient extends CRDTSocketClient {
   /// Syncs [document] as [author] over the connections [connector] opens.
   ///
   /// {@macro sync_limits}
-  TransportClient({
+  TransportServerClient({
     required TransportConnector connector,
     required CRDTDocument document,
     required PeerId author,
@@ -62,7 +66,7 @@ class TransportClient extends CRDTSocketClient {
 
   /// Syncs [document] over the [Transport]s that [transportFactory] builds,
   /// one per connect.
-  TransportClient.test({
+  TransportServerClient.test({
     required CRDTDocument document,
     required PeerId author,
     required Transport Function() transportFactory,
@@ -90,7 +94,7 @@ class TransportClient extends CRDTSocketClient {
           capabilities: capabilities,
         );
 
-  TransportClient._({
+  TransportServerClient._({
     required this.document,
     required this.author,
     required Transport Function() transportFactory,
@@ -106,7 +110,7 @@ class TransportClient extends CRDTSocketClient {
   }) {
     _syncManager = SyncManager(document: document, client: this);
     _lifecycle = ConnectionLifecycle(
-      name: 'TransportClient',
+      name: 'TransportServerClient',
       handshake: handshake,
       status: () => connectionStatusValue,
       updateStatus: updateConnectionStatus,

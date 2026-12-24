@@ -7,7 +7,6 @@ import 'dart:typed_data';
 
 import 'package:crdt_lf_sync/src/common/common/protocol.dart';
 
-const int _marker = 0x00435246;
 const int _messageIdOffset = 4;
 const int _indexOffset = 8;
 const int _countOffset = 12;
@@ -20,7 +19,7 @@ const int _maxUint32 = 0xFFFFFFFF;
 ///
 /// | Offset | Field |
 /// | --- | --- |
-/// | 0 | marker `00 43 52 46` |
+/// | 0 | [Protocol.fragmentMarker] |
 /// | 4 | message id |
 /// | 8 | index, from 0 |
 /// | 12 | count of fragments |
@@ -51,13 +50,19 @@ class FrameFragmenter {
     }
   }
 
-  /// Whether [data] starts with the marker of a fragment.
-  static bool isFragment(List<int> data) =>
-      data.length >= 4 &&
-      data[0] == 0x00 &&
-      data[1] == 0x43 &&
-      data[2] == 0x52 &&
-      data[3] == 0x46;
+  /// Whether [data] starts with [Protocol.fragmentMarker].
+  static bool isFragment(List<int> data) {
+    const marker = Protocol.fragmentMarker;
+    if (data.length < marker.length) {
+      return false;
+    }
+    for (var i = 0; i < marker.length; i++) {
+      if (data[i] != marker[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   /// The largest fragment, header included.
   final int maxFrameSize;
@@ -80,11 +85,12 @@ class FrameFragmenter {
       final end = min(start + chunkSize, frame.length);
       final fragment = Uint8List(headerSize + end - start);
       ByteData.sublistView(fragment)
-        ..setUint32(0, _marker)
         ..setUint32(_messageIdOffset, messageId)
         ..setUint32(_indexOffset, index)
         ..setUint32(_countOffset, count);
-      return fragment..setRange(headerSize, fragment.length, frame, start);
+      return fragment
+        ..setAll(0, Protocol.fragmentMarker)
+        ..setRange(headerSize, fragment.length, frame, start);
     });
   }
 }

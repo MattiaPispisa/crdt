@@ -44,6 +44,11 @@ class Protocol {
   /// any other.
   static const int maxFrameSize = 64 * 1024; // 64 KiB
 
+  /// The first bytes of a fragment of a large frame: `00 43 52 46`.
+  ///
+  /// A whole frame that starts with them also goes as fragments.
+  static const List<int> fragmentMarker = [0x00, 0x43, 0x52, 0x46];
+
   /// The default cap, in bytes, on the fragmented messages a peer is joining.
   ///
   /// A message that grows past it is dropped.

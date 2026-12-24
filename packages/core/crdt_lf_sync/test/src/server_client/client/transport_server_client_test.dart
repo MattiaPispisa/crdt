@@ -66,12 +66,12 @@ class _DriverTransport implements Transport {
 /// Bundles a client with the transport driving it.
 class _Setup {
   _Setup(this.client, this.transport);
-  final TransportClient client;
+  final TransportServerClient client;
   final _DriverTransport transport;
 }
 
 void main() {
-  group('TransportClient behavior', () {
+  group('TransportServerClient behavior', () {
     const documentId = 'doc';
 
     _Setup build() {
@@ -80,7 +80,7 @@ void main() {
         peerId: PeerId.generate(),
         documentId: documentId,
       );
-      final client = TransportClient.test(
+      final client = TransportServerClient.test(
         document: doc,
         author: doc.peerId,
         // Keep the ping timer out of the way of these message-level assertions.
@@ -93,7 +93,7 @@ void main() {
     test('refuses a maxFrameSize below the fragment minimum', () {
       final doc = CRDTDocument(documentId: documentId);
       expect(
-        () => TransportClient.test(
+        () => TransportServerClient.test(
           document: doc,
           author: doc.peerId,
           transportFactory: () => _DriverTransport(documentId),
@@ -113,7 +113,7 @@ void main() {
       fakeAsync((async) {
         final doc = CRDTDocument(documentId: documentId);
         var attempts = 0;
-        final client = TransportClient.test(
+        final client = TransportServerClient.test(
           document: doc,
           author: doc.peerId,
           transportFactory: () {

@@ -70,7 +70,7 @@ void main() {
       final clientDoc =
           CRDTDocument(peerId: clientPeerId, documentId: documentId);
 
-      final client = TransportClient(
+      final client = TransportServerClient(
         document: clientDoc,
         author: clientPeerId,
         connector: connector,
@@ -159,13 +159,13 @@ void main() {
     late _TestPluginServer testPluginServer;
 
     // clients
-    late TransportClient client1;
+    late TransportServerClient client1;
     late InMemoryConnector client1Connector;
     late List<Message> client1MessagesSent;
     late CRDTListHandler<Map<String, dynamic>> client1TodoListHandler;
     late _TestPluginClient testPluginClient1;
 
-    late TransportClient client2;
+    late TransportServerClient client2;
     late List<Message> client2MessagesSent;
     late CRDTListHandler<Map<String, dynamic>> client2TodoListHandler;
     late _TestPluginClient testPluginClient2;
@@ -187,11 +187,11 @@ void main() {
     /// Setup a client and connect it to the server
     /// through an in-memory connection.
     ///
-    /// Every [TransportClient.connect] opens a new connection; the returned
-    /// connector can make the server unreachable and reachable again.
+    /// Every [TransportServerClient.connect] opens a new connection; the
+    /// returned connector can make the server unreachable and reachable again.
     ///
     /// Returns a [_ClientSetup] with:
-    /// - client: the TransportClient instance
+    /// - client: the TransportServerClient instance
     /// - connector: the connector the client opens its connections with
     Future<_ClientSetup> setupClient({
       required PeerId peerId,
@@ -209,7 +209,7 @@ void main() {
         documentId: documentId,
       );
 
-      final client = TransportClient(
+      final client = TransportServerClient(
         document: clientDoc,
         author: peerId,
         plugins: clientPlugins,
@@ -1118,9 +1118,9 @@ void main() {
     );
 
     late DocumentSessionHost server;
-    late List<TransportClient> clients;
-    late Map<TransportClient, CRDTFugueTextHandler> texts;
-    late Map<TransportClient, InMemoryConnector> connectors;
+    late List<TransportServerClient> clients;
+    late Map<TransportServerClient, CRDTFugueTextHandler> texts;
+    late Map<TransportServerClient, InMemoryConnector> connectors;
 
     tearDown(() async {
       for (final client in clients) {
@@ -1151,7 +1151,7 @@ void main() {
       await server.start();
     }
 
-    Future<TransportClient> connectClient({
+    Future<TransportServerClient> connectClient({
       List<List<int>>? sent,
       List<List<int>>? received,
       int? maxBufferSize,
@@ -1172,7 +1172,7 @@ void main() {
         sendDelay: sendDelay,
         uploadBandwidth: uploadBandwidth,
       );
-      final client = TransportClient(
+      final client = TransportServerClient(
         document: document,
         author: document.peerId,
         connector: connector,
@@ -1189,9 +1189,9 @@ void main() {
       return client;
     }
 
-    String textOf(TransportClient client) => texts[client]!.value;
+    String textOf(TransportServerClient client) => texts[client]!.value;
 
-    void insert(TransportClient client, String text) =>
+    void insert(TransportServerClient client, String text) =>
         texts[client]!.insert(0, text);
 
     Future<void> waitUntil(bool Function() condition) async {
@@ -1579,6 +1579,6 @@ class _Todo {
 class _ClientSetup {
   _ClientSetup(this.client, this.connector);
 
-  final TransportClient client;
+  final TransportServerClient client;
   final InMemoryConnector connector;
 }

@@ -34,7 +34,7 @@ its session hosts: you add the connection.
 ## Features
 
 - 🔌 **Any transport**: a connection is four members (`TransportConnection`), a client opens it with one method (`TransportConnector`)
-- 🔄 **With a server**: a server that understands the documents (`DocumentSessionHost` + `TransportClient`), or a **relay** that only stores and forwards (`RelaySessionHost` + `TransportRelayClient`)
+- 🔄 **With a server**: a server that understands the documents (`DocumentSessionHost` + `TransportServerClient`), or a **relay** that only stores and forwards (`RelaySessionHost` + `TransportRelayClient`)
 - 🤝 **Peer to peer**: `TransportPeerClient` links the peers of a room, met through a `SignalingHost`, over a `PeerConnector` of your own
 - 🌐 **Pure Dart**: runs on the VM and on the web
 - 💾 **Offline first**: `CRDTReplica` opens the document, its storage and its client in the right order

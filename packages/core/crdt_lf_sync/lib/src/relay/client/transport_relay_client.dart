@@ -17,21 +17,12 @@ import 'package:crdt_lf_sync/src/relay/common/common.dart';
 
 /// The client of the relay mode, on any transport.
 ///
-/// Every [connect], and every reconnect, opens a new [TransportConnection]
-/// through the [TransportConnector]. See
-/// [Custom transport](https://mattiapispisa.it/crdt/docs/connectors/sync/custom-transport).
-///
 /// Reconnects with exponential backoff plus jitter
 /// ([RelayProtocol.reconnectBaseDelay], doubled per attempt up to
-/// [RelayProtocol.reconnectMaxDelay]) and, unlike `TransportClient`,
-/// retries forever by default ([maxReconnectAttempts] can bound it). A first
-/// [connect] that fails retries the same way, so a client started offline
-/// joins once the relay is reachable. [disconnect] and [dispose] stop the
-/// retries.
+/// [RelayProtocol.reconnectMaxDelay]), and retries forever by default
+/// ([maxReconnectAttempts] can bound it).
 ///
-/// A message larger than `maxFrameSize` goes as fragments to a relay that
-/// joins them. See
-/// [Large messages](https://mattiapispisa.it/crdt/docs/connectors/sync/connection#large-messages).
+/// {@macro transport_client}
 class TransportRelayClient extends RelaySocketClient {
   /// Syncs [document] as [author] over the connections [connector] opens.
   ///

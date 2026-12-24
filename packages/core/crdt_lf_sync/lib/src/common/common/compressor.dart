@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:crdt_lf_sync/src/common/common/codec.dart';
+import 'package:crdt_lf_sync/src/common/common/protocol.dart';
 
 /// Interface for data compression
 ///
-/// The output of [compress] must not start with the bytes `00 43 52 46`: they
-/// mark a fragment of a large frame.
+/// The output of [compress] must not start with [Protocol.fragmentMarker].
 abstract class Compressor {
   /// Compress data
   List<int> compress(List<int> data);
