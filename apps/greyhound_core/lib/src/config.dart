@@ -28,11 +28,12 @@ const String kDefaultUserName = 'anonymous';
 /// How many recently opened rooms the home screen shows.
 const int kRecentRoomsLimit = 3;
 
-/// The colors a peer can pick as its identity — used for the avatar dot on the
-/// home screen and for the remote cursors in the editor. Kept saturated and
-/// far apart so two peers are told apart at a glance.
+/// The ready-made colors a peer can take as its identity, used for its avatar
+/// and its remote cursor. Kept saturated and far apart, so two peers are told
+/// apart at a glance.
 const List<Color> kAvatarPalette = [
   Color(0xFFE53935),
+  Color(0xFFEC407A),
   Color(0xFF8E24AA),
   Color(0xFF3949AB),
   Color(0xFF039BE5),

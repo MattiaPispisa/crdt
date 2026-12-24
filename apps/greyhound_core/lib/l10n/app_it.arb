@@ -29,6 +29,11 @@
   "join": "Entra",
   "roomId": "ID della stanza",
   "recentlyOpened": "Aperte di recente",
+  "colorOption": "Colore {index} di {count}",
+  "chooseColor": "Scegli un colore a piacere",
+  "colorDialogTitle": "Il tuo colore",
+  "colorHue": "Tonalità",
+  "colorShade": "Luminosità",
 
   "relativeJustNow": "poco fa",
   "relativeMinutesAgo": "{count, plural, =1{1 min fa} other{{count} min fa}}",

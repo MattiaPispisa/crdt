@@ -110,6 +110,30 @@
   "@recentlyOpened": {
     "description": "Header of the recently opened rooms list."
   },
+  "colorOption": "Color {index} of {count}",
+  "@colorOption": {
+    "description": "Label of a palette color of the home screen.",
+    "placeholders": {
+      "index": { "type": "int" },
+      "count": { "type": "int" }
+    }
+  },
+  "chooseColor": "Choose your own color",
+  "@chooseColor": {
+    "description": "Home screen entry opening the free color choice."
+  },
+  "colorDialogTitle": "Your color",
+  "@colorDialogTitle": {
+    "description": "Title of the free color dialog."
+  },
+  "colorHue": "Hue",
+  "@colorHue": {
+    "description": "Color dialog slider choosing the hue."
+  },
+  "colorShade": "Shade",
+  "@colorShade": {
+    "description": "Color dialog slider going from dark to light."
+  },
 
   "relativeJustNow": "just now",
   "@relativeJustNow": {
@@ -239,7 +263,7 @@
   },
   "save": "Save",
   "@save": {
-    "description": "Confirms the export dialog."
+    "description": "Confirms a dialog."
   },
 
   "shortcutUndo": "Undo",

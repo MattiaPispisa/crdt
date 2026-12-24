@@ -5,12 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:greyhound_core/src/application/application.dart';
-import 'package:greyhound_core/src/config.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/l10n/l10n_extension.dart';
 import 'package:greyhound_core/src/routing/app_navigation.dart';
 import 'package:greyhound_core/src/widgets/app_footer.dart';
+import 'package:greyhound_core/src/widgets/color_picker.dart';
 import 'package:greyhound_core/src/widgets/recent_rooms.dart';
 
 const _logoWidth = 300.0;
@@ -109,9 +109,10 @@ class _HomeScreenState extends State<HomeScreen> {
                             border: const OutlineInputBorder(),
                           ),
                         ),
-                        const SizedBox(height: 16),
-                        const _ColorPicker(),
-                        const SizedBox(height: 32),
+                        // The picker has half a gap of its own on each side.
+                        const SizedBox(height: 8),
+                        const ColorPicker(),
+                        const SizedBox(height: 24),
                         // Rebuilds on every keystroke in the room field: which
                         // of the two actions is the filled one depends on it.
                         ListenableBuilder(
@@ -136,36 +137,6 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// The palette, with a check mark on the color currently stored in
-/// [UserSettingsCubit].
-class _ColorPicker extends StatelessWidget {
-  const _ColorPicker();
-
-  @override
-  Widget build(BuildContext context) {
-    return BlocSelector<UserSettingsCubit, UserSettingsState, Color>(
-      selector: (settings) => settings.color,
-      builder: (context, selected) => Wrap(
-        spacing: 8,
-        alignment: WrapAlignment.center,
-        children: [
-          for (final color in kAvatarPalette)
-            GestureDetector(
-              onTap: () => context.read<UserSettingsCubit>().setColor(color),
-              child: CircleAvatar(
-                radius: 14,
-                backgroundColor: color,
-                child: selected == color
-                    ? const Icon(Icons.check, size: 16, color: Colors.white)
-                    : null,
-              ),
-            ),
-        ],
       ),
     );
   }

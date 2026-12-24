@@ -267,6 +267,36 @@ abstract class AppL10n {
   /// **'Recently opened'**
   String get recentlyOpened;
 
+  /// Label of a palette color of the home screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Color {index} of {count}'**
+  String colorOption(int index, int count);
+
+  /// Home screen entry opening the free color choice.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose your own color'**
+  String get chooseColor;
+
+  /// Title of the free color dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Your color'**
+  String get colorDialogTitle;
+
+  /// Color dialog slider choosing the hue.
+  ///
+  /// In en, this message translates to:
+  /// **'Hue'**
+  String get colorHue;
+
+  /// Color dialog slider going from dark to light.
+  ///
+  /// In en, this message translates to:
+  /// **'Shade'**
+  String get colorShade;
+
   /// A room opened less than a minute ago.
   ///
   /// In en, this message translates to:
@@ -417,7 +447,7 @@ abstract class AppL10n {
   /// **'Cancel'**
   String get cancel;
 
-  /// Confirms the export dialog.
+  /// Confirms a dialog.
   ///
   /// In en, this message translates to:
   /// **'Save'**

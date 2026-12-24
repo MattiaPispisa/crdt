@@ -54,7 +54,8 @@ class UserSettingsState extends Equatable {
   /// The name the user typed, empty until they pick one.
   final String name;
 
-  /// The color of this peer's cursor and avatar, one of [kAvatarPalette].
+  /// The color of this peer's cursor and avatar: one of [kAvatarPalette] or a
+  /// free choice.
   final Color color;
 
   /// Whether the app follows the system theme or is forced light/dark.

@@ -93,6 +93,23 @@ class AppL10nIt extends AppL10n {
   String get recentlyOpened => 'Aperte di recente';
 
   @override
+  String colorOption(int index, int count) {
+    return 'Colore $index di $count';
+  }
+
+  @override
+  String get chooseColor => 'Scegli un colore a piacere';
+
+  @override
+  String get colorDialogTitle => 'Il tuo colore';
+
+  @override
+  String get colorHue => 'Tonalità';
+
+  @override
+  String get colorShade => 'Luminosità';
+
+  @override
   String get relativeJustNow => 'poco fa';
 
   @override
