@@ -84,7 +84,8 @@ flowchart TB
 A dotted line joins a type to the ones that implement it. A client of a server
 joins two parts. The **sync manager** knows the document: it sends the local
 changes and applies the ones that arrive. The **`ConnectionLifecycle`** knows
-the connection, and nothing about documents. It is the same for both modes:
+the connection, and nothing about documents. It is the same for both server
+modes:
 
 ```mermaid
 flowchart TB

@@ -8,15 +8,17 @@ import NextSteps from '@site/src/components/NextSteps';
 # Compression
 
 `Compressor` is an injectable interface (`compress` / `decompress` over
-`List<int>`), available on both clients and both servers. The default is
-`NoCompression`. The package ships **no** third-party compressor on purpose, so
+`List<int>`), available on the clients and the servers of every mode. The
+default is `NoCompression`. The package ships **no** third-party compressor on purpose, so
 you can plug in whatever fits your platform and bandwidth.
 
 :::warning[Compression is symmetric]
 If a server injects a compressor, every client that connects to it must inject
-the **same** compressor. Otherwise the peer cannot decode incoming messages. A
-relay written in another language has to decompress too (see
-[Relay protocol](./relay-protocol.mdx)).
+the **same** compressor. In peer-to-peer mode, two peers must use the same one.
+Otherwise the other side cannot decode incoming messages. A relay written in
+another language has to decompress too (see
+[Relay protocol](./relay-protocol.mdx)). The output of a compressor must also
+follow one rule of the [wire format](./compatibility.mdx#fragments).
 :::
 
 ## A gzip compressor

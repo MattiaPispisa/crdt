@@ -10,6 +10,9 @@ that does not send it gets every message whole, as before (see
 [Large messages](../../connectors/sync/connection.mdx#large-messages)). So the
 two sides can be upgraded one at a time.
 
+**With a transport of your own**, send frames as binary data, not as text: the
+pieces of a large message are any bytes.
+
 What changes is the Dart API of `CRDTReplica`. It is now
 `CRDTReplica<C extends CRDTSyncClient>`, and `replica.client` is a `C?`.
 `CRDTSyncClient` is what every client has: the document, the connection

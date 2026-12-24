@@ -8,7 +8,8 @@ import NextSteps from '@site/src/components/NextSteps';
 # Relay protocol
 
 A relay server never parses CRDT data, so its side of the protocol is just a
-JSON message contract over a WebSocket. It can be implemented on any runtime,
+JSON message contract over a WebSocket, plus an optional binary format for
+[large messages](#large-messages-optional). It can be implemented on any runtime,
 including serverless hosts such as Cloudflare Workers with Durable Objects.
 
 The [Greyhound Markdown](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown)
@@ -16,7 +17,8 @@ app is a concrete example: its client uses `WebSocketRelayClient` from
 `crdt_socket_sync`, while its server is a **Cloudflare Worker in TypeScript**
 ([`server/`](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown/server),
 run with `wrangler`): a TypeScript reference implementation of the contract
-below.
+below. How the relay fits with the clients is in
+[Sync architecture](../../deep-dive/sync-architecture.mdx#the-server-side).
 
 ## Messages
 
@@ -35,7 +37,6 @@ strings**. Your server must handle:
 | 26 | stateRequest | C→S | — (reply with a welcome, same `sessionId`) |
 | 5 | ping | C→S | `timestamp` → reply pong (6) `{originalTimestamp, responseTimestamp}` |
 | 7 | error | S→C | `code`, `message` |
-| 9 | fragment | C↔S | `messageId`, `index`, `count`, `data`: only with [large messages](#large-messages-optional) |
 | 100–102 | awareness | C↔S | presence passthrough: keep the states of the open sessions in memory, and rebroadcast |
 
 ## The protocol version
@@ -69,50 +70,32 @@ See [Relay mode](./relay.mdx) for the flows these messages make.
 A relay can skip this part and keep working. The Dart client always sends
 `acceptsFragments: true` on hello, but it splits a large frame only for a relay
 that sends `acceptsFragments: true` on the welcome too. Without the field, every
-frame travels whole, as before, and the frame limit of your runtime caps the
-size of a message.
+frame travels whole, and the frame limit of your runtime caps the size of a
+message. The Greyhound relay works this way.
 
-A fragment (9) is a normal frame, compressed like the others, with
-`documentId: ""`:
-
-| Field | Value |
-| --- | --- |
-| `messageId` | integer, a new one for each split frame |
-| `index` | integer, the position of this piece, from `0` |
-| `count` | integer, the number of pieces of the frame |
-| `data` | base64 of the piece: a slice of the bytes of the whole frame |
-
-Message ids are per direction and per connection: a new connection starts
-again with no message in progress. The sender picks the size of the pieces;
-the receiver takes any size its runtime can carry.
-
-The pieces of one message arrive in `index` order. Pieces of different
-messages may interleave. The Dart client sends one message at a time, with only
-a ping or a pong between two pieces.
+The pieces are **binary** frames. Their format, and the rules to join them, are
+in [Fragments](./compatibility.mdx#fragments).
 
 ### What the relay must do
 
 A relay that sends `acceptsFragments: true` must:
 
-- **Join the pieces.** Concatenate the `data` bytes in order, then read the
-  result as one frame (decompress it first, if you use compression). Read a
-  frame that does not parse like any unreadable frame.
+- **Check the marker first**, before it decompresses or parses the data.
+- **Join the pieces** with the rules of the format. Then read the result as one
+  frame (decompress it first, if you use compression). Read a frame that does
+  not parse like any unreadable frame.
 - **Count a fragment as activity**, so a long transfer does not time out.
-- **Bound the bytes it holds.** Count the `data` bytes of all the messages it
-  is joining. Past the bound, drop the message and send an error (7) with the
-  code `MESSAGE_TOO_LARGE`.
+- **Bound the bytes it holds.** Past the bound, send an error (7) with the code
+  `MESSAGE_TOO_LARGE`.
 - **Drop a broken message** and send an error (7) with the code
-  `INVALID_MESSAGE` when:
-  - `count` is below `1`, or `index` is outside `0` to `count - 1`;
-  - a piece is not the next one of its message: a missing `index`, another
-    `count`, or a piece of a message that never started;
-  - an `index: 0` reuses the id of a message still in progress;
-  - more than 32 messages are in progress at once;
-  - the joined frame is a fragment again: pieces never nest.
+  `INVALID_MESSAGE`.
 
-Send each error with `documentId: ""`, once per message: skip the later pieces
-of a dropped message. Keep the connection open in every case. On
-`INVALID_MESSAGE` the Dart client still sets its status to `error`.
+Send each error with `documentId: ""`, once per message. Keep the connection
+open in every case. On `INVALID_MESSAGE` the Dart client still sets its status
+to `error`.
+
+The relay may also split the frames it sends to a client that sent
+`acceptsFragments: true`. It sends those pieces as binary WebSocket frames.
 
 ### What the client does
 
@@ -120,20 +103,18 @@ of a dropped message. Keep the connection open in every case. On
   connection. A refused push gets no ack, so the client pushes nothing more on
   this connection: it pushes again after the next welcome. It sends its pending
   changes in pushes under its own `maxMessageSize`.
-- **On a message it cannot join** (the same cases, for what the relay sends)
-  the client drops it, reports a fault, and keeps the connection. It sends no
-  error back.
-
-The relay may also split the frames it sends to a client that sent
-`acceptsFragments: true`, with the same format.
+- **On a message it cannot join** the client drops it, reports a fault, and
+  keeps the connection. It sends no error back. A first reply that is too large
+  stops the client: see
+  [A message the other side refuses](./connection.mdx#a-message-the-other-side-refuses).
 
 ## Hard requirements
 
-- **Reply to every ping with a pong.** The client treats a missing pong within
-  its ping timeout (default 30 s) as a dead connection, and reconnects.
-- **Send the welcome within the client's handshake timeout** (default 5 s;
-  set it with `WebSocketRelayClient(handshakeTimeout: ...)` for hosts with cold
-  starts).
+- **Reply to every ping with a pong.** The client reconnects when nothing
+  arrives within its ping timeout. In a quiet room, the pong is all that
+  arrives.
+- **Send the welcome within the client's handshake timeout** (set it with
+  `WebSocketRelayClient(handshakeTimeout: ...)` for hosts with cold starts).
 
 Also accept **binary** inbound frames: the Dart client sends UTF-8 JSON as binary
 WebSocket frames (decode them as text). Replies may be text frames. With the
@@ -161,8 +142,8 @@ of Greyhound included. The relay checks the protocol version only: see
       description: 'If you turn it on, the relay must decode it.',
     },
     {
-      title: 'What both modes share',
-      to: '/docs/connectors/sync/both-modes',
+      title: 'Shared topics',
+      to: '/docs/connectors/sync/shared',
       description: 'Frameworks, plugins, connection, compatibility.',
     },
   ]}

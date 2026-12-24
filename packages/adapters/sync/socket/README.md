@@ -20,14 +20,14 @@ server, relay_client, relay_server, replica).
 
 </div>
 
-> **📖 The full sync guide — both modes, server frameworks, plugins, compatibility — is on [mattiapispisa.it/crdt](https://mattiapispisa.it/crdt/docs/connectors/sync).**
+> **📖 The full sync guide — server frameworks, plugins, compatibility and more — is on [mattiapispisa.it/crdt](https://mattiapispisa.it/crdt/docs/connectors/sync).**
 
 ## Features
 
 - 🔄 **Two modes**: a server that understands the documents, or a **relay** that only stores and forwards
 - 🧩 **Plugs into your backend**: [Dart Frog](https://pub.dev/packages/crdt_socket_sync_dart_frog), [Serverpod](https://pub.dev/packages/crdt_socket_sync_serverpod), `dart:io`, or a relay in any language
 - 💾 **Offline first**: `CRDTReplica` opens the document, its storage and its client in the right order
-- 📡 **Automatic reconnection**, with ping/pong liveness checks and backpressure
+- 📡 **Automatic reconnection**, with ping/pong liveness checks
 - 🗜️ **History pruning**: snapshots once every client is aligned
 - 🤝 **Version and capability handshake**: an incompatible client is refused at connect time
 - 👥 **Awareness plugin**: presence and remote cursors; write your own plugins too
@@ -109,7 +109,7 @@ Complete setups, tested in CI:
 
 ## Documentation
 
-- [Sync overview](https://mattiapispisa.it/crdt/docs/connectors/sync): the two modes, compared
+- [Sync overview](https://mattiapispisa.it/crdt/docs/connectors/sync): the three modes, compared
 - [Server frameworks](https://mattiapispisa.it/crdt/docs/connectors/sync/server-frameworks): Dart Frog and Serverpod
 - [Server–client mode](https://mattiapispisa.it/crdt/docs/connectors/sync/server-client) and
   [server registry](https://mattiapispisa.it/crdt/docs/connectors/sync/server-registry)

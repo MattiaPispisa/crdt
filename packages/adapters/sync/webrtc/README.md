@@ -20,7 +20,7 @@ server only introduces the peers. It is built on
 
 </div>
 
-> **📖 The full guide — setup, privacy, room access, STUN and TURN, limits — is on [mattiapispisa.it/crdt](https://mattiapispisa.it/crdt/docs/connectors/sync/peer-to-peer).**
+> **📖 The full guide — setup, room access, STUN and TURN, limits — is on [mattiapispisa.it/crdt](https://mattiapispisa.it/crdt/docs/connectors/sync/peer-to-peer).**
 
 ## Features
 

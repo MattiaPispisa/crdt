@@ -38,7 +38,7 @@ its session hosts: you add the connection.
 - 🤝 **Peer to peer**: `TransportPeerClient` links the peers of a room, met through a `SignalingHost`, over a `PeerConnector` of your own
 - 🌐 **Pure Dart**: runs on the VM and on the web
 - 💾 **Offline first**: `CRDTReplica` opens the document, its storage and its client in the right order
-- 📡 **Automatic reconnection**, with ping/pong liveness checks and backpressure
+- 📡 **Automatic reconnection**, with ping/pong liveness checks
 - 👥 **Plugins**: awareness (presence and remote cursors), or your own
 - ➕ **…and more**: everything else is in the [documentation][docs_link]
 

@@ -82,6 +82,7 @@ const config: Config = {
             from: `/docs/documentation/packages/${name}`,
             to,
           })),
+          { from: '/docs/connectors/sync/both-modes', to: '/docs/connectors/sync/shared' },
         ],
       },
     ],

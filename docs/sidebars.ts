@@ -97,7 +97,7 @@ const sidebars: SidebarsConfig = {
             'connectors/sync/relay-protocol',
           ]),
           'connectors/sync/peer-to-peer',
-          section('Both modes', 'connectors/sync/both-modes', [
+          section('Shared topics', 'connectors/sync/shared', [
             'connectors/sync/server-frameworks',
             'connectors/sync/plugins',
             'connectors/sync/connection',

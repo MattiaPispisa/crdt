@@ -31,11 +31,11 @@ order. Each rule links the page that explains why.
    - sync peer to peer, with no server that keeps the data: `crdt_webrtc_sync`.
      [Peer-to-peer](https://mattiapispisa.it/crdt/docs/connectors/sync/peer-to-peer)
    - Flutter widgets: `crdt_lf_flutter`. A rich text editor: `crdt_lf_quill`.
-2. **Which sync mode.** A relay stores and forwards opaque changes: any
-   backend, rooms on demand. A server–client server holds the documents and
-   merges them. [Two modes](https://mattiapispisa.it/crdt/docs/connectors/sync#two-modes)
-   Peer to peer keeps the data on the devices: two peers sync only while both
-   are online.
+2. **Which sync mode.** There are
+   [three modes](https://mattiapispisa.it/crdt/docs/connectors/sync#three-modes).
+   A relay stores and forwards opaque changes: any backend, rooms on demand. A
+   server–client server holds the documents and merges them. Peer to peer keeps
+   the data on the devices: two peers sync only while both are online.
 3. **Which recipe.** Open it and copy its shape:
    - [offline-first-replica](https://mattiapispisa.it/crdt/docs/recipes/offline-first-replica):
      Flutter, storage and relay sync in one call.
