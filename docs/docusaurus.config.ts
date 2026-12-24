@@ -18,6 +18,8 @@ const projectUrl = 'https://github.com/users/MattiaPispisa/projects/1';
 // crdt_lf / crdt_lf_flutter, hosted separately (absolute external URL, so it is
 // a plain `href` and is skipped by the broken-link checker).
 const greyhoundUrl = 'https://mattiapispisa.it/crdt/greyhound_markdown/';
+// Ninja Greyhound: the same editor, peer to peer. Hosted like Greyhound.
+const ninjaGreyhoundUrl = 'https://mattiapispisa.it/crdt/ninja_greyhound/';
 const githubUrl = 'https://github.com/MattiaPispisa/crdt';
 
 // The old site had one page per package README, under this name.
@@ -43,7 +45,12 @@ const config: Config = {
     'offline, and every copy converges.',
   favicon: 'images/logo.png',
 
-  customFields: { examplesUrl, projectUrl, greyhoundUrl },
+  customFields: {
+    examplesUrl,
+    projectUrl,
+    greyhoundUrl,
+    ninjaGreyhoundUrl,
+  },
 
   // Future flags, see https://docusaurus.io/docs/api/docusaurus-config#future
   future: {
@@ -132,6 +139,7 @@ const config: Config = {
           createSitemapItems: async ({ defaultCreateSitemapItems, ...rest }) => [
             ...(await defaultCreateSitemapItems(rest)),
             { url: greyhoundUrl, changefreq: 'weekly', priority: 0.8 },
+            { url: ninjaGreyhoundUrl, changefreq: 'weekly', priority: 0.8 },
           ],
         },
       } satisfies Preset.Options,
@@ -211,6 +219,7 @@ const config: Config = {
           position: 'right',
           items: [
             { label: 'Greyhound Markdown', href: greyhoundUrl },
+            { label: 'Ninja Greyhound', href: ninjaGreyhoundUrl },
             { label: 'Flutter examples', href: examplesUrl },
           ],
         },

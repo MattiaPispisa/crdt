@@ -6,32 +6,55 @@ import styles from "./styles.module.css";
 
 const appsRoot = "https://github.com/MattiaPispisa/crdt/blob/main/apps/";
 
+const apps = {
+  greyhound: {
+    title: "In Greyhound Markdown",
+    logo: "/images/greyhound_markdown_logo.png",
+    urlField: "greyhoundUrl",
+  },
+  ninja: {
+    title: "In Ninja Greyhound",
+    logo: "/images/ninja_greyhound_logo.png",
+    urlField: "ninjaGreyhoundUrl",
+  },
+};
+
 /**
- * A box that shows how Greyhound Markdown uses the feature of the page: a
- * short text or snippet, a link to the live app and one to the source.
+ * A box that shows how a demo app uses the feature of the page: a short text or
+ * snippet, a link to the live app and one to the source.
  *
+ * `app` is Greyhound Markdown (`greyhound`) or Ninja Greyhound (`ninja`).
  * `source` is a path under `apps/`.
  */
 export default function Greyhound({
-  title = "In Greyhound Markdown",
+  app = "greyhound",
+  title = apps[app].title,
   source,
   children,
 }: {
+  app?: keyof typeof apps;
   title?: string;
   source?: string;
   children: ReactNode;
 }): ReactNode {
   const { siteConfig } = useDocusaurusContext();
-  const greyhoundUrl = siteConfig.customFields?.greyhoundUrl as string;
-  const logo = useBaseUrl("/images/greyhound_markdown_logo.png");
+  const { logo, urlField } = apps[app];
+  const appUrl = siteConfig.customFields?.[urlField] as string;
+  const logoUrl = useBaseUrl(logo);
 
   return (
     <aside className={styles.greyhound}>
       <header className={styles.header}>
-        <img className={styles.logo} src={logo} alt="" width={36} height={36} />
+        <img
+          className={styles.logo}
+          src={logoUrl}
+          alt=""
+          width={36}
+          height={36}
+        />
         <span className={styles.title}>{title}</span>
         <span className={styles.links}>
-          <a href={greyhoundUrl} target="_blank" rel="noopener noreferrer">
+          <a href={appUrl} target="_blank" rel="noopener noreferrer">
             Try it live ↗
           </a>
           {source && (

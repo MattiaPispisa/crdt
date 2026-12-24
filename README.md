@@ -33,6 +33,7 @@
 ## Apps
 
 - [greyhound_markdown](https://mattiapispisa.it/crdt/greyhound_markdown/) — real-time collaborative markdown editor built on `crdt_lf` ([source](./apps/greyhound_markdown/README.md))
+- [ninja_greyhound](https://mattiapispisa.it/crdt/ninja_greyhound/) — the same editor, peer to peer, with rooms that have a password ([source](./apps/ninja_greyhound/README.md))
 
 ## Packages
 
@@ -131,7 +132,13 @@ workspace/
 │       ├── benchmark_infrastructure/
 │       └── shared_examples_infrastructure/
 ├── apps/ # contains the applications built on top of the packages
-│   └── greyhound_markdown/
+│   ├── greyhound_markdown/
+│   │   ├── client/
+│   │   ├── packages/ # greyhound_core: UI and logic of both apps
+│   │   ├── server/
+│   │   ├── server_dart_frog/
+│   │   └── server_serverpod/
+│   └── ninja_greyhound/
 │       ├── client/
 │       └── server/
 ├── docs/ # the documentation site (Docusaurus): the full docs of every package

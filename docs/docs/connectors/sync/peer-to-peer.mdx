@@ -3,6 +3,7 @@ title: Peer-to-peer
 description: Peers send their changes straight to each other over WebRTC.
 ---
 
+import Greyhound from '@site/src/components/Greyhound';
 import NextSteps from '@site/src/components/NextSteps';
 import RecipeSnippet from '@site/src/components/RecipeSnippet';
 
@@ -120,6 +121,33 @@ room and gets the data. So:
 wrong token from a network error. After `JOIN_REFUSED` or `PEER_REPLACED` the
 client stops joining, and its status is `error`. After `ROOM_FULL` it tries
 again.
+
+<Greyhound app="ninja" source="ninja_greyhound/client/lib/room_access.dart">
+
+Each room of Ninja Greyhound has a password. The app derives a code from it with
+a slow function (PBKDF2), and sends the code as `token`:
+
+```dart
+final url = roomUrl(kSignalingUrl, document.documentId);
+
+return WebRtcPeerClient(
+  url: url,
+  document: document,
+  createPeerConnection: createPeerConnection,
+  token: key.token,
+  plugins: plugins,
+  signalingPingInterval: kSignalingPingInterval,
+  signalingPingTimeout: kSignalingPingTimeout,
+);
+```
+
+The signaling server is a Cloudflare Worker written in TypeScript. The first
+peer in an empty room sets the code, and the others must send the same one. The
+Worker holds its hash while someone is connected. So a stranger who enters an
+empty room first sets the password. See
+[Before you use it](https://github.com/MattiaPispisa/crdt/blob/main/apps/ninja_greyhound/README.md#before-you-use-it).
+
+</Greyhound>
 
 ### Your own STUN and TURN servers
 
