@@ -15,6 +15,8 @@ const GreyhoundConfig greyhoundConfig = GreyhoundConfig(
   sourceUrl:
       'https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown',
   exportPrefix: 'greyhound',
+  exportLinkColor: Color(0xFF00695C),
+  exportDarkLinkColor: Color(0xFF4DB6AC),
   tagline: LocalizedText(
     en: 'A real-time collaborative markdown editor built on crdt_lf.',
     de:

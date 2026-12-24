@@ -17,6 +17,8 @@ final GreyhoundConfig testConfig = GreyhoundConfig(
   themeSeed: Colors.teal,
   sourceUrl: 'https://example.com/greyhound',
   exportPrefix: 'greyhound',
+  exportLinkColor: const Color(0xFF00695C),
+  exportDarkLinkColor: const Color(0xFF4DB6AC),
   tagline: const LocalizedText(en: 'A test app.'),
   welcomeIntro: const LocalizedText(en: 'Welcome to the tests.'),
   deleteRoomNotice: const LocalizedText(en: 'The server keeps its copy.'),
@@ -42,6 +44,8 @@ GreyhoundConfig _otherConfig(
   themeSeed: const Color(0xFF2C3E6B),
   sourceUrl: 'https://example.com/other',
   exportPrefix: 'other',
+  exportLinkColor: const Color(0xFF010203),
+  exportDarkLinkColor: const Color(0xFF0A0B0C),
   tagline: const LocalizedText(en: 'Another app.', it: "Un'altra app."),
   welcomeIntro: const LocalizedText(
     en: 'Peers talk to each other.',

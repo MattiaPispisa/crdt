@@ -20,6 +20,8 @@ class GreyhoundConfig {
     required this.themeSeed,
     required this.sourceUrl,
     required this.exportPrefix,
+    required this.exportLinkColor,
+    required this.exportDarkLinkColor,
     required this.tagline,
     required this.welcomeIntro,
     required this.deleteRoomNotice,
@@ -44,6 +46,12 @@ class GreyhoundConfig {
 
   /// The start of the name of an exported file, before the room id.
   final String exportPrefix;
+
+  /// The color of the links of an exported HTML page.
+  final Color exportLinkColor;
+
+  /// The [exportLinkColor] for a reader on a dark theme.
+  final Color exportDarkLinkColor;
 
   /// One sentence on what the app is.
   final LocalizedText tagline;

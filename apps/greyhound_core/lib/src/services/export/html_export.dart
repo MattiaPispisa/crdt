@@ -1,6 +1,8 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'dart:ui' show Color;
+
 import 'package:greyhound_core/src/config.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/greyhound_config.dart';
@@ -18,16 +20,17 @@ String markdownToHtmlDocument(
   String languageCode = 'en',
 }) {
   final body = md.markdownToHtml(markdown, extensionSet: kMarkdownExtensionSet);
+  final config = getIt<GreyhoundConfig>();
   return '''
 <!DOCTYPE html>
 <html lang="$languageCode">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="generator" content="${getIt<GreyhoundConfig>().appName}">
+<meta name="generator" content="${config.appName}">
 <title>${_escape(title)}</title>
 <style>
-$_kStyle</style>
+${_style(config)}</style>
 </head>
 <body>
 <main>
@@ -46,7 +49,8 @@ String _escape(String text) => text
 /// The page style: a readable column, and the same constructs the preview
 /// renders (headings, quotes, code, tables, images). Follows the reader's
 /// light/dark preference.
-const String _kStyle = '''
+String _style(GreyhoundConfig config) =>
+    '''
 :root { color-scheme: light dark; --fg: #1a1c1e; --bg: #ffffff;
   --muted: #5f6368; --line: #d7dbdf; --code-bg: #f4f6f8; }
 @media (prefers-color-scheme: dark) {
@@ -62,8 +66,8 @@ h2 { font-size: 1.5rem; border-bottom: 1px solid var(--line);
   padding-bottom: .3rem; }
 h3 { font-size: 1.25rem; }
 p, ul, ol, table, pre, blockquote { margin: 0 0 1rem; }
-a { color: #00695c; }
-@media (prefers-color-scheme: dark) { a { color: #4db6ac; } }
+a { color: ${_hex(config.exportLinkColor)}; }
+@media (prefers-color-scheme: dark) { a { color: ${_hex(config.exportDarkLinkColor)}; } }
 img { max-width: 100%; height: auto; }
 hr { border: 0; border-top: 1px solid var(--line); margin: 2rem 0; }
 blockquote { margin-left: 0; padding: .25rem 0 .25rem 1rem;
@@ -79,3 +83,7 @@ table { border-collapse: collapse; width: 100%; display: block;
 th, td { border: 1px solid var(--line); padding: .5rem .75rem; }
 th { background: var(--code-bg); }
 ''';
+
+/// [color] as a CSS `#rrggbb`.
+String _hex(Color color) =>
+    '#${(color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
