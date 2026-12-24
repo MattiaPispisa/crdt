@@ -14,8 +14,8 @@ order. Each rule links the page that explains why.
 - Read the versions in `pubspec.lock`. For signatures, read the dartdoc of the
   installed packages: their folders are in `.dart_tool/package_config.json`.
 - Do not write the API from memory: it changes between major versions. Code
-  written for an older version: follow the
-  [migrations](https://mattiapispisa.it/crdt/docs/migrations).
+  written for an older version: use the `crdt-lf-migrate` skill, which also
+  ships with `crdt_lf`.
 - Start from the closest recipe below. Each one is a complete setup, run by a
   test.
 

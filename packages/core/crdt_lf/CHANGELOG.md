@@ -8,6 +8,8 @@
 
 - `CRDTPNCounterHandler`: a counter whose concurrent increments and decrements all count, in a
   fixed decimal scale. See [Maps, sets and values](https://mattiapispisa.it/crdt/docs/use-cases/maps-sets-values#a-counter). [126](https://github.com/MattiaPispisa/crdt/issues/126)
+- The `crdt-lf-migrate` agent skill: it leads your coding agent through the
+  [migration guides](https://mattiapispisa.it/crdt/docs/migrations) of an upgrade. [225](https://github.com/MattiaPispisa/crdt/issues/225)
 
 ### Changed
 
