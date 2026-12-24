@@ -56,7 +56,8 @@ class RoomSession {
   ///
   /// `null` on a device that could not read its storage: the room still works,
   /// it just starts empty and keeps nothing for the next launch. Call
-  /// [CRDTDocumentPersistence.compact] on it to stop the log from growing.
+  /// [CRDTDocumentPersistence.compact] on it to stop the log from growing,
+  /// unless the peers sync directly: they need the whole history.
   final CRDTDocumentPersistence? persistence;
 
   /// The key the room was opened with; `null` in an app whose rooms need none.

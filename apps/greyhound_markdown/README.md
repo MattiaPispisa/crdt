@@ -17,6 +17,9 @@ Real-time collaborative markdown editor built on
 [`crdt_socket_sync`](../../packages/adapters/sync/socket).
 <!-- /app-description -->
 
+Its peer-to-peer sibling, with no document on a server, is
+[Ninja Greyhound](../ninja_greyhound).
+
 - [`greyhound_core`](../greyhound_core) — the UI and the logic of the app: screens,
   services, translations, fonts and the web template. An app configures it
   with a `GreyhoundConfig`.
