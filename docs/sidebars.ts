@@ -152,11 +152,6 @@ const sidebars: SidebarsConfig = {
           'migrations/crdt_socket_sync/v0-9',
         ],
       },
-      {
-        type: 'category',
-        label: 'crdt_lf_sync',
-        items: ['migrations/crdt_lf_sync/v0-2'],
-      },
     ]),
     'packages',
     'contributing',
