@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/client/connection_lifecycle.dart';
 import 'package:crdt_lf_sync/src/common/client/status.dart';
@@ -294,7 +295,7 @@ class TransportRelayClient extends RelaySocketClient {
     // the relay could not interpret it.
     final pingMessage = Message.ping(
       documentId: document.documentId,
-      timestamp: DateTime.now().millisecondsSinceEpoch,
+      timestamp: clock.now().millisecondsSinceEpoch,
     );
     await sendMessage(pingMessage);
   }
@@ -345,9 +346,6 @@ class TransportRelayClient extends RelaySocketClient {
     if (message is PingMessage) {
       return _handlePingMessage(message);
     }
-    if (message is PongMessage) {
-      return _lifecycle.recordPong();
-    }
     if (message is ErrorMessage) {
       return handleErrorMessage(message);
     }
@@ -382,7 +380,7 @@ class TransportRelayClient extends RelaySocketClient {
     final pongMessage = PongMessage(
       documentId: document.documentId,
       originalTimestamp: message.timestamp,
-      responseTimestamp: DateTime.now().millisecondsSinceEpoch,
+      responseTimestamp: clock.now().millisecondsSinceEpoch,
     );
     await sendMessage(pongMessage);
   }

@@ -3,6 +3,7 @@
 
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session.dart';
@@ -343,7 +344,7 @@ class DocumentClientSession extends ClientSession {
     final pongMessage = Message.pong(
       documentId: message.documentId,
       originalTimestamp: message.timestamp,
-      responseTimestamp: DateTime.now().millisecondsSinceEpoch,
+      responseTimestamp: clock.now().millisecondsSinceEpoch,
     );
     await sendMessage(pongMessage);
 

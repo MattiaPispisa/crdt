@@ -226,6 +226,38 @@ void main() {
       await sub.cancel();
     });
 
+    test('any incoming message counts as a sign of life', () async {
+      final transport = _FakeTransport(
+        documentId: documentId,
+        respondToPings: false,
+      );
+      final doc = CRDTDocument(documentId: documentId);
+      final client = TransportClient.test(
+        document: doc,
+        author: doc.peerId,
+        pingInterval: pingInterval,
+        pingTimeout: pingTimeout,
+        transportFactory: () => transport,
+      );
+      addTearDown(client.dispose);
+
+      final statuses = <ConnectionStatus>[];
+      final sub = client.connectionStatus.listen(statuses.add);
+      expect(await client.connect(), isTrue);
+
+      // The server never answers a ping, and keeps sending something else.
+      for (var i = 0; i < (pingTimeout * 2).inMilliseconds ~/ 50; i++) {
+        transport.deliver(
+          Message.ping(documentId: documentId, timestamp: i),
+        );
+        await Future<void>.delayed(pingInterval);
+      }
+
+      expect(client.connectionStatusValue, ConnectionStatus.connected);
+      expect(statuses, isNot(contains(ConnectionStatus.reconnecting)));
+      await sub.cancel();
+    });
+
     test('a large upload delays the pong timeout, up to ten timeouts',
         () async {
       const timeout = Duration(milliseconds: 100);
@@ -254,6 +286,49 @@ void main() {
 
       expect(watch.elapsed, greaterThan(timeout * 3));
       expect(watch.elapsed, lessThan(timeout * 30));
+    });
+
+    test('the time given to an upload ends with its connection', () async {
+      const timeout = Duration(milliseconds: 200);
+      final transports = <_FakeTransport>[];
+      final doc = CRDTDocument(documentId: documentId);
+      final client = TransportClient.test(
+        document: doc,
+        author: doc.peerId,
+        pingInterval: const Duration(milliseconds: 20),
+        pingTimeout: timeout,
+        transportFactory: () {
+          final transport = _FakeTransport(
+            documentId: documentId,
+            respondToPings: false,
+          );
+          transports.add(transport);
+          return transport;
+        },
+      );
+      addTearDown(client.dispose);
+      expect(await client.connect(), isTrue);
+
+      // Far longer than the test: the first connection gets ten timeouts.
+      await client.sendMessage(
+        Message.error(
+          documentId: documentId,
+          code: 'x',
+          message: 'x' * 1000000,
+        ),
+      );
+      transports.single._fail();
+      await client.connectionStatus
+          .firstWhere((s) => s == ConnectionStatus.connected)
+          .timeout(const Duration(seconds: 5));
+      expect(transports, hasLength(2));
+
+      final watch = Stopwatch()..start();
+      await client.connectionStatus
+          .firstWhere((s) => s == ConnectionStatus.reconnecting)
+          .timeout(const Duration(seconds: 5));
+
+      expect(watch.elapsed, lessThan(timeout * 5));
     });
 
     test('disconnect stops the ping timer (no reconnect afterwards)', () async {

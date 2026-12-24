@@ -3,12 +3,14 @@
 
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/client/handshake_gate.dart';
 import 'package:crdt_lf_sync/src/common/client/incompatibility.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/fragment.dart';
+import 'package:crdt_lf_sync/src/common/common/liveness.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_authenticator.dart';
 import 'package:crdt_lf_sync/src/peer/common/common.dart';
@@ -69,7 +71,7 @@ class PeerLink {
         ),
         _handshakeTimeout = handshakeTimeout ?? Protocol.handshakeTimeout,
         _pingInterval = pingInterval ?? Protocol.pingInterval,
-        _pingTimeout = pingTimeout ?? Protocol.pingTimeout,
+        _liveness = Liveness(timeout: pingTimeout ?? Protocol.pingTimeout),
         _fragmenter =
             Fragmenter(maxFrameSize: maxFrameSize ?? Protocol.maxFrameSize),
         _reassembler = FragmentReassembler(
@@ -97,7 +99,7 @@ class PeerLink {
   final CompressedCodec<Message> _codec;
   final Duration _handshakeTimeout;
   final Duration _pingInterval;
-  final Duration _pingTimeout;
+  final Liveness _liveness;
   final Fragmenter _fragmenter;
   final FragmentReassembler _reassembler;
   final HandshakeGate _gate;
@@ -117,7 +119,6 @@ class PeerLink {
   StreamSubscription<List<int>>? _incoming;
   StreamSubscription<Change>? _localChanges;
   Timer? _pingTimer;
-  DateTime _lastActivity = DateTime.now();
   bool _stateInFlight = false;
   String? _sentSnapshotId;
   int? _remoteMaxMessageSize;
@@ -166,7 +167,7 @@ class PeerLink {
     // goes before anything this peer answers.
     final helloQueued = Completer<void>();
     _inbox = helloQueued.future;
-    _lastActivity = DateTime.now();
+    _liveness.touch();
     _incoming = _connection.incoming.listen(
       _receive,
       onError: (Object _) => unawaited(_close()),
@@ -236,7 +237,7 @@ class PeerLink {
     if (_state == PeerLinkState.closed) {
       return;
     }
-    _lastActivity = DateTime.now();
+    _liveness.touch();
 
     Message? message;
     try {
@@ -423,7 +424,7 @@ class PeerLink {
         Message.pong(
           documentId: document.documentId,
           originalTimestamp: ping.timestamp,
-          responseTimestamp: DateTime.now().millisecondsSinceEpoch,
+          responseTimestamp: clock.now().millisecondsSinceEpoch,
         ),
       ),
     );
@@ -620,7 +621,7 @@ class PeerLink {
     if (_state != PeerLinkState.open) {
       return;
     }
-    if (DateTime.now().difference(_lastActivity) > _pingTimeout) {
+    if (_liveness.isExpired) {
       unawaited(_close());
       return;
     }
@@ -628,7 +629,7 @@ class PeerLink {
       _send(
         Message.ping(
           documentId: document.documentId,
-          timestamp: DateTime.now().millisecondsSinceEpoch,
+          timestamp: clock.now().millisecondsSinceEpoch,
           versionVector: document.getVersionVector(),
         ),
       ),

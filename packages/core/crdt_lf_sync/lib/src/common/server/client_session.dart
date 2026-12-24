@@ -3,8 +3,10 @@
 
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/fragment.dart';
+import 'package:crdt_lf_sync/src/common/common/liveness.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/plugin/common.dart';
 import 'package:crdt_lf_sync/src/common/plugin/server.dart';
@@ -44,6 +46,7 @@ abstract class ClientSession {
   })  : _isClosed = false,
         _connection = connection,
         _plugins = plugins,
+        _liveness = Liveness(timeout: Protocol.clientTimeout),
         _fragmenter =
             Fragmenter(maxFrameSize: maxFrameSize ?? Protocol.maxFrameSize),
         _reassembler = FragmentReassembler(
@@ -65,7 +68,6 @@ abstract class ClientSession {
       onSend: _connection.send,
       maxBufferSize: maxBufferSize ?? Protocol.maxBufferSize,
     );
-    _updateClientActivity();
     _connection.incoming.listen(
       _handleData,
       onError: _handleConnectionError,
@@ -93,8 +95,11 @@ abstract class ClientSession {
   /// Timer for monitoring client heartbeat
   Timer? _heartbeatTimer;
 
-  /// Last time we received any message from client
-  late DateTime _lastClientActivity;
+  /// Whether the client is still sending
+  final Liveness _liveness;
+
+  /// How often the client liveness is checked
+  static const Duration _heartbeatInterval = Duration(seconds: 30);
 
   /// Whether the session is closed
   bool _isClosed;
@@ -220,7 +225,7 @@ abstract class ClientSession {
 
   /// Handle incoming data from the transport
   void _handleData(List<int> data) {
-    _updateClientActivity();
+    _liveness.touch();
 
     try {
       var frame = data;
@@ -413,7 +418,7 @@ abstract class ClientSession {
   void _startHeartbeatMonitoring() {
     _stopHeartbeatMonitoring();
     _heartbeatTimer = Timer.periodic(
-      const Duration(seconds: 30),
+      _heartbeatInterval,
       (_) => _checkClientHeartbeat(),
     );
   }
@@ -426,16 +431,12 @@ abstract class ClientSession {
 
   /// Check if client is still alive based on last activity
   void _checkClientHeartbeat() {
-    if (_isClosed) {
+    if (_isClosed || !_liveness.isExpired) {
       return;
     }
 
     final timeSinceLastActivity =
-        DateTime.now().difference(_lastClientActivity);
-
-    if (timeSinceLastActivity <= Protocol.clientTimeout) {
-      return;
-    }
+        clock.now().difference(_liveness.lastActivity);
 
     addSessionEvent(
       SessionEventGeneric(
@@ -445,17 +446,12 @@ abstract class ClientSession {
             ' ${timeSinceLastActivity.inSeconds}s',
         data: {
           'timeoutThreshold': Protocol.clientTimeout.inSeconds,
-          'lastActivity': _lastClientActivity.toIso8601String(),
+          'lastActivity': _liveness.lastActivity.toIso8601String(),
         },
       ),
     );
 
     unawaited(_closeSession(reason: 'Client timeout'));
-  }
-
-  /// Update last activity timestamp
-  void _updateClientActivity() {
-    _lastClientActivity = DateTime.now();
   }
 
   /// Close the session with reason
@@ -481,9 +477,9 @@ abstract class ClientSession {
         type: SessionEventType.disconnected,
         message: reason,
         data: {
-          'lastActivity': _lastClientActivity.toIso8601String(),
+          'lastActivity': _liveness.lastActivity.toIso8601String(),
           'sessionDuration':
-              DateTime.now().difference(_lastClientActivity).inSeconds,
+              clock.now().difference(_liveness.lastActivity).inSeconds,
         },
       ),
     );

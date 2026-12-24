@@ -3,6 +3,7 @@
 
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/client/client.dart';
 import 'package:crdt_lf_sync/src/common/client/connection_lifecycle.dart';
@@ -219,7 +220,7 @@ class TransportClient extends CRDTSocketClient {
   Future<void> _sendPing() async {
     final pingMessage = Message.ping(
       documentId: document.documentId,
-      timestamp: DateTime.now().millisecondsSinceEpoch,
+      timestamp: clock.now().millisecondsSinceEpoch,
       // Report our version vector so the server can coordinate snapshots
       // once every client has confirmed a common frontier.
       versionVector: document.getVersionVector(),
@@ -283,8 +284,6 @@ class TransportClient extends CRDTSocketClient {
         _handleErrorMessage(message as ErrorMessage);
 
       case MessageType.pong:
-        _lifecycle.recordPong();
-
       case MessageType.handshakeRequest:
       case MessageType.documentStatusRequest:
         break;
@@ -336,7 +335,7 @@ class TransportClient extends CRDTSocketClient {
     final pongMessage = PongMessage(
       documentId: document.documentId,
       originalTimestamp: message.timestamp,
-      responseTimestamp: DateTime.now().millisecondsSinceEpoch,
+      responseTimestamp: clock.now().millisecondsSinceEpoch,
     );
     await sendMessage(pongMessage);
   }

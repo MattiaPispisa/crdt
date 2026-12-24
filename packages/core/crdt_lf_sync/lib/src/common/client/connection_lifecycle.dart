@@ -8,6 +8,7 @@ import 'package:crdt_lf_sync/src/common/client/status.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/fragment.dart';
+import 'package:crdt_lf_sync/src/common/common/liveness.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 
 /// The connection lifecycle of a client: connect, disconnect, send, ping,
@@ -79,6 +80,7 @@ class ConnectionLifecycle {
         _maxMessageSize = maxMessageSize,
         _reportFault = reportFault,
         _onConnectionLost = onConnectionLost,
+        _liveness = Liveness(timeout: pingTimeout),
         _messages = StreamController<Message>.broadcast();
 
   final String _name;
@@ -113,13 +115,10 @@ class ConnectionLifecycle {
   bool _wantsConnection = false;
   int _connectGeneration = 0;
   Timer? _pingTimer;
-  DateTime? _lastPongAt;
-  DateTime? _uploadDoneBy;
   bool _peerAcceptsFragments = false;
 
-  // The slowest upload a large message is given time for, in bytes per
-  // second.
-  static const int _minUploadRate = 64 * 1024;
+  // One per connection: the time given to an upload ends with its transport.
+  Liveness _liveness;
 
   /// The session id the peer assigned on the open, `null` once disconnected.
   String? sessionId;
@@ -165,7 +164,7 @@ class ConnectionLifecycle {
       );
       _reassembler = FragmentReassembler(maxMessageSize: _maxMessageSize);
       _peerAcceptsFragments = false;
-      _uploadDoneBy = null;
+      _liveness = Liveness(timeout: _pingTimeout);
 
       _updateStatus(
         _status().isDisconnected
@@ -188,7 +187,7 @@ class ConnectionLifecycle {
       }
       if (connected) {
         // Seed liveness so a fresh connection is not immediately judged dead.
-        _lastPongAt = DateTime.now();
+        _liveness.touch();
         _startPingTimer();
         _updateStatus(ConnectionStatus.connected);
         _onConnected();
@@ -234,8 +233,6 @@ class ConnectionLifecycle {
     });
     _transport = null;
     sessionId = null;
-    _lastPongAt = null;
-    _uploadDoneBy = null;
     _outboundQueue?.close();
     _outboundQueue = null;
     _reassembler = null;
@@ -287,7 +284,7 @@ class ConnectionLifecycle {
     }
 
     if (!_fragmenter.fits(data)) {
-      _noteUpload(data.length);
+      _liveness.noteUpload(data.length);
     }
 
     final queue = _outboundQueue;
@@ -318,23 +315,6 @@ class ConnectionLifecycle {
     }
   }
 
-  /// Delays the pong timeout by the time [bytes] take at [_minUploadRate].
-  ///
-  /// A transport may take a frame at once and upload it later. The ping sent
-  /// after a large message waits behind it, and so does its pong.
-  void _noteUpload(int bytes) {
-    final now = DateTime.now();
-    final doneBy = _uploadDoneBy;
-    final start = doneBy != null && doneBy.isAfter(now) ? doneBy : now;
-    final micros = bytes * Duration.microsecondsPerSecond ~/ _minUploadRate;
-    _uploadDoneBy = start.add(Duration(microseconds: micros));
-  }
-
-  /// Records that the peer is alive.
-  void recordPong() {
-    _lastPongAt = DateTime.now();
-  }
-
   /// Ends [messages].
   void dispose() {
     unawaited(_messages.close());
@@ -348,6 +328,10 @@ class ConnectionLifecycle {
       return;
     }
 
+    // Any data from the peer is a sign of life, also while a long transfer
+    // delays its pongs.
+    _liveness.touch();
+
     var frame = data;
     Message? message;
     try {
@@ -358,9 +342,8 @@ class ConnectionLifecycle {
     }
 
     if (message is FragmentMessage) {
-      // A long transfer must not trip the pong timeout, nor the handshake
-      // timeout when it carries the opening reply.
-      recordPong();
+      // A long transfer must not trip the handshake timeout when it carries
+      // the opening reply.
       _handshake.progress();
 
       final reassembler = _reassembler;
@@ -525,27 +508,12 @@ class ConnectionLifecycle {
     _pingTimer = null;
   }
 
-  /// The time an upload still in progress after [lastPongAt] adds to the
-  /// pong timeout: at most nine more timeouts, so a dead link still ends.
-  Duration _uploadGrace(DateTime lastPongAt) {
-    final doneBy = _uploadDoneBy;
-    if (doneBy == null || !doneBy.isAfter(lastPongAt)) {
-      return Duration.zero;
-    }
-    final grace = doneBy.difference(lastPongAt);
-    final bound = _pingTimeout * 9;
-    return grace < bound ? grace : bound;
-  }
-
   Future<void> _sendPing() async {
     if (_status().isDisconnected) {
       return;
     }
 
-    final lastPongAt = _lastPongAt;
-    if (lastPongAt != null &&
-        DateTime.now().difference(lastPongAt) >
-            _pingTimeout + _uploadGrace(lastPongAt)) {
+    if (_liveness.isExpired) {
       _handleTransportError(
         TimeoutException('No pong received within $_pingTimeout'),
       );

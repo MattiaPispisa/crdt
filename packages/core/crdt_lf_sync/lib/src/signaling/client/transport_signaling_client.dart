@@ -3,6 +3,7 @@
 
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/client/connection_lifecycle.dart';
 import 'package:crdt_lf_sync/src/common/client/handshake_gate.dart';
@@ -246,7 +247,7 @@ class TransportSignalingClient implements SignalingChannel {
     return _lifecycle.send(
       Message.ping(
         documentId: _room ?? '',
-        timestamp: DateTime.now().millisecondsSinceEpoch,
+        timestamp: clock.now().millisecondsSinceEpoch,
       ),
       attemptReconnect: true,
     );
@@ -273,8 +274,6 @@ class TransportSignalingClient implements SignalingChannel {
         if (!_payloads.isClosed) {
           _payloads.add(SignalingPayload(from: from, payload: payload));
         }
-      case PongMessage():
-        _lifecycle.recordPong();
       case ErrorMessage():
         _handleError(message);
       default:
