@@ -3,6 +3,7 @@
 
 import 'dart:async';
 
+import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/plugin/client.dart';
 import 'package:crdt_lf_sync/src/plugins/awareness/client/throttle.dart';
@@ -184,14 +185,45 @@ class ClientAwarenessPlugin extends ClientSyncPlugin {
       return;
     }
 
-    _internalUpdateLocalState(metadata, throttle: false);
-    return;
+    final outlivesConnection = sessionId == client.document.peerId.toString();
+    _internalUpdateLocalState(
+      {...metadata, if (outlivesConnection) ...?myState?.metadata},
+      throttle: false,
+    );
   }
 
   @override
   void onDisconnected() {
     // server is aware of client leaving so we don't need to do anything
     return;
+  }
+
+  @override
+  void onPeerConnected(PeerId peer) {
+    _awareness = awareness;
+
+    final state = myState;
+    if (state == null) {
+      return;
+    }
+    unawaited(
+      client.sendMessage(
+        AwarenessUpdateMessage(
+          state: state,
+          documentId: client.document.documentId,
+        ),
+      ),
+    );
+  }
+
+  @override
+  void onPeerDisconnected(PeerId peer) {
+    final clientId = peer.toString();
+    final current = _awareness;
+    if (current == null || !current.states.containsKey(clientId)) {
+      return;
+    }
+    _updateController(_awareness = current.copyWithRemovedClient(clientId));
   }
 
   @override

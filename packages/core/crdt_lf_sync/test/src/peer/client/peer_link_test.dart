@@ -9,12 +9,15 @@ import 'package:crdt_lf_sync/src/common/client/incompatibility.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
+import 'package:crdt_lf_sync/src/common/plugin/client.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_authenticator.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_link.dart';
 import 'package:crdt_lf_sync/src/peer/common/common.dart';
+import 'package:crdt_lf_sync/src/plugins/awareness/common/common.dart';
 import 'package:test/test.dart';
 
 import '../../utils/in_memory_transport.dart';
+import '../../utils/recording_plugin.dart';
 import '../../utils/wire.dart';
 
 const _documentId = 'doc-1';
@@ -154,6 +157,7 @@ void main() {
       int? maxBufferSize,
       int? maxFrameSize,
       int? maxMessageSize,
+      List<ClientSyncPlugin>? plugins,
     }) {
       final link = PeerLink(
         connection: connection,
@@ -167,6 +171,7 @@ void main() {
         maxBufferSize: maxBufferSize,
         maxFrameSize: maxFrameSize,
         maxMessageSize: maxMessageSize,
+        plugins: plugins,
       );
       links.add(link);
       return link;
@@ -935,6 +940,73 @@ void main() {
 
       await _waitUntil(() => faults.length == 3);
       expect(faults.last.error, isA<ErrorMessage>());
+      expect(peer.state, PeerLinkState.open);
+    });
+
+    AwarenessUpdateMessage presence(
+      String name, {
+      String documentId = _documentId,
+    }) {
+      return AwarenessUpdateMessage(
+        documentId: documentId,
+        state: ClientAwareness(clientId: 'raw', metadata: {'name': name}),
+      );
+    }
+
+    for (final (label, plugins) in [
+      ('no plugin', <ClientSyncPlugin>[]),
+      ('a plugin that cannot read it', [RecordingPlugin()]),
+    ]) {
+      test('an unreadable plugin frame is ignored, with $label', () async {
+        final pipe = InMemoryLink();
+        final raw = _RawPeer(pipe.remote);
+        final peer = link(pipe.local, doc(1), plugins: plugins);
+        final faults = <SyncFault>[];
+        peer.faults.listen(faults.add);
+
+        final opened = peer.open();
+        await raw.hello();
+        expect(await opened, isTrue);
+
+        await pipe.remote
+            .send(utf8.encode('{"type": 100, "documentId": "$_documentId"}'));
+        // The fault of a protocol frame shows that the first one is done.
+        await pipe.remote.send(utf8.encode('{"type": 59, "documentId": ""}'));
+        await _waitUntil(() => faults.isNotEmpty);
+        expect(faults, hasLength(1));
+        expect(peer.state, PeerLinkState.open);
+      });
+    }
+
+    test('a plugin gets the messages of its document, on an open link',
+        () async {
+      final pipe = InMemoryLink();
+      final raw = _RawPeer(pipe.remote);
+      final plugin = RecordingPlugin();
+      final peer = link(pipe.local, doc(1), plugins: [plugin]);
+
+      final opened = peer.open();
+      await raw.send(presence('before the hello'));
+      await raw.hello();
+      await raw.send(presence('other document', documentId: 'doc-2'));
+      await raw.send(presence('open'));
+      expect(await opened, isTrue);
+
+      await _waitUntil(() => plugin.received.isNotEmpty);
+      final message = plugin.received.single as AwarenessUpdateMessage;
+      expect(message.state.metadata, {'name': 'open'});
+    });
+
+    test('a message no plugin can encode throws, the link stays open',
+        () async {
+      final pipe = InMemoryLink();
+      final raw = _RawPeer(pipe.remote);
+      final peer = link(pipe.local, doc(1));
+      final opened = peer.open();
+      await raw.hello();
+      expect(await opened, isTrue);
+
+      await expectLater(peer.sendMessage(presence('lost')), throwsStateError);
       expect(peer.state, PeerLinkState.open);
     });
 

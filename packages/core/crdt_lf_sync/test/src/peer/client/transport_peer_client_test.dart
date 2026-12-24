@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/peer.dart';
@@ -13,6 +14,7 @@ import 'package:test/test.dart';
 
 import '../../utils/in_memory_peer_network.dart';
 import '../../utils/in_memory_transport.dart';
+import '../../utils/recording_plugin.dart';
 
 const _room = 'doc-1';
 
@@ -227,6 +229,17 @@ class _Node {
   CRDTFugueTextHandler get text => _textOf(document);
 }
 
+ClientAwarenessPlugin _awareness(String name) => ClientAwarenessPlugin(
+      initialMetadata: {'name': name, 'color': 'color of $name'},
+      throttleDuration: const Duration(milliseconds: 5),
+    );
+
+/// What [plugin] knows of each peer, by peer id.
+Map<String, Map<String, dynamic>> _seenBy(ClientAwarenessPlugin plugin) => {
+      for (final MapEntry(:key, :value) in plugin.awareness.states.entries)
+        key: value.metadata,
+    };
+
 void main() {
   group('TransportPeerClient', () {
     late SignalingHost host;
@@ -277,6 +290,7 @@ void main() {
       Duration? reconnectBaseDelay,
       int? maxFrameSize,
       int? maxMessageSize,
+      List<ClientSyncPlugin>? plugins,
     }) {
       return TransportPeerClient(
         document: document,
@@ -294,6 +308,7 @@ void main() {
         reconnectJitter: Duration.zero,
         maxFrameSize: maxFrameSize,
         maxMessageSize: maxMessageSize,
+        plugins: plugins,
       );
     }
 
@@ -312,6 +327,7 @@ void main() {
       Duration? reconnectBaseDelay,
       int? maxFrameSize,
       int? maxMessageSize,
+      List<ClientSyncPlugin>? plugins,
     }) {
       final signaling = signalingClient();
       final client = peerClient(
@@ -323,14 +339,19 @@ void main() {
         reconnectBaseDelay: reconnectBaseDelay,
         maxFrameSize: maxFrameSize,
         maxMessageSize: maxMessageSize,
+        plugins: plugins,
       );
       final created = _Node(client, signaling);
       nodes.add(created);
       return created;
     }
 
-    Future<_Node> joined(int n, {CRDTDocument? document}) async {
-      final created = node(n, document: document);
+    Future<_Node> joined(
+      int n, {
+      CRDTDocument? document,
+      List<ClientSyncPlugin>? plugins,
+    }) async {
+      final created = node(n, document: document, plugins: plugins);
       expect(await created.client.connect(), isTrue);
       return created;
     }
@@ -889,6 +910,215 @@ void main() {
 
       await again.close();
       await replicaB.close();
+    });
+
+    group('plugins', () {
+      test('three peers see each other, one that leaves disappears', () async {
+        final plugins = [_awareness('a'), _awareness('b'), _awareness('c')];
+        final group = [
+          for (final (i, plugin) in plugins.indexed)
+            await joined(i + 1, plugins: [plugin]),
+        ];
+        for (final (i, plugin) in plugins.indexed) {
+          plugin.updateLocalState({'cursor': i});
+        }
+
+        Map<String, Map<String, dynamic>> stateOf(Iterable<int> indexes) => {
+              for (final i in indexes)
+                '${group[i].id}': {
+                  'name': 'abc'[i],
+                  'color': 'color of ${'abc'[i]}',
+                  'cursor': i,
+                },
+            };
+        await _waitUntil(
+          () => plugins.every(
+            (plugin) => equals(stateOf([0, 1, 2])).matches(_seenBy(plugin), {}),
+          ),
+        );
+        expect(plugins.first.myState!.metadata['name'], 'a');
+
+        final published = <DocumentAwareness>[];
+        plugins.first.awarenessStream.listen(published.add);
+        await group.last.client.disconnect();
+
+        await _waitUntil(
+          () => plugins.take(2).every((p) => _seenBy(p).length == 2),
+        );
+        expect(_seenBy(plugins.first), stateOf([0, 1]));
+        expect(published.last.states, hasLength(2));
+        // The peer that left keeps only itself.
+        expect(_seenBy(plugins.last), stateOf([2]));
+      });
+
+      test('the state comes back after a cut link opens again', () async {
+        final pluginA = _awareness('a');
+        final pluginB = _awareness('b');
+        final a = await joined(1, plugins: [pluginA]);
+        final b = await joined(2, plugins: [pluginB]);
+        bool seen() =>
+            _seenBy(pluginA)['${b.id}']?['cursor'] == 7 &&
+            _seenBy(pluginB)['${a.id}']?['name'] == 'a';
+        pluginB.updateLocalState({'cursor': 7});
+        await _waitUntil(seen);
+
+        final removed = <bool>[];
+        pluginA.awarenessStream.listen(
+          (state) => removed.add(!state.states.containsKey('${b.id}')),
+        );
+        await network.cut(a.id, b.id);
+        await _waitUntil(() => removed.contains(true));
+
+        await _waitUntil(seen);
+        expect(network.dialsBetween(a.id, b.id), 2);
+      });
+
+      test('a state sent right behind the hello is not lost', () async {
+        final connector = _HeldConnector();
+        final signaling = _FakeSignaling(log: []);
+        // No metadata of its own, so nothing sets its state before.
+        final plugin = ClientAwarenessPlugin();
+        final client = peerClient(
+          doc(1),
+          signaling: signaling,
+          connector: connector,
+          plugins: [plugin],
+        );
+        nodes.add(_Node(client, null));
+        await client.connect();
+        signaling.addPeer(_peerId(2));
+        await _waitUntil(() => connector.dials.isNotEmpty);
+
+        final pipe = InMemoryLink();
+        final local = BufferedConnection(pipe.local);
+        for (final message in [
+          PeerHelloMessage(
+            documentId: _room,
+            author: _peerId(2),
+            versionVector: VersionVector({}),
+          ),
+          AwarenessUpdateMessage(
+            documentId: _room,
+            state: ClientAwareness(
+              clientId: '${_peerId(2)}',
+              metadata: const {'name': 'b'},
+            ),
+          ),
+        ]) {
+          await pipe.remote.send(utf8.encode(message.serialize()));
+        }
+        connector.dials.single.complete(local);
+
+        await _waitUntil(() => client.peersValue.isNotEmpty);
+        await _settle(20);
+        expect(_seenBy(plugin), {
+          '${_peerId(2)}': {'name': 'b'},
+        });
+      });
+
+      test('a peer with no plugins gets no fault', () async {
+        final plugin = _awareness('a');
+        final a = await joined(1, plugins: [plugin]);
+        final b = await joined(2);
+        await _waitUntil(() => b.client.peersValue.contains(a.id));
+
+        plugin.updateLocalState({'cursor': 1});
+        a.text.insert(0, 'behind the cursor');
+        await _waitUntil(() => b.text.value == 'behind the cursor');
+        expect(b.client.lastFault, isNull);
+        expect(a.client.lastFault, isNull);
+      });
+
+      test('the calls follow the room, the peers and dispose', () async {
+        final plugin = RecordingPlugin();
+        final a = await joined(1, plugins: [plugin]);
+        expect(plugin.client, same(a.client));
+        expect(plugin.client.sessionId, '${a.id}');
+        // With no open link it goes nowhere.
+        await plugin.client
+            .sendMessage(const AwarenessQueryMessage(documentId: _room));
+
+        await joined(2, plugins: [ClientAwarenessPlugin(initialMetadata: {})]);
+        await _waitUntil(() => plugin.received.isNotEmpty);
+        await a.client.disconnect();
+        await a.client.connect();
+        await _waitUntil(() => plugin.received.length == 2);
+        a.client.dispose();
+        await _settle(20);
+
+        expect(plugin.events, [
+          'connected',
+          '+2',
+          'message',
+          '-2',
+          'disconnected',
+          'connected',
+          '+2',
+          'message',
+          '-2',
+          'disconnected',
+          'dispose',
+        ]);
+      });
+
+      test('a link that replaces another is a new connect, not a disconnect',
+          () async {
+        final plugin = RecordingPlugin();
+        final a = await joined(1);
+        final b = await joined(2, plugins: [plugin]);
+        await _waitUntil(() => b.client.peersValue.contains(a.id));
+
+        final restarted = CRDTDocument(documentId: _room, peerId: a.id);
+        documents.add(restarted);
+        final old = network.openBetween(a.id, b.id).single;
+        final connection = await network.connectorFor(a.id).dial(b.id);
+        // a stays out, or it would dial again.
+        await a.signaling!.leave();
+        final link = PeerLink(connection: connection, document: restarted);
+        expect(await link.open(), isTrue);
+        await _waitUntil(() => !old.dialer.isConnected);
+        await _settle(20);
+        expect(plugin.events, ['connected', '+1', '+1']);
+
+        await link.close();
+        await _waitUntil(() => plugin.events.length == 4);
+        expect(plugin.events.last, '-1');
+      });
+
+      test('an updated state wins over the initial one at each connect',
+          () async {
+        final pluginA = _awareness('a');
+        final pluginB = _awareness('b');
+        final a = node(1, plugins: [pluginA]);
+        pluginA.updateLocalState({'name': 'renamed'});
+        await a.client.connect();
+        await joined(2, plugins: [pluginB]);
+        bool renamed() => _seenBy(pluginB)['${a.id}']?['name'] == 'renamed';
+        await _waitUntil(renamed);
+
+        await signalingConnectors.first.lastLink.drop();
+        await _waitUntil(
+          () =>
+              a.statuses.where((status) => status.isConnected).length == 2 &&
+              a.client.connectionStatusValue.isConnected,
+        );
+        await _settle(20);
+
+        expect(pluginA.myState!.metadata['name'], 'renamed');
+        expect(renamed(), isTrue);
+      });
+
+      test('a plugin that throws is a fault, the peers keep syncing', () async {
+        final plugin = RecordingPlugin()..error = StateError('broken plugin');
+        final a = await joined(1, plugins: [plugin]);
+        final b = await joined(2);
+        a.text.insert(0, 'hi');
+        await _waitUntil(() => b.text.value == 'hi');
+        expect(a.client.lastFault!.error, same(plugin.error));
+
+        await network.cut(a.id, b.id);
+        await _waitUntil(() => network.dialsBetween(a.id, b.id) == 2);
+      });
     });
   });
 }

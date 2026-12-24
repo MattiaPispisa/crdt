@@ -13,6 +13,8 @@ import 'package:crdt_lf_sync/src/common/common/frame_channel.dart';
 import 'package:crdt_lf_sync/src/common/common/message.dart'
     show MessageUrgency;
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
+import 'package:crdt_lf_sync/src/common/plugin/client.dart';
+import 'package:crdt_lf_sync/src/common/plugin/common.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_authenticator.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_sync_manager.dart';
 import 'package:crdt_lf_sync/src/peer/common/common.dart';
@@ -60,14 +62,21 @@ class PeerLink {
     int? maxBufferSize,
     int? maxFrameSize,
     int? maxMessageSize,
+    List<ClientSyncPlugin>? plugins,
+    void Function(PeerId peer)? onOpen,
   })  : _connection = connection,
         _authenticator = authenticator ?? const NoPeerAuthenticator(),
         _declaredCapabilities = capabilities,
+        _plugins = List.unmodifiable(plugins ?? const <ClientSyncPlugin>[]),
+        _onOpen = onOpen,
         _codec = CompressedCodec<Message>(
-          JsonMessageCodec<Message>(
-            toJson: (message) => message.toJson(),
-            fromJson: (json) =>
-                PeerMessage.fromJson(json) ?? Message.fromJson(json),
+          PluginAwareMessageCodec.fromPlugins(
+            plugins: plugins ?? const [],
+            defaultCodec: JsonMessageCodec<Message>(
+              toJson: (message) => message.toJson(),
+              fromJson: (json) =>
+                  PeerMessage.fromJson(json) ?? Message.fromJson(json),
+            ),
           ),
           compressor: compressor ?? NoCompression.instance,
         ),
@@ -102,6 +111,8 @@ class PeerLink {
   final TransportConnection _connection;
   final PeerAuthenticator _authenticator;
   final DocumentCapabilities? _declaredCapabilities;
+  final List<ClientSyncPlugin> _plugins;
+  final void Function(PeerId peer)? _onOpen;
   final CompressedCodec<Message> _codec;
   final Duration _handshakeTimeout;
   final Duration _pingInterval;
@@ -212,6 +223,32 @@ class PeerLink {
     return true;
   }
 
+  Future<void> sendMessage(Message message) async {
+    if (_state != PeerLinkState.open) {
+      return;
+    }
+
+    final data = _codec.encode(message);
+
+    // ignore: prefer_asserts_with_message assert function
+    assert(() {
+      if (data == null) {
+        throw StateError(
+          '[PeerLink] cannot send a message of type ${message.type}'
+          ' that cannot be encoded.'
+          ' Have you added the plugin to the client?'
+          '\nMessage: $message',
+        );
+      }
+      return true;
+    }());
+
+    if (data == null) {
+      return;
+    }
+    await _sendFrame(data, urgent: message.isUrgent);
+  }
+
   /// Closes the link and the connection.
   Future<void> close() => _close();
 
@@ -272,6 +309,11 @@ class PeerLink {
     }
 
     if (message == null) {
+      final type = Message.getTypeOrNull(_codec.tryFrameOf(frame));
+      if (type != null && type >= MessageTypeValue.firstPluginValue) {
+        // From a plugin this peer does not have.
+        return;
+      }
       _reportFault(
         'read a frame from the peer',
         StateError('[PeerLink] the frame is not a peer message'),
@@ -338,6 +380,10 @@ class PeerLink {
           await _syncManager.importState(state);
         case final PeerChangeMessage change:
           _syncManager.applyChange(change.change);
+        case _ when message.type.value >= MessageTypeValue.firstPluginValue:
+          for (final plugin in _plugins) {
+            plugin.onMessage(message);
+          }
       }
     } catch (error, stackTrace) {
       _reportFault('handle a message of the peer', error, stackTrace);
@@ -442,6 +488,7 @@ class PeerLink {
       versionVector: hello.versionVector,
       maxMessageSize: hello.maxMessageSize,
     );
+    _onOpen?.call(hello.author);
   }
 
   /// Keeps why the peer refused this one, and tells a refused hello.
@@ -509,11 +556,18 @@ class PeerLink {
     if (_state == PeerLinkState.closed) {
       return;
     }
+    final List<int> data;
     try {
-      await _channel.send(
-        _codec.encode(message)!,
-        urgent: message.isUrgent,
-      );
+      data = _codec.encode(message)!;
+    } catch (_) {
+      return _close();
+    }
+    await _sendFrame(data, urgent: message.isUrgent);
+  }
+
+  Future<void> _sendFrame(List<int> data, {required bool urgent}) async {
+    try {
+      await _channel.send(data, urgent: urgent);
     } catch (_) {
       await _close();
     }

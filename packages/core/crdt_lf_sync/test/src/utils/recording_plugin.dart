@@ -1,0 +1,57 @@
+// Copyright 2025 Mattia Pispisa
+// SPDX-License-Identifier: MIT
+
+import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_sync/peer.dart';
+
+/// A plugin that logs each call; it reads and writes the awareness messages.
+class RecordingPlugin extends ClientSyncPlugin {
+  final List<String> events = [];
+  final List<Message> received = [];
+
+  /// When set, every connection callback throws it.
+  Error? error;
+
+  void _log(String event) {
+    events.add(event);
+    final error = this.error;
+    if (error != null) {
+      throw error;
+    }
+  }
+
+  @override
+  String get name => 'recording';
+
+  @override
+  MessageCodec<Message> get messageCodec => const JsonMessageCodec<Message>(
+        toJson: _toJson,
+        fromJson: AwarenessMessage.fromJson,
+      );
+
+  static Map<String, dynamic>? _toJson(Message message) =>
+      message is AwarenessMessage ? message.toJson() : null;
+
+  @override
+  void onMessage(Message message) {
+    events.add('message');
+    received.add(message);
+  }
+
+  @override
+  void onConnected() => _log('connected');
+
+  @override
+  void onDisconnected() => _log('disconnected');
+
+  @override
+  void onPeerConnected(PeerId peer) => _log('+${_short(peer)}');
+
+  @override
+  void onPeerDisconnected(PeerId peer) => _log('-${_short(peer)}');
+
+  @override
+  void dispose() => events.add('dispose');
+
+  static int _short(PeerId peer) => int.parse(peer.toString().split('-').last);
+}

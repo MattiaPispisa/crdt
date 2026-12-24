@@ -16,3 +16,4 @@ export 'src/peer/client/peer_link.dart';
 export 'src/peer/client/transport_peer_client.dart';
 export 'src/peer/common/common.dart';
 export 'src/peer/signaling/client/signaling_channel.dart';
+export 'src/plugins/client.dart';

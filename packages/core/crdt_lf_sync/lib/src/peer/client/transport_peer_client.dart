@@ -5,12 +5,13 @@ import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/client/incompatibility.dart';
+import 'package:crdt_lf_sync/src/common/client/plugin_client.dart';
 import 'package:crdt_lf_sync/src/common/client/status.dart';
-import 'package:crdt_lf_sync/src/common/client/sync_client.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
+import 'package:crdt_lf_sync/src/common/plugin/client.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_authenticator.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_connector.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_link.dart';
@@ -30,6 +31,10 @@ class _PeerSlot {
   // Bumped by every new dial or accepted connection: a dial that resolves
   // after it is stale.
   int generation = 0;
+
+  Iterable<PeerLink> get openLinks => [link, incoming]
+      .nonNulls
+      .where((link) => link.state == PeerLinkState.open);
 }
 
 /// Syncs a [CRDTDocument] peer to peer with the other peers of its room.
@@ -38,9 +43,9 @@ class _PeerSlot {
 /// through a [SignalingChannel], and keeps one [PeerLink] with each other
 /// peer, over the connections a [PeerConnector] opens. Of two peers, the one
 /// with the lower `PeerId` dials, and dials again while the other is in the
-/// room. It takes no plugins. See
+/// room. See
 /// [Peer-to-peer](https://mattiapispisa.it/crdt/docs/connectors/sync/peer-to-peer).
-class TransportPeerClient implements CRDTSyncClient {
+class TransportPeerClient implements PluginClient {
   /// Syncs [document] through [signaling] and [connector], which it owns.
   ///
   /// The other parameters go to each [PeerLink]. A dial that takes longer
@@ -65,7 +70,9 @@ class TransportPeerClient implements CRDTSyncClient {
     int? maxBufferSize,
     int? maxFrameSize,
     int? maxMessageSize,
-  })  : _signaling = signaling,
+    List<ClientSyncPlugin>? plugins,
+  })  : plugins = List.unmodifiable(plugins ?? const <ClientSyncPlugin>[]),
+        _signaling = signaling,
         _connector = connector,
         _authenticator = authenticator,
         _capabilities = capabilities,
@@ -85,14 +92,18 @@ class TransportPeerClient implements CRDTSyncClient {
         _slots = {},
         _present = {},
         _linked = {},
+        _announced = {},
         _status = StreamController<ConnectionStatus>.broadcast(),
         _faults = StreamController<SyncFault>.broadcast(),
         _peers = StreamController<Set<PeerId>>.broadcast() {
     FrameFragmenter.checkMaxFrameSize(maxFrameSize ?? Protocol.maxFrameSize);
+    attachPlugins(this, this.plugins);
   }
 
   @override
   final CRDTDocument document;
+
+  final List<ClientSyncPlugin> plugins;
 
   final SignalingChannel _signaling;
   final PeerConnector _connector;
@@ -114,6 +125,9 @@ class TransportPeerClient implements CRDTSyncClient {
   // The other peers in the room, as the signaling events told.
   final Set<PeerId> _present;
   Set<PeerId> _linked;
+
+  // The peers the plugins know as connected.
+  final Set<PeerId> _announced;
   final StreamController<ConnectionStatus> _status;
   final StreamController<SyncFault> _faults;
   final StreamController<Set<PeerId>> _peers;
@@ -123,10 +137,14 @@ class TransportPeerClient implements CRDTSyncClient {
   SyncIncompatibility? _incompatibility;
   bool _wantsConnection = false;
   bool _disposed = false;
+  bool _pluginsDisposed = false;
   Future<void>? _leaving;
   StreamSubscription<SignalingPeerEvent>? _peerEventsSubscription;
   StreamSubscription<ConnectionStatus>? _statusSubscription;
   StreamSubscription<IncomingPeerConnection>? _incomingSubscription;
+
+  @override
+  String get sessionId => document.peerId.toString();
 
   @override
   ConnectionStatus get connectionStatusValue => _statusValue;
@@ -189,6 +207,12 @@ class TransportPeerClient implements CRDTSyncClient {
     return joined;
   }
 
+  @override
+  Future<void> sendMessage(Message message) => Future.wait([
+        for (final slot in _slots.values)
+          for (final link in slot.openLinks) link.sendMessage(message),
+      ]);
+
   /// Closes the links and leaves the room. [connect] can run again.
   @override
   Future<void> disconnect() async {
@@ -214,8 +238,8 @@ class TransportPeerClient implements CRDTSyncClient {
     }
   }
 
-  /// Closes the links, then the connector, then the signaling channel, then
-  /// the streams.
+  /// Closes the links, then the plugins, the connector, the signaling channel
+  /// and the streams.
   @override
   void dispose() {
     if (_disposed) {
@@ -225,7 +249,17 @@ class TransportPeerClient implements CRDTSyncClient {
     _wantsConnection = false;
     _present.clear();
     final links = _clearSlots();
+    _disposePlugins();
     unawaited(_shutDown(links));
+  }
+
+  void _disposePlugins() {
+    _announceDepartures();
+    if (_statusValue.isConnected) {
+      _notifyPlugins((plugin) => plugin.onDisconnected());
+    }
+    _notifyPlugins((plugin) => plugin.dispose());
+    _pluginsDisposed = true;
   }
 
   Future<void> _shutDown(List<PeerLink> links) async {
@@ -374,6 +408,8 @@ class TransportPeerClient implements CRDTSyncClient {
       maxBufferSize: _maxBufferSize,
       maxFrameSize: _maxFrameSize,
       maxMessageSize: _maxMessageSize,
+      plugins: plugins,
+      onOpen: _announce,
     );
     if (incoming) {
       slot.incoming = link;
@@ -402,6 +438,7 @@ class TransportPeerClient implements CRDTSyncClient {
     }
 
     await link.done;
+    _announceDepartures();
     _incompatibility ??= link.incompatibility;
     if (slot.incoming == link) {
       slot.incoming = null;
@@ -482,13 +519,53 @@ class TransportPeerClient implements CRDTSyncClient {
     if (status == _statusValue) {
       return;
     }
+    final wasConnected = _statusValue.isConnected;
     _statusValue = status;
     if (!_status.isClosed) {
       _status.add(status);
     }
+    if (status.isConnected) {
+      _notifyPlugins((plugin) => plugin.onConnected());
+    } else if (wasConnected) {
+      _notifyPlugins((plugin) => plugin.onDisconnected());
+    }
+  }
+
+  void _announce(PeerId peer) {
+    _announced.add(peer);
+    _notifyPlugins((plugin) => plugin.onPeerConnected(peer));
+  }
+
+  void _announceDepartures() {
+    for (final peer in _announced.toList()) {
+      final linked = _slots[peer]?.openLinks.isNotEmpty ?? false;
+      if (!linked && _announced.remove(peer)) {
+        _notifyPlugins((plugin) => plugin.onPeerDisconnected(peer));
+      }
+    }
+  }
+
+  void _notifyPlugins(void Function(ClientSyncPlugin plugin) notify) {
+    for (final plugin in plugins) {
+      if (_pluginsDisposed) {
+        return;
+      }
+      try {
+        notify(plugin);
+      } catch (error, stackTrace) {
+        _reportFault(
+          SyncFault(
+            reason: 'notify the plugin ${plugin.name}',
+            error: error,
+            stackTrace: stackTrace,
+          ),
+        );
+      }
+    }
   }
 
   void _emitPeers() {
+    _announceDepartures();
     final linked = {
       for (final MapEntry(key: peer, value: slot) in _slots.entries)
         if (slot.link?.state == PeerLinkState.open) peer,

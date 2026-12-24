@@ -1,7 +1,8 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
-import 'package:crdt_lf_sync/src/common/client/client.dart';
+import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_sync/src/common/client/plugin_client.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/plugin/plugin.dart';
 
@@ -9,7 +10,7 @@ import 'package:crdt_lf_sync/src/common/plugin/plugin.dart';
 ///
 /// `extends` (not ~~implements~~) this class to make the plugin work.
 ///
-/// Once the plugin is attached to the client the `CRDTSocketClient`
+/// Once the plugin is attached to the client the [PluginClient]
 /// will be available.
 abstract class ClientSyncPlugin
     with SocketClientProvider
@@ -25,4 +26,8 @@ abstract class ClientSyncPlugin
 
   /// Called when the client is connected.
   void onConnected();
+
+  void onPeerConnected(PeerId peer) {}
+
+  void onPeerDisconnected(PeerId peer) {}
 }
