@@ -7,6 +7,7 @@ import 'package:crdt_socket_sync/web_socket_relay_client.dart';
 import 'package:flutter/material.dart';
 import 'package:greyhound_core/greyhound_core.dart';
 
+/// The Greyhound Markdown app: a Hive storage and a relay client.
 const GreyhoundConfig greyhoundConfig = GreyhoundConfig(
   appName: 'Greyhound Markdown',
   logoAsset: 'assets/images/greyhound_markdown_logo.png',

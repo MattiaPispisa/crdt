@@ -8,8 +8,12 @@ import 'package:flutter/widgets.dart';
 
 import 'package:greyhound_core/src/l10n/localized_text.dart';
 
+/// What tells one greyhound app apart from another.
+///
+/// Pass it to `runGreyhound`.
 @immutable
 class GreyhoundConfig {
+  /// Describes one app.
   const GreyhoundConfig({
     required this.appName,
     required this.logoAsset,
@@ -24,19 +28,44 @@ class GreyhoundConfig {
     required this.serverDescription,
   });
 
+  /// The display name of the app.
   final String appName;
+
+  /// The asset path of the logo, in the assets of the app.
   final String logoAsset;
+
+  /// The color the light and the dark theme are seeded from.
   final Color themeSeed;
+
+  /// The page with the source of the app.
   final String sourceUrl;
+
+  /// The start of the name of an exported file, before the room id.
   final String exportPrefix;
+
+  /// One sentence on what the app is.
   final LocalizedText tagline;
+
+  /// The markdown opening the welcome text of an empty room.
   final LocalizedText welcomeIntro;
+
+  /// The name the user settings are stored under.
+  ///
+  /// Changing it in a released app loses the settings of its users.
   final String settingsKey;
+
+  /// Opens the storage that keeps a room on this device.
   final Future<CRDTStorageBackend> Function() openRoomStorage;
+
+  /// Creates the sync client of a room, carrying `plugins`.
+  ///
+  /// The room id is `document.documentId`.
   final CRDTSyncClient Function(
     CRDTDocument document,
     List<ClientSyncPlugin> plugins,
   )
   createClient;
+
+  /// Names the server the app connects to, for the log.
   final String serverDescription;
 }

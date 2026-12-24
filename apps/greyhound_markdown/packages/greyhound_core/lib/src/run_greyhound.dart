@@ -17,6 +17,10 @@ import 'package:hive/hive.dart';
 import 'package:hydrated_bloc/hydrated_bloc.dart';
 import 'package:path_provider/path_provider.dart';
 
+/// Starts the app that [config] describes: registers the services, opens the
+/// storage and runs [GreyhoundApp].
+///
+/// Call it once, from `main`.
 Future<void> runGreyhound(GreyhoundConfig config) async {
   WidgetsFlutterBinding.ensureInitialized();
   setupServiceLocator(config);
@@ -50,15 +54,19 @@ Future<void> runGreyhound(GreyhoundConfig config) async {
   WidgetsBinding.instance.addPostFrameCallback((_) => warmUpHighlight());
 }
 
-/// The app theme for [brightness], seeded from a single color so light and
-/// dark stay two views of the same palette.
+/// The app theme for [brightness], seeded from [seed] so light and dark stay
+/// two views of the same palette.
 ThemeData greyhoundTheme(Color seed, Brightness brightness) {
   return ThemeData(
     colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: brightness),
   );
 }
 
+/// The root widget, themed and named by the registered [GreyhoundConfig].
+///
+/// Register the services with [setupServiceLocator] before building it.
 class GreyhoundApp extends StatelessWidget {
+  /// Creates the root widget.
   const GreyhoundApp({super.key});
 
   @override

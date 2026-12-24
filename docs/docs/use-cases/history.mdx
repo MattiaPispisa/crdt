@@ -106,7 +106,7 @@ made the change the cursor stands on:
 The view exports the changes up to the cursor, so the last one is the change
 the cursor stands on. At cursor `0` there is none.
 
-<Greyhound source="client/lib/src/screens/history_screen.dart">
+<Greyhound source="packages/greyhound_core/lib/src/screens/history_screen.dart">
 
 The **history** button of a room opens this screen. It reuses the preview pane
 of the editor inside a `CrdtHistoryScope`, and puts a slider under it:
@@ -124,7 +124,7 @@ CrdtHistoryScope(
 ```
 
 `HistoryControls`
-([source](https://github.com/MattiaPispisa/crdt/blob/main/apps/greyhound_markdown/client/lib/src/widgets/history_controls.dart))
+([source](https://github.com/MattiaPispisa/crdt/blob/main/apps/greyhound_markdown/packages/greyhound_core/lib/src/widgets/history_controls.dart))
 shows "change 12 of 40", who made it and when, the previous and next buttons,
 and the slider. Type a few lines in a room, then open the history and move back.
 

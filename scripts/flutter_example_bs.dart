@@ -6,11 +6,13 @@ import 'package:yaml/yaml.dart' as yaml;
 import 'fs.dart';
 import 'logs.dart';
 import 'process.dart';
+import 'web_app.dart';
 import 'web_icons.dart';
 
 /// Bootstraps the Flutter example apps: copies the shared workspace assets
 /// into the crdt_lf example and generates the `generated.dart` version files
-/// the examples display.
+/// the examples display. Also copies the assets into each of the [webApps] and
+/// generates its web files.
 ///
 /// Run as the `melos bootstrap` post hook, mirroring what `docs_bs` does for
 /// the documentation site.
@@ -18,7 +20,6 @@ Future<void> main() async {
   final crdtLfExample = crdtLfDir(['flutter_example']);
   final clientExample =
       packagesDir(['adapters', 'sync', 'socket', 'client_example']);
-  final greyhoundClient = appsDir(['greyhound_markdown', 'client']);
 
   // crdt_lf flutter_example bundles the shared workspace assets (logo, ...).
   logger
@@ -26,7 +27,10 @@ Future<void> main() async {
     ..info('Copy assets');
   await step(
     action: () {
-      for (final app in [crdtLfExample, greyhoundClient]) {
+      for (final app in [
+        crdtLfExample,
+        for (final app in webApps) appsDir(app.directory),
+      ]) {
         assetsDir().copySync(
           to: io.Directory(path.join(app.path, 'assets')),
           logger: logger,
@@ -36,23 +40,35 @@ Future<void> main() async {
     error: 'Unable to copy assets',
   );
 
-  // The web build serves its icons from `web/`, outside the Flutter asset
-  // bundle, so they are rendered from the shared logo instead of copied.
-  logger.info('Generating greyhound_markdown web icons...');
-  await step(
-    action: () => generateWebIcons(
-      source: io.File(
-        path.join(assetsDir(['images']).path, 'greyhound_markdown_logo.png'),
-      ),
-      webDir: io.Directory(path.join(greyhoundClient.path, 'web')),
-      // The plate under the maskable icons — the only ones that cannot be
-      // transparent. ColorScheme.fromSeed(seedColor: Colors.teal).surface, so
-      // the launcher shows the app's own light surface.
-      background: 0xF4FBF8,
-      logger: logger,
-    ),
-    error: 'Unable to generate web icons',
+  // The web build serves these from `web/`, outside the Flutter asset bundle.
+  final templateDir = appsDir(
+    ['greyhound_markdown', 'packages', 'greyhound_core', 'web_template'],
   );
+  for (final app in webApps) {
+    final webDir = appsDir([...app.directory, 'web']);
+    logger.info('Generating the web files of ${app.name}...');
+    await step(
+      action: () {
+        generateWebTemplates(
+          templateDir: templateDir,
+          webDir: webDir,
+          placeholders: app.placeholders,
+          logger: logger,
+        );
+        generateWebIcons(
+          source: io.File(
+            path.join(assetsDir(['images']).path, app.logo),
+          ),
+          webDir: webDir,
+          // The plate under the maskable icons, the only ones that cannot be
+          // transparent: the launcher shows the app's own light surface.
+          background: app.light.surface,
+          logger: logger,
+        );
+      },
+      error: 'Unable to generate the web files',
+    );
+  }
 
   logger.info('Generating example version files...');
   await step(

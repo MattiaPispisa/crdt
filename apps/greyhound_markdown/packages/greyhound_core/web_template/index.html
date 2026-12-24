@@ -23,60 +23,60 @@
     friendliness on the HTML as served, before any script runs.
   -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Greyhound Markdown is a real-time collaborative markdown editor: write together in the same document, see everyone's cursor live, and export to Markdown, HTML or PDF. Built on crdt_lf, in Dart and Flutter.">
+  <meta name="description" content="{{description}}">
   <meta name="robots" content="index, follow, max-image-preview:large">
-  <meta name="theme-color" content="#006A60">
+  <meta name="theme-color" content="{{lightPrimary}}">
 
   <!--
     Absolute, and repeated across the tags below: `base href` is rewritten at
     build time by `--base-href`, and social scrapers never resolve relative
     URLs anyway.
   -->
-  <link rel="canonical" href="https://mattiapispisa.it/crdt/greyhound_markdown/">
+  <link rel="canonical" href="{{url}}">
 
   <!-- Open Graph -->
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="Greyhound Markdown">
-  <meta property="og:title" content="Greyhound Markdown — real-time collaborative markdown editor">
-  <meta property="og:description" content="Write markdown together in the same document, with live cursors and conflict-free merging. A demo app for crdt_lf, the CRDT library for Dart.">
-  <meta property="og:url" content="https://mattiapispisa.it/crdt/greyhound_markdown/">
+  <meta property="og:site_name" content="{{name}}">
+  <meta property="og:title" content="{{title}}">
+  <meta property="og:description" content="{{socialDescription}}">
+  <meta property="og:url" content="{{url}}">
   <meta property="og:locale" content="en_US">
-  <meta property="og:image" content="https://mattiapispisa.it/crdt/greyhound_markdown/icons/Icon-512.png">
+  <meta property="og:image" content="{{url}}icons/Icon-512.png">
   <meta property="og:image:width" content="512">
   <meta property="og:image:height" content="512">
-  <meta property="og:image:alt" content="Greyhound Markdown logo">
+  <meta property="og:image:alt" content="{{name}} logo">
 
   <!-- The icon is square, so the small card is the honest one. -->
   <meta name="twitter:card" content="summary">
   <meta name="twitter:creator" content="@MattiaPispisa">
-  <meta name="twitter:title" content="Greyhound Markdown — real-time collaborative markdown editor">
-  <meta name="twitter:description" content="Write markdown together in the same document, with live cursors and conflict-free merging. A demo app for crdt_lf, the CRDT library for Dart.">
-  <meta name="twitter:image" content="https://mattiapispisa.it/crdt/greyhound_markdown/icons/Icon-512.png">
+  <meta name="twitter:title" content="{{title}}">
+  <meta name="twitter:description" content="{{socialDescription}}">
+  <meta name="twitter:image" content="{{url}}icons/Icon-512.png">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="Greyhound Markdown">
+  <meta name="apple-mobile-web-app-title" content="{{name}}">
   <!-- The maskable variant: iOS paints a transparent touch icon on black. -->
   <link rel="apple-touch-icon" href="icons/Icon-maskable-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>Greyhound Markdown</title>
+  <title>{{name}}</title>
   <link rel="manifest" href="manifest.json">
 
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "WebApplication",
-    "name": "Greyhound Markdown",
-    "url": "https://mattiapispisa.it/crdt/greyhound_markdown/",
-    "description": "A real-time collaborative markdown editor built on crdt_lf. Several people edit the same document at once, with live cursors and conflict-free merging.",
+    "name": "{{name}}",
+    "url": "{{url}}",
+    "description": "{{jsonLdDescription}}",
     "applicationCategory": "ProductivityApplication",
     "operatingSystem": "Any",
     "browserRequirements": "Requires JavaScript and WebAssembly",
-    "image": "https://mattiapispisa.it/crdt/greyhound_markdown/icons/Icon-512.png",
+    "image": "{{url}}icons/Icon-512.png",
     "isAccessibleForFree": true,
     "offers": {
       "@type": "Offer",
@@ -111,7 +111,7 @@
     really is English, and nothing here is shown untranslated to an Italian
     reader.
 
-    The colours are those of ColorScheme.fromSeed(seedColor: Colors.teal), the
+    The colours are those of ColorScheme.fromSeed(seedColor: {{seed}}), the
     app's own theme, so the app fades in over an identical background.
   -->
   <style>
@@ -125,7 +125,7 @@
       justify-content: center;
       gap: 20px;
       /* colorScheme.surface */
-      background: #F4FBF8;
+      background: {{lightSurface}};
       font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
       transition: opacity 250ms ease;
     }
@@ -151,15 +151,15 @@
       font-weight: 400;
       letter-spacing: 0.3px;
       /* colorScheme.onSurfaceVariant */
-      color: #3F4947;
+      color: {{lightOnSurfaceVariant}};
     }
 
     #loading .spinner {
       width: 28px;
       height: 28px;
       /* colorScheme.primary */
-      border: 3px solid rgba(0, 106, 96, 0.2);
-      border-top-color: #006A60;
+      border: 3px solid rgba({{lightPrimaryRgb}}, 0.2);
+      border-top-color: {{lightPrimary}};
       border-radius: 50%;
       animation: spin 1s linear infinite;
     }
@@ -179,13 +179,13 @@
     */
     @media (prefers-color-scheme: dark) {
       /* colorScheme.surface */
-      #loading { background: #0E1513; }
+      #loading { background: {{darkSurface}}; }
       /* colorScheme.onSurfaceVariant */
-      #loading h1 { color: #BEC9C6; }
+      #loading h1 { color: {{darkOnSurfaceVariant}}; }
       /* colorScheme.primary */
       #loading .spinner {
-        border-color: rgba(130, 213, 200, 0.2);
-        border-top-color: #82D5C8;
+        border-color: rgba({{darkPrimaryRgb}}, 0.2);
+        border-top-color: {{darkPrimary}};
       }
     }
   </style>
@@ -194,7 +194,7 @@
   <div id="loading">
     <!-- Empty alt on purpose: the heading beside it already says the name. -->
     <img src="icons/Icon-192.png" alt="">
-    <h1>Greyhound Markdown</h1>
+    <h1>{{name}}</h1>
     <div class="spinner"></div>
   </div>
 

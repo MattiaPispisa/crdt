@@ -1,11 +1,11 @@
 {
-    "name": "Greyhound Markdown",
-    "short_name": "Greyhound",
+    "name": "{{name}}",
+    "short_name": "{{shortName}}",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#F4FBF8",
-    "theme_color": "#006A60",
-    "description": "Real-time collaborative markdown editor built on crdt_lf.",
+    "background_color": "{{lightSurface}}",
+    "theme_color": "{{lightPrimary}}",
+    "description": "{{manifestDescription}}",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
