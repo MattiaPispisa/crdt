@@ -10,8 +10,8 @@ import 'package:crdt_lf_sync/src/common/client/handshake_gate.dart';
 import 'package:crdt_lf_sync/src/common/client/status.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
-import 'package:crdt_lf_sync/src/signaling/client/signaling_channel.dart';
-import 'package:crdt_lf_sync/src/signaling/common/common.dart';
+import 'package:crdt_lf_sync/src/peer/signaling/client/signaling_channel.dart';
+import 'package:crdt_lf_sync/src/peer/signaling/common/common.dart';
 
 /// A [SignalingChannel] over the connections a [TransportConnector] opens.
 ///

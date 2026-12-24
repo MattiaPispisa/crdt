@@ -8,7 +8,7 @@ import 'package:crdt_lf_sync/signaling.dart';
 import 'package:crdt_lf_sync/signaling_server.dart';
 import 'package:test/test.dart';
 
-import '../utils/in_memory_transport.dart';
+import '../../utils/in_memory_transport.dart';
 
 /// A signaling client, its connector and what it observed.
 class _Peer {

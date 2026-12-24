@@ -10,7 +10,7 @@ import 'package:crdt_lf_sync/src/common/server/client_session.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
 import 'package:crdt_lf_sync/src/common/server/event.dart';
 import 'package:crdt_lf_sync/src/common/server/session_host.dart';
-import 'package:crdt_lf_sync/src/signaling/common/common.dart';
+import 'package:crdt_lf_sync/src/peer/signaling/common/common.dart';
 import 'package:meta/meta.dart';
 
 /// Decides whether [peerId] may join [room] with [token]; `false`, or a

@@ -7,7 +7,7 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/signaling.dart';
 import 'package:test/test.dart';
 
-import '../../utils/in_memory_transport.dart';
+import '../../../utils/in_memory_transport.dart';
 
 /// The client against a scripted host: each test writes the host's frames.
 void main() {

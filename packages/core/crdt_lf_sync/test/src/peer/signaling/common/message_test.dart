@@ -5,7 +5,7 @@ import 'dart:convert';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
-import 'package:crdt_lf_sync/src/signaling/common/common.dart';
+import 'package:crdt_lf_sync/src/peer/signaling/common/common.dart';
 import 'package:test/test.dart';
 
 void main() {

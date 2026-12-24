@@ -15,7 +15,7 @@ import 'package:crdt_lf_sync/src/peer/client/peer_authenticator.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_connector.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_link.dart';
 import 'package:crdt_lf_sync/src/peer/common/common.dart';
-import 'package:crdt_lf_sync/src/signaling/client/signaling_channel.dart';
+import 'package:crdt_lf_sync/src/peer/signaling/client/signaling_channel.dart';
 
 /// The link to one remote peer, and the dials toward it.
 class _PeerSlot {

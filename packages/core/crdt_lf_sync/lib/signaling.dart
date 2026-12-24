@@ -7,6 +7,6 @@ library;
 
 export 'src/common/client/status.dart';
 export 'src/common/common/common.dart';
-export 'src/signaling/client/signaling_channel.dart';
-export 'src/signaling/client/transport_signaling_client.dart';
-export 'src/signaling/common/common.dart';
+export 'src/peer/signaling/client/signaling_channel.dart';
+export 'src/peer/signaling/client/transport_signaling_client.dart';
+export 'src/peer/signaling/common/common.dart';

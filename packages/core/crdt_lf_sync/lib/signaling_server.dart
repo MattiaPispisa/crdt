@@ -10,5 +10,5 @@ export 'src/common/server/client_session_event.dart';
 export 'src/common/server/event.dart';
 export 'src/common/server/server.dart';
 export 'src/common/server/session_host.dart';
-export 'src/signaling/common/common.dart';
-export 'src/signaling/server/signaling_host.dart';
+export 'src/peer/signaling/common/common.dart';
+export 'src/peer/signaling/server/signaling_host.dart';

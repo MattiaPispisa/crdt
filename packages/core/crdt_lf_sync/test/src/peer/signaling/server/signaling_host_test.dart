@@ -8,7 +8,7 @@ import 'package:crdt_lf_sync/signaling_server.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 import 'package:test/test.dart';
 
-import '../../utils/fake_connection.dart';
+import '../../../utils/fake_connection.dart';
 
 /// A connection whose sends never complete: a peer that stopped reading.
 class _StuckConnection extends FakeTransportConnection {
