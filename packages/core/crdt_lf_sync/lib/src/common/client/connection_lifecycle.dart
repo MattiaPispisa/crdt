@@ -10,7 +10,7 @@ import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_channel.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 import 'package:crdt_lf_sync/src/common/common/message.dart'
-    show OpeningMessage;
+    show MessageUrgency, OpeningMessage;
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 
 /// The connection lifecycle of a client: connect, disconnect, send, ping,
@@ -309,12 +309,9 @@ class ConnectionLifecycle {
 
     final channel = _channel;
     try {
-      // Only ping and pong skip the line: every other message keeps the order
-      // the protocols rely on.
       await channel!.send(
         data,
-        urgent: message.type == MessageType.ping ||
-            message.type == MessageType.pong,
+        urgent: message.isUrgent,
       );
 
       if (await _handshake.completed) {

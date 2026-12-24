@@ -7,7 +7,7 @@ import 'package:clock/clock.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_channel.dart';
 import 'package:crdt_lf_sync/src/common/common/message.dart'
-    show OpeningMessage;
+    show MessageUrgency, OpeningMessage;
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/plugin/common.dart';
 import 'package:crdt_lf_sync/src/common/plugin/server.dart';
@@ -189,12 +189,9 @@ abstract class ClientSession {
         return;
       }
 
-      // Only ping and pong skip the line: every other message keeps the order
-      // the protocols rely on.
       await _channel.send(
         data,
-        urgent: message.type == MessageType.ping ||
-            message.type == MessageType.pong,
+        urgent: message.isUrgent,
       );
     } catch (e) {
       addSessionEvent(

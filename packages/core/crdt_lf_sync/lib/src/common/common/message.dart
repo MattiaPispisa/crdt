@@ -177,6 +177,15 @@ abstract class Message {
   }
 }
 
+/// The priority of a [Message] in the send queue.
+extension MessageUrgency on Message {
+  /// Whether this message may go ahead of the ones that wait.
+  ///
+  /// Only a ping and a pong may: the protocols rely on the order of every
+  /// other message.
+  bool get isUrgent => type == MessageType.ping || type == MessageType.pong;
+}
+
 /// The first message of a side, which says whether the side joins fragments.
 abstract interface class OpeningMessage {
   /// Whether the sender joins the fragments of a large frame.

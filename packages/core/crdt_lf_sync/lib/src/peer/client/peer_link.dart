@@ -10,6 +10,8 @@ import 'package:crdt_lf_sync/src/common/client/incompatibility.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_channel.dart';
+import 'package:crdt_lf_sync/src/common/common/message.dart'
+    show MessageUrgency;
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_authenticator.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_sync_manager.dart';
@@ -504,10 +506,7 @@ class PeerLink {
     try {
       await _channel.send(
         _codec.encode(message)!,
-        // Only ping and pong skip the line: the order of every other message
-        // matters.
-        urgent: message.type == MessageType.ping ||
-            message.type == MessageType.pong,
+        urgent: message.isUrgent,
       );
     } catch (_) {
       await _close();
