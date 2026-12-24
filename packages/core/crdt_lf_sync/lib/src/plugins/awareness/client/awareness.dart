@@ -14,18 +14,23 @@ import 'package:crdt_lf_sync/src/plugins/awareness/common/common.dart';
 ///
 /// This plugin is used to manage the awareness of the clients
 /// connected to the same document
+///
+/// It needs `ServerAwarenessPlugin` on the server. In peer-to-peer mode there
+/// is no server, and this plugin is enough.
+///
+/// A state names its own client: it is not checked against who sent it.
 /// {@endtemplate}
 class ClientAwarenessPlugin extends ClientSyncPlugin {
   /// {@macro client_awareness_plugin}
   ///
   /// [initialMetadata] is the initial metadata of the client
-  /// sent to the server [onConnected]
+  /// sent [onConnected]
   ///
   /// [codec] is the codec to use to encode and decode the messages.
   /// default to [JsonMessageCodec]
   ///
   /// [throttleDuration] is the duration to wait before sending the awareness
-  /// update to the server. default to 50 milliseconds
+  /// update. default to 50 milliseconds
   ClientAwarenessPlugin({
     MessageCodec<Message>? codec,
     Map<String, dynamic>? initialMetadata,
@@ -114,7 +119,7 @@ class ClientAwarenessPlugin extends ClientSyncPlugin {
     }
   }
 
-  /// Update the local state of the awareness then send the update to the server
+  /// Update the local state of the awareness then send the update
   void updateLocalState(
     Map<String, dynamic> metadata,
   ) {
@@ -167,6 +172,9 @@ class ClientAwarenessPlugin extends ClientSyncPlugin {
   }
 
   /// Request the state of the awareness from the server
+  ///
+  /// Nothing answers in peer-to-peer mode: each peer sends its state when a
+  /// link opens.
   void requestState(String documentId) {
     unawaited(
       client.sendMessage(

@@ -48,6 +48,10 @@ class PeerLink {
   /// on `CRDTSocketClient`: one passed here is complete, else it is derived
   /// from [document].
   ///
+  /// The [plugins] get the plugin messages of the other peer, and their codecs
+  /// read and write them. The link does not attach or dispose them. [onOpen]
+  /// runs when the link opens, with the other peer.
+  ///
   /// {@macro sync_limits}
   PeerLink({
     required TransportConnection connection,
@@ -223,6 +227,10 @@ class PeerLink {
     return true;
   }
 
+  /// Sends [message] to the other peer; does nothing unless the link is open.
+  ///
+  /// A plugin message needs its plugin in the link. A message with no codec is
+  /// dropped, and fails an assert.
   Future<void> sendMessage(Message message) async {
     if (_state != PeerLinkState.open) {
       return;

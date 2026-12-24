@@ -52,6 +52,9 @@ class TransportPeerClient implements PluginClient {
   /// than [dialTimeout] fails. Redials wait an exponential backoff from
   /// [reconnectBaseDelay] to [reconnectMaxDelay], plus [reconnectJitter].
   ///
+  /// The [plugins] are attached to this client, which disposes them. Their
+  /// messages travel on the links, with no server.
+  ///
   /// {@macro sync_limits}
   TransportPeerClient({
     required this.document,
@@ -103,6 +106,7 @@ class TransportPeerClient implements PluginClient {
   @override
   final CRDTDocument document;
 
+  /// The plugins of this client.
   final List<ClientSyncPlugin> plugins;
 
   final SignalingChannel _signaling;
@@ -164,6 +168,11 @@ class TransportPeerClient implements PluginClient {
   @override
   SyncIncompatibility? get incompatibility => _incompatibility;
 
+  /// The error that refused a join of the room or ended the membership;
+  /// `null` while none. It stays set until the next [connect].
+  ///
+  /// After `JOIN_REFUSED` or `PEER_REPLACED` the client stops joining.
+  /// `ROOM_FULL` is retried.
   ErrorMessage? get signalingRefusal => _signaling.refusal;
 
   /// The peers with an open link.
@@ -209,6 +218,7 @@ class TransportPeerClient implements PluginClient {
     return joined;
   }
 
+  /// Sends [message] on every open link; does nothing with none.
   @override
   Future<void> sendMessage(Message message) => Future.wait([
         for (final slot in _slots.values)

@@ -41,13 +41,18 @@ class WebRtcPeerClient extends TransportPeerClient {
   /// [token] goes with each join of the signaling room, for the server's
   /// `authorize`. A connection that does not open within [dialTimeout]
   /// fails. [maxBufferedAmount] and [bufferedAmountLowThreshold] go to each
-  /// [DataChannelConnection]; the other parameters go to
-  /// [TransportPeerClient]. The connection to the signaling server keeps its
-  /// defaults: it reconnects forever, with backoff.
+  /// [DataChannelConnection]; the other parameters, [plugins] included, go to
+  /// [TransportPeerClient].
+  ///
+  /// [signalingPingInterval] and [signalingPingTimeout] are the liveness
+  /// checks of the connection to the signaling server. It reconnects forever,
+  /// with backoff, unless the server refuses the peer (see
+  /// [signalingRefusal]).
   ///
   /// `null` limits take the `Protocol` defaults. Throws an [ArgumentError]
   /// for a [maxFrameSize] below 1 KiB or above 256 KiB, the largest message
-  /// a data channel takes.
+  /// a data channel takes, and for a [signalingPingTimeout] that is not longer
+  /// than [signalingPingInterval].
   WebRtcPeerClient({
     required String url,
     required CRDTDocument document,

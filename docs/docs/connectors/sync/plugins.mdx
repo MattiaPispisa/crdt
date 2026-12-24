@@ -9,9 +9,9 @@ import RecipeSnippet from '@site/src/components/RecipeSnippet';
 
 # Plugins and awareness
 
-A plugin adds behavior to the client, to the server, or to both. Plugins work
-the same way in both [server modes](./index.mdx#three-modes).
-Peer-to-peer mode has no plugins.
+A plugin adds behavior to the client, to the server, or to both. Client plugins
+work in all [three modes](./index.mdx#three-modes). Server plugins work in the
+two server modes: [peer-to-peer](./peer-to-peer.mdx) has no server to extend.
 
 ## Writing a plugin
 
@@ -19,8 +19,13 @@ A plugin **extends** `ClientSyncPlugin` or `ServerSyncPlugin`. Extend, do not
 implement: the base class wires the plugin into its client or server. Pass it in
 the `plugins` list of the client or of the server.
 
-- The host calls the plugin for every message it decodes, and when a
-  connection or a session opens and closes.
+- With a server, the plugin gets every message its side decodes, and is told
+  when a connection or a session opens and closes.
+- In peer-to-peer mode, a client plugin gets only plugin messages, with no word
+  on which peer sent them. A message it sends goes to every linked peer.
+  `onConnected` and `onDisconnected` follow the signaling room.
+  `onPeerConnected` runs each time a link opens, also one that replaces
+  another. `onPeerDisconnected` runs when no link with that peer remains.
 - A plugin that sends messages of its own gives a `messageCodec` for them. Its
   messages extend `Message` and use type codes from `100` up (see
   [Wire format](./compatibility.mdx#wire-format)).
@@ -40,10 +45,13 @@ belongs to one host: give each host its own.
 ## Awareness plugin
 
 The awareness plugin shares **presence**: who is in the room, and ephemeral
-state such as their name, their color and where their caret is. It runs on both
-sides: `ClientAwarenessPlugin` on each client, `ServerAwarenessPlugin` on the
-server. Awareness state is never written into the document history, and a
-relay rebroadcasts it without storing it.
+state such as their name, their color and where their caret is. With a server,
+it runs on both sides: `ClientAwarenessPlugin` on each client,
+`ServerAwarenessPlugin` on the server. Peer-to-peer mode needs only
+`ClientAwarenessPlugin`: see
+[Presence and plugins](./peer-to-peer.mdx#presence-and-plugins). Awareness state
+is never written into the document history, and a relay rebroadcasts it without
+storing it.
 
 On the server, one plugin instance per host:
 
