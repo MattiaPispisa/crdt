@@ -66,24 +66,39 @@ class _RecentRoomsState extends State<RecentRooms> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (rooms.isNotEmpty)
-                  Text(
-                    context.l10n.recentlyOpened,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: theme.colorScheme.outline,
-                    ),
-                  ),
+                Row(
+                  children: [
+                    if (rooms.isEmpty)
+                      const Spacer()
+                    else
+                      Expanded(
+                        child: Text(
+                          context.l10n.recentlyOpened,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            color: theme.colorScheme.outline,
+                          ),
+                        ),
+                      ),
+                    if (hasMore)
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: widget.onSeeAll,
+                        child: Text(context.l10n.seeAllRooms),
+                      ),
+                  ],
+                ),
                 for (final room in rooms.take(kRecentRoomsLimit))
                   RoomRow(
                     key: ValueKey(room.roomId),
                     roomId: room.roomId,
                     opened: relativeTime(context.l10n, room.openedAt, now),
                     onOpen: () => widget.onOpen(room.roomId),
-                  ),
-                if (hasMore)
-                  TextButton(
-                    onPressed: widget.onSeeAll,
-                    child: Text(context.l10n.seeAllRooms),
                   ),
               ],
             ),

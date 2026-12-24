@@ -56,6 +56,11 @@ void main() {
 
       expect(find.text('room3'), findsOneWidget);
       expect(find.text('room4'), findsNothing);
+      // On the line of the title, above the rows.
+      final button = tester.getCenter(find.text('See all'));
+      final title = tester.getRect(find.text('Recently opened'));
+      expect(button.dy, inInclusiveRange(title.top, title.bottom));
+      expect(button.dy, lessThan(tester.getTopLeft(find.text('room1')).dy));
 
       await tester.ensureVisible(find.text('See all'));
       await tester.pumpAndSettle();
