@@ -4,6 +4,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:crdt_lf/crdt_lf.dart';
@@ -50,7 +51,7 @@ void main() {
       address: InternetAddress.loopbackIPv4,
       authorize: (room, peerId, token) {
         tokens.add(token);
-        return true;
+        return token != 'wrong';
       },
     );
     expect(await server.start(), isTrue);
@@ -148,6 +149,115 @@ void main() {
       ),
     );
     client(256 * 1024).dispose();
+  });
+
+  test('a refused token gives the signaling refusal', () async {
+    final a = peer(1, token: 'wrong');
+
+    expect(await a.connect(), isFalse);
+    expect(a.signalingRefusal?.code, SignalingProtocol.errorJoinRefused);
+  });
+
+  test('plugins reach the peer client', () async {
+    final plugins = [
+      for (final name in ['a', 'b'])
+        ClientAwarenessPlugin(initialMetadata: {'name': name}),
+    ];
+    for (final (i, plugin) in plugins.indexed) {
+      final document = CRDTDocument(documentId: _room, peerId: _peerId(i + 1));
+      final client = WebRtcPeerClient(
+        url: url,
+        document: document,
+        createPeerConnection: rtc.create,
+        plugins: [plugin],
+      );
+      addTearDown(() {
+        client.dispose();
+        document.dispose();
+      });
+      expect(await client.connect(), isTrue);
+    }
+
+    await _waitUntil(
+      () => plugins.every((plugin) => plugin.awareness.states.length == 2),
+    );
+    expect(
+      plugins.first.awareness.states['${_peerId(2)}']?.metadata['name'],
+      'b',
+    );
+  });
+
+  test('the signaling ping settings reach the signaling client', () async {
+    final signaling = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => signaling.close(force: true));
+    var connections = 0;
+    var pings = 0;
+    // Answers the join, then stays silent: no pong.
+    signaling.transform(WebSocketTransformer()).listen((socket) {
+      connections++;
+      socket.listen((data) {
+        final json =
+            jsonDecode(utf8.decode(data as List<int>)) as Map<String, dynamic>;
+        final message =
+            SignalingMessage.fromJson(json) ?? Message.fromJson(json);
+        if (message is SignalingJoinMessage) {
+          const joined = SignalingJoinedMessage(documentId: _room, peers: []);
+          socket.add(utf8.encode(jsonEncode(joined.toJson())));
+        } else if (message is PingMessage) {
+          pings++;
+        }
+      });
+    });
+    final document = CRDTDocument(documentId: _room, peerId: _peerId(1));
+    final client = WebRtcPeerClient(
+      url: 'ws://127.0.0.1:${signaling.port}',
+      document: document,
+      createPeerConnection: rtc.create,
+      signalingPingInterval: const Duration(milliseconds: 20),
+      signalingPingTimeout: const Duration(milliseconds: 200),
+    );
+    addTearDown(() {
+      client.dispose();
+      document.dispose();
+    });
+    expect(await client.connect(), isTrue);
+
+    // The default interval and timeout are longer than this wait.
+    await _waitUntil(() => pings > 0 && connections > 1);
+  });
+
+  test('a signaling ping timeout must be longer than the interval', () {
+    final document = CRDTDocument(documentId: _room, peerId: _peerId(1));
+    addTearDown(document.dispose);
+    WebRtcPeerClient client({Duration? interval, Duration? timeout}) =>
+        WebRtcPeerClient(
+          url: url,
+          document: document,
+          createPeerConnection: rtc.create,
+          signalingPingInterval: interval,
+          signalingPingTimeout: timeout,
+        );
+    final throwsPingError = throwsA(
+      isA<ArgumentError>().having(
+        (e) => e.message,
+        'message',
+        startsWith('[WebRtcPeerClient]'),
+      ),
+    );
+
+    // The missing value of each pair is the default: 15 s and 30 s.
+    expect(
+      () => client(interval: const Duration(seconds: 60)),
+      throwsPingError,
+    );
+    expect(
+      () => client(timeout: const Duration(seconds: 15)),
+      throwsPingError,
+    );
+    client(
+      interval: const Duration(seconds: 60),
+      timeout: const Duration(seconds: 150),
+    ).dispose();
   });
 
   test('dispose leaves the signaling room', () async {

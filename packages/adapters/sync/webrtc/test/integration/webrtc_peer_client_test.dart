@@ -98,4 +98,43 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 1)),
   );
+
+  test(
+    'two clients see the presence of each other over a data channel',
+    () async {
+      final plugins = [
+        for (final name in ['a', 'b'])
+          ClientAwarenessPlugin(initialMetadata: {'name': name}),
+      ];
+      for (final (i, plugin) in plugins.indexed) {
+        final document =
+            CRDTDocument(documentId: _room, peerId: _peerId(i + 1));
+        final client = WebRtcPeerClient(
+          url: url,
+          document: document,
+          createPeerConnection: webrtc.createPeerConnection,
+          configuration: _offline,
+          plugins: [plugin],
+        );
+        addTearDown(() {
+          client.dispose();
+          document.dispose();
+        });
+        expect(await client.connect(), isTrue);
+      }
+
+      Object? nameSeen(int by, int of) =>
+          plugins[by].awareness.states['${_peerId(of + 1)}']?.metadata['name'];
+      await _waitUntil(() => nameSeen(0, 1) == 'b' && nameSeen(1, 0) == 'a');
+
+      plugins.last.updateLocalState({'cursor': 7});
+      await _waitUntil(
+        () =>
+            plugins
+                .first.awareness.states['${_peerId(2)}']?.metadata['cursor'] ==
+            7,
+      );
+    },
+    timeout: const Timeout(Duration(minutes: 1)),
+  );
 }

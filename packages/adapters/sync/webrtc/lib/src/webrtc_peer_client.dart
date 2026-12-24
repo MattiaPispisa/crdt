@@ -71,13 +71,19 @@ class WebRtcPeerClient extends TransportPeerClient {
     int maxBufferedAmount = DataChannelConnection.defaultMaxBufferedAmount,
     int bufferedAmountLowThreshold =
         DataChannelConnection.defaultBufferedAmountLowThreshold,
+    List<ClientSyncPlugin>? plugins,
+    Duration? signalingPingInterval,
+    Duration? signalingPingTimeout,
   }) : this._(
           maxFrameSize: _checkMaxFrameSize(maxFrameSize),
           url: url,
-          signaling: TransportSignalingClient(
-            connector: WebSocketSignalingConnector(url),
+          signaling: _signalingClient(
+            url: url,
             token: token,
+            pingInterval: signalingPingInterval,
+            pingTimeout: signalingPingTimeout,
           ),
+          plugins: plugins,
           document: document,
           createPeerConnection: createPeerConnection,
           configuration: configuration,
@@ -118,6 +124,7 @@ class WebRtcPeerClient extends TransportPeerClient {
     required super.maxBufferSize,
     required super.maxFrameSize,
     required super.maxMessageSize,
+    required super.plugins,
   }) : super(
           signaling: signaling,
           connector: WebRtcPeerConnector(
@@ -146,5 +153,29 @@ class WebRtcPeerClient extends TransportPeerClient {
       );
     }
     return maxFrameSize;
+  }
+
+  static TransportSignalingClient _signalingClient({
+    required String url,
+    required String? token,
+    required Duration? pingInterval,
+    required Duration? pingTimeout,
+  }) {
+    final interval = pingInterval ?? Protocol.pingInterval;
+    final timeout = pingTimeout ?? Protocol.pingTimeout;
+    if (timeout <= interval) {
+      throw ArgumentError.value(
+        timeout,
+        'signalingPingTimeout',
+        '[WebRtcPeerClient] must be longer than the signaling ping interval '
+            '($interval)',
+      );
+    }
+    return TransportSignalingClient(
+      connector: WebSocketSignalingConnector(url),
+      token: token,
+      pingInterval: interval,
+      pingTimeout: timeout,
+    );
   }
 }

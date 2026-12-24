@@ -164,6 +164,8 @@ class TransportPeerClient implements PluginClient {
   @override
   SyncIncompatibility? get incompatibility => _incompatibility;
 
+  ErrorMessage? get signalingRefusal => _signaling.refusal;
+
   /// The peers with an open link.
   Set<PeerId> get peersValue => Set.unmodifiable(_linked);
 

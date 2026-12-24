@@ -834,6 +834,25 @@ void main() {
       expect(client.incompatibility!.isProtocolVersionMismatch, isTrue);
     });
 
+    test('a refused join gives the refusal of the signaling channel', () async {
+      final refusing = SignalingHost(authorize: (_, __, ___) => false);
+      addTearDown(refusing.dispose);
+      final client = peerClient(
+        doc(1),
+        signaling: TransportSignalingClient(
+          connector: InMemoryConnector(accept: refusing.acceptConnection),
+        ),
+      );
+      nodes.add(_Node(client, null));
+      expect(client.signalingRefusal, isNull);
+
+      expect(await client.connect(), isFalse);
+      expect(
+        client.signalingRefusal?.code,
+        SignalingProtocol.errorJoinRefused,
+      );
+    });
+
     test('dispose closes the links, the connector, the signaling, the streams',
         () async {
       final log = <String>[];
