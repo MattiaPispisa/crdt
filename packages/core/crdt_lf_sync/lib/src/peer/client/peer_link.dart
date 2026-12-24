@@ -172,8 +172,11 @@ class PeerLink {
     String? credentials;
     try {
       credentials = await _authenticator.credentials(
-        documentId: document.documentId,
-        peerId: document.peerId,
+        PeerAuthContext(
+          documentId: document.documentId,
+          localPeer: document.peerId,
+          remotePeer: expectedPeer,
+        ),
       );
     } catch (error, stackTrace) {
       _reportFault('prepare the hello credentials', error, stackTrace);
@@ -398,9 +401,12 @@ class PeerLink {
     bool accepted;
     try {
       accepted = await _authenticator.accept(
-        documentId: document.documentId,
-        peerId: hello.author,
-        credentials: hello.auth,
+        PeerAuthContext(
+          documentId: document.documentId,
+          localPeer: document.peerId,
+          remotePeer: hello.author,
+        ),
+        hello.auth,
       );
     } catch (error, stackTrace) {
       // Not a refusal: the next dial may get an answer.

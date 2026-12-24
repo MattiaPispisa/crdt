@@ -4,23 +4,32 @@
 import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:meta/meta.dart';
+
+@immutable
+final class PeerAuthContext {
+  const PeerAuthContext({
+    required this.documentId,
+    required this.localPeer,
+    required this.remotePeer,
+  });
+
+  final String documentId;
+
+  final PeerId localPeer;
+
+  final PeerId? remotePeer;
+}
 
 /// Proves this peer to the other peer of a link, and checks the other's
 /// proof, during the hello exchange.
 abstract interface class PeerAuthenticator {
-  /// The data [peerId] sends in its hello for [documentId], `null` for none.
-  FutureOr<String?> credentials({
-    required String documentId,
-    required PeerId peerId,
-  });
+  /// The data this peer sends in its hello, `null` for none.
+  FutureOr<String?> credentials(PeerAuthContext context);
 
-  /// Whether to accept [peerId], which sent [credentials] in its hello for
-  /// [documentId]. `false`, or a throw, refuses it.
-  FutureOr<bool> accept({
-    required String documentId,
-    required PeerId peerId,
-    required String? credentials,
-  });
+  /// Whether to accept the other peer, which sent [credentials] in its hello.
+  /// `false`, or a throw, refuses it.
+  FutureOr<bool> accept(PeerAuthContext context, String? credentials);
 }
 
 /// A [PeerAuthenticator] that sends nothing and accepts every peer.
@@ -29,17 +38,8 @@ final class NoPeerAuthenticator implements PeerAuthenticator {
   const NoPeerAuthenticator();
 
   @override
-  String? credentials({
-    required String documentId,
-    required PeerId peerId,
-  }) =>
-      null;
+  String? credentials(PeerAuthContext context) => null;
 
   @override
-  bool accept({
-    required String documentId,
-    required PeerId peerId,
-    required String? credentials,
-  }) =>
-      true;
+  bool accept(PeerAuthContext context, String? credentials) => true;
 }

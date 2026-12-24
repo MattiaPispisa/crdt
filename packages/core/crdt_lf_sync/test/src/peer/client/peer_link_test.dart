@@ -75,20 +75,18 @@ class _SecretAuthenticator implements PeerAuthenticator {
   final String? sends;
   final String? expects;
   final List<String?> seen = [];
+  final List<PeerAuthContext> sendContexts = [];
+  final List<PeerAuthContext> acceptContexts = [];
 
   @override
-  Future<String?> credentials({
-    required String documentId,
-    required PeerId peerId,
-  }) async =>
-      sends;
+  Future<String?> credentials(PeerAuthContext context) async {
+    sendContexts.add(context);
+    return sends;
+  }
 
   @override
-  Future<bool> accept({
-    required String documentId,
-    required PeerId peerId,
-    required String? credentials,
-  }) async {
+  Future<bool> accept(PeerAuthContext context, String? credentials) async {
+    acceptContexts.add(context);
     seen.add(credentials);
     if (expects == 'throw') {
       throw StateError('broken authenticator');
@@ -410,6 +408,38 @@ void main() {
       expect(authA.seen, ['secret']);
       expect(authB.seen, ['secret']);
       expect(linked.sentByA.of<PeerHelloMessage>().single.auth, 'secret');
+    });
+
+    test('an authenticator gets the document and both peers', () async {
+      final pipe = InMemoryLink();
+      final raw = _RawPeer(pipe.remote);
+      final expecting = _SecretAuthenticator();
+      final peer = link(
+        pipe.local,
+        doc(1),
+        expectedPeer: _peerId(2),
+        authenticator: expecting,
+      );
+      final open = _SecretAuthenticator();
+      final otherPipe = InMemoryLink();
+      final otherRaw = _RawPeer(otherPipe.remote);
+      final other = link(otherPipe.local, doc(1), authenticator: open);
+
+      final opened = Future.wait([peer.open(), other.open()]);
+      await raw.hello(author: _peerId(2));
+      await otherRaw.hello(author: _peerId(3));
+      expect(await opened, [true, true]);
+
+      void expectContext(PeerAuthContext context, PeerId? remotePeer) {
+        expect(context.documentId, _documentId);
+        expect(context.localPeer, _peerId(1));
+        expect(context.remotePeer, remotePeer);
+      }
+
+      expectContext(expecting.sendContexts.single, _peerId(2));
+      expectContext(expecting.acceptContexts.single, _peerId(2));
+      expectContext(open.sendContexts.single, null);
+      expectContext(open.acceptContexts.single, _peerId(3));
     });
 
     test('an authenticator that refuses closes the link', () async {
@@ -1004,11 +1034,7 @@ class _SlowAuthenticator extends _SecretAuthenticator {
   bool asked = false;
 
   @override
-  Future<bool> accept({
-    required String documentId,
-    required PeerId peerId,
-    required String? credentials,
-  }) {
+  Future<bool> accept(PeerAuthContext context, String? credentials) {
     asked = true;
     return answer.future;
   }
@@ -1016,9 +1042,6 @@ class _SlowAuthenticator extends _SecretAuthenticator {
 
 class _ThrowingCredentials extends _SecretAuthenticator {
   @override
-  Future<String?> credentials({
-    required String documentId,
-    required PeerId peerId,
-  }) async =>
+  Future<String?> credentials(PeerAuthContext context) async =>
       throw StateError('no key');
 }
