@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/client.dart';
+import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 import 'package:test/test.dart';
 
 /// A fully controllable in-memory [Transport] for exercising the client's
@@ -89,10 +90,15 @@ class _FakeTransport implements Transport {
   /// Pushes [message] to the client the way the server would.
   void deliver(Message message) => _push(message);
 
-  void _push(Message message) {
+  /// Pushes [data] to the client as it is.
+  void deliverData(List<int> data) {
     if (_closed || _incoming.isClosed) return;
+    _incoming.add(data);
+  }
+
+  void _push(Message message) {
     final data = _codec.encode(message);
-    if (data != null) _incoming.add(data);
+    if (data != null) deliverData(data);
   }
 
   @override
@@ -214,10 +220,11 @@ void main() {
 
       // One message that never ends, a fragment every ping interval, and no
       // pong at all: past pingTimeout the client must still trust the link.
+      final fragments = FrameFragmenter(maxFrameSize: 1024)
+          .split(List.filled(100 * 1024, 0))
+          .toList();
       for (var i = 0; i < (pingTimeout * 2).inMilliseconds ~/ 50; i++) {
-        transport.deliver(
-          FragmentMessage(messageId: 0, index: i, count: 1000, data: [i]),
-        );
+        transport.deliverData(fragments[i]);
         await Future<void>.delayed(pingInterval);
       }
 

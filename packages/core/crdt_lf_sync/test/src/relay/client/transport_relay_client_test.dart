@@ -187,7 +187,7 @@ void main() {
           isA<ArgumentError>().having(
             (e) => e.message,
             'message',
-            startsWith('[Fragmenter]'),
+            startsWith('[FrameFragmenter]'),
           ),
         ),
       );

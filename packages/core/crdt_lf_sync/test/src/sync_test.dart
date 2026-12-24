@@ -8,11 +8,12 @@ import 'dart:async';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/client.dart';
 import 'package:crdt_lf_sync/server.dart';
-import 'package:crdt_lf_sync/src/common/common/fragment.dart';
+import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 import 'package:test/test.dart';
 
 import 'utils/awareness.dart';
 import 'utils/in_memory_transport.dart';
+import 'utils/wire.dart';
 
 void main() {
   /// This test verifies that the client and server
@@ -1151,8 +1152,8 @@ void main() {
     }
 
     Future<TransportClient> connectClient({
-      List<Message>? sent,
-      List<Message>? received,
+      List<List<int>>? sent,
+      List<List<int>>? received,
       int? maxBufferSize,
       int? maxFrameSize,
       int? maxMessageSize,
@@ -1162,20 +1163,12 @@ void main() {
       Duration? pingTimeout,
       bool connects = true,
     }) async {
-      void Function(List<int>)? collect(List<Message>? messages) =>
-          messages == null
-              ? null
-              : (data) {
-                  final message = codec.decode(data);
-                  if (message != null) messages.add(message);
-                };
-
       final document = CRDTDocument(documentId: documentId);
       final text = CRDTFugueTextHandler(document, textId);
       final connector = InMemoryConnector(
         accept: server.acceptConnection,
-        onLocalSend: collect(sent),
-        onRemoteSend: collect(received),
+        onLocalSend: sent?.add,
+        onRemoteSend: received?.add,
         sendDelay: sendDelay,
         uploadBandwidth: uploadBandwidth,
       );
@@ -1219,8 +1212,8 @@ void main() {
         maxBufferSize: limits.buffer,
         maxFrameSize: limits.frame,
       );
-      final sent = <Message>[];
-      final received = <Message>[];
+      final sent = <List<int>>[];
+      final received = <List<int>>[];
       final writer = await connectClient(
         sent: sent,
         maxBufferSize: limits.buffer,
@@ -1236,12 +1229,12 @@ void main() {
       insert(writer, text);
       await waitUntil(() => textOf(reader) == text);
 
-      expect(sent.whereType<FragmentMessage>(), isNotEmpty);
-      expect(received.whereType<FragmentMessage>(), isNotEmpty);
+      expect(sent.fragments, isNotEmpty);
+      expect(received.fragments, isNotEmpty);
 
       // A late joiner gets the whole document in a fragmented handshake, and
       // then fragments its own large messages.
-      final lateSent = <Message>[];
+      final lateSent = <List<int>>[];
       final late = await connectClient(
         sent: lateSent,
         maxBufferSize: limits.buffer,
@@ -1253,16 +1246,19 @@ void main() {
       insert(late, lateText);
       await waitUntil(() => textOf(reader) == lateText + text);
 
-      expect(lateSent.whereType<FragmentMessage>(), isNotEmpty);
+      expect(lateSent.fragments, isNotEmpty);
       // One handshake: the large change needed no reconnect.
-      expect(lateSent.whereType<HandshakeRequestMessage>(), hasLength(1));
+      expect(
+        lateSent.messages(codec).whereType<HandshakeRequestMessage>(),
+        hasLength(1),
+      );
     });
 
     test('a server that does not declare fragments gets whole frames',
         () async {
       await startServer(messageCodec: oldServerCodec);
-      final sent = <Message>[];
-      final received = <Message>[];
+      final sent = <List<int>>[];
+      final received = <List<int>>[];
       final writer = await connectClient(sent: sent, maxFrameSize: 2048);
       final reader = await connectClient(received: received);
 
@@ -1270,17 +1266,17 @@ void main() {
       insert(writer, text);
       await waitUntil(() => textOf(reader) == text);
 
-      expect(sent.whereType<FragmentMessage>(), isEmpty);
-      expect(sent.whereType<ChangeMessage>(), hasLength(1));
-      expect(received.whereType<FragmentMessage>(), isEmpty);
+      expect(sent.fragments, isEmpty);
+      expect(sent.messages(codec).whereType<ChangeMessage>(), hasLength(1));
+      expect(received.fragments, isEmpty);
     });
 
     test('a ping goes between the fragments of a large message', () async {
       await startServer();
-      final sent = <Message>[];
+      final sent = <List<int>>[];
       final writer = await connectClient(
         sent: sent,
-        maxFrameSize: Fragmenter.minFrameSize,
+        maxFrameSize: FrameFragmenter.minFrameSize,
         sendDelay: const Duration(milliseconds: 2),
         pingInterval: const Duration(milliseconds: 10),
       );
@@ -1290,11 +1286,8 @@ void main() {
       insert(writer, text);
       await waitUntil(() => textOf(reader) == text);
 
-      final fragments = sent.whereType<FragmentMessage>();
-      final first = sent.indexOf(fragments.first);
-      final last = sent.indexOf(fragments.last);
       expect(
-        sent.sublist(first, last).whereType<PingMessage>(),
+        sent.duringFragments.messages(codec).whereType<PingMessage>(),
         isNotEmpty,
       );
       expect(writer.connectionStatusValue, ConnectionStatus.connected);

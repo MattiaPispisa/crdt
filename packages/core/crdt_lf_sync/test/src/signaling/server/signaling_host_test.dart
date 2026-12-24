@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/signaling_server.dart';
+import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 import 'package:test/test.dart';
 
 import '../../utils/fake_connection.dart';
@@ -223,16 +224,11 @@ void main() {
       startHost(maxPayloadSize: 1024);
       final (connection, _) = await connect();
 
-      for (var index = 0; index < 3; index++) {
-        await deliver(
-          connection,
-          FragmentMessage(
-            messageId: 1,
-            index: index,
-            count: 4,
-            data: List.filled(1000, 0),
-          ),
-        );
+      final fragments =
+          FrameFragmenter(maxFrameSize: 1024).split(List.filled(4000, 0));
+      for (final fragment in fragments.take(3)) {
+        connection.receive(fragment);
+        await settle();
       }
 
       expect(

@@ -5,7 +5,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:crdt_lf_sync/src/common/common/common.dart';
-import 'package:crdt_lf_sync/src/common/common/fragment.dart';
+import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/plugin/server.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session.dart';
@@ -69,7 +69,7 @@ abstract class SessionHostServer<S extends ClientSession>
         _serverEventController = StreamController<ServerEvent>.broadcast() {
     final maxFrameSize = this.maxFrameSize;
     if (maxFrameSize != null) {
-      Fragmenter.checkMaxFrameSize(maxFrameSize);
+      FrameFragmenter.checkMaxFrameSize(maxFrameSize);
     }
   }
 

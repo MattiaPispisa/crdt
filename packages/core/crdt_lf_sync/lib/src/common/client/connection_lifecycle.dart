@@ -8,7 +8,8 @@ import 'package:crdt_lf_sync/src/common/client/status.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/fragment.dart';
-import 'package:crdt_lf_sync/src/common/common/liveness.dart';
+import 'package:crdt_lf_sync/src/common/common/frame_channel.dart';
+import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 
 /// The connection lifecycle of a client: connect, disconnect, send, ping,
@@ -34,7 +35,7 @@ class ConnectionLifecycle {
   /// to [reportFault]; an opening reply that large also stops the reconnect
   /// loop and sets [ConnectionStatus.error].
   /// Throws an [ArgumentError] for a [maxFrameSize] below
-  /// [Fragmenter.minFrameSize].
+  /// [FrameFragmenter.minFrameSize].
   ConnectionLifecycle({
     required String name,
     required HandshakeGate handshake,
@@ -76,12 +77,15 @@ class ConnectionLifecycle {
         _pingInterval = pingInterval,
         _pingTimeout = pingTimeout,
         _maxBufferSize = maxBufferSize,
-        _fragmenter = Fragmenter(maxFrameSize: maxFrameSize),
+        _maxFrameSize = maxFrameSize,
         _maxMessageSize = maxMessageSize,
         _reportFault = reportFault,
         _onConnectionLost = onConnectionLost,
-        _liveness = Liveness(timeout: pingTimeout),
-        _messages = StreamController<Message>.broadcast();
+        _messages = StreamController<Message>.broadcast() {
+    // Checked here too: inside [connect] it would only start the reconnect
+    // loop.
+    FrameFragmenter.checkMaxFrameSize(maxFrameSize);
+  }
 
   final String _name;
   final HandshakeGate _handshake;
@@ -101,24 +105,19 @@ class ConnectionLifecycle {
   final Duration _pingInterval;
   final Duration _pingTimeout;
   final int _maxBufferSize;
-  final Fragmenter _fragmenter;
+  final int _maxFrameSize;
   final int _maxMessageSize;
   final void Function(SyncFault fault) _reportFault;
   final void Function()? _onConnectionLost;
   final StreamController<Message> _messages;
 
   Transport? _transport;
-  OutboundQueue? _outboundQueue;
-  FragmentReassembler? _reassembler;
+  FrameChannel? _channel;
   int _reconnectAttempts = 0;
   bool _isReconnecting = false;
   bool _wantsConnection = false;
   int _connectGeneration = 0;
   Timer? _pingTimer;
-  bool _peerAcceptsFragments = false;
-
-  // One per connection: the time given to an upload ends with its transport.
-  Liveness _liveness;
 
   /// The session id the peer assigned on the open, `null` once disconnected.
   String? sessionId;
@@ -157,14 +156,15 @@ class ConnectionLifecycle {
 
       final transport = _transportFactory();
       _transport = transport;
-      _outboundQueue?.close();
-      _outboundQueue = OutboundQueue(
+      _channel?.close();
+      final channel = _channel = FrameChannel(
         onSend: transport.send,
+        timeout: _pingTimeout,
         maxBufferSize: _maxBufferSize,
+        maxFrameSize: _maxFrameSize,
+        maxMessageSize: _maxMessageSize,
+        extendsTimeoutOnUpload: true,
       );
-      _reassembler = FragmentReassembler(maxMessageSize: _maxMessageSize);
-      _peerAcceptsFragments = false;
-      _liveness = Liveness(timeout: _pingTimeout);
 
       _updateStatus(
         _status().isDisconnected
@@ -187,7 +187,7 @@ class ConnectionLifecycle {
       }
       if (connected) {
         // Seed liveness so a fresh connection is not immediately judged dead.
-        _liveness.touch();
+        channel.touch();
         _startPingTimer();
         _updateStatus(ConnectionStatus.connected);
         _onConnected();
@@ -233,10 +233,8 @@ class ConnectionLifecycle {
     });
     _transport = null;
     sessionId = null;
-    _outboundQueue?.close();
-    _outboundQueue = null;
-    _reassembler = null;
-    _peerAcceptsFragments = false;
+    _channel?.close();
+    _channel = null;
 
     _onDisconnected();
 
@@ -283,21 +281,15 @@ class ConnectionLifecycle {
       return;
     }
 
-    if (!_fragmenter.fits(data)) {
-      _liveness.noteUpload(data.length);
-    }
-
-    final queue = _outboundQueue;
+    final channel = _channel;
     try {
-      await (queue != null
-          ? _fragmenter.enqueue(
-              queue,
-              message: message,
-              frame: data,
-              codec: _codec,
-              peerAcceptsFragments: _peerAcceptsFragments,
-            )
-          : _transport!.send(data));
+      // Only ping and pong skip the line: every other message keeps the order
+      // the protocols rely on.
+      await channel!.send(
+        data,
+        urgent: message.type == MessageType.ping ||
+            message.type == MessageType.pong,
+      );
 
       if (await _handshake.completed) {
         _updateStatus(ConnectionStatus.connected);
@@ -305,7 +297,7 @@ class ConnectionLifecycle {
     } catch (e) {
       // A send on a transport already replaced fails with it, and is no news
       // about the current one.
-      if (identical(queue, _outboundQueue)) {
+      if (identical(channel, _channel)) {
         _handleTransportError(
           e,
           attemptReconnect: attemptReconnect,
@@ -324,16 +316,36 @@ class ConnectionLifecycle {
     // The client may be disposed (or reconnecting) while a frame is still in
     // flight from the transport. Dropping it is expected teardown behavior,
     // not an error, so bail out before decoding or asserting.
-    if (_messages.isClosed) {
+    final channel = _channel;
+    if (_messages.isClosed || channel == null) {
       return;
     }
 
-    // Any data from the peer is a sign of life, also while a long transfer
-    // delays its pongs.
-    _liveness.touch();
+    final List<int>? frame;
+    try {
+      frame = channel.receive(data);
+    } on FragmentReassemblyException catch (e, stackTrace) {
+      if (e.tooLarge && _handshake.inProgress) {
+        _stopOnOversizedOpening(e, stackTrace);
+        return;
+      }
+      _reportFault(
+        SyncFault(
+          reason: 'join a fragmented message',
+          error: e,
+          stackTrace: stackTrace,
+        ),
+      );
+      return;
+    }
+    if (frame == null) {
+      // A long transfer must not trip the handshake timeout when it carries
+      // the opening reply.
+      _handshake.progress();
+      return;
+    }
 
-    var frame = data;
-    Message? message;
+    final Message? message;
     try {
       message = _codec.decode(frame);
     } catch (_) {
@@ -341,47 +353,12 @@ class ConnectionLifecycle {
       return;
     }
 
-    if (message is FragmentMessage) {
-      // A long transfer must not trip the handshake timeout when it carries
-      // the opening reply.
-      _handshake.progress();
-
-      final reassembler = _reassembler;
-      if (reassembler == null) {
-        return;
-      }
-
-      final ({List<int> frame, Message? message})? joined;
-      try {
-        joined = reassembler.join(message, _codec);
-      } on FragmentReassemblyException catch (e, stackTrace) {
-        if (e.tooLarge && _handshake.inProgress) {
-          _stopOnOversizedOpening(e, stackTrace);
-          return;
-        }
-        _reportFault(
-          SyncFault(
-            reason: 'join a fragmented message',
-            error: e,
-            stackTrace: stackTrace,
-          ),
-        );
-        return;
-      }
-      if (joined == null) {
-        return;
-      }
-
-      frame = joined.frame;
-      message = joined.message;
-    }
-
     // ignore: prefer_asserts_with_message assert function
     assert(() {
       if (message == null) {
         // Read from the decompressed frame: the type is a JSON field, and a
         // compressed frame hides it exactly when this message is needed.
-        final decompressed = _codec.tryFrameOf(frame);
+        final decompressed = _codec.tryFrameOf(frame!);
         final type = Message.getTypeOrNull(decompressed);
 
         // Quiet for a frame this build was never meant to read: one from a
@@ -402,9 +379,8 @@ class ConnectionLifecycle {
       return true;
     }());
 
-    // After the join: a large opening reply arrives in fragments.
     if (message case final OpeningMessage opening) {
-      _peerAcceptsFragments = opening.acceptsFragments;
+      channel.peerJoinsFragments = opening.acceptsFragments;
     }
 
     if (message != null) {
@@ -428,7 +404,7 @@ class ConnectionLifecycle {
       ),
     );
     _updateStatus(ConnectionStatus.error);
-    _outboundQueue?.close();
+    _channel?.close();
     _handshake.reset();
     final transport = _transport;
     unawaited(tryCatchIgnore(() => transport?.close()));
@@ -443,7 +419,7 @@ class ConnectionLifecycle {
     }
 
     _onConnectionLost?.call();
-    _outboundQueue?.close();
+    _channel?.close();
 
     // on reconnecting if an error occurs do not update the status
     // to error, because the reconnect will handle it.
@@ -513,7 +489,7 @@ class ConnectionLifecycle {
       return;
     }
 
-    if (_liveness.isExpired) {
+    if (_channel?.isExpired ?? false) {
       _handleTransportError(
         TimeoutException('No pong received within $_pingTimeout'),
       );
