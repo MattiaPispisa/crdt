@@ -12,6 +12,7 @@ import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_channel.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_authenticator.dart';
+import 'package:crdt_lf_sync/src/peer/client/peer_sync_manager.dart';
 import 'package:crdt_lf_sync/src/peer/common/common.dart';
 
 /// The state of a [PeerLink].
@@ -81,7 +82,14 @@ class PeerLink {
         _gate = HandshakeGate(),
         _faults = StreamController<SyncFault>.broadcast(),
         _done = Completer<void>(),
-        _inbox = Future<void>.value();
+        _inbox = Future<void>.value() {
+    _syncManager = PeerSyncManager(
+      document: document,
+      send: _send,
+      reportFault: _reportFault,
+      refuse: _refuse,
+    );
+  }
 
   /// The document this link syncs.
   final CRDTDocument document;
@@ -99,6 +107,7 @@ class PeerLink {
   final HandshakeGate _gate;
   final StreamController<SyncFault> _faults;
   final Completer<void> _done;
+  late final PeerSyncManager _syncManager;
 
   // Incoming messages are handled one at a time, in order, behind this.
   Future<void> _inbox;
@@ -110,17 +119,7 @@ class PeerLink {
   ErrorMessage? _refusal;
   bool _helloReceived = false;
   StreamSubscription<List<int>>? _incoming;
-  StreamSubscription<Change>? _localChanges;
   Timer? _pingTimer;
-  bool _stateInFlight = false;
-  String? _sentSnapshotId;
-  int? _remoteMaxMessageSize;
-
-  // The items larger than the other peer's maxMessageSize, already reported.
-  final Set<String> _oversized = {};
-
-  // Room for the JSON fields of a message around its base64 items.
-  static const int _headerReserve = 1024;
 
   /// The current state.
   PeerLinkState get state => _state;
@@ -166,7 +165,7 @@ class PeerLink {
       onError: (Object _) => unawaited(_close()),
       onDone: () => unawaited(_close()),
     );
-    _localChanges = document.localChanges.listen(_sendLocalChange);
+    _syncManager.start();
 
     String? credentials;
     try {
@@ -331,9 +330,9 @@ class PeerLink {
                 message.documentId != document.documentId:
           break;
         case final PeerStateMessage state:
-          await _importState(state);
+          await _syncManager.importState(state);
         case final PeerChangeMessage change:
-          _applyChange(change.change);
+          _syncManager.applyChange(change.change);
       }
     } catch (error, stackTrace) {
       _reportFault('handle a message of the peer', error, stackTrace);
@@ -344,7 +343,6 @@ class PeerLink {
     if (_state != PeerLinkState.opening) {
       return;
     }
-    _remoteMaxMessageSize = hello.maxMessageSize;
     _remotePeer = hello.author;
 
     final version = hello.protocolVersion;
@@ -431,7 +429,11 @@ class PeerLink {
     _state = PeerLinkState.open;
     _gate.succeed();
     _pingTimer = Timer.periodic(_pingInterval, (_) => _ping());
-    unawaited(_sendState(hello.versionVector));
+    _syncManager.onOpen(
+      remotePeer: hello.author,
+      versionVector: hello.versionVector,
+      maxMessageSize: hello.maxMessageSize,
+    );
   }
 
   /// Keeps why the peer refused this one, and tells a refused hello.
@@ -470,191 +472,9 @@ class PeerLink {
     );
 
     final versionVector = ping.versionVector;
-    // An answer still on its way would be sent again.
-    if (_state == PeerLinkState.open &&
-        versionVector != null &&
-        !_stateInFlight) {
-      unawaited(_sendState(versionVector));
+    if (_state == PeerLinkState.open && versionVector != null) {
+      _syncManager.onPing(versionVector);
     }
-  }
-
-  /// Sends what a peer at [remote] lacks, if anything.
-  Future<void> _sendState(VersionVector remote) async {
-    final changes = document.exportChangesNewerThan(remote);
-    var snapshot = _snapshotFor(remote);
-    // A snapshot the peer could not merge would fail again: once per link.
-    if (snapshot != null && snapshot.id == _sentSnapshotId) {
-      snapshot = null;
-    }
-    if (snapshot == null && changes.isEmpty) {
-      return;
-    }
-
-    final messages = _stateMessages(snapshot, changes);
-    if (messages.isEmpty) {
-      return;
-    }
-    _sentSnapshotId = messages.first.snapshot?.id ?? _sentSnapshotId;
-
-    _stateInFlight = true;
-    try {
-      for (final message in messages) {
-        await _send(message);
-      }
-    } finally {
-      _stateInFlight = false;
-    }
-  }
-
-  /// [snapshot] and [changes] in messages under the other peer's
-  /// maxMessageSize, in order, up to the first item larger than it.
-  List<PeerStateMessage> _stateMessages(
-    Snapshot? snapshot,
-    List<Change> changes,
-  ) {
-    PeerStateMessage message(Snapshot? snapshot, List<Change> changes) =>
-        PeerStateMessage(
-          documentId: document.documentId,
-          snapshot: snapshot,
-          changes: changes,
-        );
-
-    final budget = _budget;
-    if (budget == null) {
-      return [message(snapshot, changes)];
-    }
-
-    final messages = <PeerStateMessage>[];
-    var batchSnapshot = snapshot;
-    var batch = <Change>[];
-    var bytes = 0;
-    if (snapshot != null) {
-      bytes = _base64Length(snapshot.toBytes().length);
-      if (bytes > budget) {
-        _reportOversized('snapshot ${snapshot.id}', bytes);
-        return messages;
-      }
-    }
-    for (final change in changes) {
-      final size = _base64Length(change.toBytes().length) + 3;
-      if (size > budget) {
-        // The changes after it may depend on it.
-        _reportOversized('change ${change.id}', size);
-        break;
-      }
-      if (bytes + size > budget) {
-        messages.add(message(batchSnapshot, batch));
-        batchSnapshot = null;
-        batch = [];
-        bytes = 0;
-      }
-      batch.add(change);
-      bytes += size;
-    }
-    if (batchSnapshot != null || batch.isNotEmpty) {
-      messages.add(message(batchSnapshot, batch));
-    }
-    return messages;
-  }
-
-  /// The bytes of base64 items a message to the other peer may carry, `null`
-  /// while it did not say.
-  int? get _budget {
-    final max = _remoteMaxMessageSize;
-    if (max == null) {
-      return null;
-    }
-    return max - _headerReserve - document.documentId.length;
-  }
-
-  static int _base64Length(int bytes) => (bytes + 2) ~/ 3 * 4;
-
-  void _reportOversized(String item, int size) {
-    if (!_oversized.add(item)) {
-      return;
-    }
-    _reportFault(
-      'The peer takes messages up to $_remoteMaxMessageSize bytes: raise its '
-      'maxMessageSize',
-      StateError('[PeerLink] $item needs $size bytes'),
-    );
-  }
-
-  /// The snapshot, when a peer at [remote] lacks changes it covers.
-  Snapshot? _snapshotFor(VersionVector remote) {
-    // Sent even when the log may still hold those changes: that cannot be
-    // told, since a change written after a prune has no deps on the pruned
-    // ones.
-    final snapshot = document.snapshot;
-    if (snapshot == null ||
-        remote.isStrictlyNewerOrEqualThan(snapshot.versionVector)) {
-      return null;
-    }
-    return snapshot;
-  }
-
-  Future<void> _importState(PeerStateMessage message) async {
-    try {
-      document.import(
-        snapshot: message.snapshot,
-        changes: message.changes,
-        merge: true,
-        pruneHistory: false,
-      );
-    } on ConcurrentSnapshotException catch (error, stackTrace) {
-      _reportFault(
-        'The peer holds a snapshot concurrent with this one: a document '
-        'synced peer to peer must not prune its history',
-        error,
-        stackTrace,
-      );
-      // The later changes of the peer would land on missing history.
-      await _refuse(
-        code: PeerProtocol.errorConcurrentSnapshot,
-        reason: 'The snapshots of ${document.peerId} and $_remotePeer are '
-            'concurrent.',
-      );
-    } catch (error, stackTrace) {
-      _reportFault(
-        'Could not import the state the peer sent',
-        error,
-        stackTrace,
-      );
-    }
-  }
-
-  void _applyChange(Change change) {
-    try {
-      document.applyChange(change);
-    } on CausallyNotReadyException {
-      // A gap: the next ping shows it and the peer sends what is missing.
-    } on MissingDependencyException {
-      // Same as above.
-    } catch (error, stackTrace) {
-      _reportFault(
-        'Could not apply change ${change.id} from the peer',
-        error,
-        stackTrace,
-      );
-    }
-  }
-
-  void _sendLocalChange(Change change) {
-    if (_state != PeerLinkState.open) {
-      return;
-    }
-    final budget = _budget;
-    if (budget != null) {
-      final size = _base64Length(change.toBytes().length);
-      if (size > budget) {
-        return _reportOversized('change ${change.id}', size);
-      }
-    }
-    unawaited(
-      _send(
-        PeerChangeMessage(documentId: document.documentId, change: change),
-      ),
-    );
   }
 
   void _ping() {
@@ -723,7 +543,7 @@ class PeerLink {
     _gate.reset();
     _pingTimer?.cancel();
     _channel.close();
-    await _localChanges?.cancel();
+    await _syncManager.dispose();
     await _incoming?.cancel();
     await tryCatchIgnore(_connection.close);
     unawaited(_faults.close());
