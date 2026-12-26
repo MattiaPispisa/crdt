@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:crdt_lf_hive/crdt_lf_hive.dart';
 import 'package:en_logger/en_logger.dart';
 import 'package:equatable/equatable.dart';
+import 'package:greyhound_core/src/application/room/room.dart';
 import 'package:greyhound_core/src/application/room/room_id.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/greyhound_config.dart';
@@ -148,7 +149,7 @@ class RoomsCubit extends HydratedCubit<RoomsState> {
 
   void _setDeletion(String roomId, RoomDeletion deletion) => _emitRooms([
     for (final room in state.rooms)
-      if (room.id == roomId) room._withDeletion(deletion) else room,
+      if (room.id == roomId) room.withDeletion(deletion) else room,
   ]);
 
   List<Room> _without(String roomId) => [
