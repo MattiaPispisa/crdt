@@ -11,7 +11,10 @@
 - `CRDTReplica<C extends CRDTSyncClient>`: a stored and synced document, on any client that implements
   `CRDTSyncClient`. [225](https://github.com/MattiaPispisa/crdt/issues/225)
 - Peer-to-peer sync for transport adapters (`peer.dart`): `TransportPeerClient` keeps one `PeerLink`
-  with each peer of a room, over a `PeerConnector`, with a `PeerAuthenticator` hook. [225](https://github.com/MattiaPispisa/crdt/issues/225)
+  with each peer of a room, over a `PeerConnector`, with a `PeerAuthenticator` hook that gets a
+  `PeerAuthContext` and sends its credentials as a JSON map. `signalingRefusal` says why the room refused the peer. [225](https://github.com/MattiaPispisa/crdt/issues/225)
+- Client plugins work with a server and peer to peer, `ClientAwarenessPlugin` included: a plugin runs on a
+  `PluginClient`. One that implements `PeerLinkObserver` hears the peer-to-peer links open and close. [225](https://github.com/MattiaPispisa/crdt/issues/225)
 - Signaling with no transport inside: `SignalingChannel` and `TransportSignalingClient` (`signaling.dart`),
   and `SignalingHost` with rooms, `maxPeers` and `authorize` (`signaling_server.dart`). [225](https://github.com/MattiaPispisa/crdt/issues/225)
 - Large messages pass in every sync mode: a frame over `maxFrameSize` goes as binary fragments, up to

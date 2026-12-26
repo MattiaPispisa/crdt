@@ -54,6 +54,30 @@ When two peers meet, each sends the other what it lacks, also the edits it got
 from peers that are offline now. To keep a document between two sessions, open
 the replica with a [storage](../persistence/index.mdx).
 
+### Presence and plugins
+
+A peer takes the same client plugins as a `WebSocketClient`, in `plugins`. No
+server plugin is needed: the messages travel on the links between the peers. So
+[`ClientAwarenessPlugin`](./plugins.mdx#awareness-plugin) alone gives presence
+and remote cursors:
+
+```dart
+final awareness = ClientAwarenessPlugin(
+  initialMetadata: {'name': 'Ada'},
+);
+
+final client = WebRtcPeerClient(
+  url: 'wss://signaling.example.com',
+  document: document,
+  createPeerConnection: createPeerConnection,
+  plugins: [awareness],
+);
+```
+
+A plugin can also react to a peer that arrives or leaves: see
+[Writing a plugin](./plugins.mdx#writing-a-plugin). A presence state is not
+checked against the peer that sent it.
+
 ### Do not prune the history
 
 Leave `compactAfter` off, and do not call `takeSnapshot`, on a document that
@@ -92,6 +116,11 @@ room and gets the data. So:
   member already in the room replaces it. Accept a token only with the peer id
   it was issued for.
 
+`signalingRefusal` on the client says why a join failed, so the app can tell a
+wrong token from a network error. After `JOIN_REFUSED` or `PEER_REPLACED` the
+client stops joining, and its status is `error`. After `ROOM_FULL` it tries
+again.
+
 ### Your own STUN and TURN servers
 
 `configuration` is the RTC configuration of each peer connection. The default
@@ -129,12 +158,14 @@ still encrypted.
   version vector of a peer. A hello larger than the `maxMessageSize` of the
   other peer closes the link with `HELLO_TOO_LARGE`. The link stays closed
   until that peer joins the room again.
-- **The connection to the signaling server** keeps its defaults: it reconnects
-  forever, with backoff. The links between peers stay up while it reconnects.
+- **The connection to the signaling server** reconnects forever, with backoff,
+  unless the server refuses the peer. The links between peers stay up while it
+  reconnects. `signalingPingInterval` and `signalingPingTimeout` set its
+  liveness checks. The timeout must be longer than the interval: with a long
+  interval, set both.
 - **Platforms.** The package is tested on Chrome. Other browsers are not tested
   yet. The peers run in a browser or in a Flutter app; the signaling server runs
   on the Dart VM.
-- **No plugins yet.** There is no awareness, so no shared cursors or presence.
 
 <NextSteps
   items={[

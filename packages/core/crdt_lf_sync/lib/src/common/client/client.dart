@@ -6,15 +6,15 @@ import 'dart:async';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/client/handshake_gate.dart';
 import 'package:crdt_lf_sync/src/common/client/incompatibility.dart';
+import 'package:crdt_lf_sync/src/common/client/plugin_client.dart';
 import 'package:crdt_lf_sync/src/common/client/status.dart';
-import 'package:crdt_lf_sync/src/common/client/sync_client.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/plugin/client.dart';
 import 'package:meta/meta.dart';
 
 /// Interface for the CRDT client
-abstract class CRDTSocketClient implements CRDTSyncClient {
+abstract class CRDTSocketClient implements PluginClient {
   /// Creates a client, with [plugins] attached to it.
   ///
   /// [plugins] extend what the client does with the frames it exchanges.
@@ -28,9 +28,7 @@ abstract class CRDTSocketClient implements CRDTSyncClient {
     DocumentCapabilities? capabilities,
   })  : plugins = List.unmodifiable(plugins ?? <ClientSyncPlugin>[]),
         _declaredCapabilities = capabilities {
-    for (final plugin in this.plugins) {
-      plugin._client = this;
-    }
+    attachPlugins(this, this.plugins);
   }
 
   /// The client plugins
@@ -257,6 +255,7 @@ abstract class CRDTSocketClient implements CRDTSyncClient {
   /// [sessionId] is obtained from the server on handshake completion.
   ///
   /// If the client is not connected, [sessionId] is `null`.
+  @override
   String? get sessionId;
 
   /// Stream of connection status changes between client and server.
@@ -283,6 +282,7 @@ abstract class CRDTSocketClient implements CRDTSyncClient {
   Future<void> disconnect();
 
   /// Send a [Message] to the server
+  @override
   Future<void> sendMessage(Message message);
 
   /// Send a [Change] to the server
@@ -294,16 +294,4 @@ abstract class CRDTSocketClient implements CRDTSyncClient {
   /// Dispose the client
   @override
   void dispose();
-}
-
-/// A provider that can provide the client instance.
-mixin SocketClientProvider {
-  late final CRDTSocketClient _client;
-
-  /// The client instance.
-  ///
-  /// This is set by the client when the plugin is initialized.
-  ///
-  /// Do not use this property before the plugin is attached to the client.
-  CRDTSocketClient get client => _client;
 }

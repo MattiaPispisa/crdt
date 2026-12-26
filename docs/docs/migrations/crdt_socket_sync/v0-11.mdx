@@ -13,7 +13,11 @@ two sides can be upgraded one at a time.
 **With a transport of your own**, send frames as binary data, not as text: the
 pieces of a large message are any bytes.
 
-What changes is the Dart API of `CRDTReplica`. It is now
+Two parts of the Dart API change: `CRDTReplica` and the client of a plugin.
+
+## CRDTReplica
+
+`CRDTReplica` is now
 `CRDTReplica<C extends CRDTSyncClient>`, and `replica.client` is a `C?`.
 `CRDTSyncClient` is what every client has: the document, the connection
 status, the faults, `connect`, `disconnect` and `dispose`.
@@ -40,6 +44,26 @@ a `CRDTSocketClient`: then it works with every client.
 `relay_client.dart` next to it only for these types gets an
 `unnecessary_import` hint: remove that import.
 
+## The client of a plugin
+
+`ClientSyncPlugin.client` is now a `PluginClient`, because a plugin also runs in
+peer-to-peer mode. It has `document`, `sessionId`, `sendMessage`, the
+connection status and the faults. A plugin that uses other members must check
+the type of the client:
+
+```dart
+// 0.10.x
+client.sendChange(change);
+
+// 0.11.0
+final client = this.client;
+if (client is CRDTSocketClient) {
+  await client.sendChange(change);
+}
+```
+
+## Everything else
+
 Nothing else moves: `WebSocketClient`, `WebSocketRelayClient`, the servers, the
-registries and the plugins keep their 0.10.x signatures, plus the new optional
-`maxFrameSize` and `maxMessageSize`.
+registries and the server plugins keep their 0.10.x signatures, plus the new
+optional `maxFrameSize` and `maxMessageSize`.
