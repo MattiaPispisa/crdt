@@ -24,8 +24,10 @@ the `plugins` list of the client or of the server.
 - In peer-to-peer mode, a client plugin gets only plugin messages, with no word
   on which peer sent them. A message it sends goes to every linked peer.
   `onConnected` and `onDisconnected` follow the signaling room.
-  `onPeerConnected` runs each time a link opens, also one that replaces
-  another. `onPeerDisconnected` runs when no link with that peer remains.
+- A client plugin that also `implements PeerLinkObserver` hears the links of
+  peer-to-peer mode. `onPeerConnected` runs each time a link opens, also one
+  that replaces another. `onPeerDisconnected` runs when no link with that peer
+  remains.
 - A plugin that sends messages of its own gives a `messageCodec` for them. Its
   messages extend `Message` and use type codes from `100` up (see
   [Wire format](./compatibility.mdx#wire-format)).

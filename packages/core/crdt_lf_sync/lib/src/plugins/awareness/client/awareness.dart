@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/plugin/client.dart';
+import 'package:crdt_lf_sync/src/peer/client/peer_link_observer.dart';
 import 'package:crdt_lf_sync/src/plugins/awareness/client/throttle.dart';
 import 'package:crdt_lf_sync/src/plugins/awareness/common/common.dart';
 
@@ -20,7 +21,8 @@ import 'package:crdt_lf_sync/src/plugins/awareness/common/common.dart';
 ///
 /// A state names its own client: it is not checked against who sent it.
 /// {@endtemplate}
-class ClientAwarenessPlugin extends ClientSyncPlugin {
+class ClientAwarenessPlugin extends ClientSyncPlugin
+    implements PeerLinkObserver {
   /// {@macro client_awareness_plugin}
   ///
   /// [initialMetadata] is the initial metadata of the client

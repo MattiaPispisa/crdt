@@ -15,6 +15,7 @@ import 'package:crdt_lf_sync/src/common/plugin/client.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_authenticator.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_connector.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_link.dart';
+import 'package:crdt_lf_sync/src/peer/client/peer_link_observer.dart';
 import 'package:crdt_lf_sync/src/peer/common/common.dart';
 import 'package:crdt_lf_sync/src/peer/signaling/client/signaling_channel.dart';
 
@@ -52,8 +53,10 @@ class TransportPeerClient implements PluginClient {
   /// than [dialTimeout] fails. Redials wait an exponential backoff from
   /// [reconnectBaseDelay] to [reconnectMaxDelay], plus [reconnectJitter].
   ///
-  /// The [plugins] are attached to this client, which disposes them. Their
-  /// messages travel on the links, with no server.
+  /// The [plugins] are attached to this client, which disposes them. They are
+  /// told when this peer joins and leaves the signaling room, and get only
+  /// plugin messages, with no word on which peer sent them. One that
+  /// implements [PeerLinkObserver] also hears the links.
   ///
   /// {@macro sync_limits}
   TransportPeerClient({
@@ -545,16 +548,24 @@ class TransportPeerClient implements PluginClient {
 
   void _announce(PeerId peer) {
     _announced.add(peer);
-    _notifyPlugins((plugin) => plugin.onPeerConnected(peer));
+    _notifyLinkObservers((observer) => observer.onPeerConnected(peer));
   }
 
   void _announceDepartures() {
     for (final peer in _announced.toList()) {
       final linked = _slots[peer]?.openLinks.isNotEmpty ?? false;
       if (!linked && _announced.remove(peer)) {
-        _notifyPlugins((plugin) => plugin.onPeerDisconnected(peer));
+        _notifyLinkObservers((observer) => observer.onPeerDisconnected(peer));
       }
     }
+  }
+
+  void _notifyLinkObservers(void Function(PeerLinkObserver observer) notify) {
+    _notifyPlugins((plugin) {
+      if (plugin case final PeerLinkObserver observer) {
+        notify(observer);
+      }
+    });
   }
 
   void _notifyPlugins(void Function(ClientSyncPlugin plugin) notify) {

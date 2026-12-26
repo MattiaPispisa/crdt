@@ -45,13 +45,16 @@ class RecordingPlugin extends ClientSyncPlugin {
   void onDisconnected() => _log('disconnected');
 
   @override
+  void dispose() => events.add('dispose');
+}
+
+/// A [RecordingPlugin] that also logs the links.
+class LinkRecordingPlugin extends RecordingPlugin implements PeerLinkObserver {
+  @override
   void onPeerConnected(PeerId peer) => _log('+${_short(peer)}');
 
   @override
   void onPeerDisconnected(PeerId peer) => _log('-${_short(peer)}');
-
-  @override
-  void dispose() => events.add('dispose');
 
   static int _short(PeerId peer) => int.parse(peer.toString().split('-').last);
 }

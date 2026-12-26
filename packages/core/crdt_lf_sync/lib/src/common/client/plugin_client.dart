@@ -7,16 +7,10 @@ import 'package:crdt_lf_sync/src/common/plugin/client.dart';
 
 /// A [CRDTSyncClient] that takes [ClientSyncPlugin]s: what a plugin can use.
 abstract interface class PluginClient implements CRDTSyncClient {
-  /// The id of this client in the sync.
-  ///
-  /// With a server, it comes with the handshake; `null` while not connected.
-  /// In peer-to-peer mode it is the document's `peerId` as a string.
+  /// The id of this client in the sync; `null` while it has none.
   String? get sessionId;
 
-  /// Sends [message] to the server.
-  ///
-  /// In peer-to-peer mode it goes on every open link, and nowhere while there
-  /// is none.
+  /// Sends [message] to the other side of the sync.
   Future<void> sendMessage(Message message);
 }
 

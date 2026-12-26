@@ -1049,7 +1049,7 @@ void main() {
       });
 
       test('the calls follow the room, the peers and dispose', () async {
-        final plugin = RecordingPlugin();
+        final plugin = LinkRecordingPlugin();
         final a = await joined(1, plugins: [plugin]);
         expect(plugin.client, same(a.client));
         expect(plugin.client.sessionId, '${a.id}');
@@ -1080,9 +1080,21 @@ void main() {
         ]);
       });
 
-      test('a link that replaces another is a new connect, not a disconnect',
+      test('a plugin that does not observe the links hears only the room',
           () async {
         final plugin = RecordingPlugin();
+        final a = await joined(1, plugins: [plugin]);
+        final b = await joined(2);
+        await _waitUntil(() => a.client.peersValue.contains(b.id));
+
+        await a.client.disconnect();
+        expect(plugin.events, ['connected', 'disconnected']);
+        expect(a.client.lastFault, isNull);
+      });
+
+      test('a link that replaces another is a new connect, not a disconnect',
+          () async {
+        final plugin = LinkRecordingPlugin();
         final a = await joined(1);
         final b = await joined(2, plugins: [plugin]);
         await _waitUntil(() => b.client.peersValue.contains(a.id));
@@ -1128,7 +1140,8 @@ void main() {
       });
 
       test('a plugin that throws is a fault, the peers keep syncing', () async {
-        final plugin = RecordingPlugin()..error = StateError('broken plugin');
+        final plugin = LinkRecordingPlugin()
+          ..error = StateError('broken plugin');
         final a = await joined(1, plugins: [plugin]);
         final b = await joined(2);
         a.text.insert(0, 'hi');

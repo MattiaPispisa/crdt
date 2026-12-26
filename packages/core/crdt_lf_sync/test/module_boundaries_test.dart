@@ -18,7 +18,7 @@ const _allowedImports = <String, Set<String>>{
   'common': {},
   'peer': {'common', 'peer/signaling'},
   'peer/signaling': {'common'},
-  'plugins': {'common'},
+  'plugins': {'common', 'peer'},
   'relay': {'common'},
   'server_client': {'common'},
 };
