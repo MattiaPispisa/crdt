@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:greyhound_core/src/application/application.dart';
+import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/screens/changelog_screen.dart';
 import 'package:greyhound_core/src/screens/home_screen.dart';
 
@@ -78,7 +79,7 @@ void main() {
     ) async {
       final storage = await useFakeRooms(['abc123']);
       final deleting = storage.block('abc123');
-      final rooms = RoomsCubit(storage: MemoryStorage());
+      final rooms = RoomsCubit(config: getIt(), storage: MemoryStorage());
       await rooms.loadStored();
       final deleted = rooms.delete('abc123');
 

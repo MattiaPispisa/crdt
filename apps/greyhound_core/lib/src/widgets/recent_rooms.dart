@@ -3,6 +3,8 @@
 
 import 'dart:async';
 
+import 'package:clock/clock.dart';
+import 'package:dart_time/dart_time.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:greyhound_core/l10n/gen/app_l10n.dart';
@@ -49,7 +51,6 @@ class _RecentRoomsState extends State<RecentRooms> {
         final hasMore = state.rooms.length > shown.length;
 
         final theme = Theme.of(context);
-        final now = DateTime.now().toUtc();
 
         return Padding(
           // Kept here rather than on the page, so an empty list takes no
@@ -89,7 +90,7 @@ class _RecentRoomsState extends State<RecentRooms> {
                 RoomRow(
                   key: ValueKey(room.id),
                   room: room,
-                  opened: openedLabel(context.l10n, room, now),
+                  opened: openedLabel(context.l10n, room),
                   onOpen: () => widget.onOpen(room.id),
                 ),
             ],
@@ -100,35 +101,36 @@ class _RecentRoomsState extends State<RecentRooms> {
   }
 }
 
-/// How long before [now] the [room] was opened, in the words of [l10n]; `null`
-/// when it is not recent.
-String? openedLabel(AppL10n l10n, Room room, DateTime now) {
+/// How long ago the [room] was opened, in the words of [l10n]; `null` when it
+/// is not recent.
+String? openedLabel(AppL10n l10n, Room room) {
   final openedAt = room.openedAt;
-  return openedAt == null ? null : relativeTime(l10n, openedAt, now);
+  return openedAt == null ? null : relativeTime(l10n, openedAt);
 }
 
-/// How long before [now] the moment [past] was, in the words of [l10n].
+/// How long ago the moment [past] was, in the words of [l10n].
 ///
 /// Coarse on purpose: a list only has to say which room was left most
 /// recently. Past a week it gives the date instead, where the exact day says
 /// more than "13 days ago" — written the way the locale writes a date, so an
 /// Italian reader gets `05/03/2026` and an English one `3/5/2026`.
-String relativeTime(AppL10n l10n, DateTime past, DateTime now) {
+String relativeTime(AppL10n l10n, DateTime past) {
+  final now = clock.now();
   final elapsed = now.difference(past);
-  if (elapsed.inMinutes < 1) {
+  if (elapsed < 1.minutes) {
     return l10n.relativeJustNow;
   }
-  if (elapsed.inHours < 1) {
+  if (elapsed < 1.hours) {
     return l10n.relativeMinutesAgo(elapsed.inMinutes);
   }
-  if (elapsed.inDays < 1) {
+  if (elapsed < 1.days) {
     return l10n.relativeHoursAgo(elapsed.inHours);
   }
-  if (elapsed.inDays < 7) {
-    return elapsed.inDays == 1
-        ? l10n.relativeYesterday
-        : l10n.relativeDaysAgo(elapsed.inDays);
-  }
 
-  return DateFormat.yMd(l10n.localeName).format(past.toLocal());
+  final localPast = past.toLocal();
+  final days = [localPast, now.toLocal()].spanInDays;
+  if (days < 7) {
+    return days <= 1 ? l10n.relativeYesterday : l10n.relativeDaysAgo(days);
+  }
+  return DateFormat.yMd(l10n.localeName).format(localPast);
 }

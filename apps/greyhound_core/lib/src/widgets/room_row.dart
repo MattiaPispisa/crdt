@@ -88,9 +88,7 @@ class RoomRow extends StatelessWidget {
     // Read now: the row may be gone when the deletion ends.
     final rooms = context.read<RoomsCubit>();
     final messenger = ScaffoldMessenger.of(context);
-    final notice = getIt<GreyhoundConfig>().deleteRoomNotice.of(
-      Localizations.localeOf(context),
-    );
+    final notice = getIt<GreyhoundConfig>().deleteRoomNotice.of(context.locale);
 
     final confirmed = await showDialog<bool>(
       context: context,

@@ -55,16 +55,14 @@ GreyhoundConfig _otherConfig(
   serverDescription: 'other server',
 );
 
-/// Registers [otherConfig] until the end of the current test. Its storage is
-/// in memory unless [onDisk] asks for the Hive one.
-Future<void> useOtherConfig({bool onDisk = false}) async {
+/// Registers [otherConfig] until the end of the current test, with its storage
+/// in memory.
+Future<void> useOtherConfig() async {
   Future<void> register(GreyhoundConfig config) async {
     await getIt.unregister<GreyhoundConfig>();
     getIt.registerSingleton<GreyhoundConfig>(config);
   }
 
-  await register(
-    onDisk ? otherConfig : _otherConfig(testConfig.openRoomStorage),
-  );
+  await register(_otherConfig(testConfig.openRoomStorage));
   addTearDown(() => register(testConfig));
 }

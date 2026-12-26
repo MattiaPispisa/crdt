@@ -1,11 +1,13 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:greyhound_core/l10n/gen/app_l10n.dart';
 import 'package:greyhound_core/src/application/application.dart';
+import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/widgets/recent_rooms.dart';
 import 'package:intl/intl.dart';
 
@@ -24,6 +26,7 @@ Future<List<String>> _pumpRooms(WidgetTester tester, List<Object> rooms) async {
   await tester.pumpWidget(
     BlocProvider(
       create: (_) => RoomsCubit(
+        config: getIt(),
         storage: MemoryStorage({
           'UserSettings.rooms': {'recentRooms': rooms},
         }),
@@ -49,7 +52,7 @@ void main() {
     testWidgets('lists the stored rooms and opens the tapped one', (
       tester,
     ) async {
-      final now = DateTime.now().toUtc();
+      final now = clock.now().toUtc();
       final opened = await _pumpRooms(tester, <Object>[
         {'roomId': 'abc123', 'openedAt': now.millisecondsSinceEpoch},
         {
@@ -79,8 +82,10 @@ void main() {
     });
 
     test('counts up in the coarsest unit that fits', () {
-      String ago(Duration elapsed) =>
-          relativeTime(l10n, now.subtract(elapsed), now);
+      String ago(Duration elapsed) => withClock(
+        Clock.fixed(now),
+        () => relativeTime(l10n, now.subtract(elapsed)),
+      );
 
       expect(ago(const Duration(seconds: 30)), 'just now');
       expect(ago(const Duration(minutes: 5)), '5 min ago');
@@ -95,7 +100,20 @@ void main() {
       // written the way the locale writes a date.
       final expected = DateFormat.yMd('en').format(past.toLocal());
 
-      expect(relativeTime(l10n, past, now), expected);
+      expect(
+        withClock(Clock.fixed(now), () => relativeTime(l10n, past)),
+        expected,
+      );
+    });
+
+    test('counts the days of the calendar', () {
+      // 46 hours.
+      final label = withClock(
+        Clock.fixed(DateTime(2026, 9, 6, 8)),
+        () => relativeTime(l10n, DateTime(2026, 9, 4, 10)),
+      );
+
+      expect(label, '2 days ago');
     });
   });
 }

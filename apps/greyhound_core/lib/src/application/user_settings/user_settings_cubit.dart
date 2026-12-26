@@ -7,6 +7,7 @@ import 'package:en_logger/en_logger.dart';
 import 'package:equatable/equatable.dart';
 import 'package:flutter/material.dart';
 import 'package:greyhound_core/src/application/user_settings/app_language.dart';
+import 'package:greyhound_core/src/application/user_settings/saved_user_settings.dart';
 import 'package:greyhound_core/src/config.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/greyhound_config.dart';
@@ -26,10 +27,12 @@ class UserSettingsCubit extends HydratedCubit<UserSettingsState> {
   ///
   /// [storage] overrides the global `HydratedBloc.storage`, which tests use to
   /// stay off the real disk.
-  UserSettingsCubit({super.storage})
-    : _logger = loggerFor(LogScope.settings),
+  UserSettingsCubit({required GreyhoundConfig config, super.storage})
+    : _config = config,
+      _logger = loggerFor(LogScope.settings),
       super(UserSettingsState.initial());
 
+  final GreyhoundConfig _config;
   final EnLogger _logger;
 
   /// The storage key.
@@ -38,7 +41,7 @@ class UserSettingsCubit extends HydratedCubit<UserSettingsState> {
   /// which dart2js minifies on a web release build — the key would then change
   /// from build to build and silently drop everyone's settings.
   @override
-  String get storagePrefix => getIt<GreyhoundConfig>().settingsKey;
+  String get storagePrefix => _config.settingsKey;
 
   /// Sets the display name shown to the other peers of a room.
   void setName(String name) => emit(state.copyWith(name: name));
@@ -80,61 +83,10 @@ class UserSettingsCubit extends HydratedCubit<UserSettingsState> {
   }
 
   @override
-  UserSettingsState fromJson(Map<String, dynamic> json) {
-    final fallback = UserSettingsState.initial();
-    return UserSettingsState(
-      name: json['name'] is String ? json['name'] as String : fallback.name,
-      color: json['color'] is int
-          ? Color(json['color'] as int)
-          : fallback.color,
-      themeMode: _themeModeFrom(json['themeMode']) ?? fallback.themeMode,
-      language: _languageFrom(json['language']) ?? fallback.language,
-      showLineNumbers: json['showLineNumbers'] is bool
-          ? json['showLineNumbers'] as bool
-          : fallback.showLineNumbers,
-      wordWrap: json['wordWrap'] is bool
-          ? json['wordWrap'] as bool
-          : fallback.wordWrap,
-      showPlaceholder: json['showPlaceholder'] is bool
-          ? json['showPlaceholder'] as bool
-          : fallback.showPlaceholder,
-    );
-  }
+  UserSettingsState fromJson(Map<String, dynamic> json) =>
+      SavedUserSettings.fromJson(json).toState(UserSettingsState.initial());
 
   @override
-  Map<String, dynamic> toJson(UserSettingsState state) => {
-    'name': state.name,
-    'color': state.color.toARGB32(),
-    'themeMode': state.themeMode.name,
-    'language': state.language.name,
-    'showLineNumbers': state.showLineNumbers,
-    'wordWrap': state.wordWrap,
-    'showPlaceholder': state.showPlaceholder,
-  };
-}
-
-/// The [ThemeMode] named [value], or `null` when it names none.
-///
-/// Stored by name rather than by index so reordering the enum upstream cannot
-/// turn a stored "dark" into something else.
-ThemeMode? _themeModeFrom(Object? value) {
-  return switch (value) {
-    'light' => ThemeMode.light,
-    'dark' => ThemeMode.dark,
-    'system' => ThemeMode.system,
-    _ => null,
-  };
-}
-
-/// The [AppLanguage] named [value], or `null` when it names none.
-///
-/// Stored by name for the same reason as the theme mode: a value written by an
-/// older build must never be read as a different language.
-AppLanguage? _languageFrom(Object? value) {
-  for (final language in AppLanguage.values) {
-    if (language.name == value) {
-      return language;
-    }
-  }
-  return null;
+  Map<String, dynamic> toJson(UserSettingsState state) =>
+      SavedUserSettings.fromState(state).toJson();
 }

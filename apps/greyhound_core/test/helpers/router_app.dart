@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:greyhound_core/l10n/gen/app_l10n.dart';
 import 'package:greyhound_core/src/application/application.dart';
+import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/routing/app_router.dart';
 
 import 'memory_storage.dart';
@@ -46,8 +47,12 @@ Future<GoRouter> pumpRouterApp(
   await tester.pumpWidget(
     MultiBlocProvider(
       providers: [
-        BlocProvider(create: (_) => rooms ?? RoomsCubit(storage: storage)),
-        BlocProvider(create: (_) => UserSettingsCubit(storage: storage)),
+        BlocProvider(
+          create: (_) => rooms ?? RoomsCubit(config: getIt(), storage: storage),
+        ),
+        BlocProvider(
+          create: (_) => UserSettingsCubit(config: getIt(), storage: storage),
+        ),
       ],
       child: MaterialApp.router(
         locale: const Locale('en'),

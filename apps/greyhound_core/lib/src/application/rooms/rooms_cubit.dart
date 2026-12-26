@@ -3,11 +3,13 @@
 
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:crdt_lf_hive/crdt_lf_hive.dart';
 import 'package:en_logger/en_logger.dart';
 import 'package:equatable/equatable.dart';
 import 'package:greyhound_core/src/application/room/room.dart';
 import 'package:greyhound_core/src/application/room/room_id.dart';
+import 'package:greyhound_core/src/application/rooms/saved_rooms.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/logging/app_logger.dart';
@@ -33,13 +35,17 @@ class RoomsCubit extends HydratedCubit<RoomsState> {
   /// settings. Create it before the `UserSettingsCubit`, which drops them.
   ///
   /// [storage] overrides the global `HydratedBloc.storage`.
-  RoomsCubit({super.storage})
-    : _logger = loggerFor(LogScope.room),
+  RoomsCubit({required GreyhoundConfig config, super.storage})
+    : _config = config,
+      _logger = loggerFor(LogScope.room),
       _deletions = {},
       _closing = {},
       _backendUsers = 0,
-      super(_savedInSettings(storage ?? HydratedBloc.storage));
+      super(
+        _savedInSettings(storage ?? HydratedBloc.storage, config.settingsKey),
+      );
 
+  final GreyhoundConfig _config;
   final EnLogger _logger;
   final Map<String, Future<bool>> _deletions;
   final Map<String, Future<void>> _closing;
@@ -49,7 +55,7 @@ class RoomsCubit extends HydratedCubit<RoomsState> {
 
   // Pinned for the reason given in `UserSettingsCubit.storagePrefix`.
   @override
-  String get storagePrefix => '${getIt<GreyhoundConfig>().settingsKey}.rooms';
+  String get storagePrefix => '${_config.settingsKey}.rooms';
 
   /// Marks [roomId] as the room opened last.
   void markOpened(String roomId) {
@@ -57,7 +63,7 @@ class RoomsCubit extends HydratedCubit<RoomsState> {
     _emitRooms([
       Room(
         id: roomId,
-        openedAt: DateTime.now().toUtc(),
+        openedAt: clock.now().toUtc(),
         // A room can be left, and deleted, before it finished opening.
         deletion: state.deletionOf(roomId),
       ),
@@ -123,7 +129,7 @@ class RoomsCubit extends HydratedCubit<RoomsState> {
     try {
       await _closing[roomId];
       await _withBackend((backend) => backend.deleteDocument(roomId));
-      await getIt<GreyhoundConfig>().onRoomDeleted(roomId);
+      await _config.onRoomDeleted(roomId);
       deleted = true;
     } catch (error, stackTrace) {
       _logger.error(
@@ -170,7 +176,7 @@ class RoomsCubit extends HydratedCubit<RoomsState> {
     FutureOr<T> Function(CRDTStorageBackend backend) body,
   ) async {
     _backendUsers++;
-    final opening = _backend ??= getIt<GreyhoundConfig>().openRoomStorage();
+    final opening = _backend ??= _config.openRoomStorage();
     CRDTStorageBackend? backend;
     try {
       backend = await opening;
@@ -185,38 +191,18 @@ class RoomsCubit extends HydratedCubit<RoomsState> {
 
   @override
   RoomsState fromJson(Map<String, dynamic> json) =>
-      RoomsState(_recentRoomsFrom(json['recentRooms']));
+      RoomsState(SavedRooms.fromJson(json).rooms);
 
   @override
-  Map<String, dynamic> toJson(RoomsState state) => {
-    'recentRooms': [
-      for (final room in state.rooms)
-        if (room.openedAt case final openedAt?)
-          {'roomId': room.id, 'openedAt': openedAt.millisecondsSinceEpoch},
-    ],
-  };
+  Map<String, dynamic> toJson(RoomsState state) =>
+      SavedRooms(state.recent).toJson();
 }
 
-/// The rooms that versions up to 0.14 saved with the user settings.
-RoomsState _savedInSettings(Storage storage) {
-  final Object? settings = storage.read(getIt<GreyhoundConfig>().settingsKey);
+/// The rooms that versions up to 0.14 saved with the user settings, under
+/// [settingsKey].
+RoomsState _savedInSettings(Storage storage, String settingsKey) {
+  final Object? settings = storage.read(settingsKey);
   return RoomsState(
-    settings is Map ? _recentRoomsFrom(settings['recentRooms']) : const [],
+    settings is Map ? SavedRooms.fromJson(settings).rooms : const [],
   );
 }
-
-/// The recent rooms [value] holds, skipping anything it cannot read.
-List<Room> _recentRoomsFrom(Object? value) => [
-  if (value is List)
-    for (final Object? entry in value)
-      // An id this app would never have created cannot name a room: it comes
-      // from a hand-edited or corrupted payload, and the route would reject it.
-      if (entry case {
-        'roomId': final String id,
-        'openedAt': final int openedAt,
-      } when parseRoomId(id) != null)
-        Room(
-          id: id,
-          openedAt: DateTime.fromMillisecondsSinceEpoch(openedAt, isUtc: true),
-        ),
-];

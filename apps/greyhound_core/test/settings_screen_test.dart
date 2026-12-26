@@ -15,7 +15,10 @@ import 'helpers/test_config.dart';
 
 void main() {
   testWidgets('SettingsScreen stores the picked theme mode', (tester) async {
-    final cubit = UserSettingsCubit(storage: MemoryStorage());
+    final cubit = UserSettingsCubit(
+      config: testConfig,
+      storage: MemoryStorage(),
+    );
     await tester.pumpWidget(
       BlocProvider.value(
         value: cubit,
@@ -32,7 +35,10 @@ void main() {
   });
 
   testWidgets('SettingsScreen stores the editor options', (tester) async {
-    final cubit = UserSettingsCubit(storage: MemoryStorage());
+    final cubit = UserSettingsCubit(
+      config: testConfig,
+      storage: MemoryStorage(),
+    );
     await tester.pumpWidget(
       BlocProvider.value(
         value: cubit,
@@ -62,7 +68,10 @@ void main() {
   });
 
   testWidgets('SettingsScreen stores the picked language', (tester) async {
-    final cubit = UserSettingsCubit(storage: MemoryStorage());
+    final cubit = UserSettingsCubit(
+      config: testConfig,
+      storage: MemoryStorage(),
+    );
     await tester.pumpWidget(
       BlocProvider.value(
         value: cubit,
@@ -84,7 +93,10 @@ void main() {
   testWidgets('SettingsScreen reads Italian under an it locale', (
     tester,
   ) async {
-    final cubit = UserSettingsCubit(storage: MemoryStorage());
+    final cubit = UserSettingsCubit(
+      config: testConfig,
+      storage: MemoryStorage(),
+    );
     await tester.pumpWidget(
       BlocProvider.value(
         value: cubit,
@@ -103,7 +115,8 @@ void main() {
     await useOtherConfig();
     await tester.pumpWidget(
       BlocProvider(
-        create: (_) => UserSettingsCubit(storage: MemoryStorage()),
+        create: (_) =>
+            UserSettingsCubit(config: otherConfig, storage: MemoryStorage()),
         child: localizedApp(const SettingsScreen(), locale: const Locale('it')),
       ),
     );

@@ -7,12 +7,12 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_hive/crdt_lf_hive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:greyhound_core/src/application/application.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
-import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:hive/hive.dart';
 
 import 'helpers/fake_rooms.dart';
@@ -30,22 +30,24 @@ List<String> _idsOf(RoomsCubit cubit) => [
 void main() {
   group('RoomsCubit recent rooms', () {
     test('lists the room opened last first, each room once', () {
-      final cubit = RoomsCubit(storage: MemoryStorage())
+      final cubit = RoomsCubit(config: testConfig, storage: MemoryStorage())
         ..markOpened('first')
-        ..markOpened('second')
-        ..markOpened('first');
+        ..markOpened('second');
+      final now = DateTime.utc(2026, 9, 6, 12);
+      withClock(Clock.fixed(now), () => cubit.markOpened('first'));
 
       expect(_recentOf(cubit), ['first', 'second']);
+      expect(cubit.state.rooms.first.openedAt, now);
     });
 
     test('restores every room from the previous session', () {
       final storage = MemoryStorage();
-      final cubit = RoomsCubit(storage: storage);
+      final cubit = RoomsCubit(config: testConfig, storage: storage);
       for (var i = 0; i < 5; i++) {
         cubit.markOpened('room$i');
       }
 
-      expect(_recentOf(RoomsCubit(storage: storage)), [
+      expect(_recentOf(RoomsCubit(config: testConfig, storage: storage)), [
         'room4',
         'room3',
         'room2',
@@ -54,10 +56,9 @@ void main() {
       ]);
     });
 
-    test('stores under a key of the app', () async {
-      await useOtherConfig();
+    test('stores under a key of the app', () {
       final storage = MemoryStorage();
-      RoomsCubit(storage: storage).markOpened('abc123');
+      RoomsCubit(config: otherConfig, storage: storage).markOpened('abc123');
 
       expect(storage.read('OtherUserSettings.rooms'), isNotNull);
       expect(storage.read('OtherUserSettings'), isNull);
@@ -66,6 +67,7 @@ void main() {
 
     test('skips what it cannot read', () {
       final cubit = RoomsCubit(
+        config: testConfig,
         storage: MemoryStorage({
           'UserSettings.rooms': {
             'recentRooms': <Object>[
@@ -94,7 +96,7 @@ void main() {
         },
       });
 
-      final migrated = RoomsCubit(storage: storage);
+      final migrated = RoomsCubit(config: testConfig, storage: storage);
       expect(_recentOf(migrated), ['abc123', 'def456']);
       expect(
         migrated.state.rooms.first.openedAt,
@@ -102,16 +104,22 @@ void main() {
       );
 
       // The settings drop them, and the next session still has them.
-      expect(UserSettingsCubit(storage: storage).state.name, 'Ada');
+      expect(
+        UserSettingsCubit(config: testConfig, storage: storage).state.name,
+        'Ada',
+      );
       expect(storage.read('UserSettings'), isNot(contains('recentRooms')));
-      expect(_recentOf(RoomsCubit(storage: storage)), ['abc123', 'def456']);
+      expect(_recentOf(RoomsCubit(config: testConfig, storage: storage)), [
+        'abc123',
+        'def456',
+      ]);
     });
   });
 
   group('RoomsCubit storage', () {
     test('lists the stored rooms after the recent ones', () async {
       await useFakeRooms(['zeta', 'abc123', 'opened', 'NOT AN ID']);
-      final cubit = RoomsCubit(storage: MemoryStorage())
+      final cubit = RoomsCubit(config: getIt(), storage: MemoryStorage())
         ..markOpened('opened')
         ..markOpened('elsewhere');
 
@@ -127,15 +135,14 @@ void main() {
       Hive.init(folder.path);
       CRDTHive.initialize();
       addTearDown(CRDTHive.closeAllBoxes);
-      await useOtherConfig(onDisk: true);
-      final writer = await getIt<GreyhoundConfig>().openRoomStorage();
+      final writer = await otherConfig.openRoomStorage();
       final room = await writer.openDocument('abc123');
       CRDTFugueTextHandler(room.document, 'content').insert(0, 'hello');
       await room.persistence.dispose();
       room.document.dispose();
       await room.persistence.storage.close();
       await writer.close();
-      final cubit = RoomsCubit(storage: MemoryStorage());
+      final cubit = RoomsCubit(config: otherConfig, storage: MemoryStorage());
 
       await cubit.loadStored();
       expect(_idsOf(cubit), ['abc123']);
@@ -143,14 +150,14 @@ void main() {
       expect(await cubit.delete('abc123'), isTrue);
 
       expect(cubit.state.rooms, isEmpty);
-      final reader = await getIt<GreyhoundConfig>().openRoomStorage();
+      final reader = await otherConfig.openRoomStorage();
       expect(await reader.documentIds, isEmpty);
       await reader.close();
     });
 
     test('closes the storage after the last pending deletion', () async {
       final storage = await useFakeRooms(['first', 'second']);
-      final cubit = RoomsCubit(storage: MemoryStorage());
+      final cubit = RoomsCubit(config: getIt(), storage: MemoryStorage());
       await cubit.loadStored();
       final closes = storage.closes;
       final first = storage.block('first');
@@ -171,7 +178,7 @@ void main() {
 
     test('deletes a room once however often it is asked', () async {
       final storage = await useFakeRooms(['abc123']);
-      final cubit = RoomsCubit(storage: MemoryStorage());
+      final cubit = RoomsCubit(config: getIt(), storage: MemoryStorage());
 
       await Future.wait([cubit.delete('abc123'), cubit.delete('abc123')]);
 
@@ -180,7 +187,7 @@ void main() {
 
     test('waits for a room that is still closing', () async {
       final storage = await useFakeRooms(['abc123']);
-      final cubit = RoomsCubit(storage: MemoryStorage());
+      final cubit = RoomsCubit(config: getIt(), storage: MemoryStorage());
       final closing = Completer<void>();
       cubit.trackClosing('abc123', closing.future);
 
@@ -196,7 +203,7 @@ void main() {
     test('a pending deletion outlives a reload and a late opening', () async {
       final storage = await useFakeRooms(['abc123']);
       final blocked = storage.block('abc123');
-      final cubit = RoomsCubit(storage: MemoryStorage());
+      final cubit = RoomsCubit(config: getIt(), storage: MemoryStorage());
       await cubit.loadStored();
       final deleted = cubit.delete('abc123');
 
@@ -212,7 +219,7 @@ void main() {
     test('a deletion ends quietly after the cubit is closed', () async {
       final storage = await useFakeRooms(['abc123']);
       final blocked = storage.block('abc123');
-      final cubit = RoomsCubit(storage: MemoryStorage());
+      final cubit = RoomsCubit(config: getIt(), storage: MemoryStorage());
       final deleted = cubit.delete('abc123');
 
       await cubit.close();

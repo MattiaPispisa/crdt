@@ -46,7 +46,6 @@ class _RoomsScreenState extends State<RoomsScreen> {
                   return Center(child: Text(context.l10n.noRooms));
                 }
 
-                final now = DateTime.now().toUtc();
                 return ListView.builder(
                   padding: const EdgeInsets.all(24),
                   itemCount: rooms.length,
@@ -55,7 +54,7 @@ class _RoomsScreenState extends State<RoomsScreen> {
                     return RoomRow(
                       key: ValueKey(room.id),
                       room: room,
-                      opened: openedLabel(context.l10n, room, now),
+                      opened: openedLabel(context.l10n, room),
                       onOpen: () => context.goRoom(room.id),
                     );
                   },
