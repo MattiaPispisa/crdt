@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:greyhound_core/src/application/application.dart';
+import 'package:greyhound_core/src/config.dart';
 
 import 'helpers/router_app.dart';
 import 'helpers/test_config.dart';
@@ -43,6 +45,31 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Other App'), findsOneWidget);
+    });
+
+    testWidgets('keeps the picked color, from the palette or the dialog', (
+      tester,
+    ) async {
+      final router = await pumpRouterApp(tester);
+      Color color() => contextOf(router).read<UserSettingsCubit>().state.color;
+
+      await tester.tap(find.byTooltip('Color 2 of 9'));
+      await tester.pumpAndSettle();
+      expect(color(), kAvatarPalette[1]);
+
+      await tester.tap(find.byTooltip('Choose your own color'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(EditableText),
+        ),
+        '2E7D32',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(color(), const Color(0xFF2E7D32));
     });
 
     testWidgets('focuses the name on a first visit', (tester) async {
@@ -117,14 +144,7 @@ void main() {
     });
 
     testWidgets('a recently opened room leads back into it', (tester) async {
-      final router = await pumpRouterApp(
-        tester,
-        stored: {
-          'recentRooms': <Object>[
-            {'roomId': 'abc123', 'openedAt': 1000},
-          ],
-        },
-      );
+      final router = await pumpRouterApp(tester, opened: ['abc123']);
 
       // The list sits at the bottom of a scrolling page.
       await tester.ensureVisible(find.text('abc123'));

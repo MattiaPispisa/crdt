@@ -5,18 +5,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:greyhound_core/src/application/application.dart';
-import 'package:greyhound_core/src/config.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/l10n/l10n_extension.dart';
 import 'package:greyhound_core/src/routing/app_navigation.dart';
 import 'package:greyhound_core/src/widgets/app_footer.dart';
 import 'package:greyhound_core/src/widgets/recent_rooms.dart';
+import 'package:greyhound_core/src/widgets/user_color_picker.dart';
 
 const _logoWidth = 300.0;
 
 /// Landing page: pick a display name and color, then create a new room, join
-/// an existing one by id, or go back into a recently opened one.
+/// an existing one by id, or go back into a recently opened one. It leads to
+/// the list of all the rooms when there are more.
 ///
 /// Name and color are kept in [UserSettingsCubit], so they come back on the
 /// next visit and the editor reads them straight from there.
@@ -109,8 +110,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ),
                         const SizedBox(height: 16),
-                        const _ColorPicker(),
-                        const SizedBox(height: 32),
+                        const UserColorPicker(),
+                        const SizedBox(height: 24),
                         // Rebuilds on every keystroke in the room field: which
                         // of the two actions is the filled one depends on it.
                         ListenableBuilder(
@@ -123,7 +124,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         // Its own top spacing, so an empty list leaves the
                         // page exactly as it was.
-                        RecentRooms(onOpen: _openRoom),
+                        RecentRooms(
+                          onOpen: _openRoom,
+                          onSeeAll: context.goRooms,
+                        ),
                       ],
                     ),
                   ),
@@ -132,36 +136,6 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// The palette, with a check mark on the color currently stored in
-/// [UserSettingsCubit].
-class _ColorPicker extends StatelessWidget {
-  const _ColorPicker();
-
-  @override
-  Widget build(BuildContext context) {
-    return BlocSelector<UserSettingsCubit, UserSettingsState, Color>(
-      selector: (settings) => settings.color,
-      builder: (context, selected) => Wrap(
-        spacing: 8,
-        alignment: WrapAlignment.center,
-        children: [
-          for (final color in kAvatarPalette)
-            GestureDetector(
-              onTap: () => context.read<UserSettingsCubit>().setColor(color),
-              child: CircleAvatar(
-                radius: 14,
-                backgroundColor: color,
-                child: selected == color
-                    ? const Icon(Icons.check, size: 16, color: Colors.white)
-                    : null,
-              ),
-            ),
-        ],
       ),
     );
   }

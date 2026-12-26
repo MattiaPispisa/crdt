@@ -10,6 +10,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:greyhound_core/src/application/application.dart';
 import 'package:greyhound_core/src/config.dart';
+import 'package:greyhound_core/src/l10n/l10n_extension.dart';
 import 'package:greyhound_core/src/l10n/placeholder_markdown.dart';
 import 'package:greyhound_core/src/services/awareness/awareness_service.dart';
 import 'package:greyhound_core/src/widgets/editor_toolbar.dart';
@@ -409,7 +410,7 @@ class _EditorPlaceholder extends StatelessWidget {
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(kEditorPadding),
         child: Text(
-          placeholderMarkdown(Localizations.localeOf(context)),
+          placeholderMarkdown(context.locale),
           style: kEditorTextStyle.copyWith(color: Theme.of(context).hintColor),
         ),
       ),

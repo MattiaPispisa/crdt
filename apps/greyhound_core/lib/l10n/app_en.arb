@@ -110,6 +110,22 @@
   "@recentlyOpened": {
     "description": "Header of the recently opened rooms list."
   },
+  "colorOption": "Color {index} of {count}",
+  "@colorOption": {
+    "description": "Label of a palette color of the home screen.",
+    "placeholders": {
+      "index": { "type": "int" },
+      "count": { "type": "int" }
+    }
+  },
+  "chooseColor": "Choose your own color",
+  "@chooseColor": {
+    "description": "Home screen entry opening the free color choice."
+  },
+  "colorDialogTitle": "Your color",
+  "@colorDialogTitle": {
+    "description": "Title of the free color dialog."
+  },
 
   "relativeJustNow": "just now",
   "@relativeJustNow": {
@@ -239,7 +255,7 @@
   },
   "save": "Save",
   "@save": {
-    "description": "Confirms the export dialog."
+    "description": "Confirms a dialog."
   },
 
   "shortcutUndo": "Undo",
@@ -329,5 +345,47 @@
   "historyEmpty": "No changes yet",
   "@historyEmpty": {
     "description": "History page: the document has no change to browse."
+  },
+
+  "seeAllRooms": "See all",
+  "@seeAllRooms": {
+    "description": "Home screen button opening the list of all the rooms."
+  },
+  "roomsTitle": "Your rooms",
+  "@roomsTitle": {
+    "description": "Title of the page listing all the rooms."
+  },
+  "noRooms": "No rooms on this device",
+  "@noRooms": {
+    "description": "The rooms page has nothing to list."
+  },
+  "deleteRoom": "Delete room {roomId}",
+  "@deleteRoom": {
+    "description": "Tooltip of the button deleting a room.",
+    "placeholders": {
+      "roomId": { "type": "String" }
+    }
+  },
+  "deleteRoomTitle": "Delete room {roomId}?",
+  "@deleteRoomTitle": {
+    "description": "Title of the confirmation before a room is deleted.",
+    "placeholders": {
+      "roomId": { "type": "String" }
+    }
+  },
+  "delete": "Delete",
+  "@delete": {
+    "description": "Confirms a deletion."
+  },
+  "deleteRoomPending": "Deletion pending: close the room in the other tabs",
+  "@deleteRoomPending": {
+    "description": "A room whose deletion waits for other tabs to close it."
+  },
+  "deleteRoomFailed": "Could not delete room {roomId}",
+  "@deleteRoomFailed": {
+    "description": "Shown when a room could not be deleted.",
+    "placeholders": {
+      "roomId": { "type": "String" }
+    }
   }
 }

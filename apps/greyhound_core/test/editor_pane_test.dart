@@ -18,6 +18,7 @@ import 'package:greyhound_core/src/widgets/line_number_gutter.dart';
 import 'helpers/fake_sync_client.dart';
 import 'helpers/localized_app.dart';
 import 'helpers/memory_storage.dart';
+import 'helpers/test_config.dart';
 
 /// The [RenderEditable] under [root] — the object that says how the text was
 /// actually laid out.
@@ -93,7 +94,10 @@ void main() {
         document: room.document,
         awareness: room.awareness,
         undo: room.undo,
-        settings: UserSettingsCubit(storage: MemoryStorage()),
+        settings: UserSettingsCubit(
+          config: testConfig,
+          storage: MemoryStorage(),
+        ),
       ),
     );
 
@@ -119,8 +123,10 @@ void main() {
     tester,
   ) async {
     final room = _room();
-    final settings = UserSettingsCubit(storage: MemoryStorage())
-      ..setShowPlaceholder(value: false);
+    final settings = UserSettingsCubit(
+      config: testConfig,
+      storage: MemoryStorage(),
+    )..setShowPlaceholder(value: false);
 
     await tester.pumpWidget(
       _app(
@@ -144,7 +150,10 @@ void main() {
         document: room.document,
         awareness: room.awareness,
         undo: room.undo,
-        settings: UserSettingsCubit(storage: MemoryStorage()),
+        settings: UserSettingsCubit(
+          config: testConfig,
+          storage: MemoryStorage(),
+        ),
         platform: TargetPlatform.windows,
       ),
     );
@@ -182,7 +191,10 @@ void main() {
           document: room.document,
           awareness: room.awareness,
           undo: room.undo,
-          settings: UserSettingsCubit(storage: MemoryStorage()),
+          settings: UserSettingsCubit(
+            config: testConfig,
+            storage: MemoryStorage(),
+          ),
           platform: platform,
         ),
       );
@@ -231,7 +243,10 @@ void main() {
         document: room.document,
         awareness: room.awareness,
         undo: room.undo,
-        settings: UserSettingsCubit(storage: MemoryStorage()),
+        settings: UserSettingsCubit(
+          config: testConfig,
+          storage: MemoryStorage(),
+        ),
       ),
     );
 
@@ -271,7 +286,10 @@ void main() {
         document: room.document,
         awareness: room.awareness,
         undo: room.undo,
-        settings: UserSettingsCubit(storage: MemoryStorage()),
+        settings: UserSettingsCubit(
+          config: testConfig,
+          storage: MemoryStorage(),
+        ),
       ),
     );
 
@@ -301,7 +319,10 @@ void main() {
   testWidgets('the view options change the layout without remounting the '
       'field', (tester) async {
     final room = _room();
-    final settings = UserSettingsCubit(storage: MemoryStorage());
+    final settings = UserSettingsCubit(
+      config: testConfig,
+      storage: MemoryStorage(),
+    );
 
     await tester.pumpWidget(
       _app(

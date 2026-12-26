@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:greyhound_core/src/application/application.dart';
@@ -12,6 +13,7 @@ import 'package:greyhound_core/src/screens/changelog_screen.dart';
 import 'package:greyhound_core/src/screens/editor_screen.dart';
 import 'package:greyhound_core/src/screens/history_screen.dart';
 import 'package:greyhound_core/src/screens/home_screen.dart';
+import 'package:greyhound_core/src/screens/rooms_screen.dart';
 import 'package:greyhound_core/src/screens/settings_screen.dart';
 import 'package:greyhound_core/src/widgets/room_shell.dart';
 
@@ -19,7 +21,8 @@ import 'package:greyhound_core/src/widgets/room_shell.dart';
 ///
 /// Every page sits above Home, so a shared link still has a way back. A room
 /// link goes through [parseRoomId]: `/room/AbC123` becomes `/room/abc123`,
-/// and an id that names no room leads Home. So does any unknown path. The old
+/// and an id that names no room leads Home. So does any unknown path. A link
+/// to a room under deletion, see [RoomsCubit], leads to `/rooms`. The old
 /// `/changelog` link leads to `/settings/changelog`.
 ///
 /// Every location change, redirect and unknown path is logged under
@@ -48,6 +51,11 @@ GoRouter createAppRouter({
         name: AppRoute.home,
         builder: (_, _) => const HomeScreen(),
         routes: [
+          GoRoute(
+            path: 'rooms',
+            name: AppRoute.rooms,
+            builder: (_, _) => const RoomsScreen(),
+          ),
           ShellRoute(
             builder: (_, state, child) => roomShell(
               state.pathParameters[AppRoute.roomIdParameter]!,
@@ -57,7 +65,7 @@ GoRouter createAppRouter({
               GoRoute(
                 path: 'room/:${AppRoute.roomIdParameter}',
                 name: AppRoute.room,
-                redirect: _normalizeRoomId,
+                redirect: _redirectRoom,
                 builder: (_, state) => roomBuilder(
                   state.pathParameters[AppRoute.roomIdParameter]!,
                 ),
@@ -120,13 +128,17 @@ Widget _editorScreen(String roomId) => EditorScreen(roomId: roomId);
 
 Widget _historyScreen(String roomId) => const HistoryScreen();
 
-String? _normalizeRoomId(BuildContext context, GoRouterState state) {
+String? _redirectRoom(BuildContext context, GoRouterState state) {
   final raw = state.pathParameters[AppRoute.roomIdParameter]!;
   final roomId = parseRoomId(raw);
   final logger = loggerFor(LogScope.router);
   if (roomId == null) {
     logger.warning('Invalid room id "$raw", going home');
     return state.namedLocation(AppRoute.home);
+  }
+  if (context.read<RoomsCubit>().state.deletionOf(roomId).isPending) {
+    logger.warning('Room $roomId is being deleted, going to the rooms');
+    return state.namedLocation(AppRoute.rooms);
   }
   if (roomId == raw) {
     return null;

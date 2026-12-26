@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:greyhound_core/greyhound_core.dart';
 
+import 'fake_rooms.dart';
 import 'fake_sync_client.dart';
 
 /// The configuration every test file starts with.
@@ -18,15 +19,24 @@ final GreyhoundConfig testConfig = GreyhoundConfig(
   exportPrefix: 'greyhound',
   tagline: const LocalizedText(en: 'A test app.'),
   welcomeIntro: const LocalizedText(en: 'Welcome to the tests.'),
+  deleteRoomNotice: const LocalizedText(en: 'The server keeps its copy.'),
   settingsKey: 'UserSettings',
-  openRoomStorage: CRDTHive.open,
+  openRoomStorage: () async => FakeBackend(),
   createClient: (document, plugins) =>
       FakeSyncClient(document: document, plugins: plugins),
+  onRoomDeleted: (_) async {},
   serverDescription: 'no server',
 );
 
-/// A configuration that shares no value with [testConfig].
-final GreyhoundConfig otherConfig = GreyhoundConfig(
+/// A configuration that shares no value with [testConfig], storing the rooms
+/// with Hive.
+final GreyhoundConfig otherConfig = _otherConfig(
+  () => CRDTHive.open(registryBoxName: 'other_documents'),
+);
+
+GreyhoundConfig _otherConfig(
+  Future<CRDTStorageBackend> Function() openRoomStorage,
+) => GreyhoundConfig(
   appName: 'Other App',
   logoAsset: 'assets/images/other_logo.png',
   themeSeed: const Color(0xFF2C3E6B),
@@ -37,19 +47,22 @@ final GreyhoundConfig otherConfig = GreyhoundConfig(
     en: 'Peers talk to each other.',
     it: 'I peer si parlano.',
   ),
+  deleteRoomNotice: const LocalizedText(en: 'This copy may be the only one.'),
   settingsKey: 'OtherUserSettings',
-  openRoomStorage: () => CRDTHive.open(registryBoxName: 'other_documents'),
+  openRoomStorage: openRoomStorage,
   createClient: testConfig.createClient,
+  onRoomDeleted: testConfig.onRoomDeleted,
   serverDescription: 'other server',
 );
 
-/// Registers [otherConfig] until the end of the current test.
+/// Registers [otherConfig] until the end of the current test, with its storage
+/// in memory.
 Future<void> useOtherConfig() async {
   Future<void> register(GreyhoundConfig config) async {
     await getIt.unregister<GreyhoundConfig>();
     getIt.registerSingleton<GreyhoundConfig>(config);
   }
 
-  await register(otherConfig);
+  await register(_otherConfig(testConfig.openRoomStorage));
   addTearDown(() => register(testConfig));
 }

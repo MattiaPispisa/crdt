@@ -13,6 +13,7 @@ import 'package:greyhound_core/src/widgets/preview_pane.dart';
 
 import 'helpers/localized_app.dart';
 import 'helpers/memory_storage.dart';
+import 'helpers/test_config.dart';
 
 ({CRDTDocument document, CRDTFugueTextHandler text}) _room() {
   final document = CRDTDocument(peerId: PeerId.generate());
@@ -24,7 +25,8 @@ import 'helpers/memory_storage.dart';
 Future<void> _pump(WidgetTester tester, CRDTDocument document) {
   return tester.pumpWidget(
     BlocProvider(
-      create: (_) => UserSettingsCubit(storage: MemoryStorage()),
+      create: (_) =>
+          UserSettingsCubit(config: testConfig, storage: MemoryStorage()),
       child: CrdtProvider.value(
         value: document,
         child: localizedApp(const HistoryScreen()),
