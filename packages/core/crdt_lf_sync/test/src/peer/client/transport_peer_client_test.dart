@@ -187,10 +187,14 @@ class _FlakyAuthenticator implements PeerAuthenticator {
   int failures;
 
   @override
-  Future<String?> credentials(PeerAuthContext context) async => null;
+  Future<Map<String, dynamic>?> credentials(PeerAuthContext context) async =>
+      null;
 
   @override
-  Future<bool> accept(PeerAuthContext context, String? credentials) async {
+  Future<bool> accept(
+    PeerAuthContext context,
+    Map<String, dynamic>? credentials,
+  ) async {
     if (failures > 0) {
       failures--;
       throw StateError('the key store is not ready');
@@ -205,10 +209,14 @@ class _LargeHelloAuthenticator implements PeerAuthenticator {
   final Completer<bool> answer = Completer<bool>();
 
   @override
-  Future<String?> credentials(PeerAuthContext context) async => 'x' * 8000;
+  Future<Map<String, dynamic>?> credentials(PeerAuthContext context) async =>
+      {'proof': 'x' * 8000};
 
   @override
-  Future<bool> accept(PeerAuthContext context, String? credentials) =>
+  Future<bool> accept(
+    PeerAuthContext context,
+    Map<String, dynamic>? credentials,
+  ) =>
       answer.future;
 }
 

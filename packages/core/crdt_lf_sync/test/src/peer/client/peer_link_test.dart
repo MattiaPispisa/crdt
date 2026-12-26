@@ -71,30 +71,34 @@ class _RawPeer {
   }
 }
 
-/// Sends [sends], and accepts only [expects] when set.
+/// Sends [sends] as its secret, and accepts only the secret [expects] when
+/// set.
 class _SecretAuthenticator implements PeerAuthenticator {
   _SecretAuthenticator({this.sends, this.expects});
 
   final String? sends;
   final String? expects;
-  final List<String?> seen = [];
+  final List<Map<String, dynamic>?> seen = [];
   final List<PeerAuthContext> sendContexts = [];
   final List<PeerAuthContext> acceptContexts = [];
 
   @override
-  Future<String?> credentials(PeerAuthContext context) async {
+  Future<Map<String, dynamic>?> credentials(PeerAuthContext context) async {
     sendContexts.add(context);
-    return sends;
+    return {'secret': sends};
   }
 
   @override
-  Future<bool> accept(PeerAuthContext context, String? credentials) async {
+  Future<bool> accept(
+    PeerAuthContext context,
+    Map<String, dynamic>? credentials,
+  ) async {
     acceptContexts.add(context);
     seen.add(credentials);
     if (expects == 'throw') {
       throw StateError('broken authenticator');
     }
-    return expects == null || credentials == expects;
+    return expects == null || credentials?['secret'] == expects;
   }
 }
 
@@ -404,15 +408,16 @@ void main() {
     });
 
     test('an authenticator reads the credentials of the other hello', () async {
+      const secret = {'secret': 'secret'};
       final authA = _SecretAuthenticator(sends: 'secret', expects: 'secret');
       final authB = _SecretAuthenticator(sends: 'secret', expects: 'secret');
 
       final linked = await connect(doc(1), doc(2), authA: authA, authB: authB);
 
       expect(linked.opened, [true, true]);
-      expect(authA.seen, ['secret']);
-      expect(authB.seen, ['secret']);
-      expect(linked.sentByA.of<PeerHelloMessage>().single.auth, 'secret');
+      expect(authA.seen, [secret]);
+      expect(authB.seen, [secret]);
+      expect(linked.sentByA.of<PeerHelloMessage>().single.auth, secret);
     });
 
     test('an authenticator gets the document and both peers', () async {
@@ -483,19 +488,20 @@ void main() {
       expect(linked.a.lastFault!.error, isA<StateError>());
     });
 
-    test('credentials that throw close the link before the hello', () async {
-      final pipe = InMemoryLink();
-      final raw = _RawPeer(pipe.remote);
-      final peer = link(
-        pipe.local,
-        doc(1),
-        authenticator: _ThrowingCredentials(),
-      );
+    for (final (name, authenticator) in [
+      ('that throw', _ThrowingCredentials()),
+      ('that JSON cannot hold', _UnencodableCredentials()),
+    ]) {
+      test('credentials $name close the link before the hello', () async {
+        final pipe = InMemoryLink();
+        final raw = _RawPeer(pipe.remote);
+        final peer = link(pipe.local, doc(1), authenticator: authenticator);
 
-      expect(await peer.open(), isFalse);
-      expect(peer.lastFault!.reason, contains('credentials'));
-      expect(raw.received, isEmpty);
-    });
+        expect(await peer.open(), isFalse);
+        expect(peer.lastFault!.reason, contains('credentials'));
+        expect(raw.received, isEmpty);
+      });
+    }
 
     test('a large state goes through fragments', () async {
       final a = doc(1);
@@ -542,7 +548,7 @@ void main() {
           documentId: _documentId,
           author: _peerId(99),
           versionVector: VersionVector({}),
-          auth: 'x' * 10000,
+          auth: {'secret': 'x' * 10000},
         ),
       )!;
 
@@ -1106,7 +1112,10 @@ class _SlowAuthenticator extends _SecretAuthenticator {
   bool asked = false;
 
   @override
-  Future<bool> accept(PeerAuthContext context, String? credentials) {
+  Future<bool> accept(
+    PeerAuthContext context,
+    Map<String, dynamic>? credentials,
+  ) {
     asked = true;
     return answer.future;
   }
@@ -1114,6 +1123,12 @@ class _SlowAuthenticator extends _SecretAuthenticator {
 
 class _ThrowingCredentials extends _SecretAuthenticator {
   @override
-  Future<String?> credentials(PeerAuthContext context) async =>
+  Future<Map<String, dynamic>?> credentials(PeerAuthContext context) async =>
       throw StateError('no key');
+}
+
+class _UnencodableCredentials extends _SecretAuthenticator {
+  @override
+  Future<Map<String, dynamic>?> credentials(PeerAuthContext context) async =>
+      {'key': Object()};
 }

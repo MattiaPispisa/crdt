@@ -184,17 +184,27 @@ class PeerLink {
     );
     _syncManager.start();
 
-    String? credentials;
+    final PeerHelloMessage hello;
+    final List<int> data;
     try {
-      credentials = await _authenticator.credentials(
+      final credentials = await _authenticator.credentials(
         PeerAuthContext(
           documentId: document.documentId,
           localPeer: document.peerId,
           remotePeer: expectedPeer,
         ),
       );
+      hello = PeerHelloMessage(
+        documentId: document.documentId,
+        author: document.peerId,
+        versionVector: document.getVersionVector(),
+        capabilities: _statedCapabilities,
+        auth: credentials,
+        maxMessageSize: _channel.maxMessageSize,
+      );
+      data = _codec.encode(hello)!;
     } catch (error, stackTrace) {
-      _reportFault('prepare the hello credentials', error, stackTrace);
+      _reportFault('prepare the hello and its credentials', error, stackTrace);
       await _close();
       return false;
     }
@@ -202,18 +212,9 @@ class PeerLink {
       return false;
     }
 
-    final hello = PeerHelloMessage(
-      documentId: document.documentId,
-      author: document.peerId,
-      versionVector: document.getVersionVector(),
-      capabilities: _statedCapabilities,
-      auth: credentials,
-      maxMessageSize: _channel.maxMessageSize,
-    );
-
     final opened = await _gate.perform(
       send: () {
-        final sent = _send(hello);
+        final sent = _sendFrame(data, urgent: hello.isUrgent);
         helloQueued.complete();
         return sent;
       },

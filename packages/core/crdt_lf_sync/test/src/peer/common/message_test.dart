@@ -50,7 +50,10 @@ void main() {
             document.describeBuildCapabilities(),
             complete: true,
           ),
-          auth: 'proof',
+          auth: {
+            'token': 'proof',
+            'roles': ['editor'],
+          },
           maxMessageSize: 4096,
         ),
       );
@@ -63,7 +66,10 @@ void main() {
         hello.capabilities!.capabilities.byHandlerType.keys,
         contains('CRDTFugueTextHandler'),
       );
-      expect(hello.auth, 'proof');
+      expect(hello.auth, {
+        'token': 'proof',
+        'roles': ['editor'],
+      });
       expect(hello.maxMessageSize, 4096);
     });
 

@@ -35,11 +35,17 @@ final class PeerAuthContext {
 /// already trust each other.
 abstract interface class PeerAuthenticator {
   /// The data this peer sends in its hello, `null` for none.
-  FutureOr<String?> credentials(PeerAuthContext context);
+  ///
+  /// It travels as JSON, readable by the other peer. A value that JSON cannot
+  /// hold closes the link, with a fault.
+  FutureOr<Map<String, dynamic>?> credentials(PeerAuthContext context);
 
   /// Whether to accept the other peer, which sent [credentials] in its hello.
   /// `false`, or a throw, refuses it.
-  FutureOr<bool> accept(PeerAuthContext context, String? credentials);
+  FutureOr<bool> accept(
+    PeerAuthContext context,
+    Map<String, dynamic>? credentials,
+  );
 }
 
 /// A [PeerAuthenticator] that sends nothing and accepts every peer.
@@ -48,8 +54,9 @@ final class NoPeerAuthenticator implements PeerAuthenticator {
   const NoPeerAuthenticator();
 
   @override
-  String? credentials(PeerAuthContext context) => null;
+  Map<String, dynamic>? credentials(PeerAuthContext context) => null;
 
   @override
-  bool accept(PeerAuthContext context, String? credentials) => true;
+  bool accept(PeerAuthContext context, Map<String, dynamic>? credentials) =>
+      true;
 }
