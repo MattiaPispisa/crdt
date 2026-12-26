@@ -72,6 +72,7 @@ updates:
     directories:
       - "/docs"
       - "/apps/greyhound_markdown/server"
+      - "/apps/ninja_greyhound/server"
     schedule:
       interval: "weekly"
       day: "monday"

@@ -44,6 +44,13 @@
       "program": "${workspaceFolder}/apps/greyhound_markdown/server_serverpod/bin/main.dart"
     },
     {
+      "name": "🥷 🖥️ ninja_greyhound signaling [wrangler]",
+      "type": "node-terminal",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/apps/ninja_greyhound/server",
+      "command": "npx wrangler dev"
+    },
+    {
       "name": "[crdt_lf] flutter_example",
       "cwd": "packages/core/crdt_lf/flutter_example",
       "request": "launch",
