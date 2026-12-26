@@ -75,5 +75,54 @@ void main() {
 
       expect(plugin.awareness.states[sessionId]?.metadata['cursor'], 9);
     });
+
+    AwarenessUpdateMessage updateOf(PeerId peer) {
+      return AwarenessUpdateMessage(
+        documentId: 'doc',
+        state: ClientAwareness(
+          clientId: peer.toString(),
+          metadata: const {'cursor': 1},
+        ),
+      );
+    }
+
+    test('without peers, an update before the server state is dropped', () {
+      plugin.onMessage(updateOf(PeerId.generate()));
+
+      expect(plugin.awareness.states, isEmpty);
+    });
+
+    test('with a peer, an update needs no full state, and goes with the peer',
+        () async {
+      final peer = PeerId.generate();
+      final published = <int>[];
+      plugin.awarenessStream.listen((a) => published.add(a.states.length));
+
+      plugin
+        ..onPeerConnected(peer)
+        ..onMessage(updateOf(peer));
+      expect(plugin.awareness.states.keys, [peer.toString()]);
+      expect(client.sentMessages, isEmpty);
+
+      plugin
+        ..onPeerDisconnected(peer)
+        ..onPeerDisconnected(peer);
+      expect(plugin.awareness.states, isEmpty);
+      await Future<void>.delayed(Duration.zero);
+      expect(published, [1, 0]);
+    });
+
+    test('sends the whole local state to each peer that connects', () {
+      plugin
+        ..updateLocalState({'name': 'Ada'})
+        ..updateLocalState({'cursor': 5});
+      client.clearSentMessages();
+
+      plugin.onPeerConnected(PeerId.generate());
+
+      final sent = client.sentMessages.single as AwarenessUpdateMessage;
+      expect(sent.state.clientId, sessionId);
+      expect(sent.state.metadata, {'name': 'Ada', 'cursor': 5});
+    });
   });
 }

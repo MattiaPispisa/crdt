@@ -23,9 +23,9 @@ dart pub add crdt_socket_sync
 dart pub add crdt_webrtc_sync
 ```
 
-The two modes with a server also have history pruning and plugins (such as
-awareness, for remote cursors). The parts of the sync layer are in
-[Sync architecture](../../deep-dive/sync-architecture.mdx).
+All three take [plugins](./plugins.mdx), such as awareness for remote cursors.
+The two modes with a server also have history pruning. The parts of the sync
+layer are in [Sync architecture](../../deep-dive/sync-architecture.mdx).
 
 ## It plugs into your server
 
@@ -117,7 +117,7 @@ A server that stores and forwards opaque blobs. The clients do all the merging.
 ### Peer-to-peer mode
 
 [Peer-to-peer](./peer-to-peer.mdx): the setup with `crdt_webrtc_sync`, and what
-to know about rooms, pruning and limits.
+to know about presence, rooms, pruning and limits.
 
 ### Shared topics
 

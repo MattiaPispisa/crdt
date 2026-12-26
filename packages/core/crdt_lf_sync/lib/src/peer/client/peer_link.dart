@@ -13,6 +13,8 @@ import 'package:crdt_lf_sync/src/common/common/frame_channel.dart';
 import 'package:crdt_lf_sync/src/common/common/message.dart'
     show MessageUrgency;
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
+import 'package:crdt_lf_sync/src/common/plugin/client.dart';
+import 'package:crdt_lf_sync/src/common/plugin/common.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_authenticator.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_sync_manager.dart';
 import 'package:crdt_lf_sync/src/peer/common/common.dart';
@@ -46,6 +48,10 @@ class PeerLink {
   /// on `CRDTSocketClient`: one passed here is complete, else it is derived
   /// from [document].
   ///
+  /// The [plugins] get the plugin messages of the other peer, and their codecs
+  /// read and write them. The link does not attach or dispose them. [onOpen]
+  /// runs when the link opens, with the other peer.
+  ///
   /// {@macro sync_limits}
   PeerLink({
     required TransportConnection connection,
@@ -60,14 +66,21 @@ class PeerLink {
     int? maxBufferSize,
     int? maxFrameSize,
     int? maxMessageSize,
+    List<ClientSyncPlugin>? plugins,
+    void Function(PeerId peer)? onOpen,
   })  : _connection = connection,
         _authenticator = authenticator ?? const NoPeerAuthenticator(),
         _declaredCapabilities = capabilities,
+        _plugins = List.unmodifiable(plugins ?? const <ClientSyncPlugin>[]),
+        _onOpen = onOpen,
         _codec = CompressedCodec<Message>(
-          JsonMessageCodec<Message>(
-            toJson: (message) => message.toJson(),
-            fromJson: (json) =>
-                PeerMessage.fromJson(json) ?? Message.fromJson(json),
+          PluginAwareMessageCodec.fromPlugins(
+            plugins: plugins ?? const [],
+            defaultCodec: JsonMessageCodec<Message>(
+              toJson: (message) => message.toJson(),
+              fromJson: (json) =>
+                  PeerMessage.fromJson(json) ?? Message.fromJson(json),
+            ),
           ),
           compressor: compressor ?? NoCompression.instance,
         ),
@@ -102,6 +115,8 @@ class PeerLink {
   final TransportConnection _connection;
   final PeerAuthenticator _authenticator;
   final DocumentCapabilities? _declaredCapabilities;
+  final List<ClientSyncPlugin> _plugins;
+  final void Function(PeerId peer)? _onOpen;
   final CompressedCodec<Message> _codec;
   final Duration _handshakeTimeout;
   final Duration _pingInterval;
@@ -169,14 +184,27 @@ class PeerLink {
     );
     _syncManager.start();
 
-    String? credentials;
+    final PeerHelloMessage hello;
+    final List<int> data;
     try {
-      credentials = await _authenticator.credentials(
-        documentId: document.documentId,
-        peerId: document.peerId,
+      final credentials = await _authenticator.credentials(
+        PeerAuthContext(
+          documentId: document.documentId,
+          localPeer: document.peerId,
+          remotePeer: expectedPeer,
+        ),
       );
+      hello = PeerHelloMessage(
+        documentId: document.documentId,
+        author: document.peerId,
+        versionVector: document.getVersionVector(),
+        capabilities: _statedCapabilities,
+        auth: credentials,
+        maxMessageSize: _channel.maxMessageSize,
+      );
+      data = _codec.encode(hello)!;
     } catch (error, stackTrace) {
-      _reportFault('prepare the hello credentials', error, stackTrace);
+      _reportFault('prepare the hello and its credentials', error, stackTrace);
       await _close();
       return false;
     }
@@ -184,18 +212,9 @@ class PeerLink {
       return false;
     }
 
-    final hello = PeerHelloMessage(
-      documentId: document.documentId,
-      author: document.peerId,
-      versionVector: document.getVersionVector(),
-      capabilities: _statedCapabilities,
-      auth: credentials,
-      maxMessageSize: _channel.maxMessageSize,
-    );
-
     final opened = await _gate.perform(
       send: () {
-        final sent = _send(hello);
+        final sent = _sendFrame(data, urgent: hello.isUrgent);
         helloQueued.complete();
         return sent;
       },
@@ -207,6 +226,36 @@ class PeerLink {
       return false;
     }
     return true;
+  }
+
+  /// Sends [message] to the other peer; does nothing unless the link is open.
+  ///
+  /// A plugin message needs its plugin in the link. A message with no codec is
+  /// dropped, and fails an assert.
+  Future<void> sendMessage(Message message) async {
+    if (_state != PeerLinkState.open) {
+      return;
+    }
+
+    final data = _codec.encode(message);
+
+    // ignore: prefer_asserts_with_message assert function
+    assert(() {
+      if (data == null) {
+        throw StateError(
+          '[PeerLink] cannot send a message of type ${message.type}'
+          ' that cannot be encoded.'
+          ' Have you added the plugin to the client?'
+          '\nMessage: $message',
+        );
+      }
+      return true;
+    }());
+
+    if (data == null) {
+      return;
+    }
+    await _sendFrame(data, urgent: message.isUrgent);
   }
 
   /// Closes the link and the connection.
@@ -269,6 +318,11 @@ class PeerLink {
     }
 
     if (message == null) {
+      final type = Message.getTypeOrNull(_codec.tryFrameOf(frame));
+      if (type != null && type >= MessageTypeValue.firstPluginValue) {
+        // From a plugin this peer does not have.
+        return;
+      }
       _reportFault(
         'read a frame from the peer',
         StateError('[PeerLink] the frame is not a peer message'),
@@ -335,6 +389,10 @@ class PeerLink {
           await _syncManager.importState(state);
         case final PeerChangeMessage change:
           _syncManager.applyChange(change.change);
+        case _ when message.type.value >= MessageTypeValue.firstPluginValue:
+          for (final plugin in _plugins) {
+            plugin.onMessage(message);
+          }
       }
     } catch (error, stackTrace) {
       _reportFault('handle a message of the peer', error, stackTrace);
@@ -398,9 +456,12 @@ class PeerLink {
     bool accepted;
     try {
       accepted = await _authenticator.accept(
-        documentId: document.documentId,
-        peerId: hello.author,
-        credentials: hello.auth,
+        PeerAuthContext(
+          documentId: document.documentId,
+          localPeer: document.peerId,
+          remotePeer: hello.author,
+        ),
+        hello.auth,
       );
     } catch (error, stackTrace) {
       // Not a refusal: the next dial may get an answer.
@@ -436,6 +497,7 @@ class PeerLink {
       versionVector: hello.versionVector,
       maxMessageSize: hello.maxMessageSize,
     );
+    _onOpen?.call(hello.author);
   }
 
   /// Keeps why the peer refused this one, and tells a refused hello.
@@ -503,11 +565,18 @@ class PeerLink {
     if (_state == PeerLinkState.closed) {
       return;
     }
+    final List<int> data;
     try {
-      await _channel.send(
-        _codec.encode(message)!,
-        urgent: message.isUrgent,
-      );
+      data = _codec.encode(message)!;
+    } catch (_) {
+      return _close();
+    }
+    await _sendFrame(data, urgent: message.isUrgent);
+  }
+
+  Future<void> _sendFrame(List<int> data, {required bool urgent}) async {
+    try {
+      await _channel.send(data, urgent: urgent);
     } catch (_) {
       await _close();
     }

@@ -63,13 +63,15 @@ of a connection, and it has three jobs:
 ## The client side
 
 Each mode has its own client. All of them are a `CRDTSyncClient`, the only
-thing a `CRDTReplica` needs.
+thing a `CRDTReplica` needs. They are also a `PluginClient`, the thing a client
+plugin talks to.
 
 ```mermaid
 flowchart TB
     REP["CRDTReplica"] -->|"uses"| I["CRDTSyncClient"]
-    I -.- SOCK["CRDTSocketClient<br/>status, plugins, faults"]
-    I -.- PC["TransportPeerClient"]
+    I -.- PLC["PluginClient<br/>plugins, send a message"]
+    PLC -.- SOCK["CRDTSocketClient<br/>status, faults"]
+    PLC -.- PC["TransportPeerClient"]
     SOCK -.- TC["TransportServerClient"]
     SOCK -.- RC["TransportRelayClient"]
     PC -->|"one per peer"| LK["PeerLink<br/>(see Peer-to-peer)"]
@@ -174,6 +176,8 @@ flowchart TB
 - **The hello.** Both peers send a hello with their version vector. Each one
   checks the hello it gets, then sends what the other lacks. A
   `PeerAuthenticator` can refuse the other peer; the default accepts everyone.
+  Its proof is not bound to the connection: a peer that receives it can use it
+  again. So it is only useful between peers that already trust each other.
 - **Staying in step.** A peer sends its own new changes on every link. It does
   not pass on the ones it receives. Each ping carries a version vector: when it
   shows a gap, the other peer answers with everything that is missing, also
@@ -181,6 +185,8 @@ flowchart TB
 - **Losing a link.** A closed link stays closed. The peer that dials tries again
   while the other one is in the room, and a new connection gets a new link. A
   refused link waits until the peer joins the room again.
+- **Plugins.** The messages of the client plugins travel on the same links. No
+  server takes part.
 
 Links and signaling are independent: when the signaling connection drops, the
 open links keep syncing.

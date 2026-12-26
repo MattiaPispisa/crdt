@@ -85,7 +85,7 @@ class PeerHelloMessage extends PeerMessage {
               complete: json['capabilitiesComplete'] as bool? ?? false,
             )
           : null,
-      auth: json['auth'] as String?,
+      auth: json['auth'] as Map<String, dynamic>?,
       maxMessageSize: json['maxMessageSize'] as int?,
     );
   }
@@ -103,7 +103,7 @@ class PeerHelloMessage extends PeerMessage {
   final SyncCapabilities? capabilities;
 
   /// The data of the sender's peer authenticator, if any.
-  final String? auth;
+  final Map<String, dynamic>? auth;
 
   /// The largest message the sender takes in, in bytes; `null` when it does
   /// not say.

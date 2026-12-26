@@ -3,8 +3,10 @@
 
 import 'dart:async';
 
+import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/plugin/client.dart';
+import 'package:crdt_lf_sync/src/peer/client/peer_link_observer.dart';
 import 'package:crdt_lf_sync/src/plugins/awareness/client/throttle.dart';
 import 'package:crdt_lf_sync/src/plugins/awareness/common/common.dart';
 
@@ -13,18 +15,24 @@ import 'package:crdt_lf_sync/src/plugins/awareness/common/common.dart';
 ///
 /// This plugin is used to manage the awareness of the clients
 /// connected to the same document
+///
+/// It needs `ServerAwarenessPlugin` on the server. In peer-to-peer mode there
+/// is no server, and this plugin is enough.
+///
+/// A state names its own client: it is not checked against who sent it.
 /// {@endtemplate}
-class ClientAwarenessPlugin extends ClientSyncPlugin {
+class ClientAwarenessPlugin extends ClientSyncPlugin
+    implements PeerLinkObserver {
   /// {@macro client_awareness_plugin}
   ///
   /// [initialMetadata] is the initial metadata of the client
-  /// sent to the server [onConnected]
+  /// sent [onConnected]
   ///
   /// [codec] is the codec to use to encode and decode the messages.
   /// default to [JsonMessageCodec]
   ///
   /// [throttleDuration] is the duration to wait before sending the awareness
-  /// update to the server. default to 50 milliseconds
+  /// update. default to 50 milliseconds
   ClientAwarenessPlugin({
     MessageCodec<Message>? codec,
     Map<String, dynamic>? initialMetadata,
@@ -113,7 +121,7 @@ class ClientAwarenessPlugin extends ClientSyncPlugin {
     }
   }
 
-  /// Update the local state of the awareness then send the update to the server
+  /// Update the local state of the awareness then send the update
   void updateLocalState(
     Map<String, dynamic> metadata,
   ) {
@@ -166,6 +174,9 @@ class ClientAwarenessPlugin extends ClientSyncPlugin {
   }
 
   /// Request the state of the awareness from the server
+  ///
+  /// Nothing answers in peer-to-peer mode: each peer sends its state when a
+  /// link opens.
   void requestState(String documentId) {
     unawaited(
       client.sendMessage(
@@ -184,14 +195,45 @@ class ClientAwarenessPlugin extends ClientSyncPlugin {
       return;
     }
 
-    _internalUpdateLocalState(metadata, throttle: false);
-    return;
+    final outlivesConnection = sessionId == client.document.peerId.toString();
+    _internalUpdateLocalState(
+      {...metadata, if (outlivesConnection) ...?myState?.metadata},
+      throttle: false,
+    );
   }
 
   @override
   void onDisconnected() {
     // server is aware of client leaving so we don't need to do anything
     return;
+  }
+
+  @override
+  void onPeerConnected(PeerId peer) {
+    _awareness = awareness;
+
+    final state = myState;
+    if (state == null) {
+      return;
+    }
+    unawaited(
+      client.sendMessage(
+        AwarenessUpdateMessage(
+          state: state,
+          documentId: client.document.documentId,
+        ),
+      ),
+    );
+  }
+
+  @override
+  void onPeerDisconnected(PeerId peer) {
+    final clientId = peer.toString();
+    final current = _awareness;
+    if (current == null || !current.states.containsKey(clientId)) {
+      return;
+    }
+    _updateController(_awareness = current.copyWithRemovedClient(clientId));
   }
 
   @override
