@@ -137,7 +137,7 @@ app.*.map.json
 !**/ios/**/default.pbxuser
 !**/ios/**/default.perspectivev3
 
-# Node.js (docs/, apps/greyhound_markdown/server/)
+# Node.js (docs/, apps/greyhound_markdown/server/, apps/ninja_greyhound/server/)
 node_modules/
 npm-debug.log*
 yarn-debug.log*
@@ -173,6 +173,10 @@ yarn-error.log*
 # Greyhound markdown relay (Cloudflare Worker)
 /apps/greyhound_markdown/server/.wrangler/
 /apps/greyhound_markdown/server/.dev.vars
+
+# Ninja Greyhound signaling (Cloudflare Worker)
+/apps/ninja_greyhound/server/.wrangler/
+/apps/ninja_greyhound/server/.dev.vars
 
 # AI related
 **/.agents/rules/personal-*
