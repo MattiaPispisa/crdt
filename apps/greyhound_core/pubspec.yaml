@@ -46,7 +46,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   ws_lint:
-    path: ../../../../packages/_internal/ws_lint
+    path: ../../packages/_internal/ws_lint
 
 flutter:
   uses-material-design: true

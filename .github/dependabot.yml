@@ -50,8 +50,8 @@ updates:
       - "/packages/_internal/crdt_lf_recipes"
       - "/packages/_internal/shared_examples_infrastructure"
       - "/packages/_internal/ws_lint"
+      - "/apps/greyhound_core"
       - "/apps/greyhound_markdown/client"
-      - "/apps/greyhound_markdown/packages/greyhound_core"
       - "/apps/greyhound_markdown/server_dart_frog"
       - "/apps/greyhound_markdown/server_serverpod"
     schedule:

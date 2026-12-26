@@ -70,7 +70,7 @@ is enough for a connection indicator.
 This is how [Greyhound Markdown](https://mattiapispisa.it/crdt/greyhound_markdown/)
 opens a room: a relay client with the awareness plugin, a Hive storage, a text
 handler and an undo manager. Source:
-[room_host.dart](https://github.com/MattiaPispisa/crdt/blob/main/apps/greyhound_markdown/packages/greyhound_core/lib/src/services/room/room_host.dart)
+[room_host.dart](https://github.com/MattiaPispisa/crdt/blob/main/apps/greyhound_core/lib/src/services/room/room_host.dart)
 opens the room, and the app gives it the storage and the client in
 [config.dart](https://github.com/MattiaPispisa/crdt/blob/main/apps/greyhound_markdown/client/lib/config.dart).
 
@@ -131,7 +131,7 @@ remote carets. `CrdtTextFieldBuilder` owns the controller and keeps it in step
 with the document both ways. `onSelectionAnchorsChanged` reports this user's
 caret to awareness, and `CrdtTextCursorsOverlay` paints everyone else's.
 Source:
-[editor_pane.dart](https://github.com/MattiaPispisa/crdt/blob/main/apps/greyhound_markdown/packages/greyhound_core/lib/src/widgets/editor_pane.dart).
+[editor_pane.dart](https://github.com/MattiaPispisa/crdt/blob/main/apps/greyhound_core/lib/src/widgets/editor_pane.dart).
 
 ```dart
 CrdtTextFieldBuilder(

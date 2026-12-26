@@ -18,7 +18,7 @@ void provideAppLogo() {
         final key = utf8.decode(Uint8List.sublistView(message!));
         final file = File(
           key == getIt<GreyhoundConfig>().logoAsset
-              ? '../../../../assets/images/greyhound_markdown_logo.png'
+              ? '../../assets/images/greyhound_markdown_logo.png'
               : '$testAssets/$key',
         );
         return SynchronousFuture(

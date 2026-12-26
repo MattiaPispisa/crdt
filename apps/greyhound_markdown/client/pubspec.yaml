@@ -14,7 +14,7 @@ dependencies:
   flutter:
     sdk: flutter
   greyhound_core:
-    path: ../packages/greyhound_core
+    path: ../../greyhound_core
 
 dev_dependencies:
   flutter_markdown_plus: ^1.0.3

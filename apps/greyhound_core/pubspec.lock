@@ -92,35 +92,35 @@ packages:
   crdt_lf:
     dependency: "direct main"
     description:
-      path: "../../../../packages/core/crdt_lf"
+      path: "../../packages/core/crdt_lf"
       relative: true
     source: path
     version: "5.6.0"
   crdt_lf_flutter:
     dependency: "direct main"
     description:
-      path: "../../../../packages/core/crdt_lf_flutter"
+      path: "../../packages/core/crdt_lf_flutter"
       relative: true
     source: path
     version: "0.8.0"
   crdt_lf_hive:
     dependency: "direct main"
     description:
-      path: "../../../../packages/adapters/persistence/crdt_lf_hive"
+      path: "../../packages/adapters/persistence/crdt_lf_hive"
       relative: true
     source: path
     version: "0.5.3"
   crdt_lf_persistence:
     dependency: "direct overridden"
     description:
-      path: "../../../../packages/core/crdt_lf_persistence"
+      path: "../../packages/core/crdt_lf_persistence"
       relative: true
     source: path
     version: "0.2.1"
   crdt_lf_sync:
     dependency: "direct main"
     description:
-      path: "../../../../packages/core/crdt_lf_sync"
+      path: "../../packages/core/crdt_lf_sync"
       relative: true
     source: path
     version: "0.1.0"
@@ -267,7 +267,7 @@ packages:
   hlc_dart:
     dependency: "direct overridden"
     description:
-      path: "../../../../packages/core/hlc"
+      path: "../../packages/core/hlc"
       relative: true
     source: path
     version: "1.2.0+1"
@@ -783,7 +783,7 @@ packages:
   ws_lint:
     dependency: "direct dev"
     description:
-      path: "../../../../packages/_internal/ws_lint"
+      path: "../../packages/_internal/ws_lint"
       relative: true
     source: path
     version: "1.0.0"

@@ -250,7 +250,7 @@ packages:
   greyhound_core:
     dependency: "direct main"
     description:
-      path: "../packages/greyhound_core"
+      path: "../../greyhound_core"
       relative: true
     source: path
     version: "0.1.0"

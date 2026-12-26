@@ -34,7 +34,7 @@ Deleting a handler that a container references bumps the container's revision
 value: the container still holds the same `HandlerRef`s, only one of them no
 longer resolves to anything.
 
-<Greyhound source="packages/greyhound_core/lib/src/widgets/preview_pane.dart">
+<Greyhound source="greyhound_core/lib/src/widgets/preview_pane.dart">
 
 The markdown preview reads the text and parses it again only when the
 revision moves, and at most once per pause in the typing (150 ms). A rebuild

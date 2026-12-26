@@ -41,9 +41,7 @@ Future<void> main() async {
   );
 
   // The web build serves these from `web/`, outside the Flutter asset bundle.
-  final templateDir = appsDir(
-    ['greyhound_markdown', 'packages', 'greyhound_core', 'web_template'],
-  );
+  final templateDir = appsDir(['greyhound_core', 'web_template']);
   for (final app in webApps) {
     final webDir = appsDir([...app.directory, 'web']);
     logger.info('Generating the web files of ${app.name}...');

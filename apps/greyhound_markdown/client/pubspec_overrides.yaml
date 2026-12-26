@@ -13,6 +13,6 @@ dependency_overrides:
   crdt_socket_sync:
     path: ../../../packages/adapters/sync/socket
   greyhound_core:
-    path: ../packages/greyhound_core
+    path: ../../greyhound_core
   hlc_dart:
     path: ../../../packages/core/hlc
