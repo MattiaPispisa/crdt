@@ -68,6 +68,18 @@ void main() {}
       );
     });
 
+    test('colors the links as the app says', () async {
+      await useOtherConfig();
+
+      final html = markdownToHtmlDocument('# Hi', title: 'Notes');
+
+      expect(html, contains('a { color: #010203; }'));
+      expect(
+        html,
+        contains('(prefers-color-scheme: dark) { a { color: #0a0b0c; } }'),
+      );
+    });
+
     test('escapes markup coming from the document and from the title', () {
       final html = markdownToHtmlDocument(
         'a < b & c',

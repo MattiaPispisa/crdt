@@ -20,36 +20,40 @@ class AppFooter extends StatelessWidget {
     final linkStyle = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.primary,
     );
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 8,
-        children: [
-          const CreditLine(),
-          for (final link in ProjectLink.values)
-            FooterLink(
-              label: projectLinkLabel(context, link),
-              url: link.url,
-              style: linkStyle,
+    // Android draws the app behind its navigation bar.
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          children: [
+            const CreditLine(),
+            for (final link in ProjectLink.values)
+              FooterLink(
+                label: projectLinkLabel(context, link),
+                url: link.url,
+                style: linkStyle,
+              ),
+            InkWell(
+              onTap: context.goSettings,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.settings_outlined,
+                    size: 14,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(context.l10n.settings, style: linkStyle),
+                ],
+              ),
             ),
-          InkWell(
-            onTap: context.goSettings,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.settings_outlined,
-                  size: 14,
-                  color: theme.colorScheme.primary,
-                ),
-                const SizedBox(width: 4),
-                Text(context.l10n.settings, style: linkStyle),
-              ],
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

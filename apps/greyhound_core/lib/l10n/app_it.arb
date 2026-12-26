@@ -92,5 +92,26 @@
   "deleteRoomTitle": "Eliminare la stanza {roomId}?",
   "delete": "Elimina",
   "deleteRoomPending": "Eliminazione in attesa: chiudi la stanza nelle altre schede",
-  "deleteRoomFailed": "Impossibile eliminare la stanza {roomId}"
+  "deleteRoomFailed": "Impossibile eliminare la stanza {roomId}",
+
+  "create": "Crea",
+  "password": "Password",
+  "passwordMinLength": "Almeno {count} caratteri",
+  "passwordNote": "Chi la conosce può entrare nella stanza. Questo dispositivo la salva senza cifrarla.",
+  "enterPasswordTitle": "Password della stanza",
+  "enterPasswordNote": "Scrivi la password che hai ricevuto. Se ora nella stanza non c'è nessuno, quella che scrivi diventa la password in uso.",
+  "roomIdOrInvite": "ID della stanza o invito",
+  "inviteInvalid": "Questo indirizzo non è un invito a una stanza",
+  "copyInvite": "Copia l'invito",
+  "inviteCopied": "Invito copiato. Contiene la password.",
+  "otherPasswordTitle": "Un'altra password per questa stanza",
+  "otherPasswordNote": "L'invito ha una password diversa da quella salvata su questo dispositivo. Se quella nuova apre la stanza, sostituisce quella salvata.",
+  "keepSavedPassword": "Tieni quella salvata",
+  "useInvitePassword": "Usa quella dell'invito",
+  "roomPasswordRefused": "Non è la password in uso ora nella stanza. Qualcuno può averla scritta male, o un estraneo può essere entrato per primo. Puoi continuare a scrivere: le modifiche restano su questo dispositivo. Dopo molti tentativi, aspetta un minuto.",
+  "roomFull": "La stanza è piena. L'app continua a provare a entrare, e le tue modifiche restano su questo dispositivo.",
+  "roomReplaced": "Questa stanza ora è aperta in un'altra scheda di questo browser. Qui puoi solo leggere.",
+  "tryAgain": "Riprova",
+  "changePassword": "Cambia password",
+  "useHere": "Usa qui"
 }

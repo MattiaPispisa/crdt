@@ -303,4 +303,72 @@ class AppL10nDe extends AppL10n {
   String deleteRoomFailed(String roomId) {
     return 'Raum $roomId konnte nicht gelöscht werden';
   }
+
+  @override
+  String get create => 'Erstellen';
+
+  @override
+  String get password => 'Passwort';
+
+  @override
+  String passwordMinLength(int count) {
+    return 'Mindestens $count Zeichen';
+  }
+
+  @override
+  String get passwordNote =>
+      'Wer es kennt, kann den Raum betreten. Dieses Gerät speichert es unverschlüsselt.';
+
+  @override
+  String get enterPasswordTitle => 'Passwort des Raums';
+
+  @override
+  String get enterPasswordNote =>
+      'Gib das Passwort ein, das du bekommen hast. Wenn gerade niemand im Raum ist, wird deines zum aktuellen Passwort.';
+
+  @override
+  String get roomIdOrInvite => 'Raum-ID oder Einladung';
+
+  @override
+  String get inviteInvalid => 'Diese Adresse ist keine Einladung in einen Raum';
+
+  @override
+  String get copyInvite => 'Einladung kopieren';
+
+  @override
+  String get inviteCopied => 'Einladung kopiert. Sie enthält das Passwort.';
+
+  @override
+  String get otherPasswordTitle => 'Ein anderes Passwort für diesen Raum';
+
+  @override
+  String get otherPasswordNote =>
+      'Die Einladung hat ein anderes Passwort als das auf diesem Gerät gespeicherte. Wenn das neue den Raum öffnet, ersetzt es das gespeicherte.';
+
+  @override
+  String get keepSavedPassword => 'Gespeichertes behalten';
+
+  @override
+  String get useInvitePassword => 'Das der Einladung verwenden';
+
+  @override
+  String get roomPasswordRefused =>
+      'Das ist nicht das Passwort, das der Raum gerade verwendet. Vielleicht hat sich jemand vertippt, oder ein Fremder war zuerst da. Du kannst weiterschreiben: Die Änderungen bleiben auf diesem Gerät. Warte nach vielen Versuchen eine Minute.';
+
+  @override
+  String get roomFull =>
+      'Der Raum ist voll. Die App versucht weiter, ihn zu betreten, und deine Änderungen bleiben auf diesem Gerät.';
+
+  @override
+  String get roomReplaced =>
+      'Dieser Raum ist jetzt in einem anderen Tab dieses Browsers offen. Hier kannst du nur lesen.';
+
+  @override
+  String get tryAgain => 'Erneut versuchen';
+
+  @override
+  String get changePassword => 'Passwort ändern';
+
+  @override
+  String get useHere => 'Hier verwenden';
 }

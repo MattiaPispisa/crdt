@@ -54,6 +54,7 @@ updates:
       - "/apps/greyhound_markdown/client"
       - "/apps/greyhound_markdown/server_dart_frog"
       - "/apps/greyhound_markdown/server_serverpod"
+      - "/apps/ninja_greyhound/client"
     schedule:
       interval: "weekly"
       day: "monday"

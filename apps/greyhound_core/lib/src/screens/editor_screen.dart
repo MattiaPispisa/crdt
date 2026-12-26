@@ -9,11 +9,13 @@ import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/l10n/l10n_extension.dart';
 import 'package:greyhound_core/src/routing/app_navigation.dart';
+import 'package:greyhound_core/src/services/room/room_access.dart';
 import 'package:greyhound_core/src/services/room/room_session.dart';
 import 'package:greyhound_core/src/widgets/app_footer.dart';
 import 'package:greyhound_core/src/widgets/editor_pane.dart';
 import 'package:greyhound_core/src/widgets/export_menu.dart';
 import 'package:greyhound_core/src/widgets/preview_pane.dart';
+import 'package:greyhound_core/src/widgets/room_notice.dart';
 import 'package:greyhound_core/src/widgets/router_back_button.dart';
 import 'package:greyhound_core/src/widgets/status_bar.dart';
 
@@ -43,21 +45,36 @@ class _EditorScreenState extends State<EditorScreen> {
   @override
   Widget build(BuildContext context) {
     final room = context.read<RoomSession>();
+    final config = getIt<GreyhoundConfig>();
+    final invite = switch (room.key) {
+      final key? => config.access?.inviteTo(widget.roomId, key.password),
+      null => null,
+    };
     return Scaffold(
       appBar: AppBar(
         leading: const RouterBackButton(),
         title: Text(context.l10n.roomTitle(widget.roomId)),
         actions: [
           IconButton(
-            tooltip: context.l10n.copyRoomId,
+            tooltip: invite == null
+                ? context.l10n.copyRoomId
+                : context.l10n.copyInvite,
             icon: const Icon(Icons.copy),
             onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: widget.roomId));
+              await Clipboard.setData(
+                ClipboardData(text: invite ?? widget.roomId),
+              );
               if (!context.mounted) {
                 return;
               }
               ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text(context.l10n.roomIdCopied)),
+                SnackBar(
+                  content: Text(
+                    invite == null
+                        ? context.l10n.roomIdCopied
+                        : context.l10n.inviteCopied,
+                  ),
+                ),
               );
             },
           ),
@@ -66,10 +83,7 @@ class _EditorScreenState extends State<EditorScreen> {
             icon: const Icon(Icons.history),
             onPressed: () => context.goHistory(widget.roomId),
           ),
-          ExportMenu(
-            fallbackName:
-                '${getIt<GreyhoundConfig>().exportPrefix}-${widget.roomId}',
-          ),
+          ExportMenu(fallbackName: '${config.exportPrefix}-${widget.roomId}'),
         ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(52),
@@ -103,31 +117,45 @@ class _EditorScreenState extends State<EditorScreen> {
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {
-          final editor = EditorPane(awareness: room.awareness, undo: room.undo);
+          final editor = ValueListenableBuilder(
+            valueListenable: room.refusal,
+            builder: (context, refusal, _) => EditorPane(
+              awareness: room.awareness,
+              undo: room.undo,
+              readOnly: refusal == RoomRefusalReason.replaced,
+            ),
+          );
           const preview = PreviewPane();
-          switch (_mode) {
-            case _ViewMode.edit:
-              return editor;
-            case _ViewMode.view:
-              return preview;
-            case _ViewMode.split:
-              if (constraints.maxWidth < 720) {
-                return Column(
-                  children: [
-                    Expanded(child: editor),
-                    const Divider(height: 1),
-                    const Expanded(child: preview),
-                  ],
-                );
-              }
-              return Row(
-                children: [
-                  Expanded(child: editor),
-                  const VerticalDivider(width: 1),
-                  const Expanded(child: preview),
-                ],
-              );
-          }
+          return Column(
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: constraints.maxHeight / 2,
+                ),
+                child: RoomNotice(room: room),
+              ),
+              Expanded(
+                child: switch (_mode) {
+                  _ViewMode.edit => editor,
+                  _ViewMode.view => preview,
+                  _ViewMode.split when constraints.maxWidth < 720 => Column(
+                    children: [
+                      Expanded(child: editor),
+                      const Divider(height: 1),
+                      const Expanded(child: preview),
+                    ],
+                  ),
+                  _ViewMode.split => Row(
+                    children: [
+                      Expanded(child: editor),
+                      const VerticalDivider(width: 1),
+                      const Expanded(child: preview),
+                    ],
+                  ),
+                },
+              ),
+            ],
+          );
         },
       ),
       bottomNavigationBar: Column(

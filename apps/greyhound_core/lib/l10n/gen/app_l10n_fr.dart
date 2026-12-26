@@ -304,4 +304,74 @@ class AppL10nFr extends AppL10n {
   String deleteRoomFailed(String roomId) {
     return 'Impossible de supprimer le salon $roomId';
   }
+
+  @override
+  String get create => 'Créer';
+
+  @override
+  String get password => 'Mot de passe';
+
+  @override
+  String passwordMinLength(int count) {
+    return 'Au moins $count caractères';
+  }
+
+  @override
+  String get passwordNote =>
+      'Toute personne qui le connaît peut entrer dans le salon. Cet appareil l\'enregistre sans le chiffrer.';
+
+  @override
+  String get enterPasswordTitle => 'Mot de passe du salon';
+
+  @override
+  String get enterPasswordNote =>
+      'Écrivez le mot de passe que vous avez reçu. Si personne n\'est dans le salon en ce moment, le vôtre devient le mot de passe en cours.';
+
+  @override
+  String get roomIdOrInvite => 'ID du salon ou invitation';
+
+  @override
+  String get inviteInvalid =>
+      'Cette adresse n\'est pas une invitation à un salon';
+
+  @override
+  String get copyInvite => 'Copier l\'invitation';
+
+  @override
+  String get inviteCopied =>
+      'Invitation copiée. Elle contient le mot de passe.';
+
+  @override
+  String get otherPasswordTitle => 'Un autre mot de passe pour ce salon';
+
+  @override
+  String get otherPasswordNote =>
+      'L\'invitation a un mot de passe différent de celui enregistré sur cet appareil. Si le nouveau ouvre le salon, il remplace celui enregistré.';
+
+  @override
+  String get keepSavedPassword => 'Garder celui enregistré';
+
+  @override
+  String get useInvitePassword => 'Utiliser celui de l\'invitation';
+
+  @override
+  String get roomPasswordRefused =>
+      'Ce n\'est pas le mot de passe utilisé en ce moment dans le salon. Quelqu\'un l\'a peut-être mal écrit, ou un inconnu est peut-être entré en premier. Vous pouvez continuer à écrire : les modifications restent sur cet appareil. Après de nombreux essais, attendez une minute.';
+
+  @override
+  String get roomFull =>
+      'Le salon est plein. L\'app continue d\'essayer d\'entrer, et vos modifications restent sur cet appareil.';
+
+  @override
+  String get roomReplaced =>
+      'Ce salon est maintenant ouvert dans un autre onglet de ce navigateur. Ici, vous pouvez seulement lire.';
+
+  @override
+  String get tryAgain => 'Réessayer';
+
+  @override
+  String get changePassword => 'Changer le mot de passe';
+
+  @override
+  String get useHere => 'Utiliser ici';
 }

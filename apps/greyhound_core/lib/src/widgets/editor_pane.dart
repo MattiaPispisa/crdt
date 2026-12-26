@@ -1,6 +1,7 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:crdt_lf/crdt_lf.dart';
@@ -38,14 +39,25 @@ const TextStyle kEditorTextStyle = TextStyle(
 ///
 /// The cursors listenable sits inside [CrdtTextFieldBuilder.builder] so that
 /// presence repaints never rebuild the text field itself.
+///
+/// With [readOnly] the pane shows the same text and nothing in it is bound to
+/// the document, so nothing can write there.
 class EditorPane extends StatefulWidget {
-  const EditorPane({required this.awareness, required this.undo, super.key});
+  const EditorPane({
+    required this.awareness,
+    required this.undo,
+    this.readOnly = false,
+    super.key,
+  });
 
   final AwarenessService awareness;
 
   /// The room's undo history, owned by the screen so it outlives the layout
   /// switches that take this pane out of the tree.
   final CRDTUndoManager undo;
+
+  /// Whether the document can only be read.
+  final bool readOnly;
 
   @override
   State<EditorPane> createState() => _EditorPaneState();
@@ -74,6 +86,9 @@ class _EditorPaneState extends State<EditorPane> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.readOnly) {
+      return _ReadOnlyEditor(focusNode: _focusNode, undo: widget.undo);
+    }
     return CrdtTextFieldBuilder(
       id: kHandlerId,
       onSelectionAnchorsChanged: widget.awareness.setLocalCursor,
@@ -115,6 +130,70 @@ class _EditorPaneState extends State<EditorPane> {
   }
 }
 
+/// The text of the document in a controller of its own.
+class _ReadOnlyEditor extends StatefulWidget {
+  const _ReadOnlyEditor({required this.focusNode, required this.undo});
+
+  final FocusNode focusNode;
+  final CRDTUndoManager undo;
+
+  @override
+  State<_ReadOnlyEditor> createState() => _ReadOnlyEditorState();
+}
+
+class _ReadOnlyEditorState extends State<_ReadOnlyEditor> {
+  _ReadOnlyEditorState() : _controller = TextEditingController();
+
+  final TextEditingController _controller;
+  StreamSubscription<void>? _updates;
+
+  @override
+  void initState() {
+    super.initState();
+    final document = context.crdtDocument;
+    final text = document.handlerById(kHandlerId)! as CRDTFugueTextHandler;
+    _controller.text = text.value;
+    // The other peers may still be linked for a moment.
+    _updates = document.updates.listen((_) => _controller.text = text.value);
+  }
+
+  @override
+  void dispose() {
+    unawaited(_updates?.cancel());
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Actions(
+      // The undo of the field itself works in a read-only one too.
+      actions: {
+        UndoTextIntent: DoNothingAction(),
+        RedoTextIntent: DoNothingAction(),
+      },
+      child: Column(
+        children: [
+          EditorToolbar(
+            controller: _controller,
+            focusNode: widget.focusNode,
+            undo: widget.undo,
+            enabled: false,
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: EditorSurface(
+              controller: _controller,
+              focusNode: widget.focusNode,
+              readOnly: true,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// The view options the editor reads from the user's settings.
 typedef EditorOptions = ({
   bool lineNumbers,
@@ -135,6 +214,7 @@ class EditorSurface extends StatefulWidget {
   const EditorSurface({
     required this.controller,
     required this.focusNode,
+    this.readOnly = false,
     super.key,
   });
 
@@ -143,6 +223,9 @@ class EditorSurface extends StatefulWidget {
 
   /// The field's focus node, shared with the toolbar.
   final FocusNode focusNode;
+
+  /// Whether the field takes no input. It cannot change later.
+  final bool readOnly;
 
   @override
   State<EditorSurface> createState() => _EditorSurfaceState();
@@ -381,6 +464,7 @@ class _EditorSurfaceState extends State<EditorSurface> {
     child: TextField(
       controller: widget.controller,
       focusNode: widget.focusNode,
+      readOnly: widget.readOnly,
       scrollController: _verticalScroll,
       maxLines: null,
       expands: true,

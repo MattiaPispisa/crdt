@@ -44,6 +44,20 @@
       "program": "${workspaceFolder}/apps/greyhound_markdown/server_serverpod/bin/main.dart"
     },
     {
+      "name": "🥷 🐦 ninja_greyhound [DEV]",
+      "cwd": "apps/ninja_greyhound/client",
+      "request": "launch",
+      "type": "dart",
+      "args": ["--dart-define=NINJA_SIGNALING=ws://localhost:8788"]
+    },
+    {
+      "name": "🥷 🖥️ ninja_greyhound signaling [dart]",
+      "cwd": "apps/ninja_greyhound/client",
+      "request": "launch",
+      "type": "dart",
+      "program": "${workspaceFolder}/apps/ninja_greyhound/client/tool/signaling_server.dart"
+    },
+    {
       "name": "🥷 🖥️ ninja_greyhound signaling [wrangler]",
       "type": "node-terminal",
       "request": "launch",

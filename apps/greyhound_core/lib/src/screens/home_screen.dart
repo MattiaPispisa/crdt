@@ -1,6 +1,8 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -9,15 +11,17 @@ import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/l10n/l10n_extension.dart';
 import 'package:greyhound_core/src/routing/app_navigation.dart';
+import 'package:greyhound_core/src/services/room/room_access.dart';
 import 'package:greyhound_core/src/widgets/app_footer.dart';
+import 'package:greyhound_core/src/widgets/password_form.dart';
 import 'package:greyhound_core/src/widgets/recent_rooms.dart';
 import 'package:greyhound_core/src/widgets/user_color_picker.dart';
 
 const _logoWidth = 300.0;
 
 /// Landing page: pick a display name and color, then create a new room, join
-/// an existing one by id, or go back into a recently opened one. It leads to
-/// the list of all the rooms when there are more.
+/// an existing one by id or by invite, or go back into a recently opened one.
+/// It leads to the list of all the rooms when there are more.
 ///
 /// Name and color are kept in [UserSettingsCubit], so they come back on the
 /// next visit and the editor reads them straight from there.
@@ -63,7 +67,38 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Never a dead key — with the form half filled, creating is the only thing
   /// left to mean.
   void _submit() {
-    _openRoom(parseRoomId(_roomController.text) ?? generateRoomId());
+    final target = _readTarget(_roomController.text);
+    if (target != null) {
+      _enter(target);
+    } else if (!_isBadInvite(_roomController.text)) {
+      unawaited(_create());
+    }
+  }
+
+  void _enter(RoomInvite target) {
+    if (target.password case final password?) {
+      context.read<OfferedPasswordCubit>().offer(target.roomId, password);
+    }
+    _openRoom(target.roomId);
+  }
+
+  Future<void> _create() async {
+    final access = getIt<GreyhoundConfig>().access;
+    if (access == null) {
+      _openRoom(generateRoomId());
+      return;
+    }
+    final l10n = context.l10n;
+    final password = await showPasswordDialog(
+      context,
+      title: l10n.createRoom,
+      submitLabel: l10n.create,
+      initial: access.proposePassword(),
+      note: l10n.passwordNote,
+    );
+    if (password != null && mounted) {
+      _enter(RoomInvite(roomId: generateRoomId(), password: password));
+    }
   }
 
   @override
@@ -118,7 +153,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           listenable: _roomController,
                           builder: (context, _) => _RoomActions(
                             controller: _roomController,
-                            onCreate: () => _openRoom(generateRoomId()),
+                            onCreate: () => unawaited(_create()),
                             onSubmit: _submit,
                           ),
                         ),
@@ -141,6 +176,25 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
+/// The room [text] names, by its id or, where rooms have a password, by an
+/// invite.
+RoomInvite? _readTarget(String text) {
+  final roomId = parseRoomId(text);
+  if (roomId != null) {
+    return RoomInvite(roomId: roomId);
+  }
+  final address = Uri.tryParse(text.trim());
+  return address == null
+      ? null
+      : getIt<GreyhoundConfig>().access?.readInvite(address);
+}
+
+/// Whether [text] is an address that leads to no room.
+bool _isBadInvite(String text) =>
+    getIt<GreyhoundConfig>().access != null &&
+    text.contains('/') &&
+    _readTarget(text) == null;
+
 /// The two ways into a room, with the emphasis on the one the user is heading
 /// for: filled *Create* until the field holds an id worth joining, filled
 /// *Join* — and a merely outlined *Create* — from that point on.
@@ -161,7 +215,7 @@ class _RoomActions extends StatelessWidget {
   Widget build(BuildContext context) {
     // The typed id, once it is one — half-typed input reads as "no id yet",
     // which is what keeps Create the highlighted action.
-    final joining = parseRoomId(controller.text) != null;
+    final joining = _readTarget(controller.text) != null;
     const createIcon = Icon(Icons.add);
     final createLabel = Text(context.l10n.createRoom);
     final joinLabel = Text(context.l10n.join);
@@ -190,7 +244,13 @@ class _RoomActions extends StatelessWidget {
                 textInputAction: TextInputAction.go,
                 onSubmitted: (_) => onSubmit(),
                 decoration: InputDecoration(
-                  labelText: context.l10n.roomId,
+                  labelText: getIt<GreyhoundConfig>().access == null
+                      ? context.l10n.roomId
+                      : context.l10n.roomIdOrInvite,
+                  errorText: _isBadInvite(controller.text)
+                      ? context.l10n.inviteInvalid
+                      : null,
+                  errorMaxLines: 2,
                   border: const OutlineInputBorder(),
                 ),
               ),

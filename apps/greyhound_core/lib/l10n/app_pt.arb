@@ -85,5 +85,26 @@
   "deleteRoomTitle": "Excluir a sala {roomId}?",
   "delete": "Excluir",
   "deleteRoomPending": "Exclusão pendente: feche a sala nas outras abas",
-  "deleteRoomFailed": "Não foi possível excluir a sala {roomId}"
+  "deleteRoomFailed": "Não foi possível excluir a sala {roomId}",
+
+  "create": "Criar",
+  "password": "Senha",
+  "passwordMinLength": "Pelo menos {count} caracteres",
+  "passwordNote": "Quem a conhece pode entrar na sala. Este dispositivo a salva sem criptografia.",
+  "enterPasswordTitle": "Senha da sala",
+  "enterPasswordNote": "Escreva a senha que você recebeu. Se não houver ninguém na sala agora, a que você escrever passa a ser a senha em uso.",
+  "roomIdOrInvite": "ID da sala ou convite",
+  "inviteInvalid": "Este endereço não é um convite para uma sala",
+  "copyInvite": "Copiar o convite",
+  "inviteCopied": "Convite copiado. Ele contém a senha.",
+  "otherPasswordTitle": "Outra senha para esta sala",
+  "otherPasswordNote": "O convite tem uma senha diferente da que está salva neste dispositivo. Se a nova abrir a sala, ela substitui a salva.",
+  "keepSavedPassword": "Manter a salva",
+  "useInvitePassword": "Usar a do convite",
+  "roomPasswordRefused": "Esta não é a senha em uso agora na sala. Alguém pode ter escrito errado, ou um estranho pode ter entrado primeiro. Você pode continuar escrevendo: as alterações ficam neste dispositivo. Depois de muitas tentativas, espere um minuto.",
+  "roomFull": "A sala está cheia. O app continua tentando entrar, e suas alterações ficam neste dispositivo.",
+  "roomReplaced": "Esta sala agora está aberta em outra aba deste navegador. Aqui você só pode ler.",
+  "tryAgain": "Tentar de novo",
+  "changePassword": "Mudar a senha",
+  "useHere": "Usar aqui"
 }

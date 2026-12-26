@@ -10,6 +10,9 @@ import 'package:greyhound_core/l10n/gen/app_l10n.dart';
 import 'package:greyhound_core/src/application/application.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/routing/app_router.dart';
+import 'package:greyhound_core/src/screens/editor_screen.dart';
+import 'package:greyhound_core/src/screens/history_screen.dart';
+import 'package:greyhound_core/src/widgets/room_shell.dart';
 
 import 'memory_storage.dart';
 
@@ -53,6 +56,7 @@ Future<GoRouter> pumpRouterApp(
         BlocProvider(
           create: (_) => UserSettingsCubit(config: getIt(), storage: storage),
         ),
+        BlocProvider(create: (_) => OfferedPasswordCubit()),
       ],
       child: MaterialApp.router(
         locale: const Locale('en'),
@@ -75,6 +79,18 @@ Map<String, dynamic> recentRoomsJson(List<String> ids) => {
       {'roomId': id, 'openedAt': 1000000 - index},
   ],
 };
+
+/// Pumps the app router with the real pages of a room.
+Future<GoRouter> pumpRealRoom(
+  WidgetTester tester, {
+  String initialLocation = '/room/abc123',
+}) => pumpRouterApp(
+  tester,
+  initialLocation: initialLocation,
+  roomShell: (roomId, child) => RoomShell(roomId: roomId, child: child),
+  roomBuilder: (roomId) => EditorScreen(roomId: roomId),
+  historyBuilder: (_) => const HistoryScreen(),
+);
 
 /// The location [router] shows now.
 String locationOf(GoRouter router) => router.state.uri.toString();
