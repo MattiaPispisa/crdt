@@ -8,9 +8,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:greyhound_core/l10n/gen/app_l10n.dart';
 import 'package:greyhound_core/src/application/application.dart';
 import 'package:greyhound_core/src/config.dart';
-import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/l10n/l10n_extension.dart';
-import 'package:greyhound_core/src/services/room/room_library.dart';
 import 'package:greyhound_core/src/widgets/room_row.dart';
 import 'package:intl/intl.dart';
 
@@ -37,76 +35,76 @@ class _RecentRoomsState extends State<RecentRooms> {
   @override
   void initState() {
     super.initState();
-    unawaited(getIt<RoomLibrary>().loadStoredRooms());
+    unawaited(context.read<RoomsCubit>().loadStored());
   }
 
   @override
   Widget build(BuildContext context) {
-    final library = getIt<RoomLibrary>();
-    return BlocSelector<UserSettingsCubit, UserSettingsState, List<RecentRoom>>(
-      selector: (settings) => settings.recentRooms,
-      builder: (context, rooms) => ListenableBuilder(
-        listenable: library,
-        builder: (context, _) {
-          final known = {for (final room in rooms) room.roomId};
-          final hasMore =
-              rooms.length > kRecentRoomsLimit ||
-              library.storedRoomIds.any((id) => !known.contains(id));
-          if (rooms.isEmpty && !hasMore) {
-            return const SizedBox.shrink();
-          }
+    return BlocBuilder<RoomsCubit, RoomsState>(
+      builder: (context, state) {
+        if (state.rooms.isEmpty) {
+          return const SizedBox.shrink();
+        }
+        final shown = state.recent.take(kRecentRoomsLimit).toList();
+        final hasMore = state.rooms.length > shown.length;
 
-          final theme = Theme.of(context);
-          final now = DateTime.now().toUtc();
+        final theme = Theme.of(context);
+        final now = DateTime.now().toUtc();
 
-          return Padding(
-            // Kept here rather than on the page, so an empty list takes no
-            // room at all.
-            padding: const EdgeInsets.only(top: 32),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    if (rooms.isEmpty)
-                      const Spacer()
-                    else
-                      Expanded(
-                        child: Text(
-                          context.l10n.recentlyOpened,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            color: theme.colorScheme.outline,
-                          ),
+        return Padding(
+          // Kept here rather than on the page, so an empty list takes no
+          // room at all.
+          padding: const EdgeInsets.only(top: 32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  if (shown.isEmpty)
+                    const Spacer()
+                  else
+                    Expanded(
+                      child: Text(
+                        context.l10n.recentlyOpened,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: theme.colorScheme.outline,
                         ),
                       ),
-                    if (hasMore)
-                      TextButton(
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                        ),
-                        onPressed: widget.onSeeAll,
-                        child: Text(context.l10n.seeAllRooms),
+                    ),
+                  if (hasMore)
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
                       ),
-                  ],
+                      onPressed: widget.onSeeAll,
+                      child: Text(context.l10n.seeAllRooms),
+                    ),
+                ],
+              ),
+              for (final room in shown)
+                RoomRow(
+                  key: ValueKey(room.id),
+                  room: room,
+                  opened: openedLabel(context.l10n, room, now),
+                  onOpen: () => widget.onOpen(room.id),
                 ),
-                for (final room in rooms.take(kRecentRoomsLimit))
-                  RoomRow(
-                    key: ValueKey(room.roomId),
-                    roomId: room.roomId,
-                    opened: relativeTime(context.l10n, room.openedAt, now),
-                    onOpen: () => widget.onOpen(room.roomId),
-                  ),
-              ],
-            ),
-          );
-        },
-      ),
+            ],
+          ),
+        );
+      },
     );
   }
+}
+
+/// How long before [now] the [room] was opened, in the words of [l10n]; `null`
+/// when it is not recent.
+String? openedLabel(AppL10n l10n, Room room, DateTime now) {
+  final openedAt = room.openedAt;
+  return openedAt == null ? null : relativeTime(l10n, openedAt, now);
 }
 
 /// How long before [now] the moment [past] was, in the words of [l10n].

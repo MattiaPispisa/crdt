@@ -6,7 +6,6 @@ import 'dart:math';
 import 'package:en_logger/en_logger.dart';
 import 'package:equatable/equatable.dart';
 import 'package:flutter/material.dart';
-import 'package:greyhound_core/src/application/room/room_id.dart';
 import 'package:greyhound_core/src/application/user_settings/app_language.dart';
 import 'package:greyhound_core/src/config.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
@@ -17,8 +16,7 @@ import 'package:hydrated_bloc/hydrated_bloc.dart';
 part 'user_settings_state.dart';
 
 /// The user's preferences, persisted across sessions: who they are in a room
-/// (name, color), how the app looks (theme mode, language) and which rooms
-/// they opened last.
+/// (name, color) and how the app looks (theme mode, language).
 ///
 /// Restored synchronously when constructed, so the first frame already renders
 /// the stored theme and language, and prefills the home screen.
@@ -81,32 +79,6 @@ class UserSettingsCubit extends HydratedCubit<UserSettingsState> {
     emit(state.copyWith(showPlaceholder: value));
   }
 
-  /// Puts [roomId] at the front of the recent rooms.
-  ///
-  /// Opening a room again moves it back to the front instead of listing it
-  /// twice.
-  void recordRoomOpened(String roomId) {
-    _logger.info('Room $roomId added to the recent rooms');
-    final rooms = [
-      RecentRoom(roomId: roomId, openedAt: DateTime.now().toUtc()),
-      ...state.recentRooms.where((room) => room.roomId != roomId),
-    ];
-    emit(state.copyWith(recentRooms: rooms));
-  }
-
-  /// Removes [roomId] from the recent rooms.
-  void forgetRoom(String roomId) {
-    _logger.info('Room $roomId removed from the recent rooms');
-    emit(
-      state.copyWith(
-        recentRooms: [
-          for (final room in state.recentRooms)
-            if (room.roomId != roomId) room,
-        ],
-      ),
-    );
-  }
-
   @override
   UserSettingsState fromJson(Map<String, dynamic> json) {
     final fallback = UserSettingsState.initial();
@@ -126,7 +98,6 @@ class UserSettingsCubit extends HydratedCubit<UserSettingsState> {
       showPlaceholder: json['showPlaceholder'] is bool
           ? json['showPlaceholder'] as bool
           : fallback.showPlaceholder,
-      recentRooms: _recentRoomsFrom(json['recentRooms']),
     );
   }
 
@@ -139,13 +110,6 @@ class UserSettingsCubit extends HydratedCubit<UserSettingsState> {
     'showLineNumbers': state.showLineNumbers,
     'wordWrap': state.wordWrap,
     'showPlaceholder': state.showPlaceholder,
-    'recentRooms': [
-      for (final room in state.recentRooms)
-        {
-          'roomId': room.roomId,
-          'openedAt': room.openedAt.millisecondsSinceEpoch,
-        },
-    ],
   };
 }
 
@@ -173,32 +137,4 @@ AppLanguage? _languageFrom(Object? value) {
     }
   }
   return null;
-}
-
-/// The recent rooms [value] holds, skipping anything it cannot read.
-List<RecentRoom> _recentRoomsFrom(Object? value) {
-  if (value is! List<dynamic>) {
-    return const [];
-  }
-
-  final rooms = <RecentRoom>[];
-  for (final Object? entry in value) {
-    if (entry is! Map<String, dynamic>) {
-      continue;
-    }
-    final Object? roomId = entry['roomId'];
-    final Object? openedAt = entry['openedAt'];
-    // An id this app would never have created cannot name a room: it comes
-    // from a hand-edited or corrupted payload, and the route would reject it.
-    if (roomId is! String || parseRoomId(roomId) == null || openedAt is! int) {
-      continue;
-    }
-    rooms.add(
-      RecentRoom(
-        roomId: roomId,
-        openedAt: DateTime.fromMillisecondsSinceEpoch(openedAt, isUtc: true),
-      ),
-    );
-  }
-  return rooms;
 }

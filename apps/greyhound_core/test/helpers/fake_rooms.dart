@@ -7,7 +7,6 @@ import 'package:crdt_lf_hive/crdt_lf_hive.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:greyhound_core/greyhound_core.dart';
-import 'package:greyhound_core/src/services/room/room_library.dart';
 
 import 'test_config.dart';
 
@@ -55,15 +54,12 @@ class FakeBackend implements CRDTStorageBackend {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// Registers, until the end of the current test, a storage holding [stored]
-/// and a fresh [RoomLibrary] over it.
+/// Registers, until the end of the current test, a storage holding [stored].
 Future<FakeBackend> useFakeRooms([Iterable<String> stored = const []]) async {
   final backend = FakeBackend(stored);
   Future<void> register(GreyhoundConfig config) async {
     await getIt.unregister<GreyhoundConfig>();
     getIt.registerSingleton<GreyhoundConfig>(config);
-    await getIt.unregister<RoomLibrary>();
-    getIt.registerSingleton<RoomLibrary>(RoomLibrary());
   }
 
   await register(

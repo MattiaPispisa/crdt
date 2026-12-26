@@ -11,23 +11,22 @@ import 'package:greyhound_core/src/config.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/l10n/l10n_extension.dart';
-import 'package:greyhound_core/src/services/room/room_library.dart';
 
 /// One room of a list: its id, when it was opened and the action to delete it.
 ///
-/// The deletion is confirmed in a dialog. While it is pending in [RoomLibrary]
-/// the room cannot be opened.
+/// The deletion is confirmed in a dialog. While it is pending the room cannot
+/// be opened.
 class RoomRow extends StatelessWidget {
-  /// Creates the row of the room named [roomId], opened with [onOpen].
+  /// Creates the row of [room], opened with [onOpen].
   const RoomRow({
-    required this.roomId,
+    required this.room,
     required this.onOpen,
     this.opened,
     super.key,
   });
 
   /// The room of the row.
-  final String roomId;
+  final Room room;
 
   /// How long ago the room was opened; `null` when unknown.
   final String? opened;
@@ -37,65 +36,57 @@ class RoomRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final library = getIt<RoomLibrary>();
     final theme = Theme.of(context);
     final style = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.outline,
     );
+    final deleting = room.deletion.isPending;
 
-    return ListenableBuilder(
-      listenable: library,
-      builder: (context, _) {
-        final deleting = library.isDeleting(roomId);
-        return InkWell(
-          onTap: deleting ? null : onOpen,
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      roomId,
-                      style: style?.copyWith(fontFamily: kMonospaceFontFamily),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (library.isStalled(roomId))
-                      Text(
-                        context.l10n.deleteRoomPending,
-                        style: style?.copyWith(color: theme.colorScheme.error),
-                      ),
-                  ],
+    return InkWell(
+      onTap: deleting ? null : onOpen,
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  room.id,
+                  style: style?.copyWith(fontFamily: kMonospaceFontFamily),
+                  overflow: TextOverflow.ellipsis,
                 ),
-              ),
-              if (opened case final opened?) ...[
-                const SizedBox(width: 12),
-                Text(opened, style: style),
+                if (room.deletion == RoomDeletion.stalled)
+                  Text(
+                    context.l10n.deleteRoomPending,
+                    style: style?.copyWith(color: theme.colorScheme.error),
+                  ),
               ],
-              const SizedBox(width: 4),
-              IconButton(
-                tooltip: context.l10n.deleteRoom(roomId),
-                iconSize: 18,
-                visualDensity: VisualDensity.compact,
-                color: theme.colorScheme.outline,
-                icon: Icon(
-                  deleting ? Icons.hourglass_empty : Icons.delete_outline,
-                ),
-                onPressed: deleting
-                    ? null
-                    : () => unawaited(_confirmDeletion(context)),
-              ),
-            ],
+            ),
           ),
-        );
-      },
+          if (opened case final opened?) ...[
+            const SizedBox(width: 12),
+            Text(opened, style: style),
+          ],
+          const SizedBox(width: 4),
+          IconButton(
+            tooltip: context.l10n.deleteRoom(room.id),
+            iconSize: 18,
+            visualDensity: VisualDensity.compact,
+            color: theme.colorScheme.outline,
+            icon: Icon(deleting ? Icons.hourglass_empty : Icons.delete_outline),
+            onPressed: deleting
+                ? null
+                : () => unawaited(_confirmDeletion(context)),
+          ),
+        ],
+      ),
     );
   }
 
   Future<void> _confirmDeletion(BuildContext context) async {
     final l10n = context.l10n;
     // Read now: the row may be gone when the deletion ends.
-    final settings = context.read<UserSettingsCubit>();
+    final rooms = context.read<RoomsCubit>();
     final messenger = ScaffoldMessenger.of(context);
     final notice = getIt<GreyhoundConfig>().deleteRoomNotice.of(
       Localizations.localeOf(context),
@@ -104,7 +95,7 @@ class RoomRow extends StatelessWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(l10n.deleteRoomTitle(roomId)),
+        title: Text(l10n.deleteRoomTitle(room.id)),
         content: Text(notice),
         actions: [
           TextButton(
@@ -122,13 +113,10 @@ class RoomRow extends StatelessWidget {
       return;
     }
 
-    final deleted = await getIt<RoomLibrary>().delete(
-      roomId,
-      forget: () => settings.forgetRoom(roomId),
-    );
+    final deleted = await rooms.delete(room.id);
     if (!deleted && messenger.mounted) {
       messenger.showSnackBar(
-        SnackBar(content: Text(l10n.deleteRoomFailed(roomId))),
+        SnackBar(content: Text(l10n.deleteRoomFailed(room.id))),
       );
     }
   }

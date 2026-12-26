@@ -54,9 +54,10 @@ class GreyhoundConfig {
   /// What stays of a room after it is deleted, shown before the deletion.
   final LocalizedText deleteRoomNotice;
 
-  /// The name the user settings are stored under.
+  /// The name the user settings are stored under, and the start of the one of
+  /// the recent rooms.
   ///
-  /// Changing it in a released app loses the settings of its users.
+  /// Changing it in a released app loses both.
   final String settingsKey;
 
   /// Opens the storage that keeps a room on this device.

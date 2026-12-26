@@ -13,7 +13,7 @@ import 'helpers/fake_rooms.dart';
 import 'helpers/localized_app.dart';
 import 'helpers/memory_storage.dart';
 
-/// Pumps the list over settings holding [rooms], collecting the ids it opens.
+/// Pumps the list over the stored [rooms], collecting the ids it opens.
 ///
 /// [rooms] is a `List<Object>` on purpose: hydrated_bloc rewrites the list it
 /// reads in place, so a stricter element type makes the whole payload fail to
@@ -23,9 +23,9 @@ Future<List<String>> _pumpRooms(WidgetTester tester, List<Object> rooms) async {
   final opened = <String>[];
   await tester.pumpWidget(
     BlocProvider(
-      create: (_) => UserSettingsCubit(
+      create: (_) => RoomsCubit(
         storage: MemoryStorage({
-          'UserSettings': {'recentRooms': rooms},
+          'UserSettings.rooms': {'recentRooms': rooms},
         }),
       ),
       child: localizedApp(

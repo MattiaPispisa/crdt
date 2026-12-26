@@ -13,7 +13,8 @@ import 'package:greyhound_core/src/routing/app_router.dart';
 import 'memory_storage.dart';
 
 /// Pumps the app router at [initialLocation], over settings restored from
-/// [stored], and returns it.
+/// [stored], and returns it. The rooms are [rooms], or a cubit that restores
+/// [opened] as the recent ones, the first opened last.
 ///
 /// The room pages are stubs that show their room id: opening a room needs a
 /// relay that a test must not reach. [roomBuilder] and [historyBuilder]
@@ -23,13 +24,16 @@ Future<GoRouter> pumpRouterApp(
   WidgetTester tester, {
   String initialLocation = '/',
   Map<String, dynamic>? stored,
+  List<String> opened = const [],
+  RoomsCubit? rooms,
   Widget Function(String roomId, Widget child)? roomShell,
   Widget Function(String roomId)? roomBuilder,
   Widget Function(String roomId)? historyBuilder,
 }) async {
-  final storage = MemoryStorage(
-    stored == null ? null : {'UserSettings': stored},
-  );
+  final storage = MemoryStorage({
+    'UserSettings': ?stored,
+    'UserSettings.rooms': recentRoomsJson(opened),
+  });
   final router = createAppRouter(
     initialLocation: initialLocation,
     roomShell: roomShell ?? (roomId, child) => child,
@@ -40,8 +44,11 @@ Future<GoRouter> pumpRouterApp(
   );
   addTearDown(router.dispose);
   await tester.pumpWidget(
-    BlocProvider(
-      create: (_) => UserSettingsCubit(storage: storage),
+    MultiBlocProvider(
+      providers: [
+        BlocProvider(create: (_) => rooms ?? RoomsCubit(storage: storage)),
+        BlocProvider(create: (_) => UserSettingsCubit(storage: storage)),
+      ],
       child: MaterialApp.router(
         locale: const Locale('en'),
         localizationsDelegates: AppL10n.localizationsDelegates,
@@ -55,6 +62,14 @@ Future<GoRouter> pumpRouterApp(
   await tester.pump();
   return router;
 }
+
+/// What [RoomsCubit] stores for the rooms named [ids], the first opened last.
+Map<String, dynamic> recentRoomsJson(List<String> ids) => {
+  'recentRooms': <Object>[
+    for (final (index, id) in ids.indexed)
+      {'roomId': id, 'openedAt': 1000000 - index},
+  ],
+};
 
 /// The location [router] shows now.
 String locationOf(GoRouter router) => router.state.uri.toString();

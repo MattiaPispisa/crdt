@@ -2,5 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 export 'room/room_id.dart';
+export 'room/rooms_cubit.dart';
 export 'user_settings/app_language.dart';
 export 'user_settings/user_settings_cubit.dart';

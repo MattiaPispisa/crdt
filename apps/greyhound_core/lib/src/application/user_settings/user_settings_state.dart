@@ -3,24 +3,6 @@
 
 part of 'user_settings_cubit.dart';
 
-/// A room this device has opened, and when it last did.
-///
-/// The room id is the only name a document has, so this is what the home
-/// screen shows as a way back in.
-class RecentRoom extends Equatable {
-  /// Creates an entry for [roomId], opened at [openedAt].
-  const RecentRoom({required this.roomId, required this.openedAt});
-
-  /// The room that was opened. It is also the document id.
-  final String roomId;
-
-  /// When the room was last opened, in UTC.
-  final DateTime openedAt;
-
-  @override
-  List<Object?> get props => [roomId, openedAt];
-}
-
 /// The persisted preferences of the local user.
 class UserSettingsState extends Equatable {
   /// Creates settings with every field given.
@@ -32,7 +14,6 @@ class UserSettingsState extends Equatable {
     required this.showLineNumbers,
     required this.wordWrap,
     required this.showPlaceholder,
-    this.recentRooms = const [],
   });
 
   /// The settings of a first visit: no name yet, a random palette color so two
@@ -77,11 +58,6 @@ class UserSettingsState extends Equatable {
   /// the preview.
   final bool showPlaceholder;
 
-  /// The rooms this device opened, most recent first.
-  ///
-  /// A room appears once however many times it was opened.
-  final List<RecentRoom> recentRooms;
-
   /// [name], or [kDefaultUserName] while the user has not picked one.
   String get displayName => name.trim().isEmpty ? kDefaultUserName : name;
 
@@ -94,7 +70,6 @@ class UserSettingsState extends Equatable {
     bool? showLineNumbers,
     bool? wordWrap,
     bool? showPlaceholder,
-    List<RecentRoom>? recentRooms,
   }) {
     return UserSettingsState(
       name: name ?? this.name,
@@ -104,7 +79,6 @@ class UserSettingsState extends Equatable {
       showLineNumbers: showLineNumbers ?? this.showLineNumbers,
       wordWrap: wordWrap ?? this.wordWrap,
       showPlaceholder: showPlaceholder ?? this.showPlaceholder,
-      recentRooms: recentRooms ?? this.recentRooms,
     );
   }
 
@@ -117,6 +91,5 @@ class UserSettingsState extends Equatable {
     showLineNumbers,
     wordWrap,
     showPlaceholder,
-    recentRooms,
   ];
 }

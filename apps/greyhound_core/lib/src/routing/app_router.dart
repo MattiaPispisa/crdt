@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:greyhound_core/src/application/application.dart';
@@ -14,7 +15,6 @@ import 'package:greyhound_core/src/screens/history_screen.dart';
 import 'package:greyhound_core/src/screens/home_screen.dart';
 import 'package:greyhound_core/src/screens/rooms_screen.dart';
 import 'package:greyhound_core/src/screens/settings_screen.dart';
-import 'package:greyhound_core/src/services/room/room_library.dart';
 import 'package:greyhound_core/src/widgets/room_shell.dart';
 
 /// The router of the app, starting at [initialLocation].
@@ -22,7 +22,7 @@ import 'package:greyhound_core/src/widgets/room_shell.dart';
 /// Every page sits above Home, so a shared link still has a way back. A room
 /// link goes through [parseRoomId]: `/room/AbC123` becomes `/room/abc123`,
 /// and an id that names no room leads Home. So does any unknown path. A link
-/// to a room under deletion, see [RoomLibrary], leads to `/rooms`. The old
+/// to a room under deletion, see [RoomsCubit], leads to `/rooms`. The old
 /// `/changelog` link leads to `/settings/changelog`.
 ///
 /// Every location change, redirect and unknown path is logged under
@@ -136,7 +136,7 @@ String? _redirectRoom(BuildContext context, GoRouterState state) {
     logger.warning('Invalid room id "$raw", going home');
     return state.namedLocation(AppRoute.home);
   }
-  if (getIt<RoomLibrary>().isDeleting(roomId)) {
+  if (context.read<RoomsCubit>().state.deletionOf(roomId).isPending) {
     logger.warning('Room $roomId is being deleted, going to the rooms');
     return state.namedLocation(AppRoute.rooms);
   }

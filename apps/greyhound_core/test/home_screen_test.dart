@@ -117,14 +117,7 @@ void main() {
     });
 
     testWidgets('a recently opened room leads back into it', (tester) async {
-      final router = await pumpRouterApp(
-        tester,
-        stored: {
-          'recentRooms': <Object>[
-            {'roomId': 'abc123', 'openedAt': 1000},
-          ],
-        },
-      );
+      final router = await pumpRouterApp(tester, opened: ['abc123']);
 
       // The list sits at the bottom of a scrolling page.
       await tester.ensureVisible(find.text('abc123'));

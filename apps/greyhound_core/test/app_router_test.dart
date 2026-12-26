@@ -4,12 +4,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:greyhound_core/src/di/service_locator.dart';
+import 'package:greyhound_core/src/application/application.dart';
 import 'package:greyhound_core/src/screens/changelog_screen.dart';
 import 'package:greyhound_core/src/screens/home_screen.dart';
-import 'package:greyhound_core/src/services/room/room_library.dart';
 
 import 'helpers/fake_rooms.dart';
+import 'helpers/memory_storage.dart';
 import 'helpers/router_app.dart';
 
 void main() {
@@ -78,14 +78,20 @@ void main() {
     ) async {
       final storage = await useFakeRooms(['abc123']);
       final deleting = storage.block('abc123');
-      final deleted = getIt<RoomLibrary>().delete('abc123', forget: () {});
+      final rooms = RoomsCubit(storage: MemoryStorage());
+      await rooms.loadStored();
+      final deleted = rooms.delete('abc123');
 
       for (final location in [
         '/room/abc123',
         '/room/AbC123',
         '/room/abc123/history',
       ]) {
-        final router = await pumpRouterApp(tester, initialLocation: location);
+        final router = await pumpRouterApp(
+          tester,
+          initialLocation: location,
+          rooms: rooms,
+        );
         await tester.pumpAndSettle();
 
         expect(locationOf(router), '/rooms', reason: location);

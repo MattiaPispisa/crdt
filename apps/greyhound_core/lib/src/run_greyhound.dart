@@ -30,7 +30,7 @@ Future<void> runGreyhound(GreyhoundConfig config) async {
       ? null
       : (await getApplicationSupportDirectory()).path;
 
-  // Backs [UserSettingsCubit].
+  // Backs [UserSettingsCubit] and [RoomsCubit].
   HydratedBloc.storage = await HydratedStorage.build(
     storageDirectory: dataPath == null
         ? HydratedStorageDirectory.web
@@ -72,9 +72,13 @@ class GreyhoundApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final config = getIt<GreyhoundConfig>();
-    // Above the MaterialApp so every route reads the same settings.
-    return BlocProvider(
-      create: (_) => UserSettingsCubit(),
+    // Above the MaterialApp so every route reads the same instances.
+    return MultiBlocProvider(
+      providers: [
+        // First and not lazy: it reads what the settings are about to drop.
+        BlocProvider(create: (_) => RoomsCubit(), lazy: false),
+        BlocProvider(create: (_) => UserSettingsCubit()),
+      ],
       // Only what the MaterialApp itself needs is read here, so typing a name
       // does not rebuild the whole app. A record compares by value, so the
       // selector still filters out every other change.

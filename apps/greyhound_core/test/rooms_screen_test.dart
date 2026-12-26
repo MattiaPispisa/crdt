@@ -13,20 +13,9 @@ import 'helpers/router_app.dart';
 
 const _pending = 'Deletion pending: close the room in the other tabs';
 
-/// Settings holding the rooms named [ids], the first opened last.
-Map<String, dynamic> _opened(List<String> ids) => {
-  'recentRooms': <Object>[
-    for (final (index, id) in ids.indexed)
-      {'roomId': id, 'openedAt': 1000000 - index},
-  ],
-};
-
-List<String> _rememberedBy(GoRouter router) => contextOf(router)
-    .read<UserSettingsCubit>()
-    .state
-    .recentRooms
-    .map((room) => room.roomId)
-    .toList();
+List<String> _rememberedBy(GoRouter router) => [
+  for (final room in contextOf(router).read<RoomsCubit>().state.recent) room.id,
+];
 
 /// Taps the delete action of [roomId], then the button labelled [answer].
 Future<void> _delete(
@@ -51,7 +40,7 @@ void main() {
       tester,
     ) async {
       await useFakeRooms(rooms);
-      final router = await pumpRouterApp(tester, stored: _opened(rooms));
+      final router = await pumpRouterApp(tester, opened: rooms);
       await tester.pumpAndSettle();
 
       expect(find.text('room3'), findsOneWidget);
@@ -73,16 +62,14 @@ void main() {
 
     testWidgets('leads to a room that is only in the storage', (tester) async {
       await useFakeRooms(['abc123', 'storedonly']);
-      await pumpRouterApp(tester, stored: _opened(['abc123']));
+      await pumpRouterApp(tester, opened: ['abc123']);
       await tester.pumpAndSettle();
 
       expect(find.text('storedonly'), findsNothing);
       expect(find.text('See all'), findsOneWidget);
     });
 
-    testWidgets('leads to the storage when the settings hold no room', (
-      tester,
-    ) async {
+    testWidgets('leads to the storage when no room was opened', (tester) async {
       await useFakeRooms(['storedonly']);
       await pumpRouterApp(tester);
       await tester.pumpAndSettle();
@@ -94,7 +81,7 @@ void main() {
       tester,
     ) async {
       await useFakeRooms(['abc123']);
-      await pumpRouterApp(tester, stored: _opened(['abc123']));
+      await pumpRouterApp(tester, opened: ['abc123']);
       await tester.pumpAndSettle();
 
       expect(find.text('See all'), findsNothing);
@@ -104,7 +91,7 @@ void main() {
       tester,
     ) async {
       final storage = await useFakeRooms(rooms);
-      await pumpRouterApp(tester, stored: _opened(rooms));
+      await pumpRouterApp(tester, opened: rooms);
       await tester.pumpAndSettle();
 
       await _delete(tester, 'room1');
@@ -124,7 +111,7 @@ void main() {
       await pumpRouterApp(
         tester,
         initialLocation: '/rooms',
-        stored: _opened(['zeta', 'abc123']),
+        opened: ['zeta', 'abc123'],
       );
       await tester.pumpAndSettle();
 
@@ -134,7 +121,7 @@ void main() {
       ];
       expect(tops, [...tops]..sort());
       expect(find.text('NOT AN ID'), findsNothing);
-      // Only the rooms of the settings have a date.
+      // Only the recent rooms have a date.
       expect(find.textContaining('/1970'), findsNWidgets(2));
     });
 
@@ -162,7 +149,7 @@ void main() {
       final router = await pumpRouterApp(
         tester,
         initialLocation: '/rooms',
-        stored: _opened(rooms),
+        opened: rooms,
       );
       await tester.pumpAndSettle();
 
@@ -196,7 +183,7 @@ void main() {
       final router = await pumpRouterApp(
         tester,
         initialLocation: '/rooms',
-        stored: _opened(['abc123']),
+        opened: ['abc123'],
       );
       await tester.pumpAndSettle();
 
@@ -216,7 +203,7 @@ void main() {
       final router = await pumpRouterApp(
         tester,
         initialLocation: '/rooms',
-        stored: _opened(['abc123']),
+        opened: ['abc123'],
       );
       await tester.pumpAndSettle();
 
@@ -254,7 +241,7 @@ void main() {
       final router = await pumpRouterApp(
         tester,
         initialLocation: '/rooms',
-        stored: _opened(['abc123']),
+        opened: ['abc123'],
       );
       await tester.pumpAndSettle();
 
