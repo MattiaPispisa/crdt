@@ -13,7 +13,8 @@ gives it a WebSocket, and the
 of those frameworks. This page is for any other transport: an isolate port, an
 in-memory pipe, a channel of your own app. The protocol, the session hosts and
 the clients live in [`crdt_lf_sync`](https://pub.dev/packages/crdt_lf_sync);
-you add the connection.
+you add the connection. How the parts fit together is in
+[Sync architecture](../../deep-dive/sync-architecture.mdx).
 
 ## The connection
 
@@ -23,7 +24,17 @@ one event on the peer's `incoming`.
 
 A transport that keeps these message boundaries works as it is: a WebSocket,
 an isolate port, an in-memory pipe. A byte stream, such as a raw TCP socket,
-needs a framing layer underneath first. The host tests run both protocols over
+needs a framing layer underneath first.
+
+Two more things to check:
+
+- **A size limit.** When the transport refuses a message over some size, set
+  `maxFrameSize` below it, on both sides. See
+  [Large messages](./connection.mdx#large-messages).
+- **Binary data.** Frames are any bytes, not UTF-8 text. Send them as binary,
+  never as text.
+
+The host tests run both protocols over
 an in-memory connection built on a `StreamController`.
 
 On the client, a `TransportConnector` opens the connections. Its one method,
@@ -140,7 +151,7 @@ override.
 
 ## Client
 
-[`TransportClient`](https://pub.dev/documentation/crdt_lf_sync/latest/client/TransportClient-class.html)
+[`TransportServerClient`](https://pub.dev/documentation/crdt_lf_sync/latest/client/TransportServerClient-class.html)
 (server–client) and
 [`TransportRelayClient`](https://pub.dev/documentation/crdt_lf_sync/latest/relay_client/TransportRelayClient-class.html)
 (relay) are the clients of `crdt_lf_sync`. They take a `TransportConnector`
@@ -159,7 +170,7 @@ class MyConnector implements TransportConnector {
   }
 }
 
-final client = TransportClient(
+final client = TransportServerClient(
   connector: MyConnector(),
   document: document,
   author: document.peerId,
@@ -176,7 +187,7 @@ either client in `sync`, like the WebSocket ones.
 
 ## Platforms
 
-The five libraries of `crdt_lf_sync` are pure Dart, and run on the VM and on
+All the libraries of `crdt_lf_sync` are pure Dart, and run on the VM and on
 the web. A test in that package walks their imports, and fails on `dart:io` or
 `web_socket_channel`. In `crdt_socket_sync`, the same kind of test keeps
 `server.dart` and `relay_server.dart` free of `dart:io`. `dart:io` comes in

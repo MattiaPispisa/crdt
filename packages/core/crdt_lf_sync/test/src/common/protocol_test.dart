@@ -59,6 +59,7 @@ void main() {
         Protocol.errorOutOfSync,
         Protocol.errorHandshakeFailed,
         Protocol.errorInvalidMessage,
+        Protocol.errorMessageTooLarge,
         Protocol.errorDocumentNotFound,
         Protocol.errorTimeout,
         Protocol.errorInternalError,

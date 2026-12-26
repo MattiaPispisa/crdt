@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
+import 'package:crdt_lf_sync/src/common/common/protocol.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/relay/client/pending_queue.dart';
 import 'package:crdt_lf_sync/src/relay/client/relay_client.dart';
@@ -27,11 +28,17 @@ class RelaySyncManager {
   /// {@macro relay_sync_manager}
   ///
   /// Subscribes to [CRDTDocument.localChanges] at once; [dispose] ends it.
+  ///
+  /// A push carries at most about [maxMessageSize] bytes of changes, one
+  /// change at least; `null` takes [Protocol.maxMessageSize].
   RelaySyncManager({
     required this.document,
     required this.client,
+    int? maxMessageSize,
   })  : _queue = RelayPendingQueue(),
-        _seqTracker = RelaySeqTracker() {
+        _seqTracker = RelaySeqTracker(),
+        _maxPushBytes =
+            (maxMessageSize ?? Protocol.maxMessageSize) - _pushHeaderReserve {
     // Listen to the local changes and enqueue them for the relay
     _localChangesSubscription = document.localChanges.listen(enqueue);
   }
@@ -47,6 +54,11 @@ class RelaySyncManager {
 
   /// Which prefix of the room log this client has imported
   final RelaySeqTracker _seqTracker;
+
+  // Room for the push fields around the change blobs.
+  static const int _pushHeaderReserve = 1024;
+
+  final int _maxPushBytes;
 
   /// Whether a welcome was received on the current connection
   bool _handshaken = false;
@@ -216,24 +228,33 @@ class RelaySyncManager {
     _queue.resetInFlight();
   }
 
-  /// Pushes every queued blob, if allowed.
+  /// Pushes the oldest queued blobs, if allowed.
   ///
   /// A push is sent only when a welcome was received on the current
   /// connection and no other push is in flight (acks pair with pushes
-  /// one-to-one).
+  /// one-to-one). The next [onAck] pushes the blobs that did not fit.
   Future<void> flush() async {
     if (_disposed || !_handshaken || _queue.hasInFlight || _queue.isEmpty) {
       return;
     }
 
-    final changes = _queue.takeInFlight();
+    final blobs = <String>[];
+    var bytes = 0;
+    for (final change in _queue.pending) {
+      final blob = base64Encode(change.toBytes());
+      bytes += blob.length + 3;
+      if (blobs.isNotEmpty && bytes > _maxPushBytes) {
+        break;
+      }
+      blobs.add(blob);
+    }
+
+    _queue.takeInFlight(blobs.length);
     try {
       await client.sendMessage(
         RelayPushMessage(
           documentId: document.documentId,
-          changes: [
-            for (final change in changes) base64Encode(change.toBytes()),
-          ],
+          changes: blobs,
         ),
       );
     } catch (_) {

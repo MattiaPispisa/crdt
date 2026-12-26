@@ -3,7 +3,11 @@
 
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/common/frame_channel.dart';
+import 'package:crdt_lf_sync/src/common/common/message.dart'
+    show MessageUrgency, OpeningMessage;
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/plugin/common.dart';
 import 'package:crdt_lf_sync/src/common/plugin/server.dart';
@@ -16,7 +20,9 @@ import 'package:meta/meta.dart';
 ///
 /// - Handle incoming messages from the [TransportConnection]
 /// - Send messages using the [TransportConnection] through a bounded
-///   [OutboundQueue]
+///   outbound buffer
+/// - Send a large message as fragments to a client whose opening message
+///   accepts them, and join the fragments it sends
 /// - Monitor client liveness ([Protocol.clientTimeout])
 /// - Dispatch messages and lifecycle hooks to the [ServerSyncPlugin]s
 ///
@@ -24,16 +30,30 @@ import 'package:meta/meta.dart';
 /// protocol-specific message handling.
 abstract class ClientSession {
   /// Base constructor for concrete sessions.
+  ///
+  /// {@template sync_limits}
+  /// `null` limits take the `Protocol` defaults. Throws an [ArgumentError]
+  /// for a `maxFrameSize` below 1024 bytes.
+  /// {@endtemplate}
   ClientSession.base({
     required this.id,
     required TransportConnection connection,
     Compressor? compressor,
     MessageCodec<Message>? messageCodec,
     int? maxBufferSize,
+    int? maxFrameSize,
+    int? maxMessageSize,
     List<ServerSyncPlugin> plugins = const [],
   })  : _isClosed = false,
         _connection = connection,
         _plugins = plugins,
+        _channel = FrameChannel(
+          onSend: connection.send,
+          timeout: Protocol.clientTimeout,
+          maxBufferSize: maxBufferSize ?? Protocol.maxBufferSize,
+          maxFrameSize: maxFrameSize ?? Protocol.maxFrameSize,
+          maxMessageSize: maxMessageSize ?? Protocol.maxMessageSize,
+        ),
         _sessionEventController = StreamController<SessionEvent>.broadcast(),
         _messageCodec = CompressedCodec<Message>(
           PluginAwareMessageCodec.fromPlugins(
@@ -46,11 +66,6 @@ abstract class ClientSession {
           ),
           compressor: compressor ?? NoCompression.instance,
         ) {
-    _outboundQueue = OutboundQueue(
-      onSend: _connection.send,
-      maxBufferSize: maxBufferSize ?? Protocol.maxBufferSize,
-    );
-    _updateClientActivity();
     _connection.incoming.listen(
       _handleData,
       onError: _handleConnectionError,
@@ -78,8 +93,11 @@ abstract class ClientSession {
   /// Timer for monitoring client heartbeat
   Timer? _heartbeatTimer;
 
-  /// Last time we received any message from client
-  late DateTime _lastClientActivity;
+  /// Sends and receives whole frames, and tells whether the client is alive
+  final FrameChannel _channel;
+
+  /// How often the client liveness is checked
+  static const Duration _heartbeatInterval = Duration(seconds: 30);
 
   /// Whether the session is closed
   bool _isClosed;
@@ -95,9 +113,6 @@ abstract class ClientSession {
 
   /// Message codec
   final CompressedCodec<Message> _messageCodec;
-
-  /// Bounded, serialized outbound send queue.
-  late final OutboundQueue _outboundQueue;
 
   /// Refuses the client with [code] and [reason], and closes the session.
   ///
@@ -174,7 +189,10 @@ abstract class ClientSession {
         return;
       }
 
-      await _outboundQueue.add(data);
+      await _channel.send(
+        data,
+        urgent: message.isUrgent,
+      );
     } catch (e) {
       addSessionEvent(
         SessionEventGeneric(
@@ -195,13 +213,25 @@ abstract class ClientSession {
 
   /// Handle incoming data from the transport
   void _handleData(List<int> data) {
-    _updateClientActivity();
+    final List<int>? frame;
+    try {
+      frame = _channel.receive(data);
+    } on FragmentReassemblyException catch (e) {
+      _handleFragmentError(e);
+      return;
+    }
+    if (frame == null) {
+      return;
+    }
 
     try {
-      final message = _messageCodec.decode(data);
+      final message = _messageCodec.decode(frame);
       if (message == null) {
-        handleUndecodable(_messageCodec.tryFrameOf(data));
+        handleUndecodable(_messageCodec.tryFrameOf(frame));
         return;
+      }
+      if (message case final OpeningMessage opening) {
+        _channel.peerJoinsFragments = opening.acceptsFragments;
       }
       unawaited(_handleMessage(message));
     } catch (e, stackTrace) {
@@ -219,8 +249,31 @@ abstract class ClientSession {
       // decodes to nothing, and the peer is owed the same answer. Without it
       // the client sits on a connection that works and waits for a reply that
       // is never coming.
-      handleUndecodable(_messageCodec.tryFrameOf(data));
+      handleUndecodable(_messageCodec.tryFrameOf(frame));
     }
+  }
+
+  /// Drops a fragmented message and tells the client.
+  void _handleFragmentError(FragmentReassemblyException error) {
+    addSessionEvent(
+      SessionEventGeneric(
+        sessionId: id,
+        type: SessionEventType.error,
+        message: 'Failed to join a fragmented message: $error',
+      ),
+    );
+
+    unawaited(
+      sendMessage(
+        Message.error(
+          documentId: '',
+          code: error.tooLarge
+              ? Protocol.errorMessageTooLarge
+              : Protocol.errorInvalidMessage,
+          message: error.message,
+        ),
+      ),
+    );
   }
 
   /// Handle connection error
@@ -351,7 +404,7 @@ abstract class ClientSession {
   void _startHeartbeatMonitoring() {
     _stopHeartbeatMonitoring();
     _heartbeatTimer = Timer.periodic(
-      const Duration(seconds: 30),
+      _heartbeatInterval,
       (_) => _checkClientHeartbeat(),
     );
   }
@@ -364,16 +417,11 @@ abstract class ClientSession {
 
   /// Check if client is still alive based on last activity
   void _checkClientHeartbeat() {
-    if (_isClosed) {
+    if (_isClosed || !_channel.isExpired) {
       return;
     }
 
-    final timeSinceLastActivity =
-        DateTime.now().difference(_lastClientActivity);
-
-    if (timeSinceLastActivity <= Protocol.clientTimeout) {
-      return;
-    }
+    final timeSinceLastActivity = clock.now().difference(_channel.lastActivity);
 
     addSessionEvent(
       SessionEventGeneric(
@@ -383,17 +431,12 @@ abstract class ClientSession {
             ' ${timeSinceLastActivity.inSeconds}s',
         data: {
           'timeoutThreshold': Protocol.clientTimeout.inSeconds,
-          'lastActivity': _lastClientActivity.toIso8601String(),
+          'lastActivity': _channel.lastActivity.toIso8601String(),
         },
       ),
     );
 
     unawaited(_closeSession(reason: 'Client timeout'));
-  }
-
-  /// Update last activity timestamp
-  void _updateClientActivity() {
-    _lastClientActivity = DateTime.now();
   }
 
   /// Close the session with reason
@@ -407,7 +450,7 @@ abstract class ClientSession {
 
     _isClosed = true;
     _stopHeartbeatMonitoring();
-    _outboundQueue.close();
+    _channel.close();
 
     for (final plugin in _plugins) {
       plugin.onSessionClosed(this);
@@ -419,9 +462,9 @@ abstract class ClientSession {
         type: SessionEventType.disconnected,
         message: reason,
         data: {
-          'lastActivity': _lastClientActivity.toIso8601String(),
+          'lastActivity': _channel.lastActivity.toIso8601String(),
           'sessionDuration':
-              DateTime.now().difference(_lastClientActivity).inSeconds,
+              clock.now().difference(_channel.lastActivity).inSeconds,
         },
       ),
     );

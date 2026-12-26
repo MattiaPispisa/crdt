@@ -50,13 +50,14 @@ class RelayPendingQueue {
     _pending.add(change);
   }
 
-  /// Marks every pending change as in flight and returns them.
+  /// Marks the first [count] pending changes, all of them when `null`, as in
+  /// flight and returns them.
   ///
   /// Must not be called while a push is in flight ([hasInFlight]).
-  List<Change> takeInFlight() {
+  List<Change> takeInFlight([int? count]) {
     assert(!hasInFlight, 'a push is already in flight');
-    _inFlight = _pending.length;
-    return List.unmodifiable(_pending);
+    _inFlight = min(count ?? _pending.length, _pending.length);
+    return List.unmodifiable(_pending.take(_inFlight));
   }
 
   /// Drops the acknowledged head of the queue.

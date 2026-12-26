@@ -59,17 +59,31 @@
     },
     {
       "name": "[crdt_socket_sync] server",
-      "cwd": "packages/core/crdt_socket_sync/example",
+      "cwd": "packages/adapters/sync/socket/example",
       "request": "launch",
       "type": "dart",
       "args": []
     },
     {
       "name": "[crdt_socket_sync] client",
-      "cwd": "packages/core/crdt_socket_sync/client_example",
+      "cwd": "packages/adapters/sync/socket/client_example",
       "request": "launch",
       "type": "dart",
       "args": []
+    },
+    {
+      "name": "[crdt_webrtc_sync] signaling server",
+      "cwd": "packages/adapters/sync/webrtc/example",
+      "request": "launch",
+      "type": "dart",
+      "program": "${workspaceFolder}/packages/adapters/sync/webrtc/example/bin/server.dart"
+    },
+    {
+      "name": "[crdt_webrtc_sync] page",
+      "type": "node-terminal",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/packages/adapters/sync/webrtc/example",
+      "command": "fvm dart run build_runner serve web:8000"
     },
     {
       "name": "[crdt_lf_flutter] example",

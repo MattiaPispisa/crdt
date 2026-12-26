@@ -8,7 +8,8 @@ import NextSteps from '@site/src/components/NextSteps';
 # Relay protocol
 
 A relay server never parses CRDT data, so its side of the protocol is just a
-JSON message contract over a WebSocket. It can be implemented on any runtime,
+JSON message contract over a WebSocket, plus an optional binary format for
+[large messages](#large-messages-optional). It can be implemented on any runtime,
 including serverless hosts such as Cloudflare Workers with Durable Objects.
 
 The [Greyhound Markdown](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown)
@@ -16,7 +17,8 @@ app is a concrete example: its client uses `WebSocketRelayClient` from
 `crdt_socket_sync`, while its server is a **Cloudflare Worker in TypeScript**
 ([`server/`](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown/server),
 run with `wrangler`): a TypeScript reference implementation of the contract
-below.
+below. How the relay fits with the clients is in
+[Sync architecture](../../deep-dive/sync-architecture.mdx#the-server-side).
 
 ## Messages
 
@@ -26,8 +28,8 @@ strings**. Your server must handle:
 
 | Code | Name | Direction | Fields (beyond `type`, `documentId`) |
 | --- | --- | --- | --- |
-| 20 | hello | C→S | `author`, `protocolVersion` |
-| 21 | welcome | S→C | `sessionId`, `snapshot: string\|null`, `changes: string[]`, `seq`, `logLength`, `compact`, `protocolVersion` |
+| 20 | hello | C→S | `author`, `protocolVersion`, optional `acceptsFragments` |
+| 21 | welcome | S→C | `sessionId`, `snapshot: string\|null`, `changes: string[]`, `seq`, `logLength`, `compact`, `protocolVersion`, optional `acceptsFragments` |
 | 22 | push | C→S | `changes: string[]` |
 | 23 | ack | S→C | `seq`, `count`, `logLength`, `compact` |
 | 24 | changes | S→others | `changes: string[]`, `seq`, `from: string\|null` |
@@ -63,13 +65,56 @@ strings**. Your server must handle:
 
 See [Relay mode](./relay.mdx) for the flows these messages make.
 
+## Large messages (optional)
+
+A relay can skip this part and keep working. The Dart client always sends
+`acceptsFragments: true` on hello, but it splits a large frame only for a relay
+that sends `acceptsFragments: true` on the welcome too. Without the field, every
+frame travels whole, and the frame limit of your runtime caps the size of a
+message. The Greyhound relay works this way.
+
+The pieces are **binary** frames. Their format, and the rules to join them, are
+in [Fragments](./compatibility.mdx#fragments).
+
+### What the relay must do
+
+A relay that sends `acceptsFragments: true` must:
+
+- **Check the marker first**, before it decompresses or parses the data.
+- **Join the pieces** with the rules of the format. Then read the result as one
+  frame (decompress it first, if you use compression). Read a frame that does
+  not parse like any unreadable frame.
+- **Count a fragment as activity**, so a long transfer does not time out.
+- **Bound the bytes it holds.** Past the bound, send an error (7) with the code
+  `MESSAGE_TOO_LARGE`.
+- **Drop a broken message** and send an error (7) with the code
+  `INVALID_MESSAGE`.
+
+Send each error with `documentId: ""`, once per message. Keep the connection
+open in every case. On `INVALID_MESSAGE` the Dart client still sets its status
+to `error`.
+
+The relay may also split the frames it sends to a client that sent
+`acceptsFragments: true`. It sends those pieces as binary WebSocket frames.
+
+### What the client does
+
+- **On `MESSAGE_TOO_LARGE`** the client reports a fault and keeps the
+  connection. A refused push gets no ack, so the client pushes nothing more on
+  this connection: it pushes again after the next welcome. It sends its pending
+  changes in pushes under its own `maxMessageSize`.
+- **On a message it cannot join** the client drops it, reports a fault, and
+  keeps the connection. It sends no error back. A first reply that is too large
+  stops the client: see
+  [A message the other side refuses](./connection.mdx#a-message-the-other-side-refuses).
+
 ## Hard requirements
 
-- **Reply to every ping with a pong.** The client treats a missing pong within
-  its ping timeout (default 30 s) as a dead connection, and reconnects.
-- **Send the welcome within the client's handshake timeout** (default 5 s;
-  set it with `WebSocketRelayClient(handshakeTimeout: ...)` for hosts with cold
-  starts).
+- **Reply to every ping with a pong.** The client reconnects when nothing
+  arrives within its ping timeout. In a quiet room, the pong is all that
+  arrives.
+- **Send the welcome within the client's handshake timeout** (set it with
+  `WebSocketRelayClient(handshakeTimeout: ...)` for hosts with cold starts).
 
 Also accept **binary** inbound frames: the Dart client sends UTF-8 JSON as binary
 WebSocket frames (decode them as text). Replies may be text frames. With the
@@ -97,8 +142,8 @@ of Greyhound included. The relay checks the protocol version only: see
       description: 'If you turn it on, the relay must decode it.',
     },
     {
-      title: 'What both modes share',
-      to: '/docs/connectors/sync/both-modes',
+      title: 'Shared topics',
+      to: '/docs/connectors/sync/shared',
       description: 'Frameworks, plugins, connection, compatibility.',
     },
   ]}

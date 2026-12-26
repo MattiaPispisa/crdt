@@ -1,7 +1,7 @@
 ---
 title: Sync
 sidebar_label: Overview
-description: Send changes between peers over WebSocket — through your own server framework, in server–client or relay mode.
+description: Send changes between peers over WebSocket — through your own server framework, in server–client or relay mode — or peer to peer over WebRTC.
 slug: /connectors/sync
 ---
 
@@ -10,20 +10,27 @@ import NextSteps from '@site/src/components/NextSteps';
 
 # Sync
 
-[`crdt_socket_sync`](https://pub.dev/packages/crdt_socket_sync) sends each
-change to the other peers as it happens, over WebSocket. A peer that was offline
-catches up when it reconnects, and a client that cannot keep up is dropped and
-re-syncs. It comes with reconnection, liveness checks, history pruning, a
-version handshake and plugins (such as awareness, for remote cursors).
+Sync sends each change to the other peers as it happens. A peer that was
+offline catches up when it reconnects. It comes with reconnection and liveness
+checks. There are [three modes](#three-modes), and the mode decides which
+package you install:
 
 ```sh
+# server–client or relay, over WebSocket
 dart pub add crdt_socket_sync
+
+# peer-to-peer, over WebRTC
+dart pub add crdt_webrtc_sync
 ```
+
+The two modes with a server also have history pruning and plugins (such as
+awareness, for remote cursors). The parts of the sync layer are in
+[Sync architecture](../../deep-dive/sync-architecture.mdx).
 
 ## It plugs into your server
 
-You do not need a dedicated sync server. The sync protocol runs inside the
-backend framework you already use:
+You do not need a dedicated sync server. In the two server modes, the sync
+protocol runs inside the backend framework you already use:
 
 | Framework | Package |
 | --- | --- |
@@ -37,21 +44,19 @@ Your authentication, routing and deployment stay the framework's. The
 client is the same whatever the server: a `WebSocketClient` or a
 `WebSocketRelayClient`, usually opened through a [replica](../replica.mdx).
 
-## Two modes
+## Three modes
 
-The package has **two independent sync models**. The only fundamental
-difference is **where the CRDT logic lives**:
+The modes differ in **where the CRDT logic lives** and **who carries the
+data**:
 
-| | [Server–client](./server-client.mdx) | [Relay](./relay.mdx) |
-| --- | --- | --- |
-| **The server** | understands `crdt_lf`: holds the documents, applies and merges changes | stores and rebroadcasts **opaque** change blobs; never parses CRDT data |
-| **Merging** | on the server and on the clients | on the clients only |
-| **History pruning** | the server takes a snapshot once every client is aligned | the relay asks one client to upload a snapshot |
-| **Server code** | Dart, with `crdt_lf` | any runtime: Dart, a Cloudflare Worker in TypeScript, … |
-| **Pick it when** | one authoritative backend should understand the documents | you want a cheap, CRDT-agnostic backend, easy to port and to scale |
-
-Everything else (delivery guarantees, reconnect policy, initial sync) follows
-from that choice.
+| | [Server–client](./server-client.mdx) | [Relay](./relay.mdx) | [Peer-to-peer](./peer-to-peer.mdx) |
+| --- | --- | --- | --- |
+| **Package** | [`crdt_socket_sync`](https://pub.dev/packages/crdt_socket_sync) | [`crdt_socket_sync`](https://pub.dev/packages/crdt_socket_sync) | [`crdt_webrtc_sync`](https://pub.dev/packages/crdt_webrtc_sync) |
+| **The server** | understands `crdt_lf`: holds the documents, applies and merges changes | stores and rebroadcasts **opaque** change blobs; never parses CRDT data | only introduces the peers; no server keeps or forwards the data |
+| **Merging** | on the server and on the clients | on the clients only | on the peers |
+| **History pruning** | the server takes a snapshot once every client is aligned | the relay asks one client to upload a snapshot | none: do not prune |
+| **Server code** | Dart, with `crdt_lf` | any runtime: Dart, a Cloudflare Worker in TypeScript, … | a signaling server in Dart, included in the package |
+| **Pick it when** | one authoritative backend should understand the documents | you want a cheap, CRDT-agnostic backend, easy to port and to scale | the data must stay on the devices, and peers are online together |
 
 ```mermaid
 graph TB
@@ -63,6 +68,11 @@ graph TB
         C3[Client] <-->|opaque blobs| S2["Relay<br/>log per room"]
         C4[Client] <-->|opaque blobs| S2
     end
+    subgraph P["Peer-to-peer"]
+        P1[Peer] <-->|changes| P2[Peer]
+        P1 -.->|join| SG["Signaling server<br/>no data"]
+        P2 -.->|join| SG
+    end
 ```
 
 <Demo
@@ -73,7 +83,7 @@ graph TB
 ## How this section is organized
 
 Pick a mode with the table above, then read **its** group and the shared one.
-You can skip the group of the other mode.
+You can skip the groups of the other modes.
 
 ### Server–client mode
 
@@ -84,9 +94,9 @@ A server that holds the documents and merges the changes.
 - [Server registry](./server-registry.mdx): where the server keeps its
   documents, in memory or on disk with any storage adapter.
 - Examples: a persistent
-  [server](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_socket_sync/example)
+  [server](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/socket/example)
   with the awareness plugin, and its
-  [Flutter client](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_socket_sync/client_example),
+  [Flutter client](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/socket/client_example),
   with the same screens as the [Flutter examples](pathname:///examples/). The
   repository has VS Code launch settings to run both.
 
@@ -104,32 +114,39 @@ A server that stores and forwards opaque blobs. The clients do all the merging.
   Dart Frog or Serverpod relay from the repository: see
   [Greyhound Markdown on a relay](./relay.mdx#greyhound-markdown-on-a-relay).
 
-### Both modes
+### Peer-to-peer mode
 
-[What both modes share](./both-modes.mdx) lists the pages that apply to either
-mode:
+[Peer-to-peer](./peer-to-peer.mdx): the setup with `crdt_webrtc_sync`, and what
+to know about rooms, pruning and limits.
+
+### Shared topics
+
+[Shared topics](./shared.mdx) lists the pages that more than one mode uses, and
+says which modes each one applies to:
 
 - [Server frameworks](./server-frameworks.mdx): Dart Frog and Serverpod, one
-  section per mode.
+  section per server mode.
 - [Plugins and awareness](./plugins.mdx), [connection and errors](./connection.mdx),
   [versions and compatibility](./compatibility.mdx),
   [compression](./compression.mdx) and [custom transport](./custom-transport.mdx).
-- [Open a replica](../replica.mdx): the client side of an app, with either
-  client.
+- [Open a replica](../replica.mdx): the client side of an app, with any client.
 
 ## Imports
 
 Pick the package by transport:
 
 - `crdt_socket_sync` for WebSocket: it adds the WebSocket client and server.
+- `crdt_webrtc_sync` for [peer-to-peer](./peer-to-peer.mdx): it adds the WebRTC
+  client and the signaling server.
 - [`crdt_lf_sync`](https://pub.dev/packages/crdt_lf_sync) for any
   [other transport](./custom-transport.mdx): it holds the protocol, the hosts,
-  the clients and the replica. `crdt_socket_sync` builds on it.
+  the clients and the replica. `crdt_socket_sync` and `crdt_webrtc_sync` build
+  on it.
 
 With `crdt_socket_sync`, one library per side and per mode:
 
 ```dart
-// Both modes. CRDTReplica: the document, its local storage and its client
+// Either server mode. CRDTReplica: the document, its storage and its client
 import 'package:crdt_socket_sync/replica.dart';
 
 // Server–client mode
@@ -145,10 +162,18 @@ import 'package:crdt_socket_sync/relay_server.dart'; // RelayStore, RelaySession
 import 'package:crdt_socket_sync/web_socket_relay_server.dart'; // WebSocket relay server (dart:io)
 ```
 
+With `crdt_webrtc_sync`, one library per side:
+
+```dart
+import 'package:crdt_webrtc_sync/crdt_webrtc_sync.dart'; // WebRtcPeerClient, CRDTReplica (no dart:io)
+import 'package:crdt_webrtc_sync/signaling_server.dart'; // WebSocketSignalingServer (dart:io)
+```
+
 With `crdt_lf_sync` you import five libraries, with the same names:
 `replica.dart`, `client.dart`, `server.dart`, `relay_client.dart` and
-`relay_server.dart`. Their clients are `TransportClient` and
-`TransportRelayClient`.
+`relay_server.dart`. Their clients are `TransportServerClient` and
+`TransportRelayClient`. The peer-to-peer mode adds `peer.dart`,
+`signaling.dart` and `signaling_server.dart`.
 
 Runnable Dart Frog and Serverpod servers, one per mode, are listed in
 [Server frameworks](./server-frameworks.mdx#examples).
@@ -166,9 +191,14 @@ Runnable Dart Frog and Serverpod servers, one per mode, are listed in
       description: 'A server that only stores and forwards.',
     },
     {
-      title: 'Both modes',
-      to: '/docs/connectors/sync/both-modes',
-      description: 'Frameworks, plugins, connection, compatibility.',
+      title: 'Peer-to-peer',
+      to: '/docs/connectors/sync/peer-to-peer',
+      description: 'No server keeps the data.',
+    },
+    {
+      title: 'Shared topics',
+      to: '/docs/connectors/sync/shared',
+      description: 'Connection, compatibility, compression and more.',
     },
   ]}
 />

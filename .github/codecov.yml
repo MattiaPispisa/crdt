@@ -27,7 +27,10 @@ flags:
     paths: [packages/core/crdt_lf_sync]
     carryforward: true
   crdt_socket_sync:
-    paths: [packages/core/crdt_socket_sync]
+    paths: [packages/adapters/sync/socket]
+    carryforward: true
+  crdt_webrtc_sync:
+    paths: [packages/adapters/sync/webrtc]
     carryforward: true
   crdt_socket_sync_dart_frog:
     paths: [packages/adapters/sync/dart_frog]

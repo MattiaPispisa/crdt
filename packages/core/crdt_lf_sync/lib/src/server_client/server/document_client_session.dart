@@ -3,6 +3,7 @@
 
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session.dart';
@@ -28,6 +29,8 @@ class DocumentClientSession extends ClientSession {
     super.compressor,
     MessageCodec<Message>? messageCodec,
     super.maxBufferSize,
+    super.maxFrameSize,
+    super.maxMessageSize,
     super.plugins,
   })  : _serverRegistry = serverRegistry,
         super.base(
@@ -170,6 +173,7 @@ class DocumentClientSession extends ClientSession {
       snapshot: snapshot,
       sessionId: id,
       versionVector: serverVersionVector,
+      acceptsFragments: true,
     );
 
     await sendMessage(response);
@@ -340,7 +344,7 @@ class DocumentClientSession extends ClientSession {
     final pongMessage = Message.pong(
       documentId: message.documentId,
       originalTimestamp: message.timestamp,
-      responseTimestamp: DateTime.now().millisecondsSinceEpoch,
+      responseTimestamp: clock.now().millisecondsSinceEpoch,
     );
     await sendMessage(pongMessage);
 

@@ -19,9 +19,11 @@ VersionVector _decodeVersionVector(String value) =>
 ///
 /// - `0-19`: core protocol ([MessageType])
 /// - `20-39`: relay protocol
+/// - `40-59`: peer protocol
+/// - `60-79`: signaling protocol
 /// - `100+`: plugins
 abstract class MessageTypeValue {
-  /// index
+  /// The code of this type on the wire.
   int get value;
 
   /// The first code a plugin may mint.
@@ -173,6 +175,21 @@ abstract class Message {
   String toString() {
     return 'Message(type: $type, documentId: $documentId)';
   }
+}
+
+/// The priority of a [Message] in the send queue.
+extension MessageUrgency on Message {
+  /// Whether this message may go ahead of the ones that wait.
+  ///
+  /// Only a ping and a pong may: the protocols rely on the order of every
+  /// other message.
+  bool get isUrgent => type == MessageType.ping || type == MessageType.pong;
+}
+
+/// The first message of a side, which says whether the side joins fragments.
+abstract interface class OpeningMessage {
+  /// Whether the sender joins the fragments of a large frame.
+  bool get acceptsFragments;
 }
 
 /// Ping message to check the connection.

@@ -1,0 +1,250 @@
+---
+title: Sync architecture
+description: The parts of the sync layer — modules, frames, clients, server hosts, peer links — and how a connection starts, breaks and comes back.
+---
+
+import NextSteps from '@site/src/components/NextSteps';
+
+# Sync architecture
+
+`crdt_lf_sync` holds the whole sync logic: the protocols, the clients and the
+server side. It opens no connection itself. An adapter gives it a transport,
+and WebSocket and WebRTC are two of them. This page shows the parts and how they
+work together. To set up sync in an app, start from
+[Sync](../connectors/sync/index.mdx).
+
+## The modules
+
+```mermaid
+flowchart TB
+    subgraph MODES["the three modes"]
+        SC["server_client"]
+        R["relay"]
+        P["peer<br/>+ signaling"]
+    end
+    PL["plugins<br/>(awareness)"] --> C
+    SC --> C["common<br/>transport contract, messages, codecs,<br/>FrameChannel, client and session bases"]
+    R --> C
+    P --> C
+```
+
+An arrow means "imports". The modes share only `common`, so each one can change
+alone. Signaling lives inside `peer`, the only mode that uses it.
+
+An adapter adds the transport: it implements `TransportConnection`, and the
+connector that opens it. See
+[Custom transport](../connectors/sync/custom-transport.mdx).
+
+## From a message to the wire
+
+Every mode, on every side, sends and receives through the same steps:
+
+```mermaid
+flowchart LR
+    M["Message"] <--> CO["codec<br/>+ Compressor"]
+    CO <-->|"whole frames"| F["FrameChannel<br/>queue, fragments, liveness"]
+    F <-->|"whole frames<br/>or fragments"| T["TransportConnection"]
+    T <--> W["WebSocket,<br/>WebRTC, ..."]
+```
+
+The codec turns a message into bytes, a **frame**. `FrameChannel` is the only
+part that knows a large frame can travel in pieces. There is one for each side
+of a connection, and it has three jobs:
+
+- **Fragments.** It splits a large frame and joins the pieces that arrive. It
+  splits only when the other side can join them. See
+  [Large messages](../connectors/sync/connection.mdx#large-messages).
+- **Queue.** It bounds what waits to be sent. A ping or a pong goes ahead of the
+  rest, also between two pieces of a large frame.
+- **Liveness.** Any incoming data is a sign of life. After a long silence it
+  reports the other side as gone, and the part that owns the connection closes
+  it or connects again.
+
+## The client side
+
+Each mode has its own client. All of them are a `CRDTSyncClient`, the only
+thing a `CRDTReplica` needs.
+
+```mermaid
+flowchart TB
+    REP["CRDTReplica"] -->|"uses"| I["CRDTSyncClient"]
+    I -.- SOCK["CRDTSocketClient<br/>status, plugins, faults"]
+    I -.- PC["TransportPeerClient"]
+    SOCK -.- TC["TransportServerClient"]
+    SOCK -.- RC["TransportRelayClient"]
+    PC -->|"one per peer"| LK["PeerLink<br/>(see Peer-to-peer)"]
+    TC --> SM["SyncManager"]
+    RC --> RSM["RelaySyncManager<br/>pending changes, log position"]
+    TC --> CL["ConnectionLifecycle<br/>connect, handshake, ping, reconnect"]
+    RC --> CL
+    SM --> DOC["CRDTDocument"]
+    RSM --> DOC
+```
+
+A dotted line joins a type to the ones that implement it. A client of a server
+joins two parts. The **sync manager** knows the document: it sends the local
+changes and applies the ones that arrive. The **`ConnectionLifecycle`** knows
+the connection, and nothing about documents. It is the same for both server
+modes:
+
+```mermaid
+flowchart TB
+    CL["ConnectionLifecycle"] -->|"one per connection"| FC["FrameChannel"]
+    CL -->|"one per connection"| TR["Transport"]
+    FC -->|"sends on"| TR
+    TR -->|"asks for a connection"| TCN["TransportConnector"]
+    TCN -->|"opens"| TCO["TransportConnection"]
+    TR --> TCO
+```
+
+Each connect builds a new `FrameChannel` and a new `Transport`, so nothing of a
+broken connection reaches the next one. The sync manager lives as long as the
+client, and so do the relay changes that wait for an answer.
+
+## The server side
+
+A **host** serves many connections, and gives each one a **session**.
+
+```mermaid
+flowchart TB
+    EXT["your server<br/>(dart:io, a framework, a test)"] -->|"acceptConnection(TransportConnection)"| H["SessionHostServer<br/>sessions, broadcast, plugins"]
+    H -->|"one per connection"| S["ClientSession"]
+    S -->|"events"| H
+    S --> FC["FrameChannel"]
+    FC --> TCO["TransportConnection"]
+```
+
+The host has no socket of its own: whoever accepts a connection passes it to
+`acceptConnection`. An adapter can add a host that also listens on a socket, and
+it uses the same entry point.
+
+A session speaks the protocol with one client and reports events to the host.
+The host sends a new change to the other sessions of the same document. Each
+server mode has its own pair, and so has signaling:
+
+```mermaid
+flowchart LR
+    DH["DocumentSessionHost"] -->|"creates"| DS["DocumentClientSession"]
+    DH -->|"takes snapshots"| REG["CRDTServerRegistry<br/>holds the documents"]
+    DS -->|"applies changes"| REG
+    RH["RelaySessionHost"] -->|"creates"| RS["RelayClientSession"]
+    RS -->|"appends changes"| ST["RelayStore<br/>opaque log and snapshot"]
+    RS -->|"asks when to compact"| CC["RelayCompactionCoordinator"]
+    SH["SignalingHost"] -->|"creates"| SS["SignalingSession"]
+```
+
+The document host reads and merges the changes. The relay host stores them
+without reading them, so it asks a client for the snapshot that shortens the
+log. The signaling host holds no data: it belongs to the next section.
+
+## Peer-to-peer
+
+In peer-to-peer mode the peers of a document send their changes straight to each
+other. **No server stores or forwards the data.** A signaling server only says
+who is in the room, and carries the messages the peers need to open their
+connections.
+
+```mermaid
+flowchart TB
+    SH["SignalingHost<br/>rooms, no data"]
+    subgraph A["Peer A"]
+        PA["TransportPeerClient"] -->|"one per peer"| LA["PeerLink<br/>hello, ping, close"]
+        PA <-->|"dial, connections"| CA["PeerConnector"]
+        LA --> MA["PeerSyncManager"]
+        MA --> DA["CRDTDocument"]
+    end
+    subgraph B["Peer B"]
+        PB["TransportPeerClient"] -->|"one per peer"| LB["PeerLink<br/>hello, ping, close"]
+        PB <-->|"dial, connections"| CB["PeerConnector"]
+        LB --> MB["PeerSyncManager"]
+        MB --> DB["CRDTDocument"]
+    end
+    SH <-.->|"SignalingChannel"| PA
+    SH <-.->|"SignalingChannel"| PB
+    LA <==> W["one connection<br/>changes, both ways"]
+    LB <==> W
+```
+
+- **Finding each other.** `TransportPeerClient` joins the room of its document
+  through a `SignalingChannel`, and learns which peers come and go.
+- **Opening a link.** Of two peers, the one with the lower `PeerId` dials.
+  `PeerConnector`, which the adapter implements, opens the connection. It can
+  use the signaling channel to reach the other peer. Each connection gets a
+  `PeerLink`, with its own `FrameChannel`.
+- **The hello.** Both peers send a hello with their version vector. Each one
+  checks the hello it gets, then sends what the other lacks. A
+  `PeerAuthenticator` can refuse the other peer; the default accepts everyone.
+- **Staying in step.** A peer sends its own new changes on every link. It does
+  not pass on the ones it receives. Each ping carries a version vector: when it
+  shows a gap, the other peer answers with everything that is missing, also
+  changes written by a third peer.
+- **Losing a link.** A closed link stays closed. The peer that dials tries again
+  while the other one is in the room, and a new connection gets a new link. A
+  refused link waits until the peer joins the room again.
+
+Links and signaling are independent: when the signaling connection drops, the
+open links keep syncing.
+
+## Connecting and reconnecting
+
+The clients of a server and the signaling client, `TransportSignalingClient`,
+all use `ConnectionLifecycle`. They move through `ConnectionStatus` the same
+way. The status of a `TransportPeerClient` is the one of its signaling channel.
+
+```mermaid
+stateDiagram-v2
+    [*] --> disconnected
+    disconnected --> connecting: connect()
+    connecting --> connected: accepted
+    connecting --> reconnecting: no answer
+    connecting --> error: failed, or refused
+    connecting --> unsupported: build refused
+    connected --> error: connection lost, or an error from the server
+    error --> reconnecting: next attempt, or connect()
+    error --> connected: the connection still works
+    reconnecting --> connected: accepted
+    reconnecting --> error: attempts used up, or refused
+    reconnecting --> unsupported: build refused
+```
+
+The diagram leaves out `disconnect()`: it stops the attempts and leads to
+`disconnected` from every status except `unsupported`.
+
+**`error` is often a passing status.** A lost connection goes through it on the
+way to `reconnecting`. The server can also report an error on a connection that
+still works: the status goes back to `connected` with the next message sent.
+
+The client stays in `error`, and stops trying, in these cases:
+
+- it reached its limit of attempts, when it has one;
+- the first reply of the server is larger than the client accepts;
+- the signaling server refused the peer, or a newer connection took its peer id
+  in the room.
+
+It is still possible to start again: `connect()` makes a new attempt, and goes
+through `reconnecting`.
+
+**`unsupported` is final for the client of a server**: this build and the server
+cannot understand each other, and only an update helps. See
+[Refusals are permanent](../connectors/sync/compatibility.mdx#refusals-are-permanent).
+A signaling client also stops there, but it can join again when the app asks.
+
+<NextSteps
+  items={[
+    {
+      title: 'Sync',
+      to: '/docs/connectors/sync',
+      description: 'Pick a mode and set it up.',
+    },
+    {
+      title: 'Custom transport',
+      to: '/docs/connectors/sync/custom-transport',
+      description: 'Run the same sync over a transport of your own.',
+    },
+    {
+      title: 'Connection and errors',
+      to: '/docs/connectors/sync/connection',
+      description: 'Status, faults and large messages in an app.',
+    },
+  ]}
+/>

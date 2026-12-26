@@ -8,10 +8,12 @@ import 'dart:async';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/client.dart';
 import 'package:crdt_lf_sync/server.dart';
+import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 import 'package:test/test.dart';
 
 import 'utils/awareness.dart';
 import 'utils/in_memory_transport.dart';
+import 'utils/wire.dart';
 
 void main() {
   /// This test verifies that the client and server
@@ -68,7 +70,7 @@ void main() {
       final clientDoc =
           CRDTDocument(peerId: clientPeerId, documentId: documentId);
 
-      final client = TransportClient(
+      final client = TransportServerClient(
         document: clientDoc,
         author: clientPeerId,
         connector: connector,
@@ -157,13 +159,13 @@ void main() {
     late _TestPluginServer testPluginServer;
 
     // clients
-    late TransportClient client1;
+    late TransportServerClient client1;
     late InMemoryConnector client1Connector;
     late List<Message> client1MessagesSent;
     late CRDTListHandler<Map<String, dynamic>> client1TodoListHandler;
     late _TestPluginClient testPluginClient1;
 
-    late TransportClient client2;
+    late TransportServerClient client2;
     late List<Message> client2MessagesSent;
     late CRDTListHandler<Map<String, dynamic>> client2TodoListHandler;
     late _TestPluginClient testPluginClient2;
@@ -185,11 +187,11 @@ void main() {
     /// Setup a client and connect it to the server
     /// through an in-memory connection.
     ///
-    /// Every [TransportClient.connect] opens a new connection; the returned
-    /// connector can make the server unreachable and reachable again.
+    /// Every [TransportServerClient.connect] opens a new connection; the
+    /// returned connector can make the server unreachable and reachable again.
     ///
     /// Returns a [_ClientSetup] with:
-    /// - client: the TransportClient instance
+    /// - client: the TransportServerClient instance
     /// - connector: the connector the client opens its connections with
     Future<_ClientSetup> setupClient({
       required PeerId peerId,
@@ -207,7 +209,7 @@ void main() {
         documentId: documentId,
       );
 
-      final client = TransportClient(
+      final client = TransportServerClient(
         document: clientDoc,
         author: peerId,
         plugins: clientPlugins,
@@ -1096,6 +1098,283 @@ void main() {
       });
     });
   });
+
+  group('Large messages', () {
+    const documentId = 'large-messages';
+    const textId = 'content';
+
+    final codec = JsonMessageCodec<Message>(
+      toJson: (message) => message.toJson(),
+      fromJson: (json) => SyncMessage.fromJson(json) ?? Message.fromJson(json),
+    );
+
+    // A server from before fragments: it neither declares nor reads the field.
+    final oldServerCodec = JsonMessageCodec<Message>(
+      toJson: (message) => message.toJson()..remove('acceptsFragments'),
+      fromJson: (json) {
+        json.remove('acceptsFragments');
+        return SyncMessage.fromJson(json) ?? Message.fromJson(json);
+      },
+    );
+
+    late DocumentSessionHost server;
+    late List<TransportServerClient> clients;
+    late Map<TransportServerClient, CRDTFugueTextHandler> texts;
+    late Map<TransportServerClient, InMemoryConnector> connectors;
+
+    tearDown(() async {
+      for (final client in clients) {
+        client.dispose();
+      }
+      await server.dispose();
+    });
+
+    Future<void> startServer({
+      int? maxBufferSize,
+      int? maxFrameSize,
+      int? maxMessageSize,
+      MessageCodec<Message>? messageCodec,
+    }) async {
+      clients = [];
+      texts = {};
+      connectors = {};
+      final registry = InMemoryCRDTServerRegistry();
+      await registry.addDocument(documentId);
+      CRDTFugueTextHandler((await registry.getDocument(documentId))!, textId);
+      server = DocumentSessionHost(
+        serverRegistry: registry,
+        maxBufferSize: maxBufferSize,
+        maxFrameSize: maxFrameSize,
+        maxMessageSize: maxMessageSize,
+        messageCodec: messageCodec,
+      );
+      await server.start();
+    }
+
+    Future<TransportServerClient> connectClient({
+      List<List<int>>? sent,
+      List<List<int>>? received,
+      int? maxBufferSize,
+      int? maxFrameSize,
+      int? maxMessageSize,
+      Duration? sendDelay,
+      int? uploadBandwidth,
+      Duration? pingInterval,
+      Duration? pingTimeout,
+      bool connects = true,
+    }) async {
+      final document = CRDTDocument(documentId: documentId);
+      final text = CRDTFugueTextHandler(document, textId);
+      final connector = InMemoryConnector(
+        accept: server.acceptConnection,
+        onLocalSend: sent?.add,
+        onRemoteSend: received?.add,
+        sendDelay: sendDelay,
+        uploadBandwidth: uploadBandwidth,
+      );
+      final client = TransportServerClient(
+        document: document,
+        author: document.peerId,
+        connector: connector,
+        maxBufferSize: maxBufferSize,
+        maxFrameSize: maxFrameSize,
+        maxMessageSize: maxMessageSize,
+        pingInterval: pingInterval,
+        pingTimeout: pingTimeout,
+      );
+      clients.add(client);
+      texts[client] = text;
+      connectors[client] = connector;
+      expect(await client.connect(), connects);
+      return client;
+    }
+
+    String textOf(TransportServerClient client) => texts[client]!.value;
+
+    void insert(TransportServerClient client, String text) =>
+        texts[client]!.insert(0, text);
+
+    Future<void> waitUntil(bool Function() condition) async {
+      final deadline = DateTime.now().add(const Duration(seconds: 5));
+      while (!condition()) {
+        if (DateTime.now().isAfter(deadline)) {
+          fail('condition not met within 5 s');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    }
+
+    test(
+        'a message larger than maxBufferSize arrives, both ways and from a '
+        'late joiner', () async {
+      const limits = (buffer: 8 * 1024, frame: 2048);
+      await startServer(
+        maxBufferSize: limits.buffer,
+        maxFrameSize: limits.frame,
+      );
+      final sent = <List<int>>[];
+      final received = <List<int>>[];
+      final writer = await connectClient(
+        sent: sent,
+        maxBufferSize: limits.buffer,
+        maxFrameSize: limits.frame,
+      );
+      final reader = await connectClient(
+        received: received,
+        maxBufferSize: limits.buffer,
+        maxFrameSize: limits.frame,
+      );
+
+      final text = 'x' * 5000;
+      insert(writer, text);
+      await waitUntil(() => textOf(reader) == text);
+
+      expect(sent.fragments, isNotEmpty);
+      expect(received.fragments, isNotEmpty);
+
+      // A late joiner gets the whole document in a fragmented handshake, and
+      // then fragments its own large messages.
+      final lateSent = <List<int>>[];
+      final late = await connectClient(
+        sent: lateSent,
+        maxBufferSize: limits.buffer,
+        maxFrameSize: limits.frame,
+      );
+      expect(textOf(late), text);
+
+      final lateText = 'y' * 5000;
+      insert(late, lateText);
+      await waitUntil(() => textOf(reader) == lateText + text);
+
+      expect(lateSent.fragments, isNotEmpty);
+      // One handshake: the large change needed no reconnect.
+      expect(
+        lateSent.messages(codec).whereType<HandshakeRequestMessage>(),
+        hasLength(1),
+      );
+    });
+
+    test('a server that does not declare fragments gets whole frames',
+        () async {
+      await startServer(messageCodec: oldServerCodec);
+      final sent = <List<int>>[];
+      final received = <List<int>>[];
+      final writer = await connectClient(sent: sent, maxFrameSize: 2048);
+      final reader = await connectClient(received: received);
+
+      final text = 'x' * 5000;
+      insert(writer, text);
+      await waitUntil(() => textOf(reader) == text);
+
+      expect(sent.fragments, isEmpty);
+      expect(sent.messages(codec).whereType<ChangeMessage>(), hasLength(1));
+      expect(received.fragments, isEmpty);
+    });
+
+    test('a ping goes between the fragments of a large message', () async {
+      await startServer();
+      final sent = <List<int>>[];
+      final writer = await connectClient(
+        sent: sent,
+        maxFrameSize: FrameFragmenter.minFrameSize,
+        sendDelay: const Duration(milliseconds: 2),
+        pingInterval: const Duration(milliseconds: 10),
+      );
+      final reader = await connectClient();
+
+      final text = 'x' * 2000;
+      insert(writer, text);
+      await waitUntil(() => textOf(reader) == text);
+
+      expect(
+        sent.duringFragments.messages(codec).whereType<PingMessage>(),
+        isNotEmpty,
+      );
+      expect(writer.connectionStatusValue, ConnectionStatus.connected);
+    });
+
+    test('a long upload on a buffering transport keeps the connection',
+        () async {
+      await startServer();
+      final writer = await connectClient(
+        // About one second for the change below.
+        uploadBandwidth: 256 * 1024,
+        pingInterval: const Duration(milliseconds: 20),
+        pingTimeout: const Duration(milliseconds: 300),
+      );
+      final reader = await connectClient();
+      final statuses = <ConnectionStatus>[];
+      writer.connectionStatus.listen(statuses.add);
+
+      final text = 'x' * 10000;
+      insert(writer, text);
+      await waitUntil(() => textOf(reader) == text);
+
+      expect(statuses, isNot(contains(ConnectionStatus.reconnecting)));
+      expect(connectors[writer]!.links, hasLength(1));
+    });
+
+    test('a message over the server maxMessageSize is refused with a fault',
+        () async {
+      await startServer(maxMessageSize: 4096);
+      final writer = await connectClient();
+      final faults = <SyncFault>[];
+      writer.faults.listen(faults.add);
+
+      insert(writer, 'x' * 5000);
+      await waitUntil(() => faults.isNotEmpty);
+
+      expect(
+        faults.single.error,
+        isA<ErrorMessage>().having(
+          (e) => e.code,
+          'code',
+          Protocol.errorMessageTooLarge,
+        ),
+      );
+      expect(writer.connectionStatusValue, ConnectionStatus.connected);
+    });
+
+    test('a fragmented message over maxMessageSize is dropped with a fault',
+        () async {
+      await startServer();
+      final writer = await connectClient();
+      final reader = await connectClient(maxMessageSize: 4096);
+      final faults = <SyncFault>[];
+      reader.faults.listen(faults.add);
+
+      insert(writer, 'x' * 5000);
+      await waitUntil(() => faults.isNotEmpty);
+
+      expect(
+        faults.single.error,
+        isA<FragmentReassemblyException>().having(
+          (e) => e.message,
+          'message',
+          contains('larger than 4096 bytes'),
+        ),
+      );
+      expect(textOf(reader), isEmpty);
+      expect(reader.connectionStatusValue, ConnectionStatus.connected);
+    });
+
+    test('a handshake response over the client maxMessageSize stops it',
+        () async {
+      await startServer(maxFrameSize: 2048);
+      final writer = await connectClient();
+      final reader = await connectClient();
+      insert(writer, 'x' * 5000);
+      await waitUntil(() => textOf(reader).isNotEmpty);
+
+      final late = await connectClient(maxMessageSize: 4096, connects: false);
+
+      expect(late.connectionStatusValue, ConnectionStatus.error);
+      expect(late.lastFault!.reason, contains('maxMessageSize'));
+      expect(late.lastFault!.error, isA<FragmentReassemblyException>());
+      await waitUntil(() => !connectors[late]!.lastLink.local.isConnected);
+      expect(connectors[late]!.links, hasLength(1));
+    });
+  });
 }
 
 enum _TestPluginMessageType implements MessageTypeValue {
@@ -1300,6 +1579,6 @@ class _Todo {
 class _ClientSetup {
   _ClientSetup(this.client, this.connector);
 
-  final TransportClient client;
+  final TransportServerClient client;
   final InMemoryConnector connector;
 }

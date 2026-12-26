@@ -4,7 +4,15 @@
 
 ### Initial Release
 
-- The transport-independent sync of `crdt_lf`, split from `crdt_socket_sync`: protocol, both modes,
-  plugins, session hosts and `CRDTReplica`. [153](https://github.com/MattiaPispisa/crdt/issues/153)
-- `TransportClient` and `TransportRelayClient`: the two clients on a `TransportConnector` of your own.
+- The transport-independent sync of `crdt_lf`, split from `crdt_socket_sync`: protocol, server–client and
+  relay modes, plugins and session hosts. [153](https://github.com/MattiaPispisa/crdt/issues/153)
+- `TransportServerClient` and `TransportRelayClient`: the two clients on a `TransportConnector` of your own.
   See [Custom transport](https://mattiapispisa.it/crdt/docs/connectors/sync/custom-transport). [153](https://github.com/MattiaPispisa/crdt/issues/153)
+- `CRDTReplica<C extends CRDTSyncClient>`: a stored and synced document, on any client that implements
+  `CRDTSyncClient`. [225](https://github.com/MattiaPispisa/crdt/issues/225)
+- Peer-to-peer sync for transport adapters (`peer.dart`): `TransportPeerClient` keeps one `PeerLink`
+  with each peer of a room, over a `PeerConnector`, with a `PeerAuthenticator` hook. [225](https://github.com/MattiaPispisa/crdt/issues/225)
+- Signaling with no transport inside: `SignalingChannel` and `TransportSignalingClient` (`signaling.dart`),
+  and `SignalingHost` with rooms, `maxPeers` and `authorize` (`signaling_server.dart`). [225](https://github.com/MattiaPispisa/crdt/issues/225)
+- Large messages pass in every sync mode: a frame over `maxFrameSize` goes as binary fragments, up to
+  `maxMessageSize`. See [Large messages](https://mattiapispisa.it/crdt/docs/connectors/sync/connection#large-messages). [225](https://github.com/MattiaPispisa/crdt/issues/225)

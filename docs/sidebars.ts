@@ -38,6 +38,7 @@ const sidebars: SidebarsConfig = {
       'recipes/quill-editor',
       'recipes/server-client-sync',
       'recipes/relay-rooms',
+      'recipes/peer-to-peer-text',
       'recipes/offline-first-replica',
       'recipes/presence-cursors',
       'recipes/shared-outline',
@@ -95,7 +96,8 @@ const sidebars: SidebarsConfig = {
           section('Relay mode', 'connectors/sync/relay', [
             'connectors/sync/relay-protocol',
           ]),
-          section('Both modes', 'connectors/sync/both-modes', [
+          'connectors/sync/peer-to-peer',
+          section('Shared topics', 'connectors/sync/shared', [
             'connectors/sync/server-frameworks',
             'connectors/sync/plugins',
             'connectors/sync/connection',
@@ -126,6 +128,7 @@ const sidebars: SidebarsConfig = {
       'deep-dive/custom-handlers',
       'deep-dive/flutter-internals',
       'deep-dive/editor-binding',
+      'deep-dive/sync-architecture',
       'deep-dive/devtools',
     ]),
     section('Benchmarks', 'benchmarks/index', [
@@ -144,7 +147,10 @@ const sidebars: SidebarsConfig = {
       {
         type: 'category',
         label: 'crdt_socket_sync',
-        items: ['migrations/crdt_socket_sync/v0-9'],
+        items: [
+          'migrations/crdt_socket_sync/v0-11',
+          'migrations/crdt_socket_sync/v0-9',
+        ],
       },
     ]),
     'packages',

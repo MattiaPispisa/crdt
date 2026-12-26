@@ -11,7 +11,7 @@ import 'package:flutter/painting.dart';
 /// A note on this device, joined on the relay, with the presence of its peers.
 typedef SharedNote =
     ({
-      CRDTReplica replica,
+      CRDTReplica<WebSocketRelayClient> replica,
       ClientAwarenessPlugin presence,
       CRDTFugueTextHandler text,
     });

@@ -1,7 +1,8 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
-/// Something the client could not do with what the server sent.
+/// Something the client could not do with what the server sent, or a message
+/// of the client that the server dropped.
 ///
 /// It is not a refusal of the build (`SyncIncompatibility`) and not a
 /// connection problem: the link works and the peers understand each other, but
@@ -26,7 +27,7 @@ class SyncFault {
   /// What the client was doing, in a few words, ready to log.
   final String reason;
 
-  /// What was thrown.
+  /// What was thrown, or the `ErrorMessage` the server sent.
   final Object error;
 
   /// Where it was thrown, when the source had one to give.

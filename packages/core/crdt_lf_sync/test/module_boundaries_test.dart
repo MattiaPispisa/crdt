@@ -12,8 +12,12 @@ import 'package:test/test.dart';
 import 'src/utils/directives.dart';
 
 /// Each folder of `lib/src` is a module, mapped to the modules it may import.
+///
+/// A key with a `/` is a submodule with its own imports.
 const _allowedImports = <String, Set<String>>{
   'common': {},
+  'peer': {'common', 'peer/signaling'},
+  'peer/signaling': {'common'},
   'plugins': {'common'},
   'relay': {'common'},
   'server_client': {'common'},
@@ -59,10 +63,16 @@ void main() {
         'lib/src/server_client/d.dart',
         "import '$self/src/common/a.dart';\n",
       );
+      write(
+        'lib/src/peer/signaling/f.dart',
+        "import '$self/src/peer/client/g.dart';\n",
+      );
       write('lib/src/x.dart', '');
       write('lib/src/unlisted/e.dart', '');
 
       const relayToServerClient = 'src/relay/c.dart: relay -> server_client';
+      const submoduleToPeer =
+          'src/peer/signaling/f.dart: peer/signaling -> peer';
       expect(
         _moduleViolations(p.join(root.path, 'lib')),
         unorderedEquals([
@@ -71,6 +81,7 @@ void main() {
           'src/plugins/b.dart: imports a file outside a module (../x.dart)',
           '$relayToServerClient (../server_client/d.dart)',
           '$relayToServerClient ($self/src/server_client/d.dart)',
+          '$submoduleToPeer ($self/src/peer/client/g.dart)',
           'src/x.dart: is outside a module',
           'src/unlisted/e.dart: is in a module missing from the graph',
         ]),
@@ -149,7 +160,22 @@ String? _checkEdge(
 
 /// The module of [path], relative to `lib`, or `null` for a file directly
 /// in `lib/src`.
+///
+/// The longest entry of [_allowedImports] that holds [path] wins. A file in
+/// none of them takes the name of its folder in `lib/src`.
 String? _moduleOf(String path) {
   final segments = p.split(path);
-  return segments.length > 2 ? segments[1] : null;
+  if (segments.length <= 2) {
+    return null;
+  }
+
+  final folders = segments.sublist(1, segments.length - 1);
+  for (var length = folders.length; length > 0; length--) {
+    final module = folders.take(length).join('/');
+    if (_allowedImports.containsKey(module)) {
+      return module;
+    }
+  }
+
+  return folders.first;
 }
