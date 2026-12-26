@@ -3,7 +3,7 @@
 
 import 'package:flutter/material.dart';
 
-import 'package:greyhound_markdown_client/l10n/gen/app_l10n.dart';
+import 'package:greyhound_core/greyhound_core.dart';
 
 /// A [MaterialApp] that can resolve [AppL10n], with [home] as its page.
 ///
@@ -23,6 +23,3 @@ Widget localizedApp(
     home: home,
   );
 }
-
-/// The English translations, for a test that needs them outside a widget tree.
-Future<AppL10n> englishL10n() => AppL10n.delegate.load(const Locale('en'));

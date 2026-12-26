@@ -1,0 +1,88 @@
+// Copyright 2025 Mattia Pispisa
+// SPDX-License-Identifier: MIT
+
+import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_hive/crdt_lf_hive.dart';
+import 'package:crdt_socket_sync/web_socket_relay_client.dart';
+import 'package:flutter/material.dart';
+import 'package:greyhound_core/greyhound_core.dart';
+
+/// The Greyhound Markdown app: a Hive storage and a relay client.
+const GreyhoundConfig greyhoundConfig = GreyhoundConfig(
+  appName: 'Greyhound Markdown',
+  logoAsset: 'assets/images/greyhound_markdown_logo.png',
+  themeSeed: Colors.teal,
+  sourceUrl:
+      'https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown',
+  exportPrefix: 'greyhound',
+  tagline: LocalizedText(
+    en: 'A real-time collaborative markdown editor built on crdt_lf.',
+    de:
+        'Ein kollaborativer Markdown-Editor in Echtzeit, gebaut auf '
+        'crdt_lf.',
+    es:
+        'Un editor de markdown colaborativo en tiempo real, creado con '
+        'crdt_lf.',
+    fr: 'Un éditeur markdown collaboratif en temps réel, basé sur crdt_lf.',
+    it:
+        'Un editor markdown collaborativo in tempo reale, costruito su '
+        'crdt_lf.',
+    pt:
+        'Um editor de markdown colaborativo em tempo real, feito com '
+        'crdt_lf.',
+  ),
+  welcomeIntro: LocalizedText(
+    en: '''
+**Greyhound Markdown** is a *real-time collaborative* editor built on
+[`crdt_lf`](https://mattiapispisa.it/crdt/). Copy the **room link** from the
+top bar and share it — everyone edits the same document live.''',
+    it: '''
+**Greyhound Markdown** è un editor *collaborativo in tempo reale* costruito su
+[`crdt_lf`](https://mattiapispisa.it/crdt/). Copia il **link della stanza**
+dalla barra in alto e condividilo — tutti scrivono sullo stesso documento, dal
+vivo.''',
+  ),
+  settingsKey: 'UserSettings',
+  openRoomStorage: CRDTHive.open,
+  createClient: _createRelayClient,
+  serverDescription: 'relay server at $kServerUrl',
+);
+
+/// WebSocket endpoint of the relay server.
+///
+/// Override at build time with
+/// `--dart-define=GREYHOUND_WS=wss://your-worker.example.com`.
+const String kServerUrl = String.fromEnvironment(
+  'GREYHOUND_WS',
+  defaultValue: 'ws://localhost:8787',
+);
+
+/// The WebSocket URL of a room on the relay server.
+///
+/// Appends the `/room/<id>` path and normalizes http(s) schemes to ws(s).
+String roomUrl(String serverUrl, String roomId) {
+  final uri = Uri.parse('$serverUrl/room/$roomId');
+  return uri
+      .replace(
+        scheme: switch (uri.scheme) {
+          'https' => 'wss',
+          'http' => 'ws',
+          _ => uri.scheme,
+        },
+      )
+      .toString();
+}
+
+CRDTSyncClient _createRelayClient(
+  CRDTDocument document,
+  List<ClientSyncPlugin> plugins,
+) {
+  final url = roomUrl(kServerUrl, document.documentId);
+  loggerFor(LogScope.sync).info('Relay client created for $url');
+  return WebSocketRelayClient(
+    url: url,
+    document: document,
+    author: document.peerId,
+    plugins: plugins,
+  );
+}

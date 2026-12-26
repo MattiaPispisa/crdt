@@ -157,6 +157,8 @@ yarn-error.log*
 /packages/_internal/shared_examples_infrastructure/assets/
 /apps/greyhound_markdown/client/assets/
 /apps/greyhound_markdown/client/web/favicon.png
+/apps/greyhound_markdown/client/web/index.html
+/apps/greyhound_markdown/client/web/manifest.json
 /apps/greyhound_markdown/client/web/icons/
 
 # Docs site (Docusaurus)

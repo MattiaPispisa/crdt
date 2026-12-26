@@ -1,0 +1,61 @@
+name: greyhound_core
+description: "The UI and the logic of the greyhound apps."
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ^3.11.5
+
+dependencies:
+  crdt_lf: "^5.3.0"
+  crdt_lf_flutter: ^0.7.0
+  crdt_lf_hive: ^0.5.0
+  crdt_lf_sync: ^0.1.0
+
+  flutter:
+    sdk: flutter
+  flutter_highlight: ^0.7.0
+  flutter_localizations:
+    sdk: flutter
+  flutter_markdown_plus: ^1.0.3
+  highlight: ^0.7.0
+  hive: ^2.0.0
+  intl: any
+  markdown: ^7.3.1
+  package_info_plus: ^8.0.0
+  path_provider: ^2.1.5
+  pdf: ^3.11.0
+  url_launcher: ^6.3.0
+  web: ^1.1.0
+
+  # state management
+  equatable: ^3.0.0
+  flutter_bloc: ^9.1.0
+  hydrated_bloc: ^11.0.0
+
+  # dependency injection
+  get_it: ^9.3.0
+
+  # navigation
+  go_router: ^18.0.2
+
+  # logging
+  en_logger: ^2.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  ws_lint:
+    path: ../../packages/_internal/ws_lint
+
+flutter:
+  uses-material-design: true
+  generate: true
+  assets:
+    # Embedded in exported PDFs. Loaded on demand by the exporter, so they
+    # never weigh on the initial web payload. The built-in PDF fonts only
+    # cover WinAnsi and would drop accented characters.
+    - packages/greyhound_core/fonts/Roboto-Regular.ttf
+    - packages/greyhound_core/fonts/Roboto-Bold.ttf
+    - packages/greyhound_core/fonts/Roboto-Italic.ttf
+    - packages/greyhound_core/fonts/Roboto-BoldItalic.ttf

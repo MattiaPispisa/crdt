@@ -151,11 +151,11 @@ invertible when its definition is an `InvertibleAggregateDefinition`.
 A handler of your own can be undoable too: see
 [Custom handlers](../deep-dive/custom-handlers.mdx#making-a-handler-undoable).
 
-<Greyhound source="client/lib/src/widgets/markdown_shortcuts.dart">
+<Greyhound source="greyhound_core/lib/src/widgets/markdown_shortcuts.dart">
 
 The room owns the undo manager, not the editor pane, so the history survives
 the layout changes that take the editor out of the tree
-([source](https://github.com/MattiaPispisa/crdt/blob/main/apps/greyhound_markdown/client/lib/src/services/room/room_host.dart)):
+([source](https://github.com/MattiaPispisa/crdt/blob/main/apps/greyhound_core/lib/src/services/room/room_host.dart)):
 
 ```dart
 final text = CRDTFugueTextHandler(replica.document, kHandlerId);

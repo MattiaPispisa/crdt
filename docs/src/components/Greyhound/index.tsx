@@ -4,14 +4,13 @@ import useDocusaurusContext from "@docusaurus/useDocusaurusContext";
 
 import styles from "./styles.module.css";
 
-const sourceRoot =
-  "https://github.com/MattiaPispisa/crdt/blob/main/apps/greyhound_markdown/";
+const appsRoot = "https://github.com/MattiaPispisa/crdt/blob/main/apps/";
 
 /**
  * A box that shows how Greyhound Markdown uses the feature of the page: a
  * short text or snippet, a link to the live app and one to the source.
  *
- * `source` is a path under `apps/greyhound_markdown/`.
+ * `source` is a path under `apps/`.
  */
 export default function Greyhound({
   title = "In Greyhound Markdown",
@@ -37,7 +36,7 @@ export default function Greyhound({
           </a>
           {source && (
             <a
-              href={`${sourceRoot}${source}`}
+              href={`${appsRoot}${source}`}
               target="_blank"
               rel="noopener noreferrer"
             >
