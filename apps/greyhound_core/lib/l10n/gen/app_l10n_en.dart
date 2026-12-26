@@ -103,12 +103,6 @@ class AppL10nEn extends AppL10n {
   String get colorDialogTitle => 'Your color';
 
   @override
-  String get colorHue => 'Hue';
-
-  @override
-  String get colorShade => 'Shade';
-
-  @override
   String get relativeJustNow => 'just now';
 
   @override

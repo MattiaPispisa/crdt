@@ -31,8 +31,6 @@
   "colorOption": "Farbe {index} von {count}",
   "chooseColor": "Eigene Farbe wählen",
   "colorDialogTitle": "Deine Farbe",
-  "colorHue": "Farbton",
-  "colorShade": "Helligkeit",
   "relativeJustNow": "gerade eben",
   "relativeMinutesAgo": "{count, plural, =1{vor 1 Min.} other{vor {count} Min.}}",
   "relativeHoursAgo": "{count, plural, =1{vor 1 Std.} other{vor {count} Std.}}",

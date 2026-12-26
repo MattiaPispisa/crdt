@@ -10,8 +10,8 @@ import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/l10n/l10n_extension.dart';
 import 'package:greyhound_core/src/routing/app_navigation.dart';
 import 'package:greyhound_core/src/widgets/app_footer.dart';
-import 'package:greyhound_core/src/widgets/color_picker.dart';
 import 'package:greyhound_core/src/widgets/recent_rooms.dart';
+import 'package:greyhound_core/src/widgets/user_color_picker.dart';
 
 const _logoWidth = 300.0;
 
@@ -109,9 +109,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             border: const OutlineInputBorder(),
                           ),
                         ),
-                        // The picker has half a gap of its own on each side.
-                        const SizedBox(height: 8),
-                        const ColorPicker(),
+                        const SizedBox(height: 16),
+                        const UserColorPicker(),
                         const SizedBox(height: 24),
                         // Rebuilds on every keystroke in the room field: which
                         // of the two actions is the filled one depends on it.

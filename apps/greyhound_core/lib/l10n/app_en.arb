@@ -126,14 +126,6 @@
   "@colorDialogTitle": {
     "description": "Title of the free color dialog."
   },
-  "colorHue": "Hue",
-  "@colorHue": {
-    "description": "Color dialog slider choosing the hue."
-  },
-  "colorShade": "Shade",
-  "@colorShade": {
-    "description": "Color dialog slider going from dark to light."
-  },
 
   "relativeJustNow": "just now",
   "@relativeJustNow": {

@@ -285,18 +285,6 @@ abstract class AppL10n {
   /// **'Your color'**
   String get colorDialogTitle;
 
-  /// Color dialog slider choosing the hue.
-  ///
-  /// In en, this message translates to:
-  /// **'Hue'**
-  String get colorHue;
-
-  /// Color dialog slider going from dark to light.
-  ///
-  /// In en, this message translates to:
-  /// **'Shade'**
-  String get colorShade;
-
   /// A room opened less than a minute ago.
   ///
   /// In en, this message translates to:

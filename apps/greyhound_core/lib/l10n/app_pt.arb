@@ -31,8 +31,6 @@
   "colorOption": "Cor {index} de {count}",
   "chooseColor": "Escolha sua própria cor",
   "colorDialogTitle": "Sua cor",
-  "colorHue": "Matiz",
-  "colorShade": "Luminosidade",
   "relativeJustNow": "agora mesmo",
   "relativeMinutesAgo": "{count, plural, =1{há 1 min} other{há {count} min}}",
   "relativeHoursAgo": "{count, plural, =1{há 1 h} other{há {count} h}}",
