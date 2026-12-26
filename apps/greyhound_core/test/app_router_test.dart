@@ -4,9 +4,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:greyhound_core/src/application/application.dart';
+import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/screens/changelog_screen.dart';
 import 'package:greyhound_core/src/screens/home_screen.dart';
 
+import 'helpers/fake_rooms.dart';
+import 'helpers/memory_storage.dart';
 import 'helpers/router_app.dart';
 
 void main() {
@@ -70,6 +74,35 @@ void main() {
       expect(find.byType(HomeScreen), findsOneWidget);
     });
 
+    testWidgets('sends a link to a room under deletion to the list', (
+      tester,
+    ) async {
+      final storage = await useFakeRooms(['abc123']);
+      final deleting = storage.block('abc123');
+      final rooms = RoomsCubit(config: getIt(), storage: MemoryStorage());
+      await rooms.loadStored();
+      final deleted = rooms.delete('abc123');
+
+      for (final location in [
+        '/room/abc123',
+        '/room/AbC123',
+        '/room/abc123/history',
+      ]) {
+        final router = await pumpRouterApp(
+          tester,
+          initialLocation: location,
+          rooms: rooms,
+        );
+        await tester.pumpAndSettle();
+
+        expect(locationOf(router), '/rooms', reason: location);
+        expect(find.text('room abc123'), findsNothing, reason: location);
+      }
+
+      deleting.complete();
+      await deleted;
+    });
+
     testWidgets('keeps the old changelog link working', (tester) async {
       final router = await pumpRouterApp(tester, initialLocation: '/changelog');
 
@@ -81,6 +114,7 @@ void main() {
       tester,
     ) async {
       for (final location in [
+        '/rooms',
         '/settings',
         '/settings/changelog',
         '/room/abc123/history',

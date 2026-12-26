@@ -66,7 +66,7 @@ packages:
     source: hosted
     version: "1.4.1"
   clock:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: clock
       sha256: e51d50bca3217c9a9fa2b41a30e4a38971133f5f9ec7a3d57bae095007f1d28e
@@ -140,6 +140,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.2"
+  dart_time:
+    dependency: "direct main"
+    description:
+      name: dart_time
+      sha256: d64d50ec7345f350e41e6f8101c2fa6a47950fed988e891fb0e0320498821bca
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.0.0"
   en_logger:
     dependency: "direct main"
     description:
@@ -172,6 +180,22 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.0"
+  flex_color_picker:
+    dependency: "direct main"
+    description:
+      name: flex_color_picker
+      sha256: a0979dd61f21b634717b98eb4ceaed2bfe009fe020ce8597aaf164b9eeb57aaa
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.8.0"
+  flex_seed_scheme:
+    dependency: transitive
+    description:
+      name: flex_seed_scheme
+      sha256: a3183753bbcfc3af106224bff3ab3e1844b73f58062136b7499919f49f3667e7
+      url: "https://pub.dev"
+    source: hosted
+    version: "4.0.1"
   flutter:
     dependency: "direct main"
     description: flutter

@@ -35,6 +35,8 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
   /// The room to open.
   String get roomId;
 
+  // Kept because `dispose` cannot read the context.
+  late RoomsCubit _rooms;
   Future<CRDTReplica>? _replica;
   AwarenessService? _awareness;
   RoomSession? _room;
@@ -55,8 +57,8 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
     }
 
     _roomLogger.info('Opening room $roomId');
-    final settings = context.read<UserSettingsCubit>();
-    final profile = settings.state;
+    _rooms = context.read<RoomsCubit>();
+    final profile = context.read<UserSettingsCubit>().state;
     // Before the replica: the sync client carries its plugin.
     final awareness = _awareness = AwarenessService(
       name: profile.displayName,
@@ -73,12 +75,11 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
       // launch.
       onStorageError: reportRoomError,
     );
-    unawaited(_showRoom(replica, settings, awareness));
+    unawaited(_showRoom(replica, awareness));
   }
 
   Future<void> _showRoom(
     Future<CRDTReplica> opening,
-    UserSettingsCubit settings,
     AwarenessService awareness,
   ) async {
     final replica = await opening;
@@ -87,7 +88,7 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
     // building, and emitting there would change state mid-build. The room is
     // recorded even when the teardown below wins, because the user did open
     // it.
-    settings.recordRoomOpened(roomId);
+    _rooms.markOpened(roomId);
 
     // `dispose` ran while the storage was being read, and closes the replica
     // on its own.
@@ -151,7 +152,10 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
     // Not awaited: `dispose` cannot wait. The replica writes what is still
     // waiting before it lets the document go.
     _roomLogger.info('Closing room $roomId');
-    unawaited(_replica?.then((replica) => replica.close()));
+    final closing = _replica?.then((replica) => replica.close());
+    if (closing != null) {
+      _rooms.trackClosing(roomId, closing);
+    }
     super.dispose();
   }
 

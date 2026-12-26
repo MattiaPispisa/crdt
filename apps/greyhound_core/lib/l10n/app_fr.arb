@@ -28,6 +28,9 @@
   "join": "Rejoindre",
   "roomId": "ID du salon",
   "recentlyOpened": "Ouverts récemment",
+  "colorOption": "Couleur {index} sur {count}",
+  "chooseColor": "Choisir votre propre couleur",
+  "colorDialogTitle": "Votre couleur",
   "relativeJustNow": "à l'instant",
   "relativeMinutesAgo": "{count, plural, =1{il y a 1 min} other{il y a {count} min}}",
   "relativeHoursAgo": "{count, plural, =1{il y a 1 h} other{il y a {count} h}}",
@@ -73,5 +76,14 @@
   "historyYou": "Vous",
   "historyPrevious": "Modification précédente",
   "historyNext": "Modification suivante",
-  "historyEmpty": "Aucune modification"
+  "historyEmpty": "Aucune modification",
+
+  "seeAllRooms": "Voir tout",
+  "roomsTitle": "Vos salons",
+  "noRooms": "Aucun salon sur cet appareil",
+  "deleteRoom": "Supprimer le salon {roomId}",
+  "deleteRoomTitle": "Supprimer le salon {roomId} ?",
+  "delete": "Supprimer",
+  "deleteRoomPending": "Suppression en attente : fermez le salon dans les autres onglets",
+  "deleteRoomFailed": "Impossible de supprimer le salon {roomId}"
 }

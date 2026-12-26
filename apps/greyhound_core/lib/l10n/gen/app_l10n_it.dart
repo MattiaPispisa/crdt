@@ -93,6 +93,17 @@ class AppL10nIt extends AppL10n {
   String get recentlyOpened => 'Aperte di recente';
 
   @override
+  String colorOption(int index, int count) {
+    return 'Colore $index di $count';
+  }
+
+  @override
+  String get chooseColor => 'Scegli un colore a piacere';
+
+  @override
+  String get colorDialogTitle => 'Il tuo colore';
+
+  @override
   String get relativeJustNow => 'poco fa';
 
   @override
@@ -262,4 +273,35 @@ class AppL10nIt extends AppL10n {
 
   @override
   String get historyEmpty => 'Nessuna modifica';
+
+  @override
+  String get seeAllRooms => 'Vedi tutte';
+
+  @override
+  String get roomsTitle => 'Le tue stanze';
+
+  @override
+  String get noRooms => 'Nessuna stanza su questo dispositivo';
+
+  @override
+  String deleteRoom(String roomId) {
+    return 'Elimina la stanza $roomId';
+  }
+
+  @override
+  String deleteRoomTitle(String roomId) {
+    return 'Eliminare la stanza $roomId?';
+  }
+
+  @override
+  String get delete => 'Elimina';
+
+  @override
+  String get deleteRoomPending =>
+      'Eliminazione in attesa: chiudi la stanza nelle altre schede';
+
+  @override
+  String deleteRoomFailed(String roomId) {
+    return 'Impossibile eliminare la stanza $roomId';
+  }
 }

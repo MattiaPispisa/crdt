@@ -57,6 +57,15 @@ void main() {
     expect(roomUrl('http://relay.dev', 'abc'), 'ws://relay.dev/room/abc');
   });
 
+  test('the deletion notice is written in every language of the app', () {
+    final texts = {
+      for (final locale in AppL10n.supportedLocales)
+        greyhoundConfig.deleteRoomNotice.of(locale),
+    };
+
+    expect(texts, hasLength(AppL10n.supportedLocales.length));
+  });
+
   test('the tagline is written in every language of the app', () {
     expect(
       {

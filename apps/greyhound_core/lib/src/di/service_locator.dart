@@ -13,7 +13,7 @@ import 'package:greyhound_core/src/routing/app_router.dart';
 final GetIt getIt = GetIt.instance;
 
 /// Registers the app services in [getIt]: [config], the root [EnLogger], one
-/// logger per [LogScope], and the [GoRouter].
+/// logger per [LogScope] and the [GoRouter].
 ///
 /// Call it once, before anything logs.
 void setupServiceLocator(GreyhoundConfig config) {

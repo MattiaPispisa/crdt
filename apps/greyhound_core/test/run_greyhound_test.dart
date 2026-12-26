@@ -14,7 +14,9 @@ import 'package:greyhound_core/greyhound_core.dart';
 import 'package:greyhound_core/src/screens/home_screen.dart';
 import 'package:greyhound_core/src/widgets/export_menu.dart';
 import 'package:hive/hive.dart';
+import 'package:hydrated_bloc/hydrated_bloc.dart';
 
+import 'helpers/memory_storage.dart';
 import 'helpers/test_config.dart';
 
 /// Pumps frames, with real time for the disk between them, until [condition].
@@ -29,6 +31,25 @@ Future<void> _pumpUntil(WidgetTester tester, bool Function() condition) async {
 }
 
 void main() {
+  testWidgets('keeps the rooms an older version saved in the settings', (
+    tester,
+  ) async {
+    HydratedBloc.storage = MemoryStorage({
+      'UserSettings': {
+        'name': 'Ada',
+        'recentRooms': <Object>[
+          {'roomId': 'abc123', 'openedAt': 1000},
+        ],
+      },
+    });
+
+    await tester.pumpWidget(const GreyhoundApp());
+    await tester.pump();
+
+    expect(find.text('Ada'), findsOneWidget);
+    expect(find.text('abc123'), findsOneWidget);
+  });
+
   testWidgets('runs the configured app, with its data in the application '
       'support folder', (tester) async {
     final support = Directory.systemTemp.createTempSync('greyhound_core');

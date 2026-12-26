@@ -67,7 +67,7 @@ class _ExportMenuState extends State<ExportMenu> {
         markdown: markdown,
         format: format,
         fileName: fileName,
-        languageCode: Localizations.localeOf(context).languageCode,
+        languageCode: context.locale.languageCode,
       );
       if (saved) {
         messenger.showSnackBar(

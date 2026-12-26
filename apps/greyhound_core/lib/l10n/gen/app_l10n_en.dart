@@ -92,6 +92,17 @@ class AppL10nEn extends AppL10n {
   String get recentlyOpened => 'Recently opened';
 
   @override
+  String colorOption(int index, int count) {
+    return 'Color $index of $count';
+  }
+
+  @override
+  String get chooseColor => 'Choose your own color';
+
+  @override
+  String get colorDialogTitle => 'Your color';
+
+  @override
   String get relativeJustNow => 'just now';
 
   @override
@@ -261,4 +272,35 @@ class AppL10nEn extends AppL10n {
 
   @override
   String get historyEmpty => 'No changes yet';
+
+  @override
+  String get seeAllRooms => 'See all';
+
+  @override
+  String get roomsTitle => 'Your rooms';
+
+  @override
+  String get noRooms => 'No rooms on this device';
+
+  @override
+  String deleteRoom(String roomId) {
+    return 'Delete room $roomId';
+  }
+
+  @override
+  String deleteRoomTitle(String roomId) {
+    return 'Delete room $roomId?';
+  }
+
+  @override
+  String get delete => 'Delete';
+
+  @override
+  String get deleteRoomPending =>
+      'Deletion pending: close the room in the other tabs';
+
+  @override
+  String deleteRoomFailed(String roomId) {
+    return 'Could not delete room $roomId';
+  }
 }

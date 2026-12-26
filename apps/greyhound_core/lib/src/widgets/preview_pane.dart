@@ -8,6 +8,7 @@ import 'package:crdt_lf_flutter/crdt_lf_flutter.dart';
 import 'package:flutter/material.dart';
 import 'package:greyhound_core/src/application/application.dart';
 import 'package:greyhound_core/src/config.dart';
+import 'package:greyhound_core/src/l10n/l10n_extension.dart';
 import 'package:greyhound_core/src/l10n/placeholder_markdown.dart';
 import 'package:greyhound_core/src/widgets/app_markdown.dart';
 
@@ -120,9 +121,7 @@ class _DebouncedMarkdownState extends State<_DebouncedMarkdown> {
       return const SizedBox.shrink();
     }
     return AppMarkdown(
-      data: _text.isEmpty
-          ? placeholderMarkdown(Localizations.localeOf(context))
-          : _text,
+      data: _text.isEmpty ? placeholderMarkdown(context.locale) : _text,
     );
   }
 }

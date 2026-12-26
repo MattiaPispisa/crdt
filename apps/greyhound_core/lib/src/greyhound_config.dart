@@ -22,9 +22,11 @@ class GreyhoundConfig {
     required this.exportPrefix,
     required this.tagline,
     required this.welcomeIntro,
+    required this.deleteRoomNotice,
     required this.settingsKey,
     required this.openRoomStorage,
     required this.createClient,
+    required this.onRoomDeleted,
     required this.serverDescription,
   });
 
@@ -49,9 +51,13 @@ class GreyhoundConfig {
   /// The markdown opening the welcome text of an empty room.
   final LocalizedText welcomeIntro;
 
-  /// The name the user settings are stored under.
+  /// What stays of a room after it is deleted, shown before the deletion.
+  final LocalizedText deleteRoomNotice;
+
+  /// The name the user settings are stored under, and the start of the one of
+  /// the recent rooms.
   ///
-  /// Changing it in a released app loses the settings of its users.
+  /// Changing it in a released app loses both.
   final String settingsKey;
 
   /// Opens the storage that keeps a room on this device.
@@ -65,6 +71,13 @@ class GreyhoundConfig {
     List<ClientSyncPlugin> plugins,
   )
   createClient;
+
+  /// Runs after the room `roomId` is deleted from the storage, to delete what
+  /// the app keeps beside it.
+  ///
+  /// When it throws, the deletion counts as failed and can be asked again, so
+  /// it has to be safe to run twice.
+  final Future<void> Function(String roomId) onRoomDeleted;
 
   /// Names the server the app connects to, for the log.
   final String serverDescription;

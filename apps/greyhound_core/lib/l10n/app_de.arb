@@ -28,6 +28,9 @@
   "join": "Beitreten",
   "roomId": "Raum-ID",
   "recentlyOpened": "Zuletzt geöffnet",
+  "colorOption": "Farbe {index} von {count}",
+  "chooseColor": "Eigene Farbe wählen",
+  "colorDialogTitle": "Deine Farbe",
   "relativeJustNow": "gerade eben",
   "relativeMinutesAgo": "{count, plural, =1{vor 1 Min.} other{vor {count} Min.}}",
   "relativeHoursAgo": "{count, plural, =1{vor 1 Std.} other{vor {count} Std.}}",
@@ -73,5 +76,14 @@
   "historyYou": "Du",
   "historyPrevious": "Vorherige Änderung",
   "historyNext": "Nächste Änderung",
-  "historyEmpty": "Noch keine Änderungen"
+  "historyEmpty": "Noch keine Änderungen",
+
+  "seeAllRooms": "Alle anzeigen",
+  "roomsTitle": "Deine Räume",
+  "noRooms": "Keine Räume auf diesem Gerät",
+  "deleteRoom": "Raum {roomId} löschen",
+  "deleteRoomTitle": "Raum {roomId} löschen?",
+  "delete": "Löschen",
+  "deleteRoomPending": "Löschen ausstehend: Schließe den Raum in den anderen Tabs",
+  "deleteRoomFailed": "Raum {roomId} konnte nicht gelöscht werden"
 }

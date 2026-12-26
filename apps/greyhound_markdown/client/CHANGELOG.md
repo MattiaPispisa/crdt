@@ -1,3 +1,14 @@
+## 0.15.0
+
+**Date:** --
+
+### Added
+
+- **All your rooms**: the home shows the last three, and **See all** opens the full list, with
+  the rooms that are only in the local storage.
+- **Delete a room** from this device, from the home or from the list, after a confirmation.
+- **Any color**: the home shows the colors in a grid, with a last entry to choose your own.
+
 ## 0.14.0
 
 **Date:** 2026-11-03

@@ -50,7 +50,7 @@ class SettingsScreen extends StatelessWidget {
             const Center(child: _VersionLabel()),
             const SizedBox(height: 16),
             Text(
-              config.tagline.of(Localizations.localeOf(context)),
+              config.tagline.of(context.locale),
               style: theme.textTheme.bodyMedium,
               textAlign: TextAlign.center,
             ),
