@@ -13,11 +13,11 @@ import 'dart:math';
 import 'dart:ui';
 
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_socket_sync/web_socket_relay_client.dart';
+import 'package:crdt_socket_sync/replica.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:greyhound_markdown_client/src/config.dart';
-import 'package:greyhound_markdown_client/src/services/awareness/awareness_service.dart';
+import 'package:greyhound_core/greyhound_core.dart';
+import 'package:greyhound_markdown_client/config.dart';
 
 const _e2e = bool.fromEnvironment('E2E');
 
@@ -34,7 +34,7 @@ Future<void> _eventually(bool Function() condition, {String? reason}) async {
 ({
   CRDTDocument doc,
   CRDTFugueTextHandler text,
-  WebSocketRelayClient sync,
+  CRDTSyncClient sync,
   AwarenessService awareness,
 })
 _makeClient(String roomId, String name) {
@@ -45,12 +45,7 @@ _makeClient(String roomId, String name) {
     name: name,
     color: const Color(0xFF3949AB),
   );
-  final sync = WebSocketRelayClient(
-    url: roomUrl(kServerUrl, roomId),
-    document: doc,
-    author: doc.peerId,
-    plugins: [awareness.plugin],
-  );
+  final sync = greyhoundConfig.createClient(doc, [awareness.plugin]);
   unawaited(sync.connect());
   return (doc: doc, text: text, sync: sync, awareness: awareness);
 }

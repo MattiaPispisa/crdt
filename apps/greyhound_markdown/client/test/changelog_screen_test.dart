@@ -4,7 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:greyhound_markdown_client/src/screens/changelog_screen.dart';
+import 'package:greyhound_core/greyhound_core.dart';
 
 import 'helpers/localized_app.dart';
 

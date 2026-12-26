@@ -70,7 +70,9 @@ is enough for a connection indicator.
 This is how [Greyhound Markdown](https://mattiapispisa.it/crdt/greyhound_markdown/)
 opens a room: a relay client with the awareness plugin, a Hive storage, a text
 handler and an undo manager. Source:
-[room_host.dart](https://github.com/MattiaPispisa/crdt/blob/main/apps/greyhound_markdown/client/lib/src/services/room/room_host.dart).
+[room_host.dart](https://github.com/MattiaPispisa/crdt/blob/main/apps/greyhound_core/lib/src/services/room/room_host.dart)
+opens the room, and the app gives it the storage and the client in
+[config.dart](https://github.com/MattiaPispisa/crdt/blob/main/apps/greyhound_markdown/client/lib/config.dart).
 
 ```dart
 // 1. Who else is in the room, and where their carets are. `AwarenessService`
@@ -85,13 +87,8 @@ final awareness = AwarenessService(
 //    author on every launch.
 final replica = await CRDTReplica.open(
   documentId: roomId,
-  storage: CRDTHive.open,
-  sync: (document) => WebSocketRelayClient(
-    url: roomUrl(kServerUrl, roomId),
-    document: document,
-    author: document.peerId,
-    plugins: [awareness.plugin],
-  ),
+  storage: config.openRoomStorage, // CRDTHive.open in this app
+  sync: (document) => config.createClient(document, [awareness.plugin]),
   // A device that cannot read its storage still edits the room.
   onStorageError: reportRoomError,
 );
@@ -99,6 +96,23 @@ final replica = await CRDTReplica.open(
 // 3. The handler, built on the restored document.
 final text = CRDTFugueTextHandler(replica.document, kHandlerId);
 final undo = CRDTUndoManager(replica.document)..track(text);
+```
+
+`config.createClient` is where the app picks its transport:
+
+```dart
+// client/lib/config.dart
+CRDTSyncClient _createRelayClient(
+  CRDTDocument document,
+  List<ClientSyncPlugin> plugins,
+) {
+  return WebSocketRelayClient(
+    url: roomUrl(kServerUrl, document.documentId),
+    document: document,
+    author: document.peerId,
+    plugins: plugins,
+  );
+}
 ```
 
 Closing is one call too. What the app built goes first. Then `close` stops the
@@ -117,7 +131,7 @@ remote carets. `CrdtTextFieldBuilder` owns the controller and keeps it in step
 with the document both ways. `onSelectionAnchorsChanged` reports this user's
 caret to awareness, and `CrdtTextCursorsOverlay` paints everyone else's.
 Source:
-[editor_pane.dart](https://github.com/MattiaPispisa/crdt/blob/main/apps/greyhound_markdown/client/lib/src/widgets/editor_pane.dart).
+[editor_pane.dart](https://github.com/MattiaPispisa/crdt/blob/main/apps/greyhound_core/lib/src/widgets/editor_pane.dart).
 
 ```dart
 CrdtTextFieldBuilder(
