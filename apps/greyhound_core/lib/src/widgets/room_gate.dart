@@ -3,6 +3,7 @@
 
 import 'dart:async';
 
+import 'package:dartz/dartz.dart' show Option;
 import 'package:en_logger/en_logger.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -145,8 +146,8 @@ class _RoomGateState extends State<RoomGate> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocListener<OfferedPasswordCubit, RoomInvite?>(
-      listenWhen: (_, offer) => offer?.roomId == widget.roomId,
+    return BlocListener<OfferedPasswordCubit, Option<RoomInvite>>(
+      listenWhen: (_, offer) => offer.any((it) => it.roomId == widget.roomId),
       listener: (_, _) => _onOffer(),
       child: switch (_step) {
         _Step.loading => widget.loading(context),
@@ -271,8 +272,9 @@ class _OfferedPasswordListenerState extends State<OfferedPasswordListener> {
 
   @override
   Widget build(BuildContext context) =>
-      BlocListener<OfferedPasswordCubit, RoomInvite?>(
-        listenWhen: (_, offer) => offer?.roomId == widget.room.roomId,
+      BlocListener<OfferedPasswordCubit, Option<RoomInvite>>(
+        listenWhen: (_, offer) =>
+            offer.any((it) => it.roomId == widget.room.roomId),
         listener: (_, _) => _onOffer(),
         child: widget.child,
       );
