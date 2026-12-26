@@ -16,6 +16,8 @@ class HandshakeGate {
   /// `null` when no handshake has started; non-null (and possibly completed)
   /// once one has, until [reset] clears it.
   Completer<bool>? _completer;
+  Timer? _timer;
+  Duration _timeout = Duration.zero;
 
   /// Whether a handshake is in flight (started and not yet resolved).
   bool get inProgress => _completer != null && !_completer!.isCompleted;
@@ -47,29 +49,49 @@ class HandshakeGate {
   /// Starts a fresh handshake and races [send] against [timeout].
   ///
   /// [send] transmits the opening frame; the peer's reply completes the
-  /// handshake from elsewhere (via [succeed]). Returns `true` if the reply
-  /// wins the race, `false` on timeout or if [send] throws.
+  /// handshake from elsewhere (via [succeed]). The timeout starts before
+  /// [send] and restarts on each [progress]. Returns `true` if the reply
+  /// wins the race, `false` on timeout or if [send] fails. The attempt is
+  /// resolved when this returns: [inProgress] is `false`.
   Future<bool> perform({
     required Future<void> Function() send,
     required Duration timeout,
   }) async {
-    _completer = Completer<bool>();
+    _timer?.cancel();
+    final completer = _completer = Completer<bool>();
+    _timeout = timeout;
+    _startTimer(completer);
 
     try {
       // Do not attempt to reconnect on a send failure here: the reconnect
-      // machinery handles it. On failure the send path may already have
-      // reset (and nulled) the completer, so completing below is null-guarded.
-      await send();
-
-      final timeoutFuture = Future.delayed(timeout, () => false);
-
-      // Race the reply against the timeout. [succeed] resolves the completer
-      // when the peer's reply arrives in the message-handling code.
-      return await Future.any([_completer!.future, timeoutFuture]);
+      // machinery handles it. The send path may already have reset the gate,
+      // which resolves this attempt as failed. A send that never completes
+      // still ends with the timeout.
+      unawaited(send().then((_) {}, onError: (Object _) => _fail(completer)));
+      return await completer.future;
     } catch (_) {
-      _completer?.complete(false);
+      _fail(completer);
       return false;
+    } finally {
+      if (identical(_completer, completer)) {
+        _timer?.cancel();
+        _timer = null;
+      }
     }
+  }
+
+  /// Restarts the timeout of the in-flight handshake: part of the reply
+  /// arrived.
+  void progress() {
+    final completer = _completer;
+    if (completer != null && !completer.isCompleted) {
+      _startTimer(completer);
+    }
+  }
+
+  void _startTimer(Completer<bool> completer) {
+    _timer?.cancel();
+    _timer = Timer(_timeout, () => _fail(completer));
   }
 
   /// Marks the in-flight handshake as successful (peer reply received).
@@ -87,9 +109,18 @@ class HandshakeGate {
   ///
   /// After this the gate is back to its initial state ([isActive] is `false`).
   void reset() {
-    if (_completer?.isCompleted == false) {
-      _completer?.complete(false);
+    _timer?.cancel();
+    _timer = null;
+    final completer = _completer;
+    if (completer != null) {
+      _fail(completer);
     }
     _completer = null;
+  }
+
+  static void _fail(Completer<bool> completer) {
+    if (!completer.isCompleted) {
+      completer.complete(false);
+    }
   }
 }

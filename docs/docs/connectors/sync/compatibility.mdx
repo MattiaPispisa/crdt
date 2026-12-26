@@ -15,7 +15,8 @@ broken read.
 ## What the handshake checks
 
 Two builds can disagree in three ways, and the handshake checks all three
-**before** any document state is served.
+**before** any document state is served. Between peers there is no server: each
+peer runs these checks on the hello of the other one.
 
 **The protocol version.** Each side sends `Protocol.protocolVersion`. A server
 that speaks another one answers
@@ -109,7 +110,8 @@ document.register(CRDTListHandler.spec<Todo>('todo-list'));
 
 The client latches a refusal: it moves to `ConnectionStatus.unsupported`, fills
 `client.incompatibility`, and stops. It schedules no reconnect, and `connect()`
-gives up at once, because no retry can change the answer.
+gives up at once, because no retry can change the answer. Between peers, a
+refused link stays closed until that peer joins the room again.
 
 ```dart
 final incompatibility = client.incompatibility;
@@ -175,20 +177,65 @@ payloads travel as **base64-encoded binary blobs** produced by `crdt_lf`'s
 On the receiver, the matching `fromBytes` factories rebuild the objects. The
 operation payloads inside a `Change` are already compact binary blobs produced
 by the handler's `ValueCodec<T>`, so the wire payload does not depend on the
-in-memory representation of your value types.
+in-memory representation of your value types. In relay messages the blobs stay
+opaque strings end to end: only relay clients decode them.
 
 Message type codes follow a convention:
 
 | Codes | Used by |
 | --- | --- |
-| `0-19` | core protocol |
-| `20-39` | relay protocol |
+| `0-19` | core protocol, with the messages every mode shares (ping, pong, error) |
+| `20-39` | [relay protocol](./relay-protocol.mdx) |
+| `40-59` | peer-to-peer |
+| `60-79` | signaling |
 | `100+` | plugins (the awareness plugin uses `100-102`) |
 
-The base `Message` carries the frames shared by every mode (ping, pong, error).
-The server–client frames live under `SyncMessage` and the relay frames under
-`RelayMessage`. In relay messages the blobs stay opaque strings end to end: only
-relay clients decode them.
+### Fragments
+
+A large message travels in pieces, the fragments. This section describes their
+bytes. See [Large messages](./connection.mdx#large-messages) for when they are
+used.
+
+A **frame** is a whole message, already encoded and compressed. A **fragment**
+is a header, then a slice of a frame. The integers are unsigned, 32 bits,
+big-endian:
+
+| Offset | Bytes | Field |
+| --- | --- | --- |
+| 0 | 4 | marker `00 43 52 46` |
+| 4 | 4 | `messageId`, a new one for each split frame |
+| 8 | 4 | `index`, the position of this piece, from `0` |
+| 12 | 4 | `count`, the number of pieces |
+| 16 | the rest | the slice of the frame |
+
+**The sender:**
+
+- A fragment, header included, is at most `maxFrameSize` bytes.
+- Fragments skip the codec and the compressor.
+- Message ids are per direction and per connection. The first one is `0`, and
+  the one after `2^32 - 1` is `0` again.
+- Fragments are any bytes, not UTF-8 text. A transport sends them as binary
+  data.
+- A JSON frame starts with `{`, so it never looks like a fragment. A compressed
+  frame could start with the marker. A sender that splits sends such a frame as
+  fragments even when it is small. A sender of whole frames has no such
+  protection, so **the output of a compressor must not start with the marker**.
+
+**The receiver:**
+
+- Data that starts with the marker is a fragment. Join the slices of a message
+  in `index` order, then read the result as one frame. The joined frame is never
+  read as a fragment again.
+- Pieces of one message arrive in `index` order. Pieces of different messages
+  may interleave.
+- A fragment may have any size the transport can carry.
+- Bound the bytes held for all the unfinished messages together. Past the bound,
+  drop the message as too large.
+- Drop a message as broken when the data is shorter than the header, `index` is
+  not below `count`, a piece is not the next one of its message (another
+  `index` or `count`, or a message that never started), `index` `0` reuses the
+  id of an unfinished message, or more than 32 messages are unfinished.
+- Report a dropped message once, and skip its later pieces.
 
 <NextSteps
   items={[

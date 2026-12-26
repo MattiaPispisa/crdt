@@ -3,6 +3,8 @@
 
 import 'dart:math';
 
+import 'package:crdt_lf_sync/src/common/common/utils.dart';
+
 /// Constants of the relay protocol.
 ///
 /// Values shared by both the relay protocol peers complement the core
@@ -39,15 +41,12 @@ class RelayProtocol {
     Duration jitter = reconnectJitter,
     Random? random,
   }) {
-    // Cap the shift so the doubling cannot overflow.
-    final shift = min(attempts, 20);
-    final delay = min(
-      baseDelay.inMilliseconds << shift,
-      maxDelay.inMilliseconds,
+    return backoffDelay(
+      attempts,
+      baseDelay: baseDelay,
+      maxDelay: maxDelay,
+      jitter: jitter,
+      random: random,
     );
-    final jitterMs = jitter.inMilliseconds <= 0
-        ? 0
-        : (random ?? Random()).nextInt(jitter.inMilliseconds + 1);
-    return Duration(milliseconds: delay + jitterMs);
   }
 }

@@ -1,0 +1,51 @@
+---
+title: Shared topics
+description: The pages that more than one sync mode uses, and which modes each one applies to.
+---
+
+import NextSteps from '@site/src/components/NextSteps';
+
+# Shared topics
+
+The three modes, [server–client](./server-client.mdx), [relay](./relay.mdx) and
+[peer-to-peer](./peer-to-peer.mdx), store and merge in different places. Much of
+the rest is the same. This table says which modes each page applies to. The
+parts they share are in [Sync architecture](../../deep-dive/sync-architecture.mdx).
+
+| Page | What it covers | Applies to | Notes per mode |
+| --- | --- | --- | --- |
+| [Server frameworks](./server-frameworks.mdx) | serve the sync from Dart Frog or Serverpod: routes, authentication, lifecycle | server–client, relay | one section per mode: [server–client](./server-frameworks.mdx#serverclient-mode), [relay](./server-frameworks.mdx#relay-mode) |
+| [Plugins and awareness](./plugins.mdx) | extend the client and the server; presence and remote cursors | server–client, relay | a relay rebroadcasts awareness and stores none of it |
+| [Connection and errors](./connection.mdx) | connection status, reconnection, liveness, the data that did not make it in, large messages | all three | each client has its own reconnect policy |
+| [Versions and compatibility](./compatibility.mdx) | the handshake, what it refuses, the wire format | all three | a relay checks the protocol version only |
+| [Compression](./compression.mdx) | plug in a compressor | all three | a relay in another language must decode it too |
+| [Custom transport](./custom-transport.mdx) | the protocol on a transport you do not own, or one the host binds; a client on your own transport | server–client, relay | `DocumentSessionHost` and `TransportServerClient`, or `RelaySessionHost` and `TransportRelayClient` |
+
+Also shared by all three:
+
+- **The client side of an app.** [`CRDTReplica`](../replica.mdx) opens the
+  document, its storage and its client in the right order.
+- **The wire format.** Each mode has its own range of message type codes (see
+  [Wire format](./compatibility.mdx#wire-format)).
+- **The offline rule.** Open the document from its storage **before** you
+  connect, and the client sends whatever the other side is missing.
+
+<NextSteps
+  items={[
+    {
+      title: 'Server frameworks',
+      to: '/docs/connectors/sync/server-frameworks',
+      description: 'Dart Frog and Serverpod, the two server modes.',
+    },
+    {
+      title: 'Plugins and awareness',
+      to: '/docs/connectors/sync/plugins',
+      description: 'Presence for remote cursors.',
+    },
+    {
+      title: 'Connection and errors',
+      to: '/docs/connectors/sync/connection',
+      description: 'Status, reconnection, faults.',
+    },
+  ]}
+/>

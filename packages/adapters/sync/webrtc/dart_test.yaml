@@ -1,0 +1,6 @@
+# Two peer connections in one headless Chrome open offline only with plain
+# host candidates: with mDNS (`.local`) candidates ICE never connects there.
+override_platforms:
+  chrome:
+    settings:
+      arguments: --disable-features=WebRtcHideLocalIpsWithMdns

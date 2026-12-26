@@ -17,7 +17,7 @@ import 'web_icons.dart';
 Future<void> main() async {
   final crdtLfExample = crdtLfDir(['flutter_example']);
   final clientExample =
-      packagesDir(['core', 'crdt_socket_sync', 'client_example']);
+      packagesDir(['adapters', 'sync', 'socket', 'client_example']);
   final greyhoundClient = appsDir(['greyhound_markdown', 'client']);
 
   // crdt_lf flutter_example bundles the shared workspace assets (logo, ...).

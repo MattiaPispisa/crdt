@@ -1,0 +1,30 @@
+---
+title: "A shared text, peer to peer"
+sidebar_label: "Peer to peer: shared text"
+description: "Browser tabs edit one text over WebRTC, with no server that keeps the data."
+---
+
+import Recipe from '@site/src/components/Recipe';
+
+# A shared text, peer to peer
+
+Two browser tabs edit one text, and the text never passes through a server. A
+small signaling server only introduces the peers. Then each tab sends its
+edits straight to the other over WebRTC.
+
+The page is built with `build_runner` and `build_web_compilers`, as dev
+dependencies:
+
+```sh
+dart pub add dev:build_runner dev:build_web_compilers
+```
+
+To try it, start the server and serve the page, each in its own terminal.
+Then open `http://localhost:8000` in two tabs and type in either one:
+
+```sh
+dart run bin/server.dart
+dart run build_runner serve web:8000
+```
+
+<Recipe id="peer-to-peer-text" />

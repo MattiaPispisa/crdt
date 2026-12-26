@@ -12,14 +12,14 @@ import 'package:crdt_lf_sync/src/common/common/transporter.dart';
 /// shape a `Transport` gets from its connector, so both ends of the package
 /// can be driven with it and no HTTP server anywhere in sight.
 class FakeTransportConnection implements TransportConnection {
-  /// Constructor
-  FakeTransportConnection();
+  /// Constructor. A [sync] connection delivers each frame inside [receive].
+  FakeTransportConnection({bool sync = false})
+      : _incoming = StreamController<List<int>>.broadcast(sync: sync);
 
   // Broadcast so a test may listen alongside the code under test. Sessions
   // and transports subscribe as they are built, before the first `receive`,
   // so nothing is dropped for want of a listener.
-  final StreamController<List<int>> _incoming =
-      StreamController<List<int>>.broadcast();
+  final StreamController<List<int>> _incoming;
 
   /// Every frame the peer was sent, in order.
   final List<List<int>> sent = [];

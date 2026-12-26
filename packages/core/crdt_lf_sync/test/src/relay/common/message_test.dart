@@ -61,6 +61,37 @@ void main() {
         'compact': false,
       });
       expect(welcome.protocolVersion, 1);
+      expect(hello.acceptsFragments, isFalse);
+      expect(welcome.acceptsFragments, isFalse);
+    });
+
+    test('hello and welcome carry acceptsFragments only when true', () {
+      final author = PeerId.generate();
+      for (final accepts in [true, false]) {
+        final hello = roundTrip(
+          RelayHelloMessage(
+            documentId: documentId,
+            author: author,
+            acceptsFragments: accepts,
+          ),
+        );
+        final welcome = roundTrip(
+          RelayWelcomeMessage(
+            documentId: documentId,
+            sessionId: 'session-1',
+            changes: const [],
+            seq: 0,
+            logLength: 0,
+            compact: false,
+            acceptsFragments: accepts,
+          ),
+        );
+
+        expect(hello.acceptsFragments, accepts);
+        expect(welcome.acceptsFragments, accepts);
+        expect(hello.toJson().containsKey('acceptsFragments'), accepts);
+        expect(welcome.toJson().containsKey('acceptsFragments'), accepts);
+      }
     });
 
     test('welcome round-trips', () {

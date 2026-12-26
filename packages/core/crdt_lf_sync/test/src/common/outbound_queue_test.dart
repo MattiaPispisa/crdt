@@ -121,5 +121,215 @@ void main() {
       expect(sent, isEmpty);
       expect(() => queue.add([3]), throwsStateError);
     });
+
+    test('addAll counts one frame at a time, so the whole may exceed the bound',
+        () async {
+      final sent = <List<int>>[];
+      final pendingAtSend = <int>[];
+      late OutboundQueue queue;
+      queue = OutboundQueue(
+        onSend: (data) async {
+          pendingAtSend.add(queue.pendingBytes);
+          sent.add(data);
+        },
+        maxBufferSize: 4,
+      );
+
+      final frames = [
+        [1, 2, 3],
+        [4, 5, 6],
+        [7, 8, 9],
+      ];
+      await queue.addAll(frames, size: 9);
+
+      expect(sent, frames);
+      expect(pendingAtSend, [3, 3, 3]);
+      expect(queue.pendingBytes, 0);
+    });
+
+    test('an urgent message goes between two frames, an ordered one after all',
+        () async {
+      final gates = <Completer<void>>[];
+      final sent = <int>[];
+      final queue = OutboundQueue(
+        onSend: (data) {
+          sent.add(data.first);
+          final gate = Completer<void>();
+          gates.add(gate);
+          return gate.future;
+        },
+        maxBufferSize: 1000,
+      );
+
+      final all = queue.addAll(
+        [
+          [1],
+          [2],
+        ],
+        size: 2,
+      );
+      final ordered = queue.add([10]);
+      await Future<void>.delayed(Duration.zero);
+      expect(sent, [1]);
+
+      final urgent = queue.add([20], urgent: true);
+      for (var i = 0; i < 4; i++) {
+        gates.last.complete();
+        await Future<void>.delayed(Duration.zero);
+      }
+
+      await Future.wait([all, ordered, urgent]);
+      expect(sent, [1, 20, 2, 10]);
+    });
+
+    test('a frame that fails ends its message, the next ones still go',
+        () async {
+      final sent = <int>[];
+      final queue = OutboundQueue(
+        onSend: (data) async {
+          if (data.first == 2) {
+            throw Exception('boom');
+          }
+          sent.add(data.first);
+        },
+        maxBufferSize: 1000,
+      );
+
+      final all = queue.addAll(
+        [
+          [1],
+          [2],
+          [3],
+        ],
+        size: 3,
+      );
+      final next = queue.add([4]);
+
+      await expectLater(all, throwsException);
+      await next;
+      expect(sent, [1, 4]);
+    });
+
+    test('close() drops the rest of a message in flight', () async {
+      final gate = Completer<void>();
+      final sent = <int>[];
+      final queue = OutboundQueue(
+        onSend: (data) async {
+          sent.add(data.first);
+          await gate.future;
+        },
+        maxBufferSize: 1000,
+      );
+
+      final all = queue.addAll(
+        [
+          [1],
+          [2],
+        ],
+        size: 2,
+      );
+      final waiting = queue.addAll(
+        [
+          [3],
+        ],
+        size: 1,
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      queue.close();
+      gate.complete();
+      await Future.wait([all, waiting]);
+
+      expect(sent, [1]);
+      expect(queue.pendingBytes, 0);
+    });
+
+    test('waiting multi-frame messages count, so a stuck consumer overflows',
+        () {
+      final queue = OutboundQueue(
+        // A consumer that never takes the first frame.
+        onSend: (_) => Completer<void>().future,
+        maxBufferSize: 100,
+      );
+      final frames = [
+        [1, 2, 3],
+      ];
+
+      // In flight, then next in line: both pass, whatever their size.
+      queue
+        ..addAll(frames, size: 1000).ignore()
+        ..addAll(frames, size: 1000).ignore();
+      expect(queue.pendingBytes, 0);
+
+      queue.addAll(frames, size: 60).ignore();
+      expect(queue.pendingBytes, 60);
+      expect(
+        () => queue.addAll(frames, size: 60),
+        throwsA(isA<OutboundBufferOverflow>()),
+      );
+      expect(queue.isClosed, isTrue);
+    });
+
+    test('a small message queues behind a large one that waits', () async {
+      final gate = Completer<void>();
+      final sent = <int>[];
+      final queue = OutboundQueue(
+        onSend: (data) async {
+          await gate.future;
+          sent.add(data.first);
+        },
+        maxBufferSize: 10,
+      );
+
+      final first = queue.addAll(
+        [
+          [1],
+        ],
+        size: 100,
+      );
+      final second = queue.addAll(
+        [
+          [2],
+        ],
+        size: 100,
+      );
+      final small = queue.add([3]);
+      await Future<void>.delayed(Duration.zero);
+      expect(queue.pendingBytes, 2);
+
+      gate.complete();
+      await Future.wait([first, second, small]);
+      expect(sent, [1, 2, 3]);
+      expect(queue.pendingBytes, 0);
+    });
+
+    test('a waiting multi-frame message stops counting once it is next',
+        () async {
+      final gates = <Completer<void>>[];
+      final queue = OutboundQueue(
+        onSend: (_) {
+          final gate = Completer<void>();
+          gates.add(gate);
+          return gate.future;
+        },
+        maxBufferSize: 100,
+      );
+      final frames = [
+        [1],
+      ];
+
+      final first = queue.addAll(frames, size: 1000);
+      queue
+        ..addAll(frames, size: 1000).ignore()
+        ..addAll(frames, size: 60).ignore();
+      await Future<void>.delayed(Duration.zero);
+      expect(queue.pendingBytes, 1 + 60);
+
+      gates.single.complete();
+      await first;
+      await Future<void>.delayed(Duration.zero);
+      expect(queue.pendingBytes, 1);
+      queue.close();
+    });
   });
 }

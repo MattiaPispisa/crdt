@@ -5,4 +5,8 @@
 /// opened and closed in the order that keeps its data.
 library;
 
+export 'src/common/client/incompatibility.dart';
 export 'src/common/client/replica.dart';
+export 'src/common/client/status.dart';
+export 'src/common/client/sync_client.dart';
+export 'src/common/client/sync_fault.dart';

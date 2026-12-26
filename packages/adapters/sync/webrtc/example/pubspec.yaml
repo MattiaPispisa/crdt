@@ -1,0 +1,23 @@
+name: crdt_webrtc_sync_example
+description: >-
+  Example crdt_webrtc_sync setup: a signaling server and a browser page that
+  edits one shared text peer to peer.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ^3.7.0
+
+dependencies:
+  crdt_lf: ^5.2.0
+  crdt_webrtc_sync: ">=0.1.0 <1.0.0"
+  dart_webrtc: ^1.9.0
+  web: ^1.0.0
+
+dev_dependencies:
+  build_runner: ^2.4.0
+  build_web_compilers: ^4.0.0
+  stream_channel: ^2.1.0
+  test: ^1.24.0
+  ws_lint:
+    path: ../../../../_internal/ws_lint

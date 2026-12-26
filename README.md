@@ -39,7 +39,8 @@
 - [hlc](./packages/core/hlc/README.md)
 - [crdt_lf](./packages/core/crdt_lf/README.md)
 - [crdt_lf_sync](./packages/core/crdt_lf_sync/README.md)
-- [crdt_socket_sync](./packages/core/crdt_socket_sync/README.md)
+- [crdt_socket_sync](./packages/adapters/sync/socket/README.md)
+- [crdt_webrtc_sync](./packages/adapters/sync/webrtc/README.md)
 - [crdt_lf_flutter](./packages/core/crdt_lf_flutter/README.md)
 - [crdt_lf_persistence](./packages/core/crdt_lf_persistence/README.md)
 - [crdt_lf_devtools_extension](./packages/core/crdt_lf_devtools_extension/README.md)
@@ -119,9 +120,11 @@ workspace/
 │   │   │   ├── crdt_lf_drift/
 │   │   │   ├── crdt_lf_hive/
 │   │   │   └── crdt_lf_sqlite/
-│   │   ├── sync/ # server runtimes for crdt_lf_sync and crdt_socket_sync
+│   │   ├── sync/ # sync transports and server runtimes for crdt_lf_sync
 │   │   │   ├── dart_frog/
-│   │   │   └── serverpod/
+│   │   │   ├── serverpod/
+│   │   │   ├── socket/
+│   │   │   └── webrtc/
 │   │   └── text/ # rich text editor bindings
 │   │       └── crdt_lf_quill/
 │   └── _internal/ # private, unpublished packages

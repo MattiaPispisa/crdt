@@ -39,6 +39,8 @@ class RelaySessionHost extends SessionHostServer<RelayClientSession> {
     super.compressor,
     super.messageCodec,
     super.maxBufferSize,
+    super.maxFrameSize,
+    super.maxMessageSize,
     super.plugins,
   })  : _store = store ?? InMemoryRelayStore(),
         _compaction = compaction ?? RelayCompactionCoordinator();
@@ -85,6 +87,8 @@ class RelaySessionHost extends SessionHostServer<RelayClientSession> {
       plugins: plugins,
       messageCodec: messageCodec,
       maxBufferSize: maxBufferSize,
+      maxFrameSize: maxFrameSize,
+      maxMessageSize: maxMessageSize,
     );
   }
 

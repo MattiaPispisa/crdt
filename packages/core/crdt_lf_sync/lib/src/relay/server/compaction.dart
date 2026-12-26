@@ -1,6 +1,7 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'package:clock/clock.dart';
 import 'package:crdt_lf_sync/src/relay/common/protocol.dart';
 
 /// {@template relay_compaction_coordinator}
@@ -23,7 +24,7 @@ class RelayCompactionCoordinator {
   })  : _logCompactThreshold =
             logCompactThreshold ?? RelayProtocol.logCompactThreshold,
         _retryInterval = retryInterval ?? RelayProtocol.compactRetryInterval,
-        _now = now ?? DateTime.now;
+        _now = now ?? (() => clock.now());
 
   /// Room log length beyond which compaction is requested
   final int _logCompactThreshold;

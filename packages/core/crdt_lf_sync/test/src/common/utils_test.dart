@@ -25,4 +25,18 @@ void main() {
       );
     });
   });
+  group('backoffDelay', () {
+    test('a large base doubles without wrapping, up to maxDelay', () {
+      // 4096 ms << 20 is 2^32, which a 32-bit shift wraps to 0.
+      expect(
+        backoffDelay(
+          20,
+          baseDelay: const Duration(milliseconds: 4096),
+          maxDelay: const Duration(seconds: 10),
+          jitter: Duration.zero,
+        ),
+        const Duration(seconds: 10),
+      );
+    });
+  });
 }

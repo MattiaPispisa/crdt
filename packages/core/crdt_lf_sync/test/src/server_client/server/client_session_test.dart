@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
 import 'package:crdt_lf_sync/src/server_client/common/common.dart';
 import 'package:crdt_lf_sync/src/server_client/server/document_client_session.dart';
@@ -540,6 +541,19 @@ void main() {
       expect(events.where((e) => e.type == SessionEventType.error), isNotEmpty);
     });
 
+    test('answers a fragment out of order, and stays open', () async {
+      final fragments =
+          FrameFragmenter(maxFrameSize: 1024).split(List.filled(3000, 0));
+
+      connection.receive(fragments.elementAt(1));
+      await Future<void>.delayed(Duration.zero);
+
+      final error = decodeSent().single as ErrorMessage;
+      expect(error.code, Protocol.errorInvalidMessage);
+      expect(error.message, contains('out of order'));
+      expect(connection.isConnected, isTrue);
+    });
+
     group('with a compressor that is not the identity', () {
       late FakeTransportConnection compressedConnection;
       late DocumentClientSession compressedSession;
@@ -558,6 +572,24 @@ void main() {
       });
 
       tearDown(() => compressedSession.dispose());
+
+      test('joins the fragments of a compressed frame', () async {
+        FrameFragmenter(maxFrameSize: 1024)
+            .split(
+              compressedCodec.encode(
+                Message.ping(documentId: 'd' * 3000, timestamp: 7),
+              )!,
+            )
+            .forEach(compressedConnection.receive);
+        await Future<void>.delayed(Duration.zero);
+
+        final reply = compressedCodec.decode(compressedConnection.sent.single);
+        expect(
+          reply,
+          isA<PongMessage>()
+              .having((pong) => pong.originalTimestamp, 'timestamp', 7),
+        );
+      });
 
       test('stays quiet about a plugin frame it cannot read', () async {
         // Reading the type out of the raw transport bytes fails here, and the
