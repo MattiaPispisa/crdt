@@ -56,7 +56,9 @@ class ResultRoute extends Route {
   Result handleCall(Session session, Request request) => result();
 }
 
-/// Gives the socket a few turns to carry a frame both ways.
+/// Leaves time for an event that must not come.
+///
+/// For an event that must come, await the event itself.
 Future<void> settle() {
   return Future<void>.delayed(const Duration(milliseconds: 100));
 }

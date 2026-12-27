@@ -60,14 +60,6 @@ void main() {
       final channel = WebSocketChannel.connect(url);
       await channel.ready;
 
-      final replies = <Message>[];
-      channel.stream.listen((frame) {
-        final message = codec.decode(bytesOf(frame));
-        if (message != null) {
-          replies.add(message);
-        }
-      });
-
       final handshake = codec.encode(
         HandshakeRequestMessage(
           author: PeerId.generate(),
@@ -76,9 +68,9 @@ void main() {
         ),
       )!;
       channel.sink.add(handshake);
-      await settle();
 
-      expect(replies.single, isA<HandshakeResponseMessage>());
+      final reply = codec.decode(bytesOf(await channel.stream.first));
+      expect(reply, isA<HandshakeResponseMessage>());
 
       await channel.sink.close();
     });

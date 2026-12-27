@@ -37,15 +37,13 @@ void main() {
       await channel.ready;
       final connection = await accepted.future;
 
-      final received = <List<int>>[];
-      connection.incoming.listen(received.add);
+      final received = connection.incoming.take(2).toList();
 
       channel.sink
         ..add('hi')
         ..add([1, 2, 3]);
-      await settle();
 
-      expect(received, [
+      expect(await received, [
         [104, 105],
         [1, 2, 3],
       ]);
@@ -58,15 +56,9 @@ void main() {
       await channel.ready;
       final connection = await accepted.future;
 
-      final received = <List<int>>[];
-      channel.stream.listen((frame) => received.add(bytesOf(frame)));
-
       await connection.send([4, 5, 6]);
-      await settle();
 
-      expect(received, [
-        [4, 5, 6],
-      ]);
+      expect(bytesOf(await channel.stream.first), [4, 5, 6]);
 
       await channel.sink.close();
     });
