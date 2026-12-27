@@ -51,6 +51,8 @@ abstract class TransportConnector {
 /// Send the data as binary.
 abstract class TransportConnection {
   /// Stream of incoming data, one event per message sent by the peer.
+  ///
+  /// An error says why the connection fails.
   Stream<List<int>> get incoming;
 
   /// Send [data] as a single message.
@@ -63,11 +65,16 @@ abstract class TransportConnection {
   bool get isConnected;
 }
 
+/// The connection closed.
 class TransportClosedException implements Exception {
+  /// Records a close, with what the transport tells about it.
   const TransportClosedException({this.code, this.reason});
 
+  /// The close code of the transport, such as a WebSocket close code; `null`
+  /// when unknown.
   final int? code;
 
+  /// The close reason; `null` when unknown.
   final String? reason;
 
   @override

@@ -25,7 +25,8 @@ class ConnectionLifecycle {
   /// - [name]: the prefix of the assert texts.
   /// - [transportFactory]: builds the transport of each connect.
   /// - [codec]: encodes and decodes the messages.
-  /// - [reportFault]: told of each dropped incoming message.
+  /// - [reportFault]: told of each failure: of the connection, and of a
+  ///   message that cannot be read or encoded.
   ///
   /// State:
   /// - [status] and [updateStatus]: read and set the current status.
@@ -301,8 +302,11 @@ class ConnectionLifecycle {
   ///
   /// Throws [StateError] when disconnected, or when the opening exchange is
   /// not done and [message] is neither of the opening type nor a pong. A
-  /// failed send is rethrown, after it starts the reconnect loop when
-  /// [attemptReconnect] is `true`.
+  /// failed send is reported as a fault and rethrown, after it starts the
+  /// reconnect loop when [attemptReconnect] is `true`.
+  ///
+  /// A message that cannot be encoded is reported too. It is dropped and fails
+  /// an assert; what its codec throws is rethrown.
   Future<void> send(
     Message message, {
     required bool attemptReconnect,

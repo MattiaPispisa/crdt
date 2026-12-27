@@ -14,8 +14,9 @@ import 'package:crdt_lf_sync/src/common/plugin/common.dart';
 /// in turn and takes the first that reads them — a codec answers `null` for a
 /// frame that is not its own.
 ///
-/// Either way `null` means no codec here handles that message, which is what
-/// a peer running a plugin this build does not have looks like.
+/// `null` means no codec here handles that message, as with a plugin this
+/// build does not have. When no codec reads a frame and one of them threw,
+/// [decode] throws that error.
 /// {@endtemplate}
 class PluginAwareMessageCodec implements MessageCodec<Message> {
   /// {@macro plugin_aware_message_codec}

@@ -14,3 +14,5 @@
   and `authorize`. [225](https://github.com/MattiaPispisa/crdt/issues/225)
 - `WebRtcPeerConnector` and `DataChannelConnection`: the WebRTC parts, to put a `TransportPeerClient` on
   a signaling channel of your own. [225](https://github.com/MattiaPispisa/crdt/issues/225)
+- `WebRtcPeerClient.faults` reports the errors of WebRTC, of the signaling and of the peers, with the
+  WebSocket close code. See [Faults](https://mattiapispisa.it/crdt/docs/connectors/sync/connection#faults-every-error-of-a-client).

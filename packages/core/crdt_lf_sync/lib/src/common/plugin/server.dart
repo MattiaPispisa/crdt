@@ -15,6 +15,8 @@ import 'package:crdt_lf_sync/src/common/server/sync_server.dart';
 ///
 /// A plugin can be used to extend the server functionality.
 /// It can handle custom messages, and listen to events from the server.
+///
+/// What a hook throws synchronously becomes an error event of the server.
 abstract class ServerSyncPlugin
     with PluginServerProvider
     implements SyncPlugin {

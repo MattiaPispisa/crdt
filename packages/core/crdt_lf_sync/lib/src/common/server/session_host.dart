@@ -162,7 +162,8 @@ abstract class SessionHostServer<S extends ClientSession>
   ///
   /// The base handles the events every mode shares ([SessionEventType]).
   /// Overrides deal with their own protocol's events first and forward the
-  /// rest with `super.handleSessionEvent(event)`.
+  /// rest with `super.handleSessionEvent(event)`. What it throws becomes an
+  /// error event.
   @protected
   // `async` lets one switch return both void and Future handlers.
   // ignore: unnecessary_async
@@ -588,6 +589,8 @@ abstract class SessionHostServer<S extends ClientSession>
     _serverEventController.add(event);
   }
 
+  /// Emits a [ServerEventType.error] event that carries [error] and
+  /// [stackTrace]; does nothing once the host is disposed.
   @protected
   void reportServerError(
     String message,

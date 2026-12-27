@@ -32,8 +32,11 @@ abstract interface class PeerConnector {
   /// The connections other peers open to this one. Listened to once.
   Stream<IncomingPeerConnection> get incoming;
 
+  /// The failures that no [dial] future carries, such as of an accepted
+  /// connection. Broadcast, and nothing is replayed.
   Stream<SyncFault> get faults;
 
-  /// Stops dialing and accepting, and ends [incoming].
+  /// Stops dialing and accepting, and ends [incoming]. It may end [faults]
+  /// too.
   Future<void> close();
 }

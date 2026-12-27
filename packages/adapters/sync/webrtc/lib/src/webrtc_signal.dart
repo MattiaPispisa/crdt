@@ -103,6 +103,7 @@ class WebRtcSignal {
     }
   }
 
+  /// Whether [payload] is a signal of a type this version does not know.
   static bool isUnknownType(String payload) {
     try {
       return switch (jsonDecode(payload)) {

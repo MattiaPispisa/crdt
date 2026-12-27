@@ -152,8 +152,8 @@ class WebRtcPeerConnector implements PeerConnector {
     return session.result.future;
   }
 
-  /// Closes every connection, then ends [incoming]. The signaling channel
-  /// stays open.
+  /// Closes every connection, then ends [incoming] and [faults]. The signaling
+  /// channel stays open.
   @override
   Future<void> close() async {
     if (_closed) {

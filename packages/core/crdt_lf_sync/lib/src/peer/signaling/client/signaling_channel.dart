@@ -87,6 +87,8 @@ abstract interface class SignalingChannel {
   /// The errors the host sends.
   Stream<ErrorMessage> get errors;
 
+  /// The failures of this channel: of the connection to the host, and what
+  /// the host refuses or reports. Broadcast, and nothing is replayed.
   Stream<SyncFault> get faults;
 
   /// The error that refused the last join or ended the membership, `null`

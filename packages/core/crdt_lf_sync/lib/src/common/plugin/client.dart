@@ -11,6 +11,9 @@ import 'package:crdt_lf_sync/src/common/plugin/plugin.dart';
 ///
 /// Once the plugin is attached to the client the [PluginClient]
 /// will be available.
+///
+/// What a hook throws synchronously becomes a fault of the client, of kind
+/// `plugin`.
 abstract class ClientSyncPlugin
     with PluginClientProvider
     implements SyncPlugin {

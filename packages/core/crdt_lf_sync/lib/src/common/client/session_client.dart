@@ -45,13 +45,11 @@ abstract class CRDTSessionClient implements PluginClient {
   final StreamController<SyncFault> _faults =
       StreamController<SyncFault>.broadcast();
 
-  /// What the client could not do with something the server sent, and the
-  /// messages of the client that the server dropped.
+  /// The failures of this client, each one once. See [SyncFault].
   ///
-  /// The connection is still up and the peers still understand each other;
-  /// one piece of data could not be taken in. Nothing is retried, so an app
-  /// that cares has to decide for itself whether to re-sync or to tell the
-  /// user.
+  /// [SyncFault.kind] tells whether the connection is affected. The client
+  /// reconnects on its own, but lost data is not asked for again: the app
+  /// decides whether to re-sync or to tell the user.
   ///
   /// Broadcast, and nothing is replayed: a fault reported before you subscribe
   /// is gone.
@@ -119,6 +117,8 @@ abstract class CRDTSessionClient implements PluginClient {
   /// Refuses a server that speaks another [Protocol.protocolVersion], and says
   /// whether it did.
   ///
+  /// A refusal is a [SyncFault] of kind [SyncFaultKind.refusal].
+  ///
   /// The server checks the client's version and can answer with an error. The
   /// other direction needs this: an **older** server never read the field and
   /// accepted the client anyway, so only the version it echoes back gives it
@@ -152,11 +152,10 @@ abstract class CRDTSessionClient implements PluginClient {
   /// Acts on an [ErrorMessage] the peer sent, for the codes every client
   /// answers the same way.
   ///
-  /// A terminal code refuses the build for good.
-  /// [Protocol.errorMessageTooLarge] becomes a [SyncFault], and the
-  /// connection stays up. Anything else moves the client to
-  /// [ConnectionStatus.error], and a failed handshake also frees whoever is
-  /// waiting on it.
+  /// Every error is reported as a [SyncFault]. A terminal code also refuses
+  /// the build for good. [Protocol.errorMessageTooLarge] leaves the connection
+  /// up. Any other code moves the client to [ConnectionStatus.error], and a
+  /// failed handshake also frees whoever is waiting on it.
   ///
   /// A client that has codes of its own handles those first and calls this for
   /// the rest, so a terminal code added to [Protocol.terminalErrors] reaches

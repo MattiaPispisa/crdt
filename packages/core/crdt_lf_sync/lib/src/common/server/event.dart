@@ -96,8 +96,11 @@ class ServerEvent {
   /// Additional data associated with the event (optional)
   final Map<String, dynamic>? data;
 
+  /// The error behind a [ServerEventType.error] event; `null` when no
+  /// exception caused it.
   final Object? error;
 
+  /// Where [error] was thrown; `null` when there is none.
   final StackTrace? stackTrace;
 
   @override

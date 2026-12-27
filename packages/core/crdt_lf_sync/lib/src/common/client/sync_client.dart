@@ -17,7 +17,7 @@ abstract interface class CRDTSyncClient {
   /// The moves of [connectionStatusValue].
   Stream<ConnectionStatus> get connectionStatus;
 
-  /// What the client could not do with the data it exchanged.
+  /// The failures of this client, each one once. See [SyncFault].
   Stream<SyncFault> get faults;
 
   /// The last fault, or `null` while there has been none.

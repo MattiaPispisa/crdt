@@ -148,8 +148,7 @@ class PeerLink {
   /// Completes when the link is closed.
   Future<void> get done => _done.future;
 
-  /// What this link could not take in from the other peer, and the messages
-  /// of this peer that the other dropped. The link stays open.
+  /// The failures of this link. Some of them close it. See [SyncFault].
   Stream<SyncFault> get faults => _faults.stream;
 
   /// The last fault, `null` while there has been none.
@@ -247,7 +246,9 @@ class PeerLink {
   /// Sends [message] to the other peer; does nothing unless the link is open.
   ///
   /// A plugin message needs its plugin in the link. A message with no codec is
-  /// dropped, and fails an assert.
+  /// dropped, reported on [faults], and fails an assert. What a codec throws
+  /// is reported and rethrown. A send that fails on a live connection closes
+  /// the link.
   Future<void> sendMessage(Message message) async {
     if (_state != PeerLinkState.open) {
       return;
@@ -631,7 +632,8 @@ class PeerLink {
     );
   }
 
-  /// Queues [message]; a failed send closes the link.
+  /// Queues [message]. The link closes when the message cannot be encoded, or
+  /// the send fails on a live connection.
   Future<void> _send(Message message) async {
     if (_state == PeerLinkState.closed) {
       return;

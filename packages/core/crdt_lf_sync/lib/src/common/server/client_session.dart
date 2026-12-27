@@ -402,11 +402,14 @@ abstract class ClientSession {
   /// Called for an incoming [data] frame this session could not read.
   ///
   /// Covers a frame no codec claimed and one that threw on the way in. The
-  /// default reports a [SessionEventType.error] event **and answers the peer**
-  /// with [Protocol.errorInvalidMessage]: a client that hears nothing back
-  /// cannot tell a rejected frame from a slow one, and waits for a reply that
-  /// is never coming. Sessions may override it to say something more precise
-  /// first.
+  /// latter already has its error event; for the former the default reports
+  /// one, with the type and the size of the frame.
+  ///
+  /// The default also **answers the peer** with
+  /// [Protocol.errorInvalidMessage], unless the frame belongs to a plugin: a
+  /// client that hears nothing back waits for a reply that is never coming.
+  /// Sessions may override it to say something more precise first. What it
+  /// throws becomes an error event.
   @protected
   void handleUndecodable(List<int> data) {
     final type = Message.getTypeOrNull(data);

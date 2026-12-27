@@ -20,10 +20,13 @@ void checkBufferThresholds({required int high, required int low}) {
   }
 }
 
+/// The data channel refused to send a message.
 class DataChannelSendException extends StateError {
+  /// Records the failure of a send with [cause].
   DataChannelSendException(this.cause)
       : super('[DataChannelConnection] send failed: $cause');
 
+  /// What the platform threw; in a browser it can be a JavaScript object.
   final Object cause;
 }
 
@@ -93,7 +96,7 @@ class DataChannelConnection implements TransportConnection {
   Future<void> get done => _done.future;
 
   /// One event per message, kept until listened to; ends when the channel
-  /// closes.
+  /// closes. An error before the end says why the connection fails.
   @override
   Stream<List<int>> get incoming => _incoming.stream;
 
@@ -123,6 +126,10 @@ class DataChannelConnection implements TransportConnection {
 
   /// Sends [data] as one binary message, after the earlier sends, once the
   /// channel buffer has room.
+  ///
+  /// Fails with a [StateError] before [start] or once the channel is closed,
+  /// and with a [DataChannelSendException] when the platform refuses the
+  /// message.
   @override
   Future<void> send(List<int> data) {
     final bytes = data is Uint8List ? data : Uint8List.fromList(data);
@@ -136,6 +143,7 @@ class DataChannelConnection implements TransportConnection {
   @override
   Future<void> close() => _closing ??= _close();
 
+  /// Adds [error] to [incoming], unless it has ended.
   @internal
   void reportError(Object error, StackTrace stackTrace) =>
       _onError(error, stackTrace);

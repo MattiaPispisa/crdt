@@ -1,6 +1,6 @@
 ---
 title: Connection and errors
-description: Connection status, reconnection, liveness, the data that did not make it into the document, and large messages.
+description: Connection status, reconnection, liveness, the faults a client reports, and large messages.
 ---
 
 import NextSteps from '@site/src/components/NextSteps';
@@ -39,31 +39,55 @@ build.
 `ConnectionStatus.unsupported` is the one status the client of a server never
 leaves: see [Refusals are permanent](./compatibility.mdx#refusals-are-permanent).
 
-## Faults: data that did not make it in
+## Faults: every error of a client
 
-A status is about the connection. **`client.faults` is about one piece of
-data**: a change or a state the client received on a working connection and
-could not fold into the document. For example a blob it cannot read, or a
-document already disposed. It also reports a message of the client that the
-server refused as too large: see [Large messages](#large-messages).
+The status says whether the client is connected. **`client.faults` says what
+went wrong.** It is one stream for every error, in all three modes. Each error
+arrives once, with the original error object and its stack trace.
 
 ```dart
 client.faults.listen((fault) {
-  log('${fault.reason}: ${fault.error}');
+  log('${fault.kind.name}: ${fault.reason}');
+  log('${fault.error}\n${fault.stackTrace}');
 });
-
-// faults replays nothing, so a late listener reads this instead.
-final missed = client.lastFault;
 ```
 
-A fault is reported, never thrown. Applying runs inside the callback that reads
-the socket, where a throw reaches no `catch` and no `onError`, and ends up as an
-uncaught error in the zone.
+`fault.kind` is a `SyncFaultKind`:
 
-Nothing is retried and the connection stays up, so an app that cares decides
-for itself whether to re-sync or to tell the user. A causal gap is **not** a
-fault: the client asks the server to serve the document again, which is the one
-failure a re-sync fixes. Between peers, the next ping fills the gap.
+| Kind | What happened |
+| --- | --- |
+| `connection` | A connection attempt failed, or a connection timed out or was lost. Each failed attempt counts. |
+| `refusal` | One side refused the other. |
+| `data` | A change, a state or a frame did not get in, or a message could not be sent: it cannot be encoded, or it is too large. |
+| `plugin` | A plugin threw. |
+
+Filter by kind to handle only some of them:
+
+```dart
+client.faults
+    .where((fault) => fault.kind == SyncFaultKind.data)
+    .listen((fault) => log('Some data did not get in: ${fault.error}'));
+```
+
+`faults` replays nothing. A late listener reads `client.lastFault`, the last
+fault of any kind.
+
+**`fault.stackTrace` is `null` for an error the other side sent**: `fault.error`
+is then its `ErrorMessage`. When a WebSocket connection is lost, `fault.error`
+is often a `TransportClosedException`, with the close code and reason.
+
+These are not faults:
+
+- A send while the client is offline, or before the handshake ends.
+- A causal gap. The client asks the server for the document again. Between
+  peers, the next ping fills the gap.
+- A peer that leaves.
+- What happens after `disconnect` or `dispose`. A plugin that throws while it
+  is closed is still a fault.
+- What follows from an error already reported.
+
+A fault is reported in the background. Nothing is retried because of it, so
+the app decides whether to re-sync or to tell the user.
 
 ## Large messages
 
@@ -126,7 +150,7 @@ needs: each piece that arrives restarts the handshake timeout.
 
 A side drops a message that grows past its `maxMessageSize`, and the connection
 stays up. With a server, the client reports a
-[fault](#faults-data-that-did-not-make-it-in) in both directions:
+[fault](#faults-every-error-of-a-client) in both directions:
 
 - **The server dropped a message of the client.** `fault.error` is the server's
   `ErrorMessage`, with the code `Protocol.errorMessageTooLarge`. The change did
