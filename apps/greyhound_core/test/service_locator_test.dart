@@ -13,21 +13,12 @@ class _RecordingHandler extends EnLoggerHandler {
   final List<({String? prefix, Severity severity, String message})> logs = [];
 
   @override
-  void write(
-    String message, {
-    required Severity severity,
-    required DateTime timestamp,
-    required String eventId,
-    required Map<String, dynamic> tags,
-    required int sequenceNumber,
-    String? prefix,
-    Object? error,
-    StackTrace? stackTrace,
-    List<EnLoggerData>? data,
-    String? isolateName,
-    String? callerInfo,
-  }) {
-    logs.add((prefix: prefix, severity: severity, message: message));
+  void write(EnLoggerEntry entry) {
+    logs.add((
+      prefix: entry.prefix,
+      severity: entry.severity,
+      message: entry.message,
+    ));
   }
 }
 

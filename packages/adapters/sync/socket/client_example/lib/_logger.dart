@@ -15,7 +15,7 @@ class LoggerProvider extends StatelessWidget {
     return Provider(
       create:
           (_) => EnLogger(defaultPrefixFormat: const PrefixFormat.snakeSquare())
-            ..addHandler(PrinterHandler(writeIfNotContains: ['PongMessage'])),
+            ..addHandler(DevLogHandler(writeIfNotContains: ['PongMessage'])),
       child: child,
     );
   }

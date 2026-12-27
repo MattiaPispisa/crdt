@@ -1,0 +1,35 @@
+# Files a tool writes. GitHub collapses their diff in a pull request, and
+# leaves them out of the language statistics.
+
+# Lock files
+pubspec.lock linguist-generated
+package-lock.json linguist-generated
+
+# Written by melos bootstrap
+pubspec_overrides.yaml linguist-generated
+**/lib/generated.dart linguist-generated
+
+# Dart code generation
+*.g.dart linguist-generated
+*.freezed.dart linguist-generated
+*.mocks.dart linguist-generated
+**/l10n/gen/** linguist-generated
+
+# Written by the benchmark runner
+**/benchmarks/results.md linguist-generated
+
+# Flutter platform projects, written by `flutter create`
+.metadata linguist-generated
+**/android/** linguist-generated
+**/ios/** linguist-generated
+**/linux/** linguist-generated
+**/macos/** linguist-generated
+**/windows/** linguist-generated
+
+# Edited by hand in the platform projects: permissions, signing, backup rules
+**/android/**/AndroidManifest.xml -linguist-generated
+**/android/app/build.gradle.kts -linguist-generated
+**/android/**/res/xml/** -linguist-generated
+**/ios/Runner/Info.plist -linguist-generated
+**/macos/Runner/Info.plist -linguist-generated
+**/*.entitlements -linguist-generated
