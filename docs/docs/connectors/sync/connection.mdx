@@ -42,8 +42,8 @@ leaves: see [Refusals are permanent](./compatibility.mdx#refusals-are-permanent)
 ## Faults: every error of a client
 
 The status says whether the client is connected. **`client.faults` says what
-went wrong.** It is one stream for every error, in all three modes. Each error
-arrives once, with the original error object and its stack trace.
+went wrong**: one stream for every error, in all three modes. Each error arrives
+once, with its cause.
 
 ```dart
 client.faults.listen((fault) {
@@ -52,53 +52,20 @@ client.faults.listen((fault) {
 });
 ```
 
-`fault.kind` is a `SyncFaultKind`:
+When a server closes a WebSocket, `fault.error` is a `TransportClosedException`
+with the close code and reason.
 
-| Kind | What happened |
-| --- | --- |
-| `connection` | A connection attempt failed, or a connection timed out or was lost. Each failed attempt counts. |
-| `refusal` | One side refused the other. |
-| `data` | A change, a state or a frame did not get in, or a message could not be sent: it cannot be encoded, or it is too large. |
-| `plugin` | A plugin threw. |
-
-Filter by kind to handle only some of them:
-
-```dart
-client.faults
-    .where((fault) => fault.kind == SyncFaultKind.data)
-    .listen((fault) => log('Some data did not get in: ${fault.error}'));
-```
-
-`faults` replays nothing. A late listener reads `client.lastFault`, the last
-fault of any kind.
-
-**`fault.stackTrace` is `null` for an error the other side sent**: `fault.error`
-is then its `ErrorMessage`. When a WebSocket connection is lost, `fault.error`
-is often a `TransportClosedException`, with the close code and reason.
-
-These are not faults:
-
-- A send while the client is offline, or before the handshake ends.
-- A causal gap. The client asks the server for the document again. Between
-  peers, the next ping fills the gap.
-- A peer that leaves.
-- What happens after `disconnect` or `dispose`. A plugin that throws while it
-  is closed is still a fault.
-- What follows from an error already reported.
-
-A fault is reported in the background. Nothing is retried because of it, so
-the app decides whether to re-sync or to tell the user.
+What the sync handles on its own is not a fault: a send while offline, a missing
+change that the next sync brings, a peer that leaves. Nothing is retried because
+of a fault, so the app decides whether to re-sync or to tell the user.
 
 ## Large messages
 
 A big message passes in all three modes: a change with an image, or the first
-sync of a long history. The sender splits a message larger than `maxFrameSize`
-into pieces, and the other side joins them back. The send queue holds one piece
-at a time, so the message can be larger than `maxBufferSize`. A ping or a pong
-can go between two pieces. The bytes of a piece are described in
-[Wire format](./compatibility.mdx#wire-format).
+sync of a long history. The sender splits it into pieces and the other side
+joins them back. An older version that cannot join them gets it whole.
 
-Both limits are parameters of the clients and of the servers:
+Two parameters of the clients and of the servers set the limits, in bytes:
 
 ```dart
 final client = WebSocketClient(
@@ -112,64 +79,26 @@ final client = WebSocketClient(
 );
 ```
 
-- **`maxFrameSize`**: the largest message sent whole, in bytes. Lower it for a
-  transport with a small frame limit. The smallest value is 1024.
-- **`maxMessageSize`**: the most bytes a side holds while it joins pieces. It
-  limits only the messages that travel in pieces. A message that grows past it
-  is dropped, and the connection stays up.
-
-`null` takes the defaults, `Protocol.maxFrameSize` and
-`Protocol.maxMessageSize`.
-
-A side splits only when the other side can join the pieces:
-
-- **With a server**, both sides say it in their first message. A side that does
-  not say it, such as an older version or a relay on another runtime, gets every
-  message whole.
-- **Between peers**, pieces are always on.
-
-**Use the same `maxMessageSize` on every side.** The relay client sends its
-pending changes in batches under its own `maxMessageSize`, so a client that
-comes back after a long time offline stays under the server's limit too. A peer
-tells its `maxMessageSize` to the other one, which splits its state into
-messages that fit.
-
-### A long upload
-
-A WebSocket takes a large message at once and uploads it in the background. The
-client's next ping waits behind it, and so does the pong. So after a large
-message a client of a server waits longer before it treats the connection as
-dead: the time the message takes at 64 KiB per second, and at most ten ping
-timeouts in all. On a slower link, or
-for a longer upload, raise `pingTimeout`.
-
-A large first reply, such as a long history on the first sync, takes the time it
-needs: each piece that arrives restarts the handshake timeout.
+- **Use the same `maxMessageSize` on every side.**
+- Lower `maxFrameSize` for a transport with a small frame limit.
+- Raise `pingTimeout` for large messages on a slow link: a ping waits behind the
+  upload, and the connection can look dead.
 
 ### A message the other side refuses
 
-A side drops a message that grows past its `maxMessageSize`, and the connection
-stays up. With a server, the client reports a
-[fault](#faults-every-error-of-a-client) in both directions:
+A side drops a message that grows past its `maxMessageSize`. The connection
+stays up, and the client reports a [fault](#faults-every-error-of-a-client).
 
-- **The server dropped a message of the client.** `fault.error` is the server's
-  `ErrorMessage`, with the code `Protocol.errorMessageTooLarge`. The change did
-  not reach the server. The client sends it again on the next re-sync or
-  reconnect, and the same fault comes back until the limits change.
-- **The client dropped a message of the server.** `fault.error` is a
-  `FragmentReassemblyException`. When that message is the server's first reply,
-  the client stops: its status becomes `error`, since every reconnect would
-  download the same reply. Raise the client's `maxMessageSize`, then call
+- **A refused change blocks the later ones.** Every later edit of that client
+  builds on it, so the other clients cannot apply them until it arrives. The
+  client sends it again on each re-sync or reconnect: raise `maxMessageSize` on
+  both sides to let it through.
+- **A first reply that is too large stops the client**, since every reconnect
+  would download it again. Raise the client's `maxMessageSize`, then call
   `connect()` again.
-
-Every later edit of the same client builds on the refused change, so the other
-clients cannot apply them until it arrives. To get it through, raise
-`maxMessageSize` on both sides.
-
-A peer knows the limit of the other one in advance. It does not send a change
-that is too large, and reports a fault. To get it through, raise the
-`maxMessageSize` of the receiving peer. A hello that is too large closes the
-link: see [Peer-to-peer limits](./peer-to-peer.mdx#limits).
+- **Between peers**, a change too large for the other peer is not sent. Raise
+  the `maxMessageSize` of the receiving peer. A hello that is too large closes
+  the link: see [Peer-to-peer limits](./peer-to-peer.mdx#limits).
 
 <NextSteps
   items={[
