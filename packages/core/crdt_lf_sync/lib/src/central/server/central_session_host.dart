@@ -78,8 +78,14 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
   @protected
   @override
   void onRunning() {
-    _registrySnapshots ??=
-        _serverRegistry.snapshots.listen(_broadcastRegistrySnapshot);
+    _registrySnapshots ??= _serverRegistry.snapshots.listen(
+      _broadcastRegistrySnapshot,
+      onError: (Object e, StackTrace stackTrace) => reportServerError(
+        'Error on the snapshots of the document registry: $e',
+        e,
+        stackTrace,
+      ),
+    );
   }
 
   @protected
@@ -94,12 +100,11 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
     // leave the registry holding disposed documents.
     try {
       await _serverRegistry.close();
-    } catch (e) {
-      addServerEvent(
-        ServerEvent(
-          type: ServerEventType.error,
-          message: 'Error closing the document registry: $e',
-        ),
+    } catch (e, stackTrace) {
+      reportServerError(
+        'Error closing the document registry: $e',
+        e,
+        stackTrace,
       );
     }
   }
@@ -249,13 +254,11 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
           versionVector: document.getVersionVector(),
         ),
       );
-    } catch (e) {
-      addServerEvent(
-        ServerEvent(
-          type: ServerEventType.error,
-          message: 'Error broadcasting the snapshot of document '
-              '${event.documentId}: $e',
-        ),
+    } catch (e, stackTrace) {
+      reportServerError(
+        'Error broadcasting the snapshot of document ${event.documentId}: $e',
+        e,
+        stackTrace,
       );
     }
   }

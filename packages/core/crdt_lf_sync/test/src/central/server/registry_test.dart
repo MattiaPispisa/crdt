@@ -4,10 +4,38 @@
 import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_sync/src/central/server/in_memory_server_registry.dart';
 import 'package:crdt_lf_sync/src/central/server/registry.dart';
 import 'package:test/test.dart';
 
+import '../../utils/original_fault.dart';
+
+class _FailingDocument extends CRDTDocument {
+  _FailingDocument(this.fault);
+
+  final OriginalFault fault;
+
+  @override
+  bool applyChange(Change change, {Object? origin}) => fault.raise();
+}
+
 void main() {
+  group('CRDTServerRegistryDocuments', () {
+    test('applyChange lets the error of the document pass', () async {
+      final author = CRDTDocument();
+      CRDTFugueTextHandler(author, 'text').insert(0, 'x');
+      final fault = OriginalFault();
+      final registry = InMemoryCRDTServerRegistry(
+        documents: {'doc': _FailingDocument(fault)},
+      );
+
+      await expectLater(
+        registry.applyChange('doc', author.exportChanges().single),
+        throwsA(same(fault.error)),
+      );
+    });
+  });
+
   group('DocumentSnapshotFeed', () {
     late DocumentSnapshotFeed feed;
     late List<ServerSnapshot> seen;

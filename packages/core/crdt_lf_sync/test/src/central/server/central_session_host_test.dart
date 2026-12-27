@@ -1,11 +1,14 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'dart:async';
+
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/central_server.dart';
 import 'package:test/test.dart';
 
 import '../../utils/fake_connection.dart';
+import '../../utils/original_fault.dart';
 
 /// The CRDT-aware host, driven entirely through `acceptConnection`.
 ///
@@ -345,6 +348,93 @@ void main() {
       expect(await registry.documentCount, 0);
     });
   });
+
+  // An unhandled error in the zone fails each of these tests.
+  group('CentralSessionHost faults', () {
+    late OriginalFault fault;
+    late _FaultyRegistry registry;
+    late CentralSessionHost host;
+    late List<ServerEvent> events;
+
+    setUp(() async {
+      fault = OriginalFault();
+      registry = _FaultyRegistry();
+      await registry.addDocument('doc');
+      host = CentralSessionHost(serverRegistry: registry);
+      events = [];
+      host.serverEvents.listen(events.add);
+      await host.start();
+    });
+
+    tearDown(() => host.dispose());
+
+    List<ServerEvent> errors() => events.where((e) => e.type.isError).toList();
+
+    test('a registry that fails on a ping is an event', () async {
+      final codec = JsonMessageCodec<Message>(
+        toJson: (message) => message.toJson(),
+        fromJson: Message.fromJson,
+      );
+      final connection = FakeTransportConnection();
+      host.acceptConnection(connection);
+      connection.receive(
+        codec.encode(
+          HandshakeRequestMessage(
+            author: PeerId.generate(),
+            documentId: 'doc',
+            versionVector: VersionVector({}),
+          ),
+        )!,
+      );
+      await pumpEventQueue();
+
+      registry.getDocumentFault = fault;
+      connection.receive(
+        codec.encode(Message.ping(documentId: 'doc', timestamp: 0))!,
+      );
+      await pumpEventQueue();
+
+      expect(errors().single, fault.isCarried);
+    });
+
+    test('a snapshot that cannot be broadcast is an event', () async {
+      registry.getDocumentFault = fault;
+
+      registry.documents['doc']!.takeSnapshot();
+      await pumpEventQueue();
+
+      expect(errors().single, fault.isCarried);
+    });
+
+    test('a snapshot that fails after dispose is silent', () async {
+      registry.documents['doc']!.takeSnapshot();
+      final gate = registry.gate = Completer<void>();
+      await pumpEventQueue();
+
+      await host.dispose();
+      registry.getDocumentFault = fault;
+      gate.complete();
+      await pumpEventQueue();
+
+      expect(errors(), isEmpty);
+    });
+
+    test('an error of the snapshots stream is an event', () async {
+      registry.failures.addError(fault.error, fault.stackTrace);
+      await pumpEventQueue();
+
+      expect(errors().single, fault.isCarried);
+    });
+
+    test('a registry that fails to close is an event', () async {
+      registry.closeFault = fault;
+
+      await host.dispose();
+      await pumpEventQueue();
+
+      expect(errors().single, fault.isCarried);
+    });
+  });
 }
 
 /// A connection whose sends fail once [failSends] is set.
@@ -357,5 +447,37 @@ class _FailingConnection extends FakeTransportConnection {
       throw Exception('dead socket');
     }
     await super.send(data);
+  }
+}
+
+/// A registry that fails when told to.
+class _FaultyRegistry extends InMemoryCRDTServerRegistry {
+  _FaultyRegistry() : failures = StreamController<ServerSnapshot>.broadcast() {
+    super.snapshots.listen(failures.add);
+  }
+
+  /// The snapshots, where a test adds an error.
+  final StreamController<ServerSnapshot> failures;
+
+  OriginalFault? getDocumentFault;
+  OriginalFault? closeFault;
+
+  /// When set, [getDocument] waits for it.
+  Completer<void>? gate;
+
+  @override
+  Stream<ServerSnapshot> get snapshots => failures.stream;
+
+  @override
+  Future<CRDTDocument?> getDocument(String documentId) async {
+    await gate?.future;
+    getDocumentFault?.raise();
+    return super.getDocument(documentId);
+  }
+
+  @override
+  Future<void> close() async {
+    await super.close();
+    closeFault?.raise();
   }
 }

@@ -1,6 +1,8 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'dart:convert';
+
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/central/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
@@ -16,6 +18,7 @@ import 'package:crdt_lf_sync/src/relay/server/store.dart';
 import 'package:test/test.dart';
 
 import '../../utils/fake_connection.dart';
+import '../../utils/original_fault.dart';
 
 /// A codec that never encodes nor decodes anything.
 class _NullCodec implements MessageCodec<Message> {
@@ -347,6 +350,41 @@ void main() {
         events.where((e) => e.type == SessionEventType.error),
         hasLength(1),
       );
+    });
+
+    /// A ping with no timestamp: its codec throws.
+    final corruptedPing = utf8.encode(
+      jsonEncode({'type': MessageType.ping.value, 'documentId': documentId}),
+    );
+
+    List<SessionEventGeneric> errors() => events
+        .whereType<SessionEventGeneric>()
+        .where((e) => e.type == SessionEventType.error)
+        .toList();
+
+    test('a corrupted ping is reported with its cause', () async {
+      connection.receive(corruptedPing);
+      await pump();
+
+      expect(errors().first.message, startsWith('Failed to decode message'));
+      expect(errors().first.error, isA<TypeError>());
+      expect(errors().first.stackTrace, isNotNull);
+      expect(
+        errors().map((e) => e.message),
+        everyElement(isNot(contains('not supported by any plugin'))),
+      );
+      expect(decodeSent().whereType<ErrorMessage>(), hasLength(1));
+    });
+
+    test('an answer that cannot be sent leaves no unhandled error', () async {
+      final fault = OriginalFault();
+      connection
+        ..sendFault = fault
+        ..receive(corruptedPing);
+      await pump();
+
+      expect(errors().last, fault.isCarried);
+      expect(connection.isClosed, isTrue);
     });
 
     test('ping is answered with pong', () async {

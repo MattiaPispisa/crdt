@@ -103,16 +103,7 @@ mixin CRDTServerRegistryDocuments implements CRDTServerRegistry {
   @override
   Future<bool> applyChange(String documentId, Change change) async {
     final document = await requireDocument(documentId);
-
-    try {
-      return document.applyChange(change);
-    } on CausallyNotReadyException {
-      rethrow;
-    } on DocumentDisposedException {
-      rethrow;
-    } catch (_) {
-      return false;
-    }
+    return document.applyChange(change);
   }
 
   /// Snapshots [documentId] and hands the snapshot to [afterSnapshot].

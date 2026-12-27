@@ -14,6 +14,7 @@ import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
 import 'package:test/test.dart';
 
 import '../../utils/fake_connection.dart';
+import '../../utils/original_fault.dart';
 
 /// A connection whose sends never complete, so bytes accumulate in the
 /// session's outbound queue.
@@ -56,6 +57,16 @@ class _Reversing implements Compressor {
     }
     return data.skip(1).toList().reversed.toList();
   }
+}
+
+/// A document that raises [fault] on every incoming change.
+class _FailingDocument extends CRDTDocument {
+  _FailingDocument(this.fault);
+
+  final OriginalFault fault;
+
+  @override
+  bool applyChange(Change change, {Object? origin}) => fault.raise();
 }
 
 void main() {
@@ -391,6 +402,99 @@ void main() {
         events.where((e) => e.type == CentralSessionEventType.changeApplied),
         hasLength(1),
       );
+    });
+
+    group('a change', () {
+      late Change change;
+
+      Future<void> receiveChange() async {
+        connection.receive(
+          codec.encode(
+            ChangeMessage(change: change, documentId: documentId),
+          )!,
+        );
+        await pumpEventQueue();
+      }
+
+      setUp(() {
+        final author = CRDTDocument(peerId: PeerId.generate());
+        CRDTListHandler<String>(
+          author,
+          'list',
+          handlerType: 'CRDTListHandler<String>',
+        ).insert(0, 'x');
+        change = author.exportChanges().single;
+      });
+
+      test('already known emits no event', () async {
+        await registry.addDocument(documentId);
+        await handshake();
+        await receiveChange();
+        events.clear();
+
+        await receiveChange();
+
+        expect(events, isEmpty);
+      });
+
+      test('the registry fails on is an event with its cause', () async {
+        final fault = OriginalFault();
+        final document = _FailingDocument(fault);
+        registry = InMemoryCRDTServerRegistry(
+          documents: {documentId: document},
+        );
+        session.dispose();
+        connection = FakeTransportConnection();
+        session = CentralClientSession(
+          id: 'session-1',
+          connection: connection,
+          serverRegistry: registry,
+        );
+        session.events.listen(events.add);
+        await handshake();
+
+        await receiveChange();
+
+        final error = events
+            .whereType<SessionEventGeneric>()
+            .singleWhere((e) => e.type == SessionEventType.error);
+        expect(error, fault.isCarried);
+        expect(error.message, contains('${change.id}'));
+      });
+
+      test('with a missing dependency asks for a re-sync', () async {
+        final document = _FailingDocument(
+          OriginalFault(const MissingDependencyException('gap')),
+        );
+        registry = InMemoryCRDTServerRegistry(
+          documents: {documentId: document},
+        );
+        session.dispose();
+        connection = FakeTransportConnection();
+        session = CentralClientSession(
+          id: 'session-1',
+          connection: connection,
+          serverRegistry: registry,
+        );
+        events.clear();
+        session.events.listen(events.add);
+        await handshake();
+
+        await receiveChange();
+
+        expect(
+          decodeSent().whereType<ErrorMessage>().single.code,
+          CentralProtocol.errorOutOfSync,
+        );
+        expect(
+          events.map((e) => e.type),
+          contains(CentralSessionEventType.clientOutOfSync),
+        );
+        expect(
+          events.map((e) => e.type),
+          isNot(contains(SessionEventType.error)),
+        );
+      });
     });
 
     test('serves a document status request and subscribes the client',

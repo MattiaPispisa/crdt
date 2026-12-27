@@ -5,12 +5,15 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:crdt_lf_sync/central_server.dart';
 import 'package:test/test.dart';
 
 import '../../utils/fake_connection.dart';
+import '../../utils/original_fault.dart';
+import '../../utils/server_plugin.dart';
 
 /// A session that does nothing with the protocol: this suite is about the
 /// host, not about what a session makes of a message.
@@ -18,15 +21,49 @@ class _InertSession extends ClientSession {
   _InertSession({
     required super.id,
     required super.connection,
+    super.plugins,
   }) : super.base();
 
   @override
-  Future<void> handleTypedMessage(Message message) async {}
+  Future<void> handleTypedMessage(Message message) async {
+    registerDocument(message.documentId);
+  }
 }
 
 /// A host with no transport of its own — the shape an embedder uses.
 class _EmbeddedHost extends SessionHostServer<_InertSession> {
-  _EmbeddedHost({super.maxFrameSize});
+  _EmbeddedHost({super.maxFrameSize, super.plugins});
+
+  /// Runs before each session event, and can fail it.
+  FutureOr<void> Function(SessionEvent event)? onEvent;
+
+  /// When set, [onDispose] raises it.
+  OriginalFault? disposeFault;
+
+  int disposeCalls = 0;
+
+  void failSession(String id, Object error) => handleSessionError(id, error);
+
+  void fail(String message, OriginalFault fault) => reportServerError(
+        message,
+        fault.error,
+        fault.stackTrace,
+        data: {'id': 1},
+      );
+
+  @override
+  FutureOr<void> handleSessionEvent(SessionEvent event) {
+    final result = onEvent?.call(event);
+    return result is Future<void>
+        ? result.then((_) => super.handleSessionEvent(event))
+        : super.handleSessionEvent(event);
+  }
+
+  @override
+  Future<void> onDispose() async {
+    disposeCalls++;
+    disposeFault?.raise();
+  }
 
   @override
   String get debugLabel => '_EmbeddedHost';
@@ -36,7 +73,7 @@ class _EmbeddedHost extends SessionHostServer<_InertSession> {
     required String id,
     required TransportConnection connection,
   }) {
-    return _InertSession(id: id, connection: connection);
+    return _InertSession(id: id, connection: connection, plugins: plugins);
   }
 }
 
@@ -54,6 +91,7 @@ class _OwningHost extends _EmbeddedHost {
   _OwningHost({this.failOnStart = false});
 
   final bool failOnStart;
+  static final startFault = OriginalFault(const SocketException('bind failed'));
 
   int startCalls = 0;
   int startedCalls = 0;
@@ -69,7 +107,7 @@ class _OwningHost extends _EmbeddedHost {
   Future<void> onStart() async {
     startCalls++;
     if (failOnStart) {
-      throw const SocketException('bind failed');
+      startFault.raise();
     }
   }
 
@@ -286,6 +324,156 @@ void main() {
     });
   });
 
+  // An unhandled error in the zone fails each of these tests.
+  group('SessionHostServer faults', () {
+    late OriginalFault fault;
+    late _EmbeddedHost host;
+    late List<ServerEvent> events;
+
+    void startHost({List<ServerSyncPlugin>? plugins}) {
+      host = _EmbeddedHost(plugins: plugins);
+      events = [];
+      host.serverEvents.listen(events.add);
+    }
+
+    setUp(() {
+      fault = OriginalFault();
+      startHost();
+    });
+
+    List<ServerEvent> errors() =>
+        events.where((e) => e.type == ServerEventType.error).toList();
+
+    test('an error of a session keeps its cause', () async {
+      final connection = FakeTransportConnection();
+      host.acceptConnection(connection);
+
+      connection.receiveError(fault.error, fault.stackTrace);
+      await pumpEventQueue();
+
+      expect(errors().single, fault.isCarried);
+    });
+
+    test('an error on the event stream of a session keeps the error', () async {
+      host.failSession('session-1', fault.error);
+      await pumpEventQueue();
+
+      expect(errors().single.error, same(fault.error));
+    });
+
+    for (final (name, handler) in <(String, FutureOr<void> Function())>[
+      ('at once', () => OriginalFault().raise()),
+      (
+        'later',
+        () => Future.error(
+              StateError('late'),
+              StackTrace.fromString('the original trace'),
+            )
+      ),
+    ]) {
+      test('a session event handler that fails $name is reported', () async {
+        host.onEvent = (_) => handler();
+        final session = host.acceptConnection(FakeTransportConnection())!;
+
+        await session.sendMessage(Message.ping(documentId: '', timestamp: 0));
+        await session.close();
+        await pumpEventQueue();
+
+        expect(errors().single.error, isA<StateError>());
+        expect('${errors().single.stackTrace}', contains('the original trace'));
+        expect(errors().single.data, {'clientId': session.id});
+      });
+    }
+
+    test('a handler that fails after dispose is silent', () async {
+      final gate = Completer<void>();
+      host
+        ..onEvent = ((_) => gate.future)
+        ..acceptConnection(FakeTransportConnection());
+
+      await host.dispose();
+      gate.completeError(fault.error, fault.stackTrace);
+      await pumpEventQueue();
+
+      expect(errors(), isEmpty);
+    });
+
+    test('reportServerError emits, and is silent after dispose', () async {
+      host.fail('broken', fault);
+      await host.dispose();
+      host.fail('broken', fault);
+      await pumpEventQueue();
+
+      expect(errors().single, fault.isCarried);
+      expect(errors().single.message, 'broken');
+      expect(errors().single.data, {'id': 1});
+    });
+
+    test('a failed broadcast keeps its cause', () async {
+      final connection = FakeTransportConnection();
+      host.acceptConnection(connection);
+      connection.receive(
+        utf8.encode(
+          jsonEncode(Message.ping(documentId: 'doc', timestamp: 0).toJson()),
+        ),
+      );
+      await pumpEventQueue();
+
+      connection.sendFault = fault;
+      await host.broadcastMessage(
+        Message.error(documentId: 'doc', code: 'x', message: 'y'),
+      );
+      await pumpEventQueue();
+
+      // The one of the session, and the one of the broadcast.
+      expect(errors(), hasLength(2));
+      expect(errors(), everyElement(fault.isCarried));
+    });
+
+    test('a failure of onNewSession reaches the host', () async {
+      startHost(
+        plugins: [
+          TestServerPlugin('broken', failsIn: 'onNewSession', fault: fault),
+        ],
+      );
+
+      host.acceptConnection(FakeTransportConnection());
+      await pumpEventQueue();
+
+      expect(errors().single, fault.isCarried);
+    });
+
+    test('a plugin that throws in dispose stops nothing else', () async {
+      final healthy = TestServerPlugin('healthy');
+      startHost(
+        plugins: [
+          TestServerPlugin('broken', failsIn: 'dispose', fault: fault),
+          healthy,
+        ],
+      );
+      var done = false;
+      host.serverEvents.listen((_) {}, onDone: () => done = true);
+
+      await host.dispose();
+      await pumpEventQueue();
+
+      expect(errors().single, fault.isCarried);
+      expect(errors().single.message, contains('broken'));
+      expect(healthy.calls, ['dispose']);
+      expect(host.disposeCalls, 1);
+      expect(done, isTrue);
+    });
+
+    test('an onDispose that fails keeps its cause', () async {
+      host.disposeFault = fault;
+
+      await host.dispose();
+      await pumpEventQueue();
+
+      expect(errors().single, fault.isCarried);
+    });
+  });
+
   group('SessionHostServer, owning its transport', () {
     test('start() binds, then announces, then listens', () async {
       final host = _OwningHost();
@@ -312,6 +500,7 @@ void main() {
       expect(host.startedCalls, 0);
       expect(events.single.type, ServerEventType.error);
       expect(events.single.message, contains('bind failed'));
+      expect(events.single, _OwningHost.startFault.isCarried);
     });
 
     test('stop() tears the transport down', () async {

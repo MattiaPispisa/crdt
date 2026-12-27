@@ -234,40 +234,41 @@ class CentralClientSession extends ClientSession {
               change: change,
             ),
           );
-        } else {
-          addSessionEvent(
-            SessionEventGeneric(
-              sessionId: id,
-              type: SessionEventType.error,
-              message: 'Failed to apply change ${change.id}',
-            ),
-          );
         }
       } on CausallyNotReadyException {
-        await sendMessage(
-          Message.error(
-            documentId: documentId,
-            code: CentralProtocol.errorOutOfSync,
-            message: 'Client is out of sync. Please re-sync.',
-          ),
-        );
-        addSessionEvent(
-          CentralSessionEventGeneric(
-            sessionId: id,
-            type: CentralSessionEventType.clientOutOfSync,
-            message: 'Client is out of sync. Please re-sync.',
-          ),
-        );
-      } catch (e) {
+        await _askResync(documentId);
+      } on MissingDependencyException {
+        await _askResync(documentId);
+      } catch (e, stackTrace) {
         addSessionEvent(
           SessionEventGeneric(
             sessionId: id,
             type: SessionEventType.error,
             message: 'Failed to apply change ${change.id}: $e',
+            error: e,
+            stackTrace: stackTrace,
           ),
         );
       }
     }
+  }
+
+  /// Tells the client that it is out of sync
+  Future<void> _askResync(String documentId) async {
+    await sendMessage(
+      Message.error(
+        documentId: documentId,
+        code: CentralProtocol.errorOutOfSync,
+        message: 'Client is out of sync. Please re-sync.',
+      ),
+    );
+    addSessionEvent(
+      CentralSessionEventGeneric(
+        sessionId: id,
+        type: CentralSessionEventType.clientOutOfSync,
+        message: 'Client is out of sync. Please re-sync.',
+      ),
+    );
   }
 
   /// Handle snapshot request

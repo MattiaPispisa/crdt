@@ -46,6 +46,8 @@ class SessionEventGeneric extends SessionEvent {
     required super.message,
     required SessionEventType super.type,
     this.data,
+    this.error,
+    this.stackTrace,
   });
 
   @override
@@ -53,4 +55,8 @@ class SessionEventGeneric extends SessionEvent {
 
   /// The data associated with the event
   final Map<String, dynamic>? data;
+
+  final Object? error;
+
+  final StackTrace? stackTrace;
 }

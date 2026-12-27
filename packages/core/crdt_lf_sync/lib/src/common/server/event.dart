@@ -83,6 +83,8 @@ class ServerEvent {
     required this.type,
     required this.message,
     this.data,
+    this.error,
+    this.stackTrace,
   });
 
   /// The event type
@@ -94,8 +96,13 @@ class ServerEvent {
   /// Additional data associated with the event (optional)
   final Map<String, dynamic>? data;
 
+  final Object? error;
+
+  final StackTrace? stackTrace;
+
   @override
   String toString() {
-    return 'ServerEvent(type: $type, message: $message, data: $data)';
+    final cause = error == null ? '' : ', error: $error';
+    return 'ServerEvent(type: $type, message: $message, data: $data$cause)';
   }
 }

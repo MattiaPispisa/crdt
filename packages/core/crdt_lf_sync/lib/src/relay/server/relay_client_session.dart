@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
 import 'package:crdt_lf_sync/src/relay/common/common.dart';
@@ -100,14 +101,16 @@ class RelayClientSession extends ClientSession {
       );
 
       unawaited(
-        sendMessage(
-          Message.error(
-            // Names no document: see ClientSession.handleUndecodable.
-            documentId: '',
-            code: Protocol.errorInvalidMessage,
-            message: 'This server runs the relay protocol: '
-                'the CRDT-aware sync protocol is not supported. '
-                'Connect with a relay client.',
+        tryCatchIgnore(
+          () => sendMessage(
+            Message.error(
+              // Names no document: see ClientSession.handleUndecodable.
+              documentId: '',
+              code: Protocol.errorInvalidMessage,
+              message: 'This server runs the relay protocol: '
+                  'the CRDT-aware sync protocol is not supported. '
+                  'Connect with a relay client.',
+            ),
           ),
         ),
       );

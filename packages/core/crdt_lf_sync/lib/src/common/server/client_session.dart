@@ -45,6 +45,7 @@ abstract class ClientSession {
     int? maxMessageSize,
     List<ServerSyncPlugin> plugins = const [],
   })  : _isClosed = false,
+        _undecodableReported = false,
         _connection = connection,
         _plugins = plugins,
         _channel = FrameChannel(
@@ -73,9 +74,12 @@ abstract class ClientSession {
     );
 
     _startHeartbeatMonitoring();
-    for (final plugin in _plugins) {
-      plugin.onNewSession(this);
-    }
+    _notifyPlugins(
+      'onNewSession',
+      (plugin) => plugin.onNewSession(this),
+      // Nobody listens to [events] yet.
+      report: (event) => scheduleMicrotask(() => addSessionEvent(event)),
+    );
   }
 
   /// Session ID
@@ -101,6 +105,9 @@ abstract class ClientSession {
 
   /// Whether the session is closed
   bool _isClosed;
+
+  /// Whether the frame [handleUndecodable] gets already has its error event
+  bool _undecodableReported;
 
   /// Session events stream
   Stream<SessionEvent> get events => _sessionEventController.stream;
@@ -182,7 +189,7 @@ abstract class ClientSession {
           SessionEventGeneric(
             sessionId: id,
             type: SessionEventType.error,
-            message: 'Failed to encode message: $message. '
+            message: 'Failed to encode message: type ${message.type.value}. '
                 'This message is not supported by any plugin.',
           ),
         );
@@ -193,12 +200,14 @@ abstract class ClientSession {
         data,
         urgent: message.isUrgent,
       );
-    } catch (e) {
+    } catch (e, stackTrace) {
       addSessionEvent(
         SessionEventGeneric(
           sessionId: id,
           type: SessionEventType.error,
           message: 'Failed to send message: $e',
+          error: e,
+          stackTrace: stackTrace,
         ),
       );
 
@@ -216,24 +225,17 @@ abstract class ClientSession {
     final List<int>? frame;
     try {
       frame = _channel.receive(data);
-    } on FragmentReassemblyException catch (e) {
-      _handleFragmentError(e);
+    } on FragmentReassemblyException catch (e, stackTrace) {
+      _handleFragmentError(e, stackTrace);
       return;
     }
     if (frame == null) {
       return;
     }
 
+    final Message? message;
     try {
-      final message = _messageCodec.decode(frame);
-      if (message == null) {
-        handleUndecodable(_messageCodec.tryFrameOf(frame));
-        return;
-      }
-      if (message case final OpeningMessage opening) {
-        _channel.peerJoinsFragments = opening.acceptsFragments;
-      }
-      unawaited(_handleMessage(message));
+      message = _messageCodec.decode(frame);
     } catch (e, stackTrace) {
       addSessionEvent(
         SessionEventGeneric(
@@ -243,41 +245,79 @@ abstract class ClientSession {
           data: {
             'stackTrace': stackTrace,
           },
+          error: e,
+          stackTrace: stackTrace,
         ),
       );
       // A frame that throws on the way in is as undecodable as one that
       // decodes to nothing, and the peer is owed the same answer. Without it
       // the client sits on a connection that works and waits for a reply that
       // is never coming.
+      _undecodableReported = true;
+      _handleUndecodable(frame);
+      _undecodableReported = false;
+      return;
+    }
+
+    if (message == null) {
+      _handleUndecodable(frame);
+      return;
+    }
+    if (message case final OpeningMessage opening) {
+      _channel.peerJoinsFragments = opening.acceptsFragments;
+    }
+    unawaited(_handleMessage(message));
+  }
+
+  /// Runs [handleUndecodable]; what it throws becomes an event.
+  void _handleUndecodable(List<int> frame) {
+    try {
       handleUndecodable(_messageCodec.tryFrameOf(frame));
+    } catch (e, stackTrace) {
+      addSessionEvent(
+        SessionEventGeneric(
+          sessionId: id,
+          type: SessionEventType.error,
+          message: 'Failed to handle an undecodable frame: $e',
+          error: e,
+          stackTrace: stackTrace,
+        ),
+      );
     }
   }
 
   /// Drops a fragmented message and tells the client.
-  void _handleFragmentError(FragmentReassemblyException error) {
+  void _handleFragmentError(
+    FragmentReassemblyException error,
+    StackTrace stackTrace,
+  ) {
     addSessionEvent(
       SessionEventGeneric(
         sessionId: id,
         type: SessionEventType.error,
         message: 'Failed to join a fragmented message: $error',
+        error: error,
+        stackTrace: stackTrace,
       ),
     );
 
     unawaited(
-      sendMessage(
-        Message.error(
-          documentId: '',
-          code: error.tooLarge
-              ? Protocol.errorMessageTooLarge
-              : Protocol.errorInvalidMessage,
-          message: error.message,
+      tryCatchIgnore(
+        () => sendMessage(
+          Message.error(
+            documentId: '',
+            code: error.tooLarge
+                ? Protocol.errorMessageTooLarge
+                : Protocol.errorInvalidMessage,
+            message: error.message,
+          ),
         ),
       ),
     );
   }
 
   /// Handle connection error
-  void _handleConnectionError(dynamic error) {
+  void _handleConnectionError(Object error, StackTrace stackTrace) {
     if (_isClosed) {
       return;
     }
@@ -287,6 +327,8 @@ abstract class ClientSession {
         sessionId: id,
         type: SessionEventType.error,
         message: 'Connection error: $error',
+        error: error,
+        stackTrace: stackTrace,
       ),
     );
 
@@ -309,20 +351,44 @@ abstract class ClientSession {
       return;
     }
 
-    for (final plugin in _plugins) {
-      plugin.onMessage(this, message);
-    }
+    _notifyPlugins('onMessage', (plugin) => plugin.onMessage(this, message));
 
     try {
       await handleTypedMessage(message);
-    } catch (e) {
+    } catch (e, stackTrace) {
       addSessionEvent(
         SessionEventGeneric(
           sessionId: id,
           type: SessionEventType.error,
           message: 'Failed to handle message: $e',
+          error: e,
+          stackTrace: stackTrace,
         ),
       );
+    }
+  }
+
+  /// Runs [notify] on every plugin; what one throws in [hook] goes to
+  /// [report], [addSessionEvent] by default.
+  void _notifyPlugins(
+    String hook,
+    void Function(ServerSyncPlugin plugin) notify, {
+    void Function(SessionEvent event)? report,
+  }) {
+    for (final plugin in _plugins) {
+      try {
+        notify(plugin);
+      } catch (e, stackTrace) {
+        (report ?? addSessionEvent)(
+          SessionEventGeneric(
+            sessionId: id,
+            type: SessionEventType.error,
+            message: 'Plugin ${plugin.name} failed in $hook: $e',
+            error: e,
+            stackTrace: stackTrace,
+          ),
+        );
+      }
     }
   }
 
@@ -343,33 +409,40 @@ abstract class ClientSession {
   /// first.
   @protected
   void handleUndecodable(List<int> data) {
-    addSessionEvent(
-      SessionEventGeneric(
-        sessionId: id,
-        type: SessionEventType.error,
-        message: 'Failed to decode message: $data. '
-            'This message is not supported by any plugin.',
-      ),
-    );
+    final type = Message.getTypeOrNull(data);
+
+    if (!_undecodableReported) {
+      final size = '${data.length} bytes';
+      addSessionEvent(
+        SessionEventGeneric(
+          sessionId: id,
+          type: SessionEventType.error,
+          message: 'Failed to decode message: '
+              '${type == null ? size : 'type $type, $size'}. '
+              'This message is not supported by any plugin.',
+        ),
+      );
+    }
 
     // Only for a frame that belongs to the protocol. A plugin frame this build
     // cannot read means the peer has a plugin this one does not — a difference
     // in configuration, and answering it would turn every frame of a working
     // connection into an error the peer displays.
-    final type = Message.getTypeOrNull(data);
     if (type != null && type >= MessageTypeValue.firstPluginValue) {
       return;
     }
 
     unawaited(
-      sendMessage(
-        Message.error(
-          // Names no document, because this answer is not about one: the frame
-          // it answers did not decode, and it is the frame that would have
-          // said which. A client takes an error that names none.
-          documentId: '',
-          code: Protocol.errorInvalidMessage,
-          message: 'This frame could not be read.',
+      tryCatchIgnore(
+        () => sendMessage(
+          Message.error(
+            // Names no document, because this answer is not about one: the
+            // frame it answers did not decode, and it is the frame that would
+            // have said which. A client takes an error that names none.
+            documentId: '',
+            code: Protocol.errorInvalidMessage,
+            message: 'This frame could not be read.',
+          ),
         ),
       ),
     );
@@ -385,9 +458,10 @@ abstract class ClientSession {
     if (!notifyPlugins) {
       return;
     }
-    for (final plugin in _plugins) {
-      plugin.onDocumentRegistered(this, documentId);
-    }
+    _notifyPlugins(
+      'onDocumentRegistered',
+      (plugin) => plugin.onDocumentRegistered(this, documentId),
+    );
   }
 
   /// Check if the client is subscribed to [documentId]
@@ -432,6 +506,11 @@ abstract class ClientSession {
           'timeoutThreshold': Protocol.clientTimeout.inSeconds,
           'lastActivity': _channel.lastActivity.toIso8601String(),
         },
+        error: TimeoutException(
+          '[ClientSession] Nothing received for longer than the client timeout',
+          Protocol.clientTimeout,
+        ),
+        stackTrace: StackTrace.current,
       ),
     );
 
@@ -451,9 +530,7 @@ abstract class ClientSession {
     _stopHeartbeatMonitoring();
     _channel.close();
 
-    for (final plugin in _plugins) {
-      plugin.onSessionClosed(this);
-    }
+    _notifyPlugins('onSessionClosed', (plugin) => plugin.onSessionClosed(this));
 
     addSessionEvent(
       SessionEventGeneric(

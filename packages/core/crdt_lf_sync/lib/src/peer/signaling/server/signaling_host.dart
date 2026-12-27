@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
 import 'package:crdt_lf_sync/src/common/server/event.dart';
@@ -186,10 +187,12 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
     if (replaced != null) {
       _leave(replaced);
       unawaited(
-        replaced._refuse(
-          room,
-          SignalingProtocol.errorPeerReplaced,
-          'A newer connection joined room $room as $peerId.',
+        tryCatchIgnore(
+          () => replaced._refuse(
+            room,
+            SignalingProtocol.errorPeerReplaced,
+            'A newer connection joined room $room as $peerId.',
+          ),
         ),
       );
     }
@@ -236,12 +239,11 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
     }
     try {
       return await authorize(room, peerId, token);
-    } catch (e) {
-      addServerEvent(
-        ServerEvent(
-          type: ServerEventType.error,
-          message: 'authorize failed for $peerId in room $room: $e',
-        ),
+    } catch (e, stackTrace) {
+      reportServerError(
+        'authorize failed for $peerId in room $room: $e',
+        e,
+        stackTrace,
       );
       return false;
     }
