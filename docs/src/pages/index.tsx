@@ -263,6 +263,8 @@ function Trust() {
 function Demo() {
   const { siteConfig } = useDocusaurusContext();
   const greyhoundUrl = siteConfig.customFields?.greyhoundUrl as string;
+  const ninjaGreyhoundUrl = siteConfig.customFields
+    ?.ninjaGreyhoundUrl as string;
   const examplesUrl = siteConfig.customFields?.examplesUrl as string;
   const screenshot = useBaseUrl("/images/greyhound_home_screen.png");
   return (
@@ -275,9 +277,20 @@ function Demo() {
             markdown editor built on these packages. Open it on two devices,
             join the same room and type together: no install needed.
           </p>
+          <p>
+            <strong>Ninja Greyhound</strong> is the same editor peer to peer,
+            with no account and no document on a server.{" "}
+            <Link to="/docs/connectors/sync/peer-to-peer#what-each-party-sees">
+              What others see
+            </Link>
+            .
+          </p>
           <div className={styles.heroButtons}>
             <Link className="button button--primary" href={greyhoundUrl}>
               Open Greyhound Markdown
+            </Link>
+            <Link className="button button--secondary" href={ninjaGreyhoundUrl}>
+              Open Ninja Greyhound
             </Link>
             <Link className="button button--secondary" href={examplesUrl}>
               Flutter examples

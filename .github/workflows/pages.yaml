@@ -60,6 +60,14 @@ jobs:
             --base-href "/crdt/greyhound_markdown/" \
             --dart-define=GREYHOUND_WS=wss://greyhound-markdown-server.mattia-pispisa.workers.dev
 
+      # --- Build the Ninja Greyhound web client ---
+      - name: 🛠️ Build Ninja Greyhound web client
+        working-directory: apps/ninja_greyhound/client
+        run: |
+          flutter build web --release \
+            --base-href "/crdt/ninja_greyhound/" \
+            --dart-define=NINJA_SIGNALING=wss://ninja-greyhound-signaling.mattia-pispisa.workers.dev
+
       # --- Build the Docusaurus docs ---
       # docs_bs copies the shared assets into docs/static and installs node
       # deps. --ci uses `npm ci` for a clean, lockfile-based install.
@@ -71,7 +79,7 @@ jobs:
 
       # --- Assemble the static site ---
       # A Pages deployment replaces the entire site, so every deploy must
-      # include all of its parts: docs, examples and the Greyhound app.
+      # include all of its parts: docs, examples and the two Greyhound apps.
       - name: 🧩 Assemble site
         run: |
           mkdir -p _site
@@ -83,6 +91,9 @@ jobs:
           # Greyhound Markdown client under /greyhound_markdown.
           mkdir -p _site/greyhound_markdown
           cp -R apps/greyhound_markdown/client/build/web/. _site/greyhound_markdown/
+          # Ninja Greyhound client under /ninja_greyhound.
+          mkdir -p _site/ninja_greyhound
+          cp -R apps/ninja_greyhound/client/build/web/. _site/ninja_greyhound/
 
       - name: ⬆️ Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
