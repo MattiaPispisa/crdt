@@ -22,33 +22,7 @@ class _ConsoleHandler extends l.EnLoggerHandler {
   final l.PrintLogHandler _stderr;
 
   @override
-  void write(
-    String message, {
-    required l.Severity severity,
-    required DateTime timestamp,
-    required String eventId,
-    required Map<String, dynamic> tags,
-    required int sequenceNumber,
-    String? prefix,
-    Object? error,
-    StackTrace? stackTrace,
-    List<l.EnLoggerData>? data,
-    String? isolateName,
-    String? callerInfo,
-  }) {
-    (severity.atLeastError ? _stderr : _stdout).write(
-      message,
-      severity: severity,
-      timestamp: timestamp,
-      eventId: eventId,
-      tags: tags,
-      sequenceNumber: sequenceNumber,
-      prefix: prefix,
-      error: error,
-      stackTrace: stackTrace,
-      data: data,
-      isolateName: isolateName,
-      callerInfo: callerInfo,
-    );
+  void write(l.EnLoggerEntry entry) {
+    (entry.severity.atLeastError ? _stderr : _stdout).write(entry);
   }
 }

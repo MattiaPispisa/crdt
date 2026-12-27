@@ -262,20 +262,8 @@ class _RecordingHandler extends EnLoggerHandler {
   final List<String> messages;
 
   @override
-  void write(
-    String message, {
-    required Severity severity,
-    required DateTime timestamp,
-    required String eventId,
-    required Map<String, dynamic> tags,
-    required int sequenceNumber,
-    String? prefix,
-    Object? error,
-    StackTrace? stackTrace,
-    List<EnLoggerData>? data,
-    String? isolateName,
-    String? callerInfo,
-  }) => messages.add('$message ${error ?? ''}');
+  void write(EnLoggerEntry entry) =>
+      messages.add('${entry.message} ${entry.error ?? ''}');
 }
 
 /// Lets a room close and open: frames, with real time between them.

@@ -136,10 +136,10 @@ packages:
     dependency: "direct main"
     description:
       name: en_logger
-      sha256: "83bf82c2d189d725d085c73b0ab2a78abe2ba6c4107556ba8523e8cf393ce573"
+      sha256: "25d3907e9d1b4f57d3897209cfe7bb052b63945a48b9cca524e0bd273fab35a2"
       url: "https://pub.dev"
     source: hosted
-    version: "2.1.0"
+    version: "3.1.0"
   file:
     dependency: transitive
     description:
