@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:en_logger/en_logger.dart';
+import 'package:flutter/foundation.dart';
 
 /// An area of the app with its own logger and log prefix.
 ///
@@ -34,12 +35,35 @@ enum LogScope {
   final String prefix;
 }
 
+/// The handler that keeps the logs visible in a release build.
+const _printHandlerId = 'print';
+
 /// The root logger of the app: it writes to the developer console with
 /// `[SNAKE_CASE]` prefixes.
 ///
-/// The developer console is empty in a web release build, so logs show only
-/// in debug builds there.
-EnLogger createAppLogger() {
-  return EnLogger(defaultPrefixFormat: const PrefixFormat.snakeSquare())
-    ..addHandler(DevLogHandler());
+/// The developer console is empty in a release build, so there warnings and
+/// errors also go to [printLog], with no colors: in a web app, the browser
+/// console. [release] is `true` in a release build.
+EnLogger createAppLogger({
+  bool release = kReleaseMode,
+  void Function(Object? line) printLog = print,
+}) {
+  final logger = EnLogger(
+    defaultPrefixFormat: const PrefixFormat.snakeSquare(),
+    config: const EnLoggerConfig(
+      handlers: {
+        _printHandlerId: EnLoggerHandlerConfig(minSeverity: Severity.warning),
+      },
+    ),
+  )..addHandler(DevLogHandler());
+  if (release) {
+    logger.addHandler(
+      PrintLogHandler.custom(
+        handlerId: _printHandlerId,
+        printCallback: printLog,
+        useColors: false,
+      ),
+    );
+  }
+  return logger;
 }

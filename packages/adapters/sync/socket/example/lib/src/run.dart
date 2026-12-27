@@ -170,7 +170,8 @@ Future<void> _startServer({
       }
 
       if (event.type == ServerEventType.error) {
-        logger.error('❌ Server error: ${event.message}');
+        final trace = event.stackTrace == null ? '' : '\n${event.stackTrace}';
+        logger.error('❌ Server error: ${event.message}$trace');
         return;
       }
 

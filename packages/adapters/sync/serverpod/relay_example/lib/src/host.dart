@@ -18,7 +18,8 @@ final relayHost = RelaySessionHost(store: InMemoryRelayStore());
 /// Sends every server event to [log], so the console shows what the protocol
 /// is doing. A real backend would use its logger.
 void logRelayEvents(void Function(String line) log) {
-  relayHost.serverEvents.listen(
-    (e) => log('[relay] ${e.type.name}: ${e.message}'),
-  );
+  relayHost.serverEvents.listen((e) {
+    final trace = e.stackTrace == null ? '' : '\n${e.stackTrace}';
+    log('[relay] ${e.type.name}: ${e.message}$trace');
+  });
 }

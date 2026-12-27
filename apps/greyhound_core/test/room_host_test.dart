@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:crdt_lf_sync/replica.dart';
+import 'package:en_logger/en_logger.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -233,6 +234,59 @@ void main() {
       expect(room()!.refusal.value, isNull);
       expect(access.saved, {'abc123': 'right-one'});
     });
+  });
+
+  testRoom('logs every fault of its client, with its cause', (tester) async {
+    final fault = SyncFault(
+      kind: SyncFaultKind.connection,
+      reason: 'connect to the server',
+      error: StateError('unreachable'),
+      stackTrace: StackTrace.current,
+    );
+
+    // A client made by the access, and one made by the configuration.
+    for (final protected in [true, false]) {
+      late FakePeerClient client;
+      if (protected) {
+        await useAccess(FakeAccess()..connectFault = fault);
+      } else {
+        await useAccess(
+          null,
+          createClient: (document, plugins) => client = FakePeerClient(
+            document: document,
+            plugins: plugins,
+            token: '',
+            refused: false,
+          )..connectFault = fault,
+        );
+      }
+      final entries = <EnLoggerEntry>[];
+      await recordLogs(entries: entries);
+      await _pumpRoom(tester, roomKey: protected ? _key : null);
+      if (!protected) {
+        // Also one that comes while the room is closing.
+        await tester.pumpWidget(const SizedBox());
+        client.reportSyncFault(fault);
+        await settleRoom(tester);
+      }
+
+      final logged = entries.where((e) => e.severity == Severity.error);
+      expect(logged, hasLength(protected ? 1 : 2), reason: '$protected');
+      for (final entry in logged) {
+        expect(
+          entry.message,
+          allOf(
+            contains('abc123'),
+            contains('connection'),
+            contains('connect to the server'),
+          ),
+        );
+        expect(entry.error, same(fault.error));
+        expect(entry.stackTrace, same(fault.stackTrace));
+      }
+      await tester.pumpWidget(const SizedBox());
+      await settleRoom(tester);
+    }
   });
 
   group('a full room', () {

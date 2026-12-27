@@ -62,7 +62,11 @@ class SocketSyncSession implements ExampleSyncSession {
       localSessionId: () => client.sessionId,
     );
     _faults = client.faults.listen((fault) {
-      logger?.error('${fault.reason}: ${fault.error}');
+      logger?.error(
+        fault.reason,
+        error: fault.error,
+        stackTrace: fault.stackTrace,
+      );
     });
     unawaited(client.connect());
   }

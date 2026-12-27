@@ -78,7 +78,10 @@ class ExampleHost {
   /// Sends every server event to [log], so the console shows what the
   /// protocol is doing. A real backend would use its logger.
   void logEvents(void Function(String line) log) {
-    host.serverEvents.listen((e) => log('[sync] ${e.type.name}: ${e.message}'));
+    host.serverEvents.listen((e) {
+      final trace = e.stackTrace == null ? '' : '\n${e.stackTrace}';
+      log('[sync] ${e.type.name}: ${e.message}$trace');
+    });
   }
 
   /// Closes the open sessions, then the registry and the database under it.

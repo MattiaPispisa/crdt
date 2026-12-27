@@ -14,7 +14,8 @@ final relayHost = RelaySessionHost(
 
 /// Sends every server event of [relayHost] to [log].
 void logRelayEvents(void Function(String line) log) {
-  relayHost.serverEvents.listen(
-    (e) => log('[relay] ${e.type.name}: ${e.message}'),
-  );
+  relayHost.serverEvents.listen((e) {
+    final trace = e.stackTrace == null ? '' : '\n${e.stackTrace}';
+    log('[relay] ${e.type.name}: ${e.message}$trace');
+  });
 }
