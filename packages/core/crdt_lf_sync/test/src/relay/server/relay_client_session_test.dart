@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_sync/src/central/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
@@ -12,7 +13,6 @@ import 'package:crdt_lf_sync/src/relay/server/in_memory_relay_store.dart';
 import 'package:crdt_lf_sync/src/relay/server/relay_client_session.dart';
 import 'package:crdt_lf_sync/src/relay/server/relay_session_event.dart';
 import 'package:crdt_lf_sync/src/relay/server/store.dart';
-import 'package:crdt_lf_sync/src/server_client/common/common.dart';
 import 'package:test/test.dart';
 
 import '../../utils/fake_connection.dart';
@@ -331,7 +331,7 @@ void main() {
     test('CRDT sync protocol messages are answered with an error', () async {
       connection.receive(
         codec.encode(
-          SyncMessage.documentStatusRequest(
+          CentralMessage.documentStatusRequest(
             documentId: documentId,
             versionVector: null,
           ),

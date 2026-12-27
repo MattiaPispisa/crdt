@@ -3,7 +3,7 @@
 
 import 'dart:io';
 
-import 'package:crdt_lf_sync/server.dart';
+import 'package:crdt_lf_sync/central_server.dart';
 import 'package:crdt_socket_sync/src/common/common/frame.dart';
 import 'package:web_socket_channel/status.dart';
 

@@ -115,7 +115,7 @@ packages:
       path: "../../../packages/adapters/sync/dart_frog"
       relative: true
     source: path
-    version: "0.1.1"
+    version: "0.2.0"
   crypto:
     dependency: transitive
     description:

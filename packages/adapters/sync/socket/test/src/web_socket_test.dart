@@ -32,7 +32,7 @@ void main() {
       final codec = JsonMessageCodec<Message>(
         toJson: (message) => message.toJson(),
         fromJson: (json) =>
-            SyncMessage.fromJson(json) ?? Message.fromJson(json),
+            CentralMessage.fromJson(json) ?? Message.fromJson(json),
       );
 
       const port = 8080;
@@ -305,7 +305,7 @@ void main() {
       final codec = JsonMessageCodec<Message>(
         toJson: (message) => message.toJson(),
         fromJson: (json) =>
-            SyncMessage.fromJson(json) ?? Message.fromJson(json),
+            CentralMessage.fromJson(json) ?? Message.fromJson(json),
       );
 
       void listenToMessages(

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_lf_sync/client.dart';
+import 'package:crdt_lf_sync/central_client.dart';
 import 'package:crdt_lf_sync/replica.dart';
 import 'package:persistence_conformance/persistence_conformance.dart';
 import 'package:test/test.dart';
@@ -267,14 +267,14 @@ void main() {
       final connector = InMemoryConnector(accept: (_) {})..reachable = false;
       final replica = await CRDTReplica.open(
         documentId: 'doc',
-        sync: (document) => TransportServerClient(
+        sync: (document) => TransportCentralClient(
           connector: connector,
           document: document,
           author: document.peerId,
         ),
       );
 
-      expect(replica, isA<CRDTReplica<TransportServerClient>>());
+      expect(replica, isA<CRDTReplica<TransportCentralClient>>());
       // Compiles only with the concrete type: `author` is not on the
       // interface.
       expect(replica.client!.author, replica.document.peerId);

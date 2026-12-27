@@ -5,4 +5,4 @@
 library;
 
 export 'client.dart';
-export 'src/server_client/client/web_socket_client.dart';
+export 'src/central/client/web_socket_client.dart';

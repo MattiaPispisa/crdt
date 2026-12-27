@@ -3,7 +3,7 @@
 
 import 'dart:async';
 
-import 'package:crdt_lf_sync/client.dart';
+import 'package:crdt_lf_sync/central_client.dart';
 
 class InMemoryConnection implements TransportConnection {
   InMemoryConnection._({this.onSend, this.sendDelay, this.bandwidth})

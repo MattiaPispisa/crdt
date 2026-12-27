@@ -17,12 +17,12 @@ void main() {
   group('crdtSyncHostProvider', () {
     test('exposes the host under the type context.read matches on', () async {
       final registry = InMemoryCRDTServerRegistry();
-      final host = DocumentSessionHost(serverRegistry: registry);
+      final host = CentralSessionHost(serverRegistry: registry);
 
-      DocumentSessionHost? read;
+      CentralSessionHost? read;
 
       final handler = ((RequestContext context) {
-        read = context.read<DocumentSessionHost>();
+        read = context.read<CentralSessionHost>();
         return Response(body: 'ok');
       }).use(crdtSyncHostProvider(host));
 

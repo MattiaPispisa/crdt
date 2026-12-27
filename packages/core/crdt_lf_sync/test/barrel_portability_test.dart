@@ -14,12 +14,12 @@ import 'src/utils/directives.dart';
 void main() {
   group('transport-free barrels', () {
     for (final barrel in [
-      'lib/client.dart',
+      'lib/central_client.dart',
+      'lib/central_server.dart',
       'lib/peer.dart',
       'lib/relay_client.dart',
       'lib/relay_server.dart',
       'lib/replica.dart',
-      'lib/server.dart',
       'lib/signaling.dart',
       'lib/signaling_server.dart',
     ]) {

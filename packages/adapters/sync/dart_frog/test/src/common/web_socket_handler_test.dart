@@ -18,13 +18,13 @@ import '../utils/serve.dart';
 void main() {
   group('hostWebSocketHandler', () {
     late InMemoryCRDTServerRegistry registry;
-    late DocumentSessionHost host;
+    late CentralSessionHost host;
     late HttpServer server;
     late Uri url;
 
     setUp(() async {
       registry = InMemoryCRDTServerRegistry();
-      host = DocumentSessionHost(serverRegistry: registry);
+      host = CentralSessionHost(serverRegistry: registry);
       (server, url) = await serveOnLoopback(
         hostWebSocketHandler(
           host,

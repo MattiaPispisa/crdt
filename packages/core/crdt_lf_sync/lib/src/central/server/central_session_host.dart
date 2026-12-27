@@ -1,0 +1,312 @@
+// Copyright 2025 Mattia Pispisa
+// SPDX-License-Identifier: MIT
+
+import 'dart:async';
+
+import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_sync/src/central/common/common.dart';
+import 'package:crdt_lf_sync/src/central/server/central_client_session.dart';
+import 'package:crdt_lf_sync/src/central/server/registry.dart';
+import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
+import 'package:crdt_lf_sync/src/common/server/event.dart';
+import 'package:crdt_lf_sync/src/common/server/session_host.dart';
+import 'package:meta/meta.dart';
+
+/// {@template central_session_host}
+/// CRDT-aware session host: the server half of the document sync protocol,
+/// with no transport of its own.
+///
+/// It keeps the [CRDTServerRegistry], turns accepted connections into
+/// [CentralClientSession]s, rebroadcasts applied changes, and takes an
+/// aligned snapshot once every subscribed client has confirmed the server's
+/// state.
+///
+/// Once running, it also sends each snapshot a document of the registry takes
+/// to the clients of that document.
+///
+/// Feed it connections with [SessionHostServer.acceptConnection]. For a host
+/// that owns its own `dart:io` socket, use `WebSocketServer` of
+/// `crdt_socket_sync` instead.
+/// {@endtemplate}
+class CentralSessionHost extends SessionHostServer<CentralClientSession> {
+  /// {@macro central_session_host}
+  CentralSessionHost({
+    required CRDTServerRegistry serverRegistry,
+    super.compressor,
+    super.messageCodec,
+    super.maxBufferSize,
+    super.maxFrameSize,
+    super.maxMessageSize,
+    super.plugins,
+  }) : _serverRegistry = serverRegistry;
+
+  final CRDTServerRegistry _serverRegistry;
+
+  StreamSubscription<ServerSnapshot>? _registrySnapshots;
+
+  /// The registry holding the documents this host serves.
+  CRDTServerRegistry get serverRegistry => _serverRegistry;
+
+  @protected
+  @override
+  String get debugLabel => 'CentralSessionHost';
+
+  @protected
+  @override
+  CentralClientSession createSession({
+    required String id,
+    required TransportConnection connection,
+  }) {
+    return CentralClientSession(
+      id: id,
+      connection: connection,
+      serverRegistry: _serverRegistry,
+      compressor: compressor,
+      plugins: plugins,
+      messageCodec: messageCodec,
+      maxBufferSize: maxBufferSize,
+      maxFrameSize: maxFrameSize,
+      maxMessageSize: maxMessageSize,
+    );
+  }
+
+  @protected
+  @override
+  void onRunning() {
+    _registrySnapshots ??=
+        _serverRegistry.snapshots.listen(_broadcastRegistrySnapshot);
+  }
+
+  @protected
+  @override
+  Future<void> onDispose() async {
+    await _registrySnapshots?.cancel();
+    _registrySnapshots = null;
+
+    // The registry closes what it holds open, and a durable one writes what
+    // is still waiting first. Walking `documentIds` here instead would read
+    // every document on disk back into memory just to dispose it, and would
+    // leave the registry holding disposed documents.
+    try {
+      await _serverRegistry.close();
+    } catch (e) {
+      addServerEvent(
+        ServerEvent(
+          type: ServerEventType.error,
+          message: 'Error closing the document registry: $e',
+        ),
+      );
+    }
+  }
+
+  @protected
+  @override
+  // `async` lets one switch return both void and Future handlers.
+  // ignore: unnecessary_async
+  FutureOr<void> handleSessionEvent(SessionEvent event) async {
+    if (event is CentralSessionEvent) {
+      switch (event.type) {
+        case CentralSessionEventType.handshakeCompleted:
+          return _handleSessionEventHandshakeCompleted(
+            event as CentralSessionEventGeneric,
+          );
+
+        case CentralSessionEventType.changeApplied:
+          return _handleSessionEventChangeApplied(
+            event as CentralSessionEventChangeApplied,
+          );
+
+        case CentralSessionEventType.documentStatusCreated:
+          return _handleSessionEventDocumentStatusRequest(
+            event as CentralSessionEventGeneric,
+          );
+
+        case CentralSessionEventType.clientOutOfSync:
+          return _handleSessionEventClientOutOfSync(
+            event as CentralSessionEventGeneric,
+          );
+      }
+    }
+
+    return super.handleSessionEvent(event);
+  }
+
+  /// Add a server event for a handshake completed event
+  Future<void> _handleSessionEventHandshakeCompleted(
+    CentralSessionEventGeneric event,
+  ) async {
+    addServerEvent(
+      ServerEvent(
+        type: ServerEventType.clientHandshake,
+        message:
+            'Session ${event.sessionId} handshake completed: ${event.message}',
+        data: event.data,
+      ),
+    );
+    await maybeTakeAlignedSnapshotForSession(event.sessionId);
+  }
+
+  /// Run the snapshot coordinator for every document [sessionId] is subscribed
+  /// to.
+  Future<void> maybeTakeAlignedSnapshotForSession(String sessionId) async {
+    final session = sessionById(sessionId);
+    if (session == null) {
+      return;
+    }
+    for (final documentId in session.subscribedDocuments) {
+      await maybeTakeAlignedSnapshot(documentId);
+    }
+  }
+
+  /// Take a snapshot (and prune the confirmed history) when every client
+  /// subscribed to [documentId] has confirmed at least the server's current
+  /// state.
+  ///
+  /// Alignment is derived from the version vectors clients report on their
+  /// pings (and at handshake). The stability frontier is the intersection
+  /// (per-peer minimum) of those vectors. Snapshotting only when the frontier
+  /// covers the server's current version guarantees pruning never drops
+  /// history a client has not yet confirmed — a lagging client still re-syncs
+  /// from the stored snapshot on its next handshake.
+  Future<void> maybeTakeAlignedSnapshot(String documentId) async {
+    if (!isRunning) {
+      return;
+    }
+
+    final subscribed = sessions.values
+        .where((session) => session.isSubscribedTo(documentId))
+        .toList();
+    if (subscribed.isEmpty) {
+      return;
+    }
+
+    final versionVectors = <VersionVector>[];
+    for (final session in subscribed) {
+      final versionVector = session.lastKnownVersionVector;
+      if (versionVector == null) {
+        // A subscribed client has not reported its state yet: we cannot know
+        // how far it has advanced, so pruning would be unsafe.
+        return;
+      }
+      versionVectors.add(versionVector);
+    }
+
+    final frontier = VersionVector.intersection(versionVectors);
+
+    final document = await _serverRegistry.getDocument(documentId);
+    if (document == null) {
+      return;
+    }
+
+    final serverVersion = document.getVersionVector();
+    if (serverVersion.isEmpty) {
+      return;
+    }
+
+    // Every client has confirmed at least the server's current state.
+    if (!frontier.isStrictlyNewerOrEqualThan(serverVersion)) {
+      return;
+    }
+
+    // Avoid redundant work: skip if a snapshot already covers this state.
+    final existing = await _serverRegistry.getLatestSnapshot(documentId);
+    if (existing != null &&
+        !serverVersion.isStrictlyNewerThan(existing.versionVector)) {
+      return;
+    }
+
+    await _serverRegistry.createSnapshot(documentId);
+
+    addServerEvent(
+      ServerEvent(
+        type: ServerEventType.snapshotCreated,
+        message: 'All clients aligned on document $documentId: '
+            'snapshot taken and confirmed history pruned',
+        data: {
+          'documentId': documentId,
+        },
+      ),
+    );
+  }
+
+  /// Sends the document status after [event] to the clients of its document.
+  Future<void> _broadcastRegistrySnapshot(ServerSnapshot event) async {
+    try {
+      final document = await _serverRegistry.getDocument(event.documentId);
+      if (document == null) {
+        return;
+      }
+      await broadcastMessage(
+        CentralMessage.documentStatus(
+          documentId: event.documentId,
+          snapshot: event.snapshot,
+          changes: document.exportChanges(),
+          versionVector: document.getVersionVector(),
+        ),
+      );
+    } catch (e) {
+      addServerEvent(
+        ServerEvent(
+          type: ServerEventType.error,
+          message: 'Error broadcasting the snapshot of document '
+              '${event.documentId}: $e',
+        ),
+      );
+    }
+  }
+
+  /// 1. Add a server event for the change applied
+  /// 1. Broadcast the change to the other clients
+  Future<void> _handleSessionEventChangeApplied(
+    CentralSessionEventChangeApplied event,
+  ) {
+    addServerEvent(
+      ServerEvent(
+        type: ServerEventType.clientChangeApplied,
+        message: 'Session ${event.sessionId} change applied: ${event.message}',
+      ),
+    );
+    return broadcastMessage(
+      CentralMessage.change(
+        documentId: event.documentId,
+        change: event.change,
+      ),
+      excludeClientIds: [event.sessionId],
+    );
+  }
+
+  /// Add a server event for a client out of sync event
+  void _handleSessionEventClientOutOfSync(CentralSessionEventGeneric event) {
+    addServerEvent(
+      ServerEvent(
+        type: ServerEventType.clientOutOfSync,
+        message: 'Session ${event.sessionId} out of sync: ${event.message}',
+      ),
+    );
+  }
+
+  /// Add a server event for a document status request event
+  void _handleSessionEventDocumentStatusRequest(
+    CentralSessionEventGeneric event,
+  ) {
+    addServerEvent(
+      ServerEvent(
+        type: ServerEventType.clientDocumentStatusCreated,
+        message: 'Session ${event.sessionId} document'
+            ' status request: ${event.message}',
+      ),
+    );
+  }
+
+  @protected
+  @override
+  Future<void> handleSessionEventPingReceived(
+    SessionEventGeneric event,
+  ) async {
+    await super.handleSessionEventPingReceived(event);
+    // Clients piggy-back their version vector on pings; a ping may complete a
+    // fleet-wide alignment and let the server snapshot + prune.
+    await maybeTakeAlignedSnapshotForSession(event.sessionId);
+  }
+}

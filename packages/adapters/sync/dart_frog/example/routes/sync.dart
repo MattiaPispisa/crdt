@@ -27,6 +27,6 @@ Future<Response> onRequest(RequestContext context) async {
     return Response(statusCode: HttpStatus.unauthorized);
   }
 
-  return crdtSyncWebSocketHandler(context.read<DocumentSessionHost>())(context);
+  return crdtSyncWebSocketHandler(context.read<CentralSessionHost>())(context);
 }
 // #enddocregion route

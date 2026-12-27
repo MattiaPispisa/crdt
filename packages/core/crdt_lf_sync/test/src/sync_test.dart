@@ -6,8 +6,8 @@
 import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_lf_sync/client.dart';
-import 'package:crdt_lf_sync/server.dart';
+import 'package:crdt_lf_sync/central_client.dart';
+import 'package:crdt_lf_sync/central_server.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 import 'package:test/test.dart';
 
@@ -32,7 +32,7 @@ void main() {
       final codec = JsonMessageCodec<Message>(
         toJson: (message) => message.toJson(),
         fromJson: (json) =>
-            SyncMessage.fromJson(json) ?? Message.fromJson(json),
+            CentralMessage.fromJson(json) ?? Message.fromJson(json),
       );
 
       final registry = InMemoryCRDTServerRegistry();
@@ -49,7 +49,7 @@ void main() {
         };
       }
 
-      final server = DocumentSessionHost(serverRegistry: registry);
+      final server = CentralSessionHost(serverRegistry: registry);
 
       await registry.addDocument(documentId);
       final registryDoc = (await registry.getDocument(documentId))!;
@@ -70,7 +70,7 @@ void main() {
       final clientDoc =
           CRDTDocument(peerId: clientPeerId, documentId: documentId);
 
-      final client = TransportServerClient(
+      final client = TransportCentralClient(
         document: clientDoc,
         author: clientPeerId,
         connector: connector,
@@ -146,26 +146,27 @@ void main() {
 
     final codec = JsonMessageCodec<Message>(
       toJson: (message) => message.toJson(),
-      fromJson: (json) => SyncMessage.fromJson(json) ?? Message.fromJson(json),
+      fromJson: (json) =>
+          CentralMessage.fromJson(json) ?? Message.fromJson(json),
     );
 
     // registry
     late InMemoryCRDTServerRegistry registry;
 
     // server
-    late DocumentSessionHost server;
+    late CentralSessionHost server;
     late List<Message> serverMessagesSent;
     late CRDTListHandler<Map<String, dynamic>> serverTodoListHandler;
     late _TestPluginServer testPluginServer;
 
     // clients
-    late TransportServerClient client1;
+    late TransportCentralClient client1;
     late InMemoryConnector client1Connector;
     late List<Message> client1MessagesSent;
     late CRDTListHandler<Map<String, dynamic>> client1TodoListHandler;
     late _TestPluginClient testPluginClient1;
 
-    late TransportServerClient client2;
+    late TransportCentralClient client2;
     late List<Message> client2MessagesSent;
     late CRDTListHandler<Map<String, dynamic>> client2TodoListHandler;
     late _TestPluginClient testPluginClient2;
@@ -187,11 +188,11 @@ void main() {
     /// Setup a client and connect it to the server
     /// through an in-memory connection.
     ///
-    /// Every [TransportServerClient.connect] opens a new connection; the
+    /// Every [TransportCentralClient.connect] opens a new connection; the
     /// returned connector can make the server unreachable and reachable again.
     ///
     /// Returns a [_ClientSetup] with:
-    /// - client: the TransportServerClient instance
+    /// - client: the TransportCentralClient instance
     /// - connector: the connector the client opens its connections with
     Future<_ClientSetup> setupClient({
       required PeerId peerId,
@@ -209,7 +210,7 @@ void main() {
         documentId: documentId,
       );
 
-      final client = TransportServerClient(
+      final client = TransportCentralClient(
         document: clientDoc,
         author: peerId,
         plugins: clientPlugins,
@@ -284,7 +285,7 @@ void main() {
         registry = InMemoryCRDTServerRegistry();
 
         testPluginServer = _TestPluginServer();
-        server = DocumentSessionHost(
+        server = CentralSessionHost(
           serverRegistry: registry,
           plugins: [
             testPluginServer,
@@ -444,7 +445,7 @@ void main() {
         final changes = doc.exportChanges();
 
         await server.broadcastMessage(
-          SyncMessage.documentStatus(
+          CentralMessage.documentStatus(
             documentId: documentId,
             snapshot: snap,
             changes: changes,
@@ -630,7 +631,7 @@ void main() {
         final changes = document.exportChanges();
 
         await server.broadcastMessage(
-          SyncMessage.documentStatus(
+          CentralMessage.documentStatus(
             documentId: documentId,
             versionVector: document.getVersionVector(),
             changes: changes,
@@ -802,7 +803,7 @@ void main() {
         serverDoc = (await registry.getDocument(documentId))!;
 
         await server.broadcastMessage(
-          SyncMessage.documentStatus(
+          CentralMessage.documentStatus(
             documentId: documentId,
             snapshot: snap,
             changes: serverDoc.exportChanges(),
@@ -913,7 +914,7 @@ void main() {
         registry = InMemoryCRDTServerRegistry();
 
         serverAwarenessPlugin = ServerAwarenessPlugin();
-        server = DocumentSessionHost(
+        server = CentralSessionHost(
           serverRegistry: registry,
           plugins: [
             serverAwarenessPlugin,
@@ -1105,7 +1106,8 @@ void main() {
 
     final codec = JsonMessageCodec<Message>(
       toJson: (message) => message.toJson(),
-      fromJson: (json) => SyncMessage.fromJson(json) ?? Message.fromJson(json),
+      fromJson: (json) =>
+          CentralMessage.fromJson(json) ?? Message.fromJson(json),
     );
 
     // A server from before fragments: it neither declares nor reads the field.
@@ -1113,14 +1115,14 @@ void main() {
       toJson: (message) => message.toJson()..remove('acceptsFragments'),
       fromJson: (json) {
         json.remove('acceptsFragments');
-        return SyncMessage.fromJson(json) ?? Message.fromJson(json);
+        return CentralMessage.fromJson(json) ?? Message.fromJson(json);
       },
     );
 
-    late DocumentSessionHost server;
-    late List<TransportServerClient> clients;
-    late Map<TransportServerClient, CRDTFugueTextHandler> texts;
-    late Map<TransportServerClient, InMemoryConnector> connectors;
+    late CentralSessionHost server;
+    late List<TransportCentralClient> clients;
+    late Map<TransportCentralClient, CRDTFugueTextHandler> texts;
+    late Map<TransportCentralClient, InMemoryConnector> connectors;
 
     tearDown(() async {
       for (final client in clients) {
@@ -1141,7 +1143,7 @@ void main() {
       final registry = InMemoryCRDTServerRegistry();
       await registry.addDocument(documentId);
       CRDTFugueTextHandler((await registry.getDocument(documentId))!, textId);
-      server = DocumentSessionHost(
+      server = CentralSessionHost(
         serverRegistry: registry,
         maxBufferSize: maxBufferSize,
         maxFrameSize: maxFrameSize,
@@ -1151,7 +1153,7 @@ void main() {
       await server.start();
     }
 
-    Future<TransportServerClient> connectClient({
+    Future<TransportCentralClient> connectClient({
       List<List<int>>? sent,
       List<List<int>>? received,
       int? maxBufferSize,
@@ -1172,7 +1174,7 @@ void main() {
         sendDelay: sendDelay,
         uploadBandwidth: uploadBandwidth,
       );
-      final client = TransportServerClient(
+      final client = TransportCentralClient(
         document: document,
         author: document.peerId,
         connector: connector,
@@ -1189,9 +1191,9 @@ void main() {
       return client;
     }
 
-    String textOf(TransportServerClient client) => texts[client]!.value;
+    String textOf(TransportCentralClient client) => texts[client]!.value;
 
-    void insert(TransportServerClient client, String text) =>
+    void insert(TransportCentralClient client, String text) =>
         texts[client]!.insert(0, text);
 
     Future<void> waitUntil(bool Function() condition) async {
@@ -1579,6 +1581,6 @@ class _Todo {
 class _ClientSetup {
   _ClientSetup(this.client, this.connector);
 
-  final TransportServerClient client;
+  final TransportCentralClient client;
   final InMemoryConnector connector;
 }

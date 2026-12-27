@@ -20,13 +20,13 @@ import '../utils/serve.dart';
 void main() {
   group('crdtSyncWebSocketHandler', () {
     late InMemoryCRDTServerRegistry registry;
-    late DocumentSessionHost host;
+    late CentralSessionHost host;
     late HttpServer server;
     late Uri url;
 
     setUp(() async {
       registry = InMemoryCRDTServerRegistry();
-      host = DocumentSessionHost(serverRegistry: registry);
+      host = CentralSessionHost(serverRegistry: registry);
       (server, url) = await serveOnLoopback(crdtSyncWebSocketHandler(host));
     });
 
@@ -44,7 +44,7 @@ void main() {
       final codec = JsonMessageCodec<Message>(
         toJson: (message) => message.toJson(),
         fromJson: (json) =>
-            SyncMessage.fromJson(json) ?? Message.fromJson(json),
+            CentralMessage.fromJson(json) ?? Message.fromJson(json),
       );
 
       final channel = WebSocketChannel.connect(url);

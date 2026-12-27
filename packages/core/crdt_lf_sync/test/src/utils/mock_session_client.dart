@@ -6,7 +6,7 @@
 import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_lf_sync/client.dart';
+import 'package:crdt_lf_sync/central_client.dart';
 
 /// Mock implementation of CRDTSessionClient for testing
 class MockCRDTSessionClient extends CRDTSessionClient {
@@ -62,7 +62,7 @@ class MockCRDTSessionClient extends CRDTSessionClient {
 
   @override
   Future<void> sendChange(Change change) async {
-    final message = SyncMessage.change(
+    final message = CentralMessage.change(
       documentId: document.peerId.toString(),
       change: change,
     );
@@ -71,7 +71,7 @@ class MockCRDTSessionClient extends CRDTSessionClient {
 
   @override
   Future<void> requestSync() async {
-    final message = SyncMessage.documentStatusRequest(
+    final message = CentralMessage.documentStatusRequest(
       documentId: document.documentId,
       versionVector: document.getVersionVector(),
     );
