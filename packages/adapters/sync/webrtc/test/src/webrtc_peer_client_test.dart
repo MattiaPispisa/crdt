@@ -226,6 +226,37 @@ void main() {
     await _waitUntil(() => pings > 0 && connections > 1);
   });
 
+  test('a signaling that closes gives one fault with the close code', () async {
+    final signaling = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => signaling.close(force: true));
+    final sockets = <WebSocket>[];
+    signaling.transform(WebSocketTransformer()).listen((socket) {
+      sockets.add(socket);
+      const joined = SignalingJoinedMessage(documentId: _room, peers: []);
+      socket
+        ..listen((_) {})
+        ..add(utf8.encode(jsonEncode(joined.toJson())));
+    });
+    url = 'ws://127.0.0.1:${signaling.port}';
+    final client = peer(1);
+    final faults = <SyncFault>[];
+    client.faults.listen(faults.add);
+    expect(await client.connect(), isTrue);
+
+    await sockets.single.close(4001, 'kicked');
+    await _waitUntil(() => sockets.length == 2);
+    await _waitUntil(() => client.connectionStatusValue.isConnected);
+
+    expect(faults.single.kind, SyncFaultKind.connection);
+    expect(
+      faults.single.error,
+      isA<TransportClosedException>()
+          .having((e) => e.code, 'code', 4001)
+          .having((e) => e.reason, 'reason', 'kicked'),
+    );
+    expect(faults.single.stackTrace, isNotNull);
+  });
+
   test('a signaling ping timeout must be longer than the interval', () {
     final document = CRDTDocument(documentId: _room, peerId: _peerId(1));
     addTearDown(document.dispose);

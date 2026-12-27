@@ -8,6 +8,9 @@ import 'dart:typed_data';
 import 'package:test/fake.dart';
 import 'package:webrtc_interface/webrtc_interface.dart';
 
+/// The stack trace of every error the fake platform throws.
+final platformStack = StackTrace.fromString('platform stack');
+
 /// Calls [callback] in the root zone, as `dart_webrtc` does.
 void _inRoot<T>(void Function(T)? callback, T value) {
   if (callback != null) {
@@ -119,8 +122,7 @@ class FakeDataChannel extends Fake implements RTCDataChannel {
     final error = sendError;
     if (error != null) {
       // A platform error need not be a Dart error.
-      // ignore: only_throw_errors
-      throw error;
+      Error.throwWithStackTrace(error, platformStack);
     }
     final bytes = message.binary;
     sent.add(bytes);
@@ -182,7 +184,7 @@ class FakeRtc {
   bool syncCandidates = false;
 
   /// Thrown by [create], when set.
-  Error? createError;
+  Object? createError;
 
   /// Awaited by [create] before it returns, when set.
   Future<void>? createGate;
@@ -191,10 +193,19 @@ class FakeRtc {
   Future<void>? channelGate;
 
   /// Thrown by `setRemoteDescription`, when set.
-  Error? remoteDescriptionError;
+  Object? remoteDescriptionError;
 
   /// Thrown by `setRemoteDescription` of an answer, when set.
   Error? answerError;
+
+  /// Thrown by `addCandidate` of [refusedCandidate], when set.
+  Object? candidateError;
+
+  /// The text of the candidate that [candidateError] refuses.
+  String? refusedCandidate;
+
+  /// Awaited by `addCandidate` of [refusedCandidate], when set.
+  Future<void>? refusedCandidateGate;
 
   /// When `true`, the accepted side gets a second data channel too.
   bool extraChannel = false;
@@ -207,7 +218,7 @@ class FakeRtc {
     await Future<void>.delayed(Duration.zero);
     final error = createError;
     if (error != null) {
-      throw error;
+      Error.throwWithStackTrace(error, platformStack);
     }
     await createGate;
     configurations.add(configuration);
@@ -306,7 +317,7 @@ class FakePeerConnection extends Fake implements RTCPeerConnection {
         ? _rtc.answerError ?? _rtc.remoteDescriptionError
         : _rtc.remoteDescriptionError;
     if (error != null) {
-      throw error;
+      Error.throwWithStackTrace(error, platformStack);
     }
     remote = description;
     _peer = _rtc._bySdp[description.sdp!];
@@ -317,6 +328,11 @@ class FakePeerConnection extends Fake implements RTCPeerConnection {
   Future<void> addCandidate(RTCIceCandidate candidate) async {
     if (remote == null) {
       throw StateError('addCandidate before the remote description');
+    }
+    final error = _rtc.candidateError;
+    if (error != null && candidate.candidate == _rtc.refusedCandidate) {
+      await _rtc.refusedCandidateGate;
+      Error.throwWithStackTrace(error, platformStack);
     }
     addedCandidates.add(candidate);
     _maybeConnect();

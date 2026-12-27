@@ -52,6 +52,21 @@ void main() {
     expect(read.candidate!.sdpMLineIndex, isNull);
   });
 
+  test('only a well-formed signal of another type is of an unknown type', () {
+    for (final (payload, unknown) in [
+      ('{"session": "s", "type": "other"}', true),
+      ('{"session": "s", "type": "bye"}', false),
+      ('{"session": "s", "type": "offer"}', false),
+      ('{"session": "s", "type": 1}', false),
+      ('{"session": "", "type": "other"}', false),
+      ('{"type": "other"}', false),
+      ('[]', false),
+      ('not json', false),
+    ]) {
+      expect(WebRtcSignal.isUnknownType(payload), unknown, reason: payload);
+    }
+  });
+
   test('anything else reads as null', () {
     for (final payload in [
       'not json',

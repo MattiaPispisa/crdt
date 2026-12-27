@@ -1,10 +1,11 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:crdt_lf_sync/transport.dart'
-    show TransportConnection, TransportConnector;
+    show TransportClosedException, TransportConnection, TransportConnector;
 import 'package:web_socket_channel/status.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -21,7 +22,7 @@ class WebSocketSignalingConnector implements TransportConnector {
   Future<TransportConnection> connect() async {
     final channel = WebSocketChannel.connect(Uri.parse(url));
     await channel.ready;
-    return WebSocketConnection(channel);
+    return _ClientConnection(channel);
   }
 }
 
@@ -52,6 +53,31 @@ class WebSocketConnection implements TransportConnection {
 
   @override
   bool get isConnected => !_closed && _channel.closeCode == null;
+}
+
+/// A [WebSocketConnection] whose [incoming] ends with the close code and
+/// reason of the channel, as a [TransportClosedException].
+class _ClientConnection extends WebSocketConnection {
+  _ClientConnection(super._channel);
+
+  @override
+  Stream<List<int>> get incoming {
+    return super.incoming.transform(
+      StreamTransformer.fromHandlers(
+        handleDone: (sink) {
+          sink
+            ..addError(
+              TransportClosedException(
+                code: _channel.closeCode,
+                reason: _channel.closeReason,
+              ),
+              StackTrace.current,
+            )
+            ..close();
+        },
+      ),
+    );
+  }
 }
 
 List<int> _toBytes(Object? data) {

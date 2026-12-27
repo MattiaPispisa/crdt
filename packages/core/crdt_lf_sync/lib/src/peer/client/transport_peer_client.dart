@@ -150,6 +150,7 @@ class TransportPeerClient implements PluginClient {
   StreamSubscription<SignalingPeerEvent>? _peerEventsSubscription;
   StreamSubscription<ConnectionStatus>? _statusSubscription;
   StreamSubscription<SyncFault>? _faultsSubscription;
+  StreamSubscription<SyncFault>? _connectorFaultsSubscription;
   StreamSubscription<IncomingPeerConnection>? _incomingSubscription;
 
   @override
@@ -298,6 +299,7 @@ class TransportPeerClient implements PluginClient {
     await _peerEventsSubscription?.cancel();
     await _statusSubscription?.cancel();
     await _faultsSubscription?.cancel();
+    await _connectorFaultsSubscription?.cancel();
     await tryCatchIgnore(_signaling.close);
     _emitPeers();
     _setStatus(ConnectionStatus.disconnected);
@@ -315,6 +317,7 @@ class TransportPeerClient implements PluginClient {
     });
     _statusSubscription ??= _signaling.connectionStatus.listen(_setStatus);
     _faultsSubscription ??= _signaling.faults.listen(_forwardFault);
+    _connectorFaultsSubscription ??= _connector.faults.listen(_forwardFault);
     _incomingSubscription ??= _connector.incoming.listen(_onIncoming);
   }
 
@@ -620,8 +623,8 @@ class TransportPeerClient implements PluginClient {
     }
   }
 
-  /// Reports a [fault] of a link or of the signaling, unless this client is
-  /// leaving.
+  /// Reports a [fault] of a link, of the signaling or of the connector, unless
+  /// this client is leaving.
   void _forwardFault(SyncFault fault) {
     if (_wantsConnection && !_disposed) {
       _reportFault(fault);

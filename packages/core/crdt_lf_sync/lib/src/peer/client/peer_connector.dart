@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 
 /// A connection that the peer [peerId] opened to this peer.
@@ -30,6 +31,8 @@ abstract interface class PeerConnector {
 
   /// The connections other peers open to this one. Listened to once.
   Stream<IncomingPeerConnection> get incoming;
+
+  Stream<SyncFault> get faults;
 
   /// Stops dialing and accepting, and ends [incoming].
   Future<void> close();

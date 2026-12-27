@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crdt_lf_sync/transport.dart' show TransportConnection;
+import 'package:meta/meta.dart';
 import 'package:webrtc_interface/webrtc_interface.dart'
     show RTCDataChannel, RTCDataChannelMessage, RTCDataChannelState;
 
@@ -17,6 +18,13 @@ void checkBufferThresholds({required int high, required int low}) {
       '($low) < maxBufferedAmount ($high).',
     );
   }
+}
+
+class DataChannelSendException extends StateError {
+  DataChannelSendException(this.cause)
+      : super('[DataChannelConnection] send failed: $cause');
+
+  final Object cause;
 }
 
 /// A [TransportConnection] over an [RTCDataChannel], one binary message per
@@ -128,6 +136,10 @@ class DataChannelConnection implements TransportConnection {
   @override
   Future<void> close() => _closing ??= _close();
 
+  @internal
+  void reportError(Object error, StackTrace stackTrace) =>
+      _onError(error, stackTrace);
+
   Future<void> _send(Uint8List bytes) async {
     _checkSendable();
     if (!_open) {
@@ -144,9 +156,13 @@ class DataChannelConnection implements TransportConnection {
     }
     try {
       await _channel.send(RTCDataChannelMessage.fromBinary(bytes));
-    } catch (error) {
+    } catch (error, stackTrace) {
+      // A leaving peer fails the send before the channel reads closed: in the
+      // browser `state` stays open while it closes.
+      await _done.future.timeout(_closeTimeout, onTimeout: () {});
+      _checkSendable();
       // The platform may throw a non-Dart object, synchronously.
-      throw StateError('[DataChannelConnection] send failed: $error');
+      Error.throwWithStackTrace(DataChannelSendException(error), stackTrace);
     }
   }
 

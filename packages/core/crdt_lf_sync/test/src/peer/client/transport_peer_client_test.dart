@@ -172,6 +172,9 @@ class _LoggingConnector implements PeerConnector {
   Stream<IncomingPeerConnection> get incoming => _inner.incoming;
 
   @override
+  Stream<SyncFault> get faults => _inner.faults;
+
+  @override
   Future<void> close() {
     log.add('connector (open links: ${openLinks()})');
     return _inner.close();
@@ -183,6 +186,15 @@ class _HeldConnector implements PeerConnector {
   final List<Completer<TransportConnection>> dials = [];
   final StreamController<IncomingPeerConnection> _incoming =
       StreamController.broadcast();
+  final StreamController<SyncFault> _faults = StreamController.broadcast();
+
+  void fault() => _faults.add(
+        const SyncFault(
+          reason: 'connector',
+          error: 'refused',
+          kind: SyncFaultKind.connection,
+        ),
+      );
 
   @override
   Future<TransportConnection> dial(PeerId peerId) {
@@ -195,7 +207,13 @@ class _HeldConnector implements PeerConnector {
   Stream<IncomingPeerConnection> get incoming => _incoming.stream;
 
   @override
-  Future<void> close() => _incoming.close();
+  Stream<SyncFault> get faults => _faults.stream;
+
+  @override
+  Future<void> close() async {
+    await _incoming.close();
+    await _faults.close();
+  }
 }
 
 /// A [TransportConnection] whose close waits for [closeGate].
@@ -1005,6 +1023,19 @@ void main() {
           connection.closeGate.complete();
           await _settle(20);
 
+          expect(node.faults, hasLength(1));
+        });
+
+        test('a fault of the connector arrives, none after $end', () async {
+          final (:node, signaling: _, :connector) = held();
+          await node.client.connect();
+          connector.fault();
+          await pumpEventQueue();
+          expect(node.faults.single.reason, 'connector');
+
+          run(node.client);
+          connector.fault();
+          await _settle(20);
           expect(node.faults, hasLength(1));
         });
 

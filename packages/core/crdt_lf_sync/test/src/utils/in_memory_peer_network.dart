@@ -133,6 +133,9 @@ class InMemoryPeerConnector implements PeerConnector {
   Stream<IncomingPeerConnection> get incoming => _incoming.stream;
 
   @override
+  Stream<SyncFault> get faults => const Stream.empty();
+
+  @override
   Future<TransportConnection> dial(PeerId peerId) {
     if (_closed) {
       return Future.error(StateError('closed'));

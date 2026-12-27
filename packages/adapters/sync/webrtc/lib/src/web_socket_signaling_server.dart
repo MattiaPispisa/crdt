@@ -102,7 +102,12 @@ class WebSocketSignalingServer extends SignalingHost {
     final server = _httpServer!;
     if (!identical(_listening, server)) {
       _listening = server;
-      server.listen(_handleRequest);
+      server.listen(
+        _handleRequest,
+        onError: (Object error, StackTrace stackTrace) {
+          reportServerError('HTTP server error: $error', error, stackTrace);
+        },
+      );
     }
   }
 
@@ -130,18 +135,20 @@ class WebSocketSignalingServer extends SignalingHost {
   }
 
   Future<void> _upgrade(HttpRequest request) async {
-    final WebSocket socket;
     try {
-      socket = await WebSocketTransformer.upgrade(request);
-    } catch (_) {
-      // The transformer already answered the request.
-      return;
+      final socket = await WebSocketTransformer.upgrade(request);
+      acceptConnection(WebSocketConnection(IOWebSocketChannel(socket)));
+    } catch (error, stackTrace) {
+      reportServerError(
+        'Failed to accept a WebSocket connection: $error',
+        error,
+        stackTrace,
+      );
     }
-    acceptConnection(WebSocketConnection(IOWebSocketChannel(socket)));
   }
 }
 
 void _answer(HttpRequest request, int status) {
   request.response.statusCode = status;
-  unawaited(request.response.close());
+  request.response.close().ignore();
 }

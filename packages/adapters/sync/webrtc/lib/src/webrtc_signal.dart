@@ -103,6 +103,19 @@ class WebRtcSignal {
     }
   }
 
+  static bool isUnknownType(String payload) {
+    try {
+      return switch (jsonDecode(payload)) {
+        {'session': final String session, 'type': final String type} =>
+          session.isNotEmpty &&
+              !WebRtcSignalType.values.any((known) => known.name == type),
+        _ => false,
+      };
+    } on FormatException {
+      return false;
+    }
+  }
+
   /// The JSON payload.
   String encode() {
     final candidate = this.candidate;
