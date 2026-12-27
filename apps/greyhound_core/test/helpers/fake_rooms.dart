@@ -69,6 +69,8 @@ Future<FakeBackend> useFakeRooms([Iterable<String> stored = const []]) async {
       themeSeed: testConfig.themeSeed,
       sourceUrl: testConfig.sourceUrl,
       exportPrefix: testConfig.exportPrefix,
+      exportLinkColor: testConfig.exportLinkColor,
+      exportDarkLinkColor: testConfig.exportDarkLinkColor,
       tagline: testConfig.tagline,
       welcomeIntro: testConfig.welcomeIntro,
       deleteRoomNotice: testConfig.deleteRoomNotice,

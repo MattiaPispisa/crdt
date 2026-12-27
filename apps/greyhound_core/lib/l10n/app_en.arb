@@ -387,5 +387,88 @@
     "placeholders": {
       "roomId": { "type": "String" }
     }
+  },
+  "create": "Create",
+  "@create": {
+    "description": "Confirms the creation of a room."
+  },
+  "password": "Password",
+  "@password": {
+    "description": "Label of the password field of a room."
+  },
+  "passwordMinLength": "At least {count} characters",
+  "@passwordMinLength": {
+    "description": "Helper text of the password field.",
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "passwordNote": "Whoever knows it can enter the room. This device saves it without encryption.",
+  "@passwordNote": {
+    "description": "Below the password proposed for a new room."
+  },
+  "enterPasswordTitle": "Password of the room",
+  "@enterPasswordTitle": {
+    "description": "Title of the page asking the password of a room."
+  },
+  "enterPasswordNote": "Write the password you received. If nobody is in the room now, the one you write becomes the password in use.",
+  "@enterPasswordNote": {
+    "description": "Below the title of the page asking the password of a room."
+  },
+  "roomIdOrInvite": "Room id or invite",
+  "@roomIdOrInvite": {
+    "description": "Label of the field joining a room, in an app with invites."
+  },
+  "inviteInvalid": "This address is not an invite to a room",
+  "@inviteInvalid": {
+    "description": "Error of the field joining a room, for an address that is no invite."
+  },
+  "copyInvite": "Copy the invite",
+  "@copyInvite": {
+    "description": "Tooltip of the button copying the invite to the room."
+  },
+  "inviteCopied": "Invite copied. It contains the password.",
+  "@inviteCopied": {
+    "description": "Shown after the invite is copied."
+  },
+  "otherPasswordTitle": "Another password for this room",
+  "@otherPasswordTitle": {
+    "description": "Title of the question asked when an invite has another password than the saved one."
+  },
+  "otherPasswordNote": "The invite has a different password from the one saved on this device. If the new one opens the room, it replaces the saved one.",
+  "@otherPasswordNote": {
+    "description": "Text of that question."
+  },
+  "keepSavedPassword": "Keep the saved one",
+  "@keepSavedPassword": {
+    "description": "Answer: ignore the password of the invite."
+  },
+  "useInvitePassword": "Use the one of the invite",
+  "@useInvitePassword": {
+    "description": "Answer: enter with the password of the invite."
+  },
+  "roomPasswordRefused": "This is not the password in use now in the room. Somebody may have written it wrong, or a stranger may have entered first. You can keep writing: the changes stay on this device. After many attempts, wait a minute.",
+  "@roomPasswordRefused": {
+    "description": "Shown in a room whose server refused the password."
+  },
+  "roomFull": "The room is full. The app keeps trying to enter, and your changes stay on this device.",
+  "@roomFull": {
+    "description": "Shown in a room with no place left, while the app keeps trying."
+  },
+  "roomReplaced": "This room is now open in another tab of this browser. Here you can only read.",
+  "@roomReplaced": {
+    "description": "Shown in a room opened again in another tab, now read-only here."
+  },
+  "tryAgain": "Try again",
+  "@tryAgain": {
+    "description": "Enters the room again with the same password."
+  },
+  "changePassword": "Change password",
+  "@changePassword": {
+    "description": "Enters the room with another password."
+  },
+  "useHere": "Use here",
+  "@useHere": {
+    "description": "Takes the room back from the other tab."
   }
 }

@@ -8,6 +8,8 @@ import 'package:crdt_lf_flutter/crdt_lf_flutter.dart';
 import 'package:flutter/material.dart';
 import 'package:greyhound_core/src/application/application.dart';
 import 'package:greyhound_core/src/config.dart';
+import 'package:greyhound_core/src/di/service_locator.dart';
+import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/l10n/l10n_extension.dart';
 import 'package:greyhound_core/src/l10n/placeholder_markdown.dart';
 import 'package:greyhound_core/src/widgets/app_markdown.dart';
@@ -82,6 +84,9 @@ class _DebouncedMarkdown extends StatefulWidget {
 }
 
 class _DebouncedMarkdownState extends State<_DebouncedMarkdown> {
+  _DebouncedMarkdownState() : _config = getIt();
+
+  final GreyhoundConfig _config;
   late String _text;
   Timer? _timer;
 
@@ -121,7 +126,9 @@ class _DebouncedMarkdownState extends State<_DebouncedMarkdown> {
       return const SizedBox.shrink();
     }
     return AppMarkdown(
-      data: _text.isEmpty ? placeholderMarkdown(context.locale) : _text,
+      data: _text.isEmpty
+          ? placeholderMarkdown(context.locale, config: _config)
+          : _text,
     );
   }
 }

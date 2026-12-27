@@ -10,8 +10,8 @@ import 'package:greyhound_core/src/services/file_saver/file_saver_web.dart'
 /// Hands a generated file to the user.
 ///
 /// One implementation per platform: the web one asks where to put the file
-/// when the browser can, the native one writes it to a folder. Tests pass
-/// their own instead of touching the disk.
+/// when the browser can, the native one opens the save dialog of the system.
+/// Tests pass their own instead of touching the disk.
 abstract class FileSaver {
   /// Allows subclasses to be const.
   const FileSaver();

@@ -11,3 +11,4 @@ export 'package:greyhound_core/src/logging/app_logger.dart';
 export 'package:greyhound_core/src/run_greyhound.dart';
 export 'package:greyhound_core/src/screens/changelog_screen.dart';
 export 'package:greyhound_core/src/services/awareness/awareness_service.dart';
+export 'package:greyhound_core/src/services/room/room_access.dart';

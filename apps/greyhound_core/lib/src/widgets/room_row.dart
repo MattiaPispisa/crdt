@@ -37,6 +37,7 @@ class RoomRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final config = getIt<GreyhoundConfig>();
     final style = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.outline,
     );
@@ -76,25 +77,27 @@ class RoomRow extends StatelessWidget {
             icon: Icon(deleting ? Icons.hourglass_empty : Icons.delete_outline),
             onPressed: deleting
                 ? null
-                : () => unawaited(_confirmDeletion(context)),
+                : () => unawaited(_confirmDeletion(context, config)),
           ),
         ],
       ),
     );
   }
 
-  Future<void> _confirmDeletion(BuildContext context) async {
+  Future<void> _confirmDeletion(
+    BuildContext context,
+    GreyhoundConfig config,
+  ) async {
     final l10n = context.l10n;
     // Read now: the row may be gone when the deletion ends.
     final rooms = context.read<RoomsCubit>();
     final messenger = ScaffoldMessenger.of(context);
-    final notice = getIt<GreyhoundConfig>().deleteRoomNotice.of(context.locale);
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(l10n.deleteRoomTitle(room.id)),
-        content: Text(notice),
+        content: Text(config.deleteRoomNotice.of(context.locale)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),

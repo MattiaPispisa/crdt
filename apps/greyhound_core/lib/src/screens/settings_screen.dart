@@ -67,7 +67,8 @@ class SettingsScreen extends StatelessWidget {
             const _EditorOptions(),
             const SizedBox(height: 32),
             Text(l10n.links, style: theme.textTheme.titleSmall),
-            for (final link in ProjectLink.values) _LinkTile(link: link),
+            for (final link in ProjectLink.values)
+              _LinkTile(link: link, url: link.urlIn(config)),
             const Divider(height: 40),
             const CreditLine(alignment: WrapAlignment.center),
             const SizedBox(height: 4),
@@ -89,7 +90,7 @@ class SettingsScreen extends StatelessWidget {
               child: OutlinedButton.icon(
                 icon: const Icon(Icons.description_outlined),
                 label: Text(l10n.viewLicenses),
-                onPressed: () => _showLicenses(context),
+                onPressed: () => _showLicenses(context, config),
               ),
             ),
           ],
@@ -98,10 +99,12 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  Future<void> _showLicenses(BuildContext context) async {
+  Future<void> _showLicenses(
+    BuildContext context,
+    GreyhoundConfig config,
+  ) async {
     final info = await PackageInfo.fromPlatform();
     if (!context.mounted) return;
-    final config = getIt<GreyhoundConfig>();
     showLicensePage(
       context: context,
       applicationName: config.appName,
@@ -258,9 +261,10 @@ class _VersionLabel extends StatelessWidget {
 }
 
 class _LinkTile extends StatelessWidget {
-  const _LinkTile({required this.link});
+  const _LinkTile({required this.link, required this.url});
 
   final ProjectLink link;
+  final String url;
 
   IconData get _icon => switch (link) {
     ProjectLink.repo => Icons.code,
@@ -274,10 +278,10 @@ class _LinkTile extends StatelessWidget {
       contentPadding: EdgeInsets.zero,
       leading: Icon(_icon),
       title: Text(projectLinkLabel(context, link)),
-      subtitle: Text(link.url),
+      subtitle: Text(url),
       trailing: const Icon(Icons.open_in_new, size: 18),
       onTap: () =>
-          launchUrl(Uri.parse(link.url), mode: LaunchMode.externalApplication),
+          launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
     );
   }
 }

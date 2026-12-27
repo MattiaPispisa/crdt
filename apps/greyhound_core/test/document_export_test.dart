@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:greyhound_core/src/services/export/document_export.dart';
 
 import 'helpers/recording_file_saver.dart';
+import 'helpers/test_config.dart';
 
 void main() {
   // The PDF format loads its fonts from the asset bundle.
@@ -60,11 +61,12 @@ void main() {
   group('DocumentExporter', () {
     test('saves the markdown source unchanged', () async {
       final saver = RecordingFileSaver();
-      final saved = await DocumentExporter(saver: saver).export(
-        markdown: '# Notes\n\nHello 🌍 caffè',
-        format: ExportFormat.markdown,
-        fileName: 'notes',
-      );
+      final saved = await DocumentExporter(config: testConfig, saver: saver)
+          .export(
+            markdown: '# Notes\n\nHello 🌍 caffè',
+            format: ExportFormat.markdown,
+            fileName: 'notes',
+          );
 
       expect(saved, isTrue);
       expect(saver.fileName, 'notes.md');
@@ -74,7 +76,7 @@ void main() {
 
     test('titles the HTML page with the file name', () async {
       final saver = RecordingFileSaver();
-      await DocumentExporter(saver: saver).export(
+      await DocumentExporter(config: testConfig, saver: saver).export(
         markdown: 'no heading here',
         format: ExportFormat.html,
         fileName: 'greyhound-42',
@@ -90,7 +92,7 @@ void main() {
 
     test('renders a PDF for the pdf format', () async {
       final saver = RecordingFileSaver();
-      await DocumentExporter(saver: saver).export(
+      await DocumentExporter(config: testConfig, saver: saver).export(
         markdown: '# Notes',
         format: ExportFormat.pdf,
         fileName: 'notes',
@@ -103,11 +105,12 @@ void main() {
 
     test('reports a save dialog the user closed', () async {
       final saver = RecordingFileSaver()..cancel = true;
-      final saved = await DocumentExporter(saver: saver).export(
-        markdown: '# Notes',
-        format: ExportFormat.markdown,
-        fileName: 'notes',
-      );
+      final saved = await DocumentExporter(config: testConfig, saver: saver)
+          .export(
+            markdown: '# Notes',
+            format: ExportFormat.markdown,
+            fileName: 'notes',
+          );
 
       expect(saved, isFalse);
       expect(saver.saves, 0);

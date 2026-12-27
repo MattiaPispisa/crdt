@@ -6,6 +6,7 @@ import 'package:crdt_lf_flutter/crdt_lf_flutter.dart';
 import 'package:flutter/material.dart';
 
 import 'package:greyhound_core/src/config.dart';
+import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/l10n/l10n_extension.dart';
 import 'package:greyhound_core/src/services/export/document_export.dart';
 
@@ -38,7 +39,8 @@ class ExportMenu extends StatefulWidget {
 }
 
 class _ExportMenuState extends State<ExportMenu> {
-  late final DocumentExporter _exporter = widget.exporter ?? DocumentExporter();
+  late final DocumentExporter _exporter =
+      widget.exporter ?? DocumentExporter(config: getIt());
 
   /// True while a file is being rendered: a big document takes a moment, and
   /// a second tap would render it twice.

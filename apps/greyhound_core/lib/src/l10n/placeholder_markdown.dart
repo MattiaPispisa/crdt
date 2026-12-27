@@ -3,11 +3,10 @@
 
 import 'package:flutter/widgets.dart';
 
-import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/greyhound_config.dart';
 
-/// The welcome document for [locale], falling back to English for a language
-/// it is not written in.
+/// The welcome document of the app that [config] describes, for [locale].
+/// It falls back to English for a language it is not written in.
 ///
 /// Written in English and Italian only, while the interface is translated
 /// into more: this is long prose, and most of what it shows — the code fence,
@@ -19,8 +18,7 @@ import 'package:greyhound_core/src/greyhound_config.dart';
 /// fence, and gen-l10n reads every `{` in a message as the start of an ICU
 /// placeholder. Escaping each brace would make the markdown unreadable in the
 /// one place where it is meant to be read as markdown.
-String placeholderMarkdown(Locale locale) {
-  final config = getIt<GreyhoundConfig>();
+String placeholderMarkdown(Locale locale, {required GreyhoundConfig config}) {
   final body = switch (locale.languageCode) {
     'it' => _kPlaceholderIt,
     _ => _kPlaceholderEn,

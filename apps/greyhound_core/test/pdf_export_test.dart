@@ -9,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:greyhound_core/src/l10n/placeholder_markdown.dart';
 import 'package:greyhound_core/src/services/export/pdf_export.dart';
 
+import 'helpers/test_config.dart';
+
 void main() {
   // The exporter loads its fonts from the asset bundle.
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -19,7 +21,7 @@ void main() {
       // inline and fenced code, nested lists, a quote, a table, a rule, a
       // link and an image. If the walk misses a tag, it throws here.
       final bytes = await markdownToPdfBytes(
-        placeholderMarkdown(const Locale('en')),
+        placeholderMarkdown(const Locale('en'), config: testConfig),
         title: 'Welcome',
       );
 

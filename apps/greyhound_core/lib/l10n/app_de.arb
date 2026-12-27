@@ -85,5 +85,26 @@
   "deleteRoomTitle": "Raum {roomId} löschen?",
   "delete": "Löschen",
   "deleteRoomPending": "Löschen ausstehend: Schließe den Raum in den anderen Tabs",
-  "deleteRoomFailed": "Raum {roomId} konnte nicht gelöscht werden"
+  "deleteRoomFailed": "Raum {roomId} konnte nicht gelöscht werden",
+
+  "create": "Erstellen",
+  "password": "Passwort",
+  "passwordMinLength": "Mindestens {count} Zeichen",
+  "passwordNote": "Wer es kennt, kann den Raum betreten. Dieses Gerät speichert es unverschlüsselt.",
+  "enterPasswordTitle": "Passwort des Raums",
+  "enterPasswordNote": "Gib das Passwort ein, das du bekommen hast. Wenn gerade niemand im Raum ist, wird deines zum aktuellen Passwort.",
+  "roomIdOrInvite": "Raum-ID oder Einladung",
+  "inviteInvalid": "Diese Adresse ist keine Einladung in einen Raum",
+  "copyInvite": "Einladung kopieren",
+  "inviteCopied": "Einladung kopiert. Sie enthält das Passwort.",
+  "otherPasswordTitle": "Ein anderes Passwort für diesen Raum",
+  "otherPasswordNote": "Die Einladung hat ein anderes Passwort als das auf diesem Gerät gespeicherte. Wenn das neue den Raum öffnet, ersetzt es das gespeicherte.",
+  "keepSavedPassword": "Gespeichertes behalten",
+  "useInvitePassword": "Das der Einladung verwenden",
+  "roomPasswordRefused": "Das ist nicht das Passwort, das der Raum gerade verwendet. Vielleicht hat sich jemand vertippt, oder ein Fremder war zuerst da. Du kannst weiterschreiben: Die Änderungen bleiben auf diesem Gerät. Warte nach vielen Versuchen eine Minute.",
+  "roomFull": "Der Raum ist voll. Die App versucht weiter, ihn zu betreten, und deine Änderungen bleiben auf diesem Gerät.",
+  "roomReplaced": "Dieser Raum ist jetzt in einem anderen Tab dieses Browsers offen. Hier kannst du nur lesen.",
+  "tryAgain": "Erneut versuchen",
+  "changePassword": "Passwort ändern",
+  "useHere": "Hier verwenden"
 }

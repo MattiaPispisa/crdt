@@ -304,4 +304,72 @@ class AppL10nIt extends AppL10n {
   String deleteRoomFailed(String roomId) {
     return 'Impossibile eliminare la stanza $roomId';
   }
+
+  @override
+  String get create => 'Crea';
+
+  @override
+  String get password => 'Password';
+
+  @override
+  String passwordMinLength(int count) {
+    return 'Almeno $count caratteri';
+  }
+
+  @override
+  String get passwordNote =>
+      'Chi la conosce può entrare nella stanza. Questo dispositivo la salva senza cifrarla.';
+
+  @override
+  String get enterPasswordTitle => 'Password della stanza';
+
+  @override
+  String get enterPasswordNote =>
+      'Scrivi la password che hai ricevuto. Se ora nella stanza non c\'è nessuno, quella che scrivi diventa la password in uso.';
+
+  @override
+  String get roomIdOrInvite => 'ID della stanza o invito';
+
+  @override
+  String get inviteInvalid => 'Questo indirizzo non è un invito a una stanza';
+
+  @override
+  String get copyInvite => 'Copia l\'invito';
+
+  @override
+  String get inviteCopied => 'Invito copiato. Contiene la password.';
+
+  @override
+  String get otherPasswordTitle => 'Un\'altra password per questa stanza';
+
+  @override
+  String get otherPasswordNote =>
+      'L\'invito ha una password diversa da quella salvata su questo dispositivo. Se quella nuova apre la stanza, sostituisce quella salvata.';
+
+  @override
+  String get keepSavedPassword => 'Tieni quella salvata';
+
+  @override
+  String get useInvitePassword => 'Usa quella dell\'invito';
+
+  @override
+  String get roomPasswordRefused =>
+      'Non è la password in uso ora nella stanza. Qualcuno può averla scritta male, o un estraneo può essere entrato per primo. Puoi continuare a scrivere: le modifiche restano su questo dispositivo. Dopo molti tentativi, aspetta un minuto.';
+
+  @override
+  String get roomFull =>
+      'La stanza è piena. L\'app continua a provare a entrare, e le tue modifiche restano su questo dispositivo.';
+
+  @override
+  String get roomReplaced =>
+      'Questa stanza ora è aperta in un\'altra scheda di questo browser. Qui puoi solo leggere.';
+
+  @override
+  String get tryAgain => 'Riprova';
+
+  @override
+  String get changePassword => 'Cambia password';
+
+  @override
+  String get useHere => 'Usa qui';
 }

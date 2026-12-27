@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:en_logger/en_logger.dart';
 
 import 'package:greyhound_core/src/di/service_locator.dart';
+import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/logging/app_logger.dart';
 import 'package:greyhound_core/src/services/export/html_export.dart';
 import 'package:greyhound_core/src/services/export/pdf_export.dart';
@@ -40,13 +41,16 @@ enum ExportFormat {
 /// The rendering of each format lives in its own file under `export/`; this
 /// class only picks one and hands the bytes to a [FileSaver].
 class DocumentExporter {
-  /// Creates an exporter.
+  /// Creates an exporter for the app that [config] describes.
   ///
   /// [saver] defaults to the platform one; tests pass their own to stay off
   /// the disk.
-  DocumentExporter({FileSaver? saver})
-    : _saver = saver ?? FileSaver.forPlatform(),
+  DocumentExporter({required GreyhoundConfig config, FileSaver? saver})
+    : _config = config,
+      _saver = saver ?? FileSaver.forPlatform(),
       _logger = loggerFor(LogScope.export);
+
+  final GreyhoundConfig _config;
 
   final FileSaver _saver;
 
@@ -98,6 +102,7 @@ class DocumentExporter {
       ExportFormat.html => utf8.encode(
         markdownToHtmlDocument(
           markdown,
+          config: _config,
           title: fileName,
           languageCode: languageCode,
         ),

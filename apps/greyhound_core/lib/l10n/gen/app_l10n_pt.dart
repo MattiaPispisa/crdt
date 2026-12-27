@@ -304,4 +304,72 @@ class AppL10nPt extends AppL10n {
   String deleteRoomFailed(String roomId) {
     return 'Não foi possível excluir a sala $roomId';
   }
+
+  @override
+  String get create => 'Criar';
+
+  @override
+  String get password => 'Senha';
+
+  @override
+  String passwordMinLength(int count) {
+    return 'Pelo menos $count caracteres';
+  }
+
+  @override
+  String get passwordNote =>
+      'Quem a conhece pode entrar na sala. Este dispositivo a salva sem criptografia.';
+
+  @override
+  String get enterPasswordTitle => 'Senha da sala';
+
+  @override
+  String get enterPasswordNote =>
+      'Escreva a senha que você recebeu. Se não houver ninguém na sala agora, a que você escrever passa a ser a senha em uso.';
+
+  @override
+  String get roomIdOrInvite => 'ID da sala ou convite';
+
+  @override
+  String get inviteInvalid => 'Este endereço não é um convite para uma sala';
+
+  @override
+  String get copyInvite => 'Copiar o convite';
+
+  @override
+  String get inviteCopied => 'Convite copiado. Ele contém a senha.';
+
+  @override
+  String get otherPasswordTitle => 'Outra senha para esta sala';
+
+  @override
+  String get otherPasswordNote =>
+      'O convite tem uma senha diferente da que está salva neste dispositivo. Se a nova abrir a sala, ela substitui a salva.';
+
+  @override
+  String get keepSavedPassword => 'Manter a salva';
+
+  @override
+  String get useInvitePassword => 'Usar a do convite';
+
+  @override
+  String get roomPasswordRefused =>
+      'Esta não é a senha em uso agora na sala. Alguém pode ter escrito errado, ou um estranho pode ter entrado primeiro. Você pode continuar escrevendo: as alterações ficam neste dispositivo. Depois de muitas tentativas, espere um minuto.';
+
+  @override
+  String get roomFull =>
+      'A sala está cheia. O app continua tentando entrar, e suas alterações ficam neste dispositivo.';
+
+  @override
+  String get roomReplaced =>
+      'Esta sala agora está aberta em outra aba deste navegador. Aqui você só pode ler.';
+
+  @override
+  String get tryAgain => 'Tentar de novo';
+
+  @override
+  String get changePassword => 'Mudar a senha';
+
+  @override
+  String get useHere => 'Usar aqui';
 }
