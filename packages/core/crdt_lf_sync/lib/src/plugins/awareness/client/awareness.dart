@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/plugin/client.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_link_observer.dart';
 import 'package:crdt_lf_sync/src/plugins/awareness/client/throttle.dart';
@@ -159,7 +160,7 @@ class ClientAwarenessPlugin extends ClientSyncPlugin
 
     _updateController(_awareness!);
 
-    void send() => client.sendMessage(
+    void send() => _send(
           AwarenessUpdateMessage(
             state: state,
             documentId: client.document.documentId,
@@ -178,13 +179,7 @@ class ClientAwarenessPlugin extends ClientSyncPlugin
   /// Nothing answers in peer-to-peer mode: each peer sends its state when a
   /// link opens.
   void requestState(String documentId) {
-    unawaited(
-      client.sendMessage(
-        AwarenessQueryMessage(
-          documentId: documentId,
-        ),
-      ),
-    );
+    _send(AwarenessQueryMessage(documentId: documentId));
   }
 
   @override
@@ -216,15 +211,17 @@ class ClientAwarenessPlugin extends ClientSyncPlugin
     if (state == null) {
       return;
     }
-    unawaited(
-      client.sendMessage(
-        AwarenessUpdateMessage(
-          state: state,
-          documentId: client.document.documentId,
-        ),
+    _send(
+      AwarenessUpdateMessage(
+        state: state,
+        documentId: client.document.documentId,
       ),
     );
   }
+
+  // Presence is worth nothing late: a send that fails is dropped.
+  void _send(Message message) =>
+      unawaited(tryCatchIgnore(() => client.sendMessage(message)));
 
   @override
   void onPeerDisconnected(PeerId peer) {

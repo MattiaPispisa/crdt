@@ -8,8 +8,10 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/central/client/central_sync_manager.dart';
 import 'package:crdt_lf_sync/src/central/common/common.dart';
 import 'package:crdt_lf_sync/src/common/client/connection_lifecycle.dart';
+import 'package:crdt_lf_sync/src/common/client/plugin_guard.dart';
 import 'package:crdt_lf_sync/src/common/client/session_client.dart';
 import 'package:crdt_lf_sync/src/common/client/status.dart';
+import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/plugin/client.dart';
@@ -137,16 +139,8 @@ class TransportCentralClient extends CRDTSessionClient {
       open: _performHandshake,
       reconnect: connect,
       ping: _sendPing,
-      onConnected: () {
-        for (final plugin in plugins) {
-          plugin.onConnected();
-        }
-      },
-      onDisconnected: () {
-        for (final plugin in plugins) {
-          plugin.onDisconnected();
-        }
-      },
+      onConnected: () => _notifyPlugins((plugin) => plugin.onConnected()),
+      onDisconnected: () => _notifyPlugins((plugin) => plugin.onDisconnected()),
       reconnectDelay: (_) => CentralProtocol.reconnectInterval,
       maxReconnectAttempts: CentralProtocol.maxReconnectAttempts,
       pingInterval: pingInterval ?? Protocol.pingInterval,
@@ -157,7 +151,7 @@ class TransportCentralClient extends CRDTSessionClient {
       reportFault: reportSyncFault,
     );
 
-    messages.listen(_handleMessage);
+    messages.listen(_onMessage);
   }
 
   @override
@@ -299,6 +293,33 @@ class TransportCentralClient extends CRDTSessionClient {
     );
   }
 
+  void _notifyPlugins(void Function(ClientSyncPlugin plugin) notify) {
+    for (final plugin in plugins) {
+      guardPlugin(plugin, notify, reportFault: reportSyncFault);
+    }
+  }
+
+  Future<void> _onMessage(Message message) async {
+    // Queued before a disconnect.
+    if (!_lifecycle.wantsConnection) {
+      return;
+    }
+    try {
+      await _handleMessage(message);
+    } catch (error, stackTrace) {
+      if (!_lifecycle.wantsConnection) {
+        return;
+      }
+      reportSyncFault(
+        SyncFault(
+          reason: 'handle a message of type ${message.type}',
+          error: error,
+          stackTrace: stackTrace,
+        ),
+      );
+    }
+  }
+
   /// Handles incoming messages
   Future<void> _handleMessage(Message message) async {
     // An error arrives on this connection, so it is about this client's one
@@ -309,9 +330,7 @@ class TransportCentralClient extends CRDTSessionClient {
       return;
     }
 
-    for (final plugin in plugins) {
-      plugin.onMessage(message);
-    }
+    _notifyPlugins((plugin) => plugin.onMessage(message));
 
     switch (message.type) {
       case CentralMessageType.handshakeResponse:
@@ -383,7 +402,8 @@ class TransportCentralClient extends CRDTSessionClient {
       originalTimestamp: message.timestamp,
       responseTimestamp: clock.now().millisecondsSinceEpoch,
     );
-    await sendMessage(pongMessage);
+    // A failed send reports its own fault.
+    await tryCatchIgnore(() => sendMessage(pongMessage));
   }
 
   void _handleErrorMessage(ErrorMessage message) {
@@ -394,18 +414,20 @@ class TransportCentralClient extends CRDTSessionClient {
       return;
     }
 
+    if (handshake.inProgress) {
+      _lifecycle.markLossExplained();
+    }
     handleErrorMessage(message);
   }
 
   @override
   void dispose() {
-    unawaited(disconnect());
+    // The plugins hear of the disconnect at its end: a fault of theirs still
+    // needs the stream.
+    unawaited(disconnect().whenComplete(closeClientStreams));
 
-    for (final plugin in plugins) {
-      plugin.dispose();
-    }
+    _notifyPlugins((plugin) => plugin.dispose());
 
-    closeClientStreams();
     _lifecycle.dispose();
     _syncManager.dispose();
   }

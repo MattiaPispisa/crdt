@@ -1,6 +1,8 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'dart:async';
+
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/plugins/awareness/client/awareness.dart';
 import 'package:crdt_lf_sync/src/plugins/awareness/common/message.dart';
@@ -123,6 +125,25 @@ void main() {
       final sent = client.sentMessages.single as AwarenessUpdateMessage;
       expect(sent.state.clientId, sessionId);
       expect(sent.state.metadata, {'name': 'Ada', 'cursor': 5});
+    });
+
+    test('a send that fails offline leaves no error in the zone', () async {
+      final zoneErrors = <Object>[];
+
+      await runZonedGuarded(
+        () async {
+          client.setShouldThrowOnSendMessage = true;
+          plugin
+            ..updateLocalState({'cursor': 5})
+            ..onPeerConnected(PeerId.generate())
+            ..requestState('doc');
+          await Future<void>.delayed(Duration.zero);
+        },
+        (error, _) => zoneErrors.add(error),
+      );
+
+      expect(zoneErrors, isEmpty);
+      expect(plugin.awareness.states[sessionId]?.metadata['cursor'], 5);
     });
   });
 }

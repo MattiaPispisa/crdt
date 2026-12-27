@@ -38,11 +38,11 @@ class FakeTransportConnection implements TransportConnection {
   }
 
   /// Fail the incoming stream, the way a broken socket does.
-  void receiveError(Object error) {
+  void receiveError(Object error, [StackTrace? stackTrace]) {
     if (_incoming.isClosed) {
       return;
     }
-    _incoming.addError(error);
+    _incoming.addError(error, stackTrace);
   }
 
   /// End the stream the way a peer hanging up does.

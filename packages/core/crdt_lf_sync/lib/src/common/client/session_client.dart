@@ -129,10 +129,22 @@ abstract class CRDTSessionClient implements PluginClient {
       return false;
     }
 
-    refuseBuild(
+    final incompatibility = SyncIncompatibility(
       code: Protocol.errorUnsupportedProtocolVersion,
-      reason: 'The server speaks protocol version $serverVersion, '
+      message: 'The server speaks protocol version $serverVersion, '
           'this client speaks ${Protocol.protocolVersion}.',
+    );
+    reportSyncFault(
+      SyncFault(
+        reason: 'The server speaks another protocol version',
+        error: incompatibility,
+        kind: SyncFaultKind.refusal,
+      ),
+    );
+    _incompatibility ??= incompatibility;
+    refuseBuild(
+      code: incompatibility.code,
+      reason: incompatibility.message,
     );
     return true;
   }
@@ -152,6 +164,13 @@ abstract class CRDTSessionClient implements PluginClient {
   @protected
   void handleErrorMessage(ErrorMessage message) {
     if (SyncIncompatibility.isTerminalCode(message.code)) {
+      reportSyncFault(
+        SyncFault(
+          reason: 'The server refused this build',
+          error: message,
+          kind: SyncFaultKind.refusal,
+        ),
+      );
       refuseBuild(code: message.code, reason: message.message);
       return;
     }
@@ -167,6 +186,16 @@ abstract class CRDTSessionClient implements PluginClient {
       return;
     }
 
+    final invalidMessage = message.code == Protocol.errorInvalidMessage;
+    reportSyncFault(
+      SyncFault(
+        reason: invalidMessage
+            ? 'The server could not read a message of this client'
+            : 'The server refused this client',
+        error: message,
+        kind: invalidMessage ? SyncFaultKind.data : SyncFaultKind.refusal,
+      ),
+    );
     updateConnectionStatus(ConnectionStatus.error);
 
     if (message.code == Protocol.errorHandshakeFailed) {

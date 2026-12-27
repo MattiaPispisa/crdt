@@ -95,6 +95,8 @@ class MockCRDTSessionClient extends CRDTSessionClient {
   bool refuseProtocolMismatch(int serverVersion) =>
       refuseServerProtocolMismatch(serverVersion);
 
+  void receiveError(ErrorMessage message) => handleErrorMessage(message);
+
   // Test helper methods
   set setShouldThrowOnSendMessage(bool shouldThrow) {
     _shouldThrowOnSendMessage = shouldThrow;

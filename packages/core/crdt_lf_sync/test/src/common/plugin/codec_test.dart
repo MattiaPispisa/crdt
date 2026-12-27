@@ -47,6 +47,22 @@ class _MarkedCodec implements MessageCodec<Message> {
       : null;
 }
 
+class _FailingCodec implements MessageCodec<Message> {
+  const _FailingCodec(this.error, this.stackTrace);
+
+  final Object error;
+  final StackTrace stackTrace;
+
+  @override
+  List<int>? encode(Message message) => null;
+
+  @override
+  Message? decode(List<int> data) => Error.throwWithStackTrace(
+        error,
+        stackTrace,
+      );
+}
+
 void main() {
   final defaultCodec = JsonMessageCodec<Message>(
     toJson: (m) => m.toJson(),
@@ -90,6 +106,52 @@ void main() {
 
       expect(codec().decode(plugin), isA<_PluginMessage>());
       expect(codec().decode(core), isA<PingMessage>());
+    });
+
+    test('an unreadable frame throws the first error, with its stack trace',
+        () {
+      final data = utf8.encode('{"type": 5, "documentId": "doc"}');
+      Object? cause;
+      StackTrace? trace;
+      try {
+        defaultCodec.decode(data);
+      } catch (error, stackTrace) {
+        cause = error;
+        trace = stackTrace;
+      }
+      final failing = _FailingCodec(cause!, trace!);
+      final codec = PluginAwareMessageCodec(
+        defaultCodec: failing,
+        pluginCodecs: [
+          const _MarkedCodec(),
+          _FailingCodec(StateError('second'), StackTrace.empty),
+        ],
+      );
+
+      try {
+        codec.decode(data);
+        fail('decode must throw');
+      } catch (error, stackTrace) {
+        expect(error, same(cause));
+        expect('$stackTrace', '$trace');
+      }
+    });
+
+    test('an error of one codec does not hide a codec that reads the frame',
+        () {
+      final data = codec().encode(const _PluginMessage(documentId: 'doc'))!;
+      final decoded = PluginAwareMessageCodec(
+        defaultCodec: _FailingCodec(StateError('x'), StackTrace.empty),
+        pluginCodecs: const [_MarkedCodec()],
+      ).decode(data);
+
+      expect(decoded, isA<_PluginMessage>());
+    });
+
+    test('a frame of a plugin no codec here knows is null, not an error', () {
+      final data = utf8.encode('{"type": 150, "documentId": "doc"}');
+
+      expect(codec().decode(data), isNull);
     });
   });
 }

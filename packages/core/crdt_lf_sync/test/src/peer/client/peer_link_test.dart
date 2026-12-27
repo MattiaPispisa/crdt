@@ -959,9 +959,10 @@ void main() {
       );
     }
 
-    for (final (label, plugins) in [
-      ('no plugin', <ClientSyncPlugin>[]),
-      ('a plugin that cannot read it', [RecordingPlugin()]),
+    for (final (label, plugins, expectedFaults) in [
+      ('no plugin', <ClientSyncPlugin>[], 1),
+      // The error of the plugin's codec, then the protocol frame.
+      ('a plugin that cannot read it', [RecordingPlugin()], 2),
     ]) {
       test('an unreadable plugin frame is ignored, with $label', () async {
         final pipe = InMemoryLink();
@@ -978,8 +979,8 @@ void main() {
             .send(utf8.encode('{"type": 100, "documentId": "$_documentId"}'));
         // The fault of a protocol frame shows that the first one is done.
         await pipe.remote.send(utf8.encode('{"type": 59, "documentId": ""}'));
-        await _waitUntil(() => faults.isNotEmpty);
-        expect(faults, hasLength(1));
+        await _waitUntil(() => faults.length >= expectedFaults);
+        expect(faults, hasLength(expectedFaults));
         expect(peer.state, PeerLinkState.open);
       });
     }

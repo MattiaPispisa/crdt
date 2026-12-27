@@ -142,6 +142,12 @@ class ConnectionLifecycle {
   int _reconnectAttempts = 0;
   bool _isReconnecting = false;
   bool _wantsConnection = false;
+
+  // Whether [_transport] has connected.
+  bool _hasConnected = false;
+
+  // Whether a fault already told why [_transport] fails.
+  bool _lossExplained = false;
   int _connectGeneration = 0;
   Timer? _pingTimer;
 
@@ -150,6 +156,13 @@ class ConnectionLifecycle {
 
   /// The decoded incoming messages.
   Stream<Message> get messages => _messages.stream;
+
+  /// Whether [connect] ran, with no [disconnect] or final refusal after it.
+  bool get wantsConnection => _wantsConnection;
+
+  /// Tells that a fault already explains the failure of this transport: the
+  /// close or the timeout that follows is not reported.
+  void markLossExplained() => _lossExplained = true;
 
   /// Opens a new transport and runs the opening exchange.
   ///
@@ -180,6 +193,8 @@ class ConnectionLifecycle {
         return false;
       }
 
+      _lossExplained = false;
+      _hasConnected = false;
       final transport = _transportFactory();
       _transport = transport;
       _channel?.close();
@@ -200,8 +215,10 @@ class ConnectionLifecycle {
 
       _transport!.incoming.listen(
         _handleIncomingData,
-        onError: (dynamic error, _) {
-          _handleTransportError(error);
+        onError: (Object error, StackTrace stackTrace) {
+          if (identical(transport, _transport)) {
+            _handleTransportError(error, stackTrace);
+          }
         },
       );
 
@@ -212,20 +229,29 @@ class ConnectionLifecycle {
         return false;
       }
       if (connected) {
+        _hasConnected = true;
+        _lossExplained = false;
         // Seed liveness so a fresh connection is not immediately judged dead.
         channel.touch();
         _startPingTimer();
         _updateStatus(ConnectionStatus.connected);
         _onConnected();
       } else {
+        if (_handshake.timedOut) {
+          _reportConnectionFault(
+            TimeoutException('[$_name] no answer to the opening message'),
+            StackTrace.current,
+          );
+        }
         _retryFailedConnect();
       }
 
       return connected;
-    } catch (e) {
+    } catch (error, stackTrace) {
       if (generation != _connectGeneration) {
         return false;
       }
+      _reportConnectionFault(error, stackTrace);
       _updateStatus(ConnectionStatus.error);
       _retryFailedConnect();
       return false;
@@ -257,6 +283,10 @@ class ConnectionLifecycle {
     await tryCatchIgnore(() async {
       await _transport!.close();
     });
+    if (_transport == null) {
+      // Another disconnect finished first.
+      return;
+    }
     _transport = null;
     sessionId = null;
     _channel?.close();
@@ -288,22 +318,26 @@ class ConnectionLifecycle {
       throw StateError('Handshake not completed');
     }
 
-    final data = _codec.encode(message);
-
-    // ignore: prefer_asserts_with_message assert function
-    assert(() {
-      if (data == null) {
-        throw StateError(
-          '[$_name] cannot send a message of type ${message.type}'
-          ' that cannot be encoded.'
-          ' Have you added the plugin to the client?'
-          '\nMessage: $message',
-        );
-      }
-      return true;
-    }());
+    final List<int>? data;
+    try {
+      data = _codec.encode(message);
+    } catch (error, stackTrace) {
+      _reportEncodeFault(message, error, stackTrace);
+      rethrow;
+    }
 
     if (data == null) {
+      final error = StateError(
+        '[$_name] cannot send a message of type ${message.type}'
+        ' that cannot be encoded.'
+        ' Have you added the plugin to the client?',
+      );
+      _reportEncodeFault(message, error, StackTrace.current);
+
+      // ignore: prefer_asserts_with_message assert function
+      assert(() {
+        throw error;
+      }());
       return;
     }
 
@@ -317,12 +351,13 @@ class ConnectionLifecycle {
       if (await _handshake.completed) {
         _updateStatus(ConnectionStatus.connected);
       }
-    } catch (e) {
+    } catch (error, stackTrace) {
       // A send on a transport already replaced fails with it, and is no news
       // about the current one.
       if (identical(channel, _channel)) {
         _handleTransportError(
-          e,
+          error,
+          stackTrace,
           attemptReconnect: attemptReconnect,
         );
       }
@@ -340,25 +375,19 @@ class ConnectionLifecycle {
     // flight from the transport. Dropping it is expected teardown behavior,
     // not an error, so bail out before decoding or asserting.
     final channel = _channel;
-    if (_messages.isClosed || channel == null) {
+    if (_messages.isClosed || channel == null || !_wantsConnection) {
       return;
     }
 
     final List<int>? frame;
     try {
       frame = channel.receive(data);
-    } on FragmentReassemblyException catch (e, stackTrace) {
-      if (e.tooLarge && _handshake.inProgress) {
-        _stopOnOversizedOpening(e, stackTrace);
+    } on FragmentReassemblyException catch (error, stackTrace) {
+      if (error.tooLarge && _handshake.inProgress) {
+        _stopOnOversizedOpening(error, stackTrace);
         return;
       }
-      _reportFault(
-        SyncFault(
-          reason: 'join a fragmented message',
-          error: e,
-          stackTrace: stackTrace,
-        ),
-      );
+      _reportDataFault('join a fragmented message', error, stackTrace);
       return;
     }
     if (frame == null) {
@@ -371,44 +400,32 @@ class ConnectionLifecycle {
     final Message? message;
     try {
       message = _codec.decode(frame);
-    } catch (_) {
+    } catch (error, stackTrace) {
       // Undecodable frame: drop it and keep processing later frames.
+      _reportDataFault('read a frame', error, stackTrace);
       return;
     }
 
-    // ignore: prefer_asserts_with_message assert function
-    assert(() {
-      if (message == null) {
-        // Read from the decompressed frame: the type is a JSON field, and a
-        // compressed frame hides it exactly when this message is needed.
-        final decompressed = _codec.tryFrameOf(frame!);
-        final type = Message.getTypeOrNull(decompressed);
-
-        // Quiet for a frame this build was never meant to read: one from a
-        // plugin it does not have, or bytes with no type to read at all. The
-        // server answers those with silence too — a peer set up differently
-        // is not a fault. What is left is a frame of the protocol itself.
-        if (type == null || type >= MessageTypeValue.firstPluginValue) {
-          return true;
-        }
-
-        throw StateError(
-          '[$_name] received a message of type $type'
-          ' that cannot be decoded.'
-          ' Have you added the plugin to the client?'
-          '\nFrame: ${decompressed.join(', ')}',
-        );
+    if (message == null) {
+      // Read from the decompressed frame: a compressed one hides the type.
+      final type = Message.getTypeOrNull(_codec.tryFrameOf(frame));
+      if (type != null && type >= MessageTypeValue.firstPluginValue) {
+        // From a plugin this client does not have: a difference in setup.
+        return;
       }
-      return true;
-    }());
+      _reportDataFault(
+        'read a frame',
+        StateError('[$_name] received a message of unknown type $type'),
+        StackTrace.current,
+      );
+      return;
+    }
 
     if (message case final OpeningMessage opening) {
       channel.peerJoinsFragments = opening.acceptsFragments;
     }
 
-    if (message != null) {
-      _messages.add(message);
-    }
+    _messages.add(message);
   }
 
   /// Stops for good: the peer's opening reply is larger than
@@ -433,10 +450,55 @@ class ConnectionLifecycle {
     unawaited(tryCatchIgnore(() => transport?.close()));
   }
 
+  /// Reports the first failure of the current transport; the later ones are
+  /// its consequences.
+  void _reportConnectionFault(Object error, StackTrace stackTrace) {
+    if (_lossExplained || !_wantsConnection) {
+      return;
+    }
+    _lossExplained = true;
+    _reportFault(
+      SyncFault(
+        reason:
+            _hasConnected ? 'The connection was lost' : 'The connection failed',
+        error: error,
+        stackTrace: stackTrace,
+        kind: SyncFaultKind.connection,
+      ),
+    );
+  }
+
+  void _reportDataFault(String reason, Object error, StackTrace stackTrace) {
+    if (!_wantsConnection) {
+      return;
+    }
+    _reportFault(
+      SyncFault(reason: reason, error: error, stackTrace: stackTrace),
+    );
+  }
+
+  void _reportEncodeFault(
+    Message message,
+    Object error,
+    StackTrace stackTrace,
+  ) {
+    if (message.type == _openingType) {
+      markLossExplained();
+    }
+    _reportDataFault(
+      'encode a message of type ${message.type}',
+      error,
+      stackTrace,
+    );
+  }
+
   void _handleTransportError(
-    dynamic error, {
+    Object error,
+    StackTrace stackTrace, {
     bool attemptReconnect = true,
   }) {
+    _reportConnectionFault(error, stackTrace);
+
     if (_handshake.isActive) {
       _handshake.reset();
     }
@@ -517,6 +579,7 @@ class ConnectionLifecycle {
         TimeoutException(
           'Nothing received for longer than the ping timeout ($_pingTimeout)',
         ),
+        StackTrace.current,
       );
       return;
     }

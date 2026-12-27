@@ -6,7 +6,10 @@ import 'dart:convert';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/relay_client.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
+
+import '../../utils/scripted_connector.dart';
 
 /// A fully controllable in-memory [Transport] acting as a minimal relay:
 /// answers hello/state requests with a welcome, acks pushes and answers
@@ -374,6 +377,169 @@ void main() {
 
       expect(transport.received.whereType<RelayPushMessage>(), isNotEmpty);
       expect(client.pendingChangesCount, 0);
+    });
+  });
+
+  group('TransportRelayClient faults', () {
+    const documentId = 'room-1';
+
+    void accept(Message message, ScriptedConnection connection) {
+      if (message is RelayHelloMessage) {
+        connection.push(
+          const RelayWelcomeMessage(
+            documentId: documentId,
+            sessionId: 'session-1',
+            changes: [],
+            seq: 0,
+            logLength: 0,
+            compact: false,
+          ),
+        );
+      }
+    }
+
+    ({TransportRelayClient client, List<SyncFault> faults}) build(
+      TransportConnector connector, {
+      List<ClientSyncPlugin>? plugins,
+      MessageCodec<Message>? messageCodec,
+    }) {
+      final doc = CRDTDocument(documentId: documentId);
+      final client = TransportRelayClient(
+        connector: connector,
+        document: doc,
+        author: doc.peerId,
+        plugins: plugins,
+        messageCodec: messageCodec,
+        reconnectBaseDelay: const Duration(milliseconds: 1),
+        reconnectJitter: Duration.zero,
+      );
+      final faults = <SyncFault>[];
+      client.faults.listen(faults.add);
+      return (client: client, faults: faults);
+    }
+
+    void run(void Function(FakeAsync async) body) {
+      final zoneErrors = <Object>[];
+      runZonedGuarded(
+        () => fakeAsync(body),
+        (error, _) => zoneErrors.add(error),
+      );
+      expect(zoneErrors, isEmpty);
+    }
+
+    test('a refused hello is one fault, whatever follows it', () {
+      run((async) {
+        final connector = ScriptedConnector((message, connection) {
+          if (message is RelayHelloMessage) {
+            connection.push(
+              const ErrorMessage(
+                documentId: documentId,
+                code: Protocol.errorDocumentNotFound,
+                message: 'no such room',
+              ),
+            );
+          }
+        });
+        final (:client, :faults) = build(connector);
+        unawaited(client.connect());
+
+        async.elapse(Protocol.handshakeTimeout);
+
+        expect(faults.single.kind, SyncFaultKind.refusal);
+        expect(faults.single.error, isA<ErrorMessage>());
+        client.dispose();
+        async.flushTimers();
+      });
+    });
+
+    test('each connection that is lost is one fault', () async {
+      final connector = ScriptedConnector(accept);
+      final (:client, :faults) = build(connector);
+      addTearDown(client.dispose);
+      expect(await client.connect(), isTrue);
+
+      for (var losses = 1; losses <= 2; losses++) {
+        final connected = client.connectionStatus
+            .firstWhere((status) => status == ConnectionStatus.connected)
+            .timeout(const Duration(seconds: 5));
+        await connector.opened.last.peerCloses();
+        await connected;
+
+        expect(faults, hasLength(losses));
+        expect(faults.last.kind, SyncFaultKind.connection);
+        expect(faults.last.error, isA<TransportClosedException>());
+      }
+    });
+
+    for (final disconnects in [false, true]) {
+      test(
+          'a plugin that throws in onDisconnected is one fault, then the '
+          'stream ends, on a dispose '
+          '${disconnects ? 'during' : 'without'} a disconnect', () async {
+        final plugin = ThrowingPlugin(onlyOnDisconnected: true);
+        final (:client, :faults) =
+            build(ScriptedConnector(accept), plugins: [plugin]);
+        final ended = client.faults.drain<void>();
+        expect(await client.connect(), isTrue);
+        expect(faults, isEmpty);
+
+        if (disconnects) {
+          unawaited(client.disconnect());
+        }
+        client.dispose();
+        await ended.timeout(const Duration(seconds: 5));
+
+        expect(faults.single.kind, SyncFaultKind.plugin);
+        expect(faults.single.error, same(plugin.error));
+      });
+    }
+
+    test('a plugin that throws is a fault, the client and the others go on',
+        () async {
+      final plugin = ThrowingPlugin();
+      final other = _RecordingPlugin();
+      final (:client, :faults) =
+          build(ScriptedConnector(accept), plugins: [plugin, other]);
+
+      expect(await client.connect(), isTrue);
+      expect(client.connectionStatusValue, ConnectionStatus.connected);
+      await client.disconnect();
+      client.dispose();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(other.calls, hasLength(3));
+      expect(faults, hasLength(4));
+      for (final fault in faults) {
+        expect(fault.kind, SyncFaultKind.plugin);
+        expect(fault.error, same(plugin.error));
+      }
+    });
+
+    test('a pong it cannot send is one fault', () {
+      run((async) {
+        final cause = StateError('codec');
+        final connector = ScriptedConnector(accept);
+        final (:client, :faults) = build(
+          connector,
+          messageCodec: JsonMessageCodec<Message>(
+            toJson: (message) =>
+                message is PongMessage ? throw cause : message.toJson(),
+            fromJson: (json) =>
+                RelayMessage.fromJson(json) ?? Message.fromJson(json),
+          ),
+        );
+        unawaited(client.connect());
+        async.flushMicrotasks();
+
+        connector.opened.single
+            .push(Message.ping(documentId: documentId, timestamp: 0));
+        async.flushMicrotasks();
+
+        expect(faults.single.kind, SyncFaultKind.data);
+        expect(faults.single.error, same(cause));
+        client.dispose();
+        async.flushTimers();
+      });
     });
   });
 }

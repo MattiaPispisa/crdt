@@ -1,6 +1,8 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+enum SyncFaultKind { connection, refusal, data, plugin }
+
 /// Something the client could not do with what the other side sent, or a
 /// message of the client that the other side dropped.
 ///
@@ -22,6 +24,7 @@ class SyncFault {
     required this.reason,
     required this.error,
     this.stackTrace,
+    this.kind = SyncFaultKind.data,
   });
 
   /// What the client was doing, in a few words, ready to log.
@@ -33,6 +36,8 @@ class SyncFault {
   /// Where it was thrown, when the source had one to give.
   final StackTrace? stackTrace;
 
+  final SyncFaultKind kind;
+
   @override
-  String toString() => 'SyncFault($reason: $error)';
+  String toString() => 'SyncFault(${kind.name}, $reason: $error)';
 }

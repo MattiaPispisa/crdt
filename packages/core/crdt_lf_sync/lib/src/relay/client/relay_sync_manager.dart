@@ -240,13 +240,24 @@ class RelaySyncManager {
 
     final blobs = <String>[];
     var bytes = 0;
-    for (final change in _queue.pending) {
-      final blob = base64Encode(change.toBytes());
-      bytes += blob.length + 3;
-      if (blobs.isNotEmpty && bytes > _maxPushBytes) {
-        break;
+    try {
+      for (final change in _queue.pending) {
+        final blob = base64Encode(change.toBytes());
+        bytes += blob.length + 3;
+        if (blobs.isNotEmpty && bytes > _maxPushBytes) {
+          break;
+        }
+        blobs.add(blob);
       }
-      blobs.add(blob);
+    } catch (error, stackTrace) {
+      client.reportSyncFault(
+        SyncFault(
+          reason: 'Could not encode the changes for the relay',
+          error: error,
+          stackTrace: stackTrace,
+        ),
+      );
+      return;
     }
 
     _queue.takeInFlight(blobs.length);
@@ -272,20 +283,35 @@ class RelaySyncManager {
   /// truncates the log.
   Future<void> uploadSnapshot(int requestedSeq) async {
     final upToSeq = requestedSeq < lastKnownSeq ? requestedSeq : lastKnownSeq;
-    if (upToSeq <= 0) {
+    if (_disposed || upToSeq <= 0) {
       return;
     }
 
-    await tryCatchIgnore(() async {
-      final snapshot = document.takeSnapshot(pruneHistory: false);
-      await client.sendMessage(
-        RelaySnapshotUploadMessage(
-          documentId: document.documentId,
-          snapshot: base64Encode(snapshot.toBytes()),
-          upToSeq: upToSeq,
+    final String snapshot;
+    try {
+      snapshot = base64Encode(
+        document.takeSnapshot(pruneHistory: false).toBytes(),
+      );
+    } catch (error, stackTrace) {
+      client.reportSyncFault(
+        SyncFault(
+          reason: 'Could not take the snapshot the relay asked for',
+          error: error,
+          stackTrace: stackTrace,
         ),
       );
-    });
+      return;
+    }
+
+    await tryCatchIgnore(
+      () => client.sendMessage(
+        RelaySnapshotUploadMessage(
+          documentId: document.documentId,
+          snapshot: snapshot,
+          upToSeq: upToSeq,
+        ),
+      ),
+    );
   }
 
   /// Sends a state request; the relay answers with a welcome carrying the

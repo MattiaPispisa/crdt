@@ -2,14 +2,26 @@
 // SPDX-License-Identifier: MIT
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/relay/client/relay_sync_manager.dart';
 import 'package:crdt_lf_sync/src/relay/common/common.dart';
+import 'package:hlc_dart/hlc_dart.dart';
+import 'package:mocktail/mocktail.dart' show Fake;
 import 'package:test/test.dart';
 
 import '../../utils/mock_relay_client.dart';
+
+class _UnencodableChange extends Fake implements Change {
+  @override
+  final OperationId id =
+      OperationId(PeerId.generate(), HybridLogicalClock(l: 1, c: 1));
+
+  @override
+  Uint8List toBytes() => throw StateError('cannot encode');
+}
 
 void main() {
   group('RelaySyncManager', () {
@@ -327,6 +339,61 @@ void main() {
 
       expect(faults, hasLength(1));
       expect(faults.single.reason, contains('room state'));
+    });
+
+    test('a snapshot it cannot take is a data fault', () async {
+      final document = CRDTDocument(peerId: PeerId.generate());
+      final client = MockRelayClient(
+        document: document,
+        author: document.peerId,
+      );
+      final manager = RelaySyncManager(document: document, client: client);
+      addTearDown(manager.dispose);
+      await manager.onWelcome(
+        RelayWelcomeMessage(
+          documentId: document.documentId,
+          sessionId: 's',
+          changes: const [],
+          seq: 1,
+          logLength: 1,
+          compact: false,
+        ),
+      );
+
+      document.dispose();
+      await manager.uploadSnapshot(1);
+
+      expect(client.lastFault!.kind, SyncFaultKind.data);
+      expect(client.lastFault!.error, isA<DocumentDisposedException>());
+      expect(client.lastFault!.stackTrace, isNotNull);
+    });
+
+    test('a change it cannot encode is a data fault, and stays queued',
+        () async {
+      final document = CRDTDocument(peerId: PeerId.generate());
+      final client = MockRelayClient(
+        document: document,
+        author: document.peerId,
+      );
+      final manager = RelaySyncManager(document: document, client: client);
+      addTearDown(manager.dispose);
+      manager.enqueue(_UnencodableChange());
+
+      await manager.onWelcome(
+        RelayWelcomeMessage(
+          documentId: document.documentId,
+          sessionId: 's',
+          changes: const [],
+          seq: 0,
+          logLength: 0,
+          compact: false,
+        ),
+      );
+
+      expect(client.lastFault?.kind, SyncFaultKind.data);
+      expect(client.lastFault?.error, isA<StateError>());
+      expect(manager.pendingChangesCount, 1);
+      expect(client.sentMessages, isEmpty);
     });
   });
 }

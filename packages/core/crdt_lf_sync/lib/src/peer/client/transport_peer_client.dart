@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/client/incompatibility.dart';
 import 'package:crdt_lf_sync/src/common/client/plugin_client.dart';
+import 'package:crdt_lf_sync/src/common/client/plugin_guard.dart';
 import 'package:crdt_lf_sync/src/common/client/status.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
@@ -573,17 +574,7 @@ class TransportPeerClient implements PluginClient {
       if (_pluginsDisposed) {
         return;
       }
-      try {
-        notify(plugin);
-      } catch (error, stackTrace) {
-        _reportFault(
-          SyncFault(
-            reason: 'notify the plugin ${plugin.name}',
-            error: error,
-            stackTrace: stackTrace,
-          ),
-        );
-      }
+      guardPlugin(plugin, notify, reportFault: _reportFault);
     }
   }
 
