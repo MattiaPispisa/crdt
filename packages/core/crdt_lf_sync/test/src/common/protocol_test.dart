@@ -56,7 +56,6 @@ void main() {
 
     test('the recoverable codes are not terminal', () {
       for (final code in [
-        Protocol.errorOutOfSync,
         Protocol.errorHandshakeFailed,
         Protocol.errorInvalidMessage,
         Protocol.errorMessageTooLarge,

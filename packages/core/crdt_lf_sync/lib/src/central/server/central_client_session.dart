@@ -61,26 +61,26 @@ class CentralClientSession extends ClientSession {
   @override
   Future<void> handleTypedMessage(Message message) async {
     switch (message.type) {
-      case MessageType.handshakeRequest:
+      case CentralMessageType.handshakeRequest:
         return _handleHandshakeRequest(
           message as HandshakeRequestMessage,
         );
 
-      case MessageType.change:
+      case CentralMessageType.change:
         final changeMessage = message as ChangeMessage;
         return _handleChangesMessage(
           changes: [changeMessage.change],
           documentId: changeMessage.documentId,
         );
 
-      case MessageType.changes:
+      case CentralMessageType.changes:
         final changesMessage = message as ChangesMessage;
         return _handleChangesMessage(
           changes: changesMessage.changes,
           documentId: changesMessage.documentId,
         );
 
-      case MessageType.documentStatusRequest:
+      case CentralMessageType.documentStatusRequest:
         return _handleDocumentStatusRequest(
           message as DocumentStatusRequestMessage,
         );
@@ -247,7 +247,7 @@ class CentralClientSession extends ClientSession {
         await sendMessage(
           Message.error(
             documentId: documentId,
-            code: Protocol.errorOutOfSync,
+            code: CentralProtocol.errorOutOfSync,
             message: 'Client is out of sync. Please re-sync.',
           ),
         );

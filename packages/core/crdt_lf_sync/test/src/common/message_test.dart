@@ -4,22 +4,17 @@
 import 'dart:convert';
 
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_sync/src/central/common/message.dart';
 import 'package:crdt_lf_sync/src/common/common/message.dart';
 import 'package:test/test.dart';
 
 void main() {
   group('MessageType', () {
     test('should have all expected message types', () {
-      expect(MessageType.values, hasLength(9));
+      expect(MessageType.values, hasLength(3));
       expect(
         MessageType.values,
         containsAll([
-          MessageType.handshakeRequest,
-          MessageType.handshakeResponse,
-          MessageType.change,
-          MessageType.changes,
-          MessageType.documentStatus,
-          MessageType.documentStatusRequest,
           MessageType.ping,
           MessageType.pong,
           MessageType.error,
@@ -348,12 +343,12 @@ void main() {
       // Sync-protocol frames are decoded by CentralMessage.fromJson, not here;
       // Message.fromJson stays chainable by returning null for them.
       for (final type in [
-        MessageType.handshakeRequest.value,
-        MessageType.handshakeResponse.value,
-        MessageType.change.value,
-        MessageType.changes.value,
-        MessageType.documentStatus.value,
-        MessageType.documentStatusRequest.value,
+        CentralMessageType.handshakeRequest.value,
+        CentralMessageType.handshakeResponse.value,
+        CentralMessageType.change.value,
+        CentralMessageType.changes.value,
+        CentralMessageType.documentStatus.value,
+        CentralMessageType.documentStatusRequest.value,
       ]) {
         expect(
           Message.fromJson({'type': type, 'documentId': 'd'}),

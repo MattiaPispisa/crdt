@@ -133,10 +133,10 @@ void main() {
 
       // Verify handshake messages were exchanged
       final handshakeRequests = clientMessagesSent
-          .where((m) => m.type == MessageType.handshakeRequest)
+          .where((m) => m.type == CentralMessageType.handshakeRequest)
           .toList();
       final handshakeResponses = serverMessagesSent
-          .where((m) => m.type == MessageType.handshakeResponse)
+          .where((m) => m.type == CentralMessageType.handshakeResponse)
           .toList();
 
       expect(
@@ -409,12 +409,12 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       final client1Changes = client1MessagesSent
-          .where((m) => m.type == MessageType.change)
+          .where((m) => m.type == CentralMessageType.change)
           .toList();
       expect(client1Changes.length, 1);
 
       final serverChanges = serverMessagesSent
-          .where((m) => m.type == MessageType.change)
+          .where((m) => m.type == CentralMessageType.change)
           .toList();
       expect(
         serverChanges.length,
@@ -424,7 +424,7 @@ void main() {
       );
 
       final client2Changes = client2MessagesSent
-          .where((m) => m.type == MessageType.change)
+          .where((m) => m.type == CentralMessageType.change)
           .toList();
       expect(
         client2Changes,
@@ -448,7 +448,7 @@ void main() {
 
       // After reconnection, handshake should be sent
       final client1Handshake = client1MessagesSent
-          .where((m) => m.type == MessageType.handshakeRequest)
+          .where((m) => m.type == CentralMessageType.handshakeRequest)
           .toList();
       expect(
         client1Handshake.length,
@@ -456,7 +456,7 @@ void main() {
         reason: 'a handshake request should be sent after sync problems',
       );
       final serverHandshake = serverMessagesSent
-          .where((m) => m.type == MessageType.handshakeResponse)
+          .where((m) => m.type == CentralMessageType.handshakeResponse)
           .toList();
       expect(
         serverHandshake.length,

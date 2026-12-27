@@ -94,10 +94,10 @@ void main() {
 
       // Verify handshake messages were exchanged
       final handshakeRequests = clientMessagesSent
-          .where((m) => m.type == MessageType.handshakeRequest)
+          .where((m) => m.type == CentralMessageType.handshakeRequest)
           .toList();
       final handshakeResponses = serverMessagesSent
-          .where((m) => m.type == MessageType.handshakeResponse)
+          .where((m) => m.type == CentralMessageType.handshakeResponse)
           .toList();
 
       expect(
@@ -340,13 +340,13 @@ void main() {
         // await handshake messages to be exchanged
         // Verify handshake messages were exchanged
         final handshakeClient1Requests = client1MessagesSent
-            .where((m) => m.type == MessageType.handshakeRequest)
+            .where((m) => m.type == CentralMessageType.handshakeRequest)
             .toList();
         final handshakeClient2Requests = client2MessagesSent
-            .where((m) => m.type == MessageType.handshakeRequest)
+            .where((m) => m.type == CentralMessageType.handshakeRequest)
             .toList();
         final handshakeServerResponses = serverMessagesSent
-            .where((m) => m.type == MessageType.handshakeResponse)
+            .where((m) => m.type == CentralMessageType.handshakeResponse)
             .toList();
 
         expect(handshakeClient1Requests.length, 1);
@@ -371,12 +371,12 @@ void main() {
         await Future<void>.delayed(Duration.zero);
 
         final client1Changes = client1MessagesSent
-            .where((m) => m.type == MessageType.change)
+            .where((m) => m.type == CentralMessageType.change)
             .toList();
         expect(client1Changes.length, 1);
 
         final serverChanges = serverMessagesSent
-            .where((m) => m.type == MessageType.change)
+            .where((m) => m.type == CentralMessageType.change)
             .toList();
         expect(
           serverChanges.length,
@@ -386,7 +386,7 @@ void main() {
         );
 
         final client2Changes = client2MessagesSent
-            .where((m) => m.type == MessageType.change)
+            .where((m) => m.type == CentralMessageType.change)
             .toList();
         expect(
           client2Changes,
@@ -469,7 +469,7 @@ void main() {
 
         // After reconnection, handshake should be sent
         final client1Handshake = client1MessagesSent
-            .where((m) => m.type == MessageType.handshakeRequest)
+            .where((m) => m.type == CentralMessageType.handshakeRequest)
             .toList();
         expect(
           client1Handshake.length,
@@ -477,7 +477,7 @@ void main() {
           reason: 'a handshake request should be sent after sync problems',
         );
         final serverHandshake = serverMessagesSent
-            .where((m) => m.type == MessageType.handshakeResponse)
+            .where((m) => m.type == CentralMessageType.handshakeResponse)
             .toList();
         expect(
           serverHandshake.length,
@@ -500,10 +500,10 @@ void main() {
           ..insert(1, const _Todo(text: 'Buy apples').toJson());
 
         var client1Changes = client1MessagesSent
-            .where((m) => m.type == MessageType.change)
+            .where((m) => m.type == CentralMessageType.change)
             .toList();
         var serverChanges = serverMessagesSent
-            .where((m) => m.type == MessageType.change)
+            .where((m) => m.type == CentralMessageType.change)
             .toList();
 
         expect(
@@ -520,7 +520,7 @@ void main() {
 
         // After reconnection, changes should be sent
         client1Changes = client1MessagesSent
-            .where((m) => m.type == MessageType.changes)
+            .where((m) => m.type == CentralMessageType.changes)
             .toList();
 
         expect(
@@ -530,7 +530,7 @@ void main() {
               ' not available on the server',
         );
         serverChanges = serverMessagesSent
-            .where((m) => m.type == MessageType.change)
+            .where((m) => m.type == CentralMessageType.change)
             .toList();
         expect(serverChanges.length, 2);
 

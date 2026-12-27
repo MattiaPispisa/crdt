@@ -8,6 +8,8 @@ import 'package:crdt_lf_sync/central_client.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
+import '../../utils/mock_handler.dart';
+
 /// A transport that answers the handshake, captures decoded outgoing messages
 /// in [sent], and lets a test push arbitrary inbound messages via [push].
 class _DriverTransport implements Transport {
@@ -36,7 +38,8 @@ class _DriverTransport implements Transport {
     final message = _codec.decode(data);
     if (message == null) return;
     sent.add(message);
-    if (message.type == MessageType.handshakeRequest && answersHandshake) {
+    if (message.type == CentralMessageType.handshakeRequest &&
+        answersHandshake) {
       push(
         HandshakeResponseMessage(
           documentId: documentId,
@@ -124,7 +127,7 @@ void main() {
 
         unawaited(client.connect());
         async.elapse(
-          (Protocol.handshakeTimeout + Protocol.reconnectInterval) * 2 +
+          (Protocol.handshakeTimeout + CentralProtocol.reconnectInterval) * 2 +
               const Duration(seconds: 1),
         );
 
@@ -157,7 +160,7 @@ void main() {
       setup.transport.push(
         Message.error(
           documentId: documentId,
-          code: Protocol.errorOutOfSync,
+          code: CentralProtocol.errorOutOfSync,
           message: 'out of sync',
         ),
       );
@@ -265,6 +268,83 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       expect(setup.transport.sent.whereType<ChangeMessage>(), hasLength(1));
+    });
+  });
+
+  group('TransportCentralClient.capabilities', () {
+    TransportCentralClient clientOf({
+      DocumentCapabilities? capabilities,
+      CRDTDocument? document,
+    }) {
+      final doc = document ?? CRDTDocument();
+      final client = TransportCentralClient.test(
+        document: doc,
+        author: doc.peerId,
+        transportFactory: () => _DriverTransport(doc.documentId),
+        capabilities: capabilities,
+      );
+      addTearDown(client.dispose);
+      return client;
+    }
+
+    test('reads the document when nothing is declared', () {
+      final document = CRDTDocument();
+      MockHandler(document);
+
+      expect(
+        clientOf(document: document).capabilities.handlerTypes,
+        contains('MockHandler'),
+      );
+    });
+
+    test('a build with nothing set up claims the built-in kinds alone', () {
+      // The footgun this parameter exists for: a document reports what it has
+      // been set up for, and an app usually opens its handlers after connect().
+      // That is why a derived description travels as incomplete.
+      expect(
+        clientOf().capabilities.byHandlerType,
+        CRDTDocument.builtInCapabilities.byHandlerType,
+      );
+    });
+
+    test('the declaration wins, whatever the document has open', () {
+      // Stating the build once, at construction, is what stops the answer from
+      // depending on when the app happens to open a handler.
+      final declared = DocumentCapabilities({
+        'MockHandler': const HandlerFormats(
+          operationKinds: {0},
+          blobVersions: BlobVersionRange.single(1),
+        ),
+      });
+
+      expect(
+        clientOf(capabilities: declared).capabilities.byHandlerType,
+        {
+          ...CRDTDocument.builtInCapabilities.byHandlerType,
+          ...declared.byHandlerType,
+        },
+      );
+    });
+    test('a declared build reads the deletes of any document', () {
+      final document = CRDTDocument();
+      CRDTMapRefHandler(document, 'root')
+        ..child('title', CRDTFugueTextHandler.spec).insert(0, 'Hi')
+        ..removeChild('title');
+      final client = clientOf(
+        capabilities: DocumentCapabilities({
+          for (final spec in [
+            CRDTMapRefHandler.spec,
+            CRDTFugueTextHandler.spec,
+          ])
+            spec.type: spec.formats,
+        }),
+      );
+
+      expect(
+        client.statedCapabilities!
+            .missingFrom(document.describeDataRequirements()),
+        isEmpty,
+      );
     });
   });
 }

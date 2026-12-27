@@ -14,7 +14,6 @@ class MockCRDTSessionClient extends CRDTSessionClient {
     required this.document,
     required this.author,
     super.plugins,
-    super.capabilities,
   });
 
   @override

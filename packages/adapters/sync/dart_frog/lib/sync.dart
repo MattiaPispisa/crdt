@@ -13,6 +13,7 @@ import 'package:crdt_socket_sync/server.dart';
 export 'package:crdt_socket_sync/server.dart'
     show
         CRDTServerRegistry,
+        CentralServerEventTypeChecks,
         CentralSessionHost,
         // The old name stays exported for the users of this library.
         // ignore: deprecated_member_use

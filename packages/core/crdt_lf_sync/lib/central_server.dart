@@ -11,6 +11,7 @@ export 'src/central/server/document_catalog.dart';
 export 'src/central/server/in_memory_server_registry.dart';
 export 'src/central/server/persistent_server_registry.dart';
 export 'src/central/server/registry.dart';
+export 'src/central/server/server_event.dart';
 export 'src/common/common/common.dart';
 export 'src/common/server/client_session.dart';
 export 'src/common/server/client_session_event.dart';

@@ -17,8 +17,8 @@ import 'package:crdt_lf_sync/src/common/plugin/common.dart';
 
 /// The client of the server–client mode, on any transport.
 ///
-/// Retries a failed connection up to [Protocol.maxReconnectAttempts] times,
-/// [Protocol.reconnectInterval] apart.
+/// Retries a failed connection up to [CentralProtocol.maxReconnectAttempts]
+/// times, [CentralProtocol.reconnectInterval] apart.
 ///
 /// {@template transport_client}
 /// Every [connect], and every reconnect, opens a new [TransportConnection]
@@ -34,6 +34,11 @@ import 'package:crdt_lf_sync/src/common/plugin/common.dart';
 /// {@endtemplate}
 class TransportCentralClient extends CRDTSessionClient {
   /// Syncs [document] as [author] over the connections [connector] opens.
+  ///
+  /// [capabilities] states what this build can read. One passed here is sent
+  /// as **complete**, so the server also refuses a kind left out. Leave it out
+  /// and it is derived from the document with
+  /// [CRDTDocument.describeBuildCapabilities], sent as incomplete.
   ///
   /// {@macro sync_limits}
   TransportCentralClient({
@@ -106,8 +111,8 @@ class TransportCentralClient extends CRDTSessionClient {
     int? maxFrameSize,
     int? maxMessageSize,
     super.plugins,
-    super.capabilities,
-  }) {
+    DocumentCapabilities? capabilities,
+  }) : _declaredCapabilities = capabilities {
     _syncManager = CentralSyncManager(document: document, client: this);
     _lifecycle = ConnectionLifecycle(
       name: 'TransportCentralClient',
@@ -128,7 +133,7 @@ class TransportCentralClient extends CRDTSessionClient {
         ),
         compressor: compressor ?? NoCompression.instance,
       ),
-      openingType: MessageType.handshakeRequest,
+      openingType: CentralMessageType.handshakeRequest,
       open: _performHandshake,
       reconnect: connect,
       ping: _sendPing,
@@ -142,8 +147,8 @@ class TransportCentralClient extends CRDTSessionClient {
           plugin.onDisconnected();
         }
       },
-      reconnectDelay: (_) => Protocol.reconnectInterval,
-      maxReconnectAttempts: Protocol.maxReconnectAttempts,
+      reconnectDelay: (_) => CentralProtocol.reconnectInterval,
+      maxReconnectAttempts: CentralProtocol.maxReconnectAttempts,
       pingInterval: pingInterval ?? Protocol.pingInterval,
       pingTimeout: pingTimeout ?? Protocol.pingTimeout,
       maxBufferSize: maxBufferSize ?? Protocol.maxBufferSize,
@@ -161,6 +166,43 @@ class TransportCentralClient extends CRDTSessionClient {
   /// Author of the document
   @override
   final PeerId author;
+
+  final DocumentCapabilities? _declaredCapabilities;
+
+  /// What this build tells the server it can read.
+  ///
+  /// Defaults to [CRDTDocument.describeBuildCapabilities], sent as
+  /// **incomplete**: an app usually opens a handler after connecting, so a kind
+  /// it does not name is passed over rather than refused. One passed at
+  /// construction is sent as complete, and a kind left out refuses the client.
+  ///
+  /// Either way, a kind that **is** named is checked in full: a missing
+  /// operation kind, or a snapshot blob of another layout, refuses the client.
+  ///
+  /// One passed at construction also names
+  /// [CRDTDocument.builtInCapabilities], which every build reads.
+  DocumentCapabilities get capabilities {
+    final declared = _declaredCapabilities;
+    if (declared == null) {
+      return document.describeBuildCapabilities();
+    }
+    return DocumentCapabilities({
+      ...CRDTDocument.builtInCapabilities.byHandlerType,
+      ...declared.byHandlerType,
+    });
+  }
+
+  /// [capabilities] as the peer states them, or `null` when they claim nothing.
+  ///
+  /// Complete when they were passed at construction, incomplete when they come
+  /// from the document; see [capabilities].
+  SyncCapabilities? get statedCapabilities {
+    final stated = capabilities;
+    if (stated.isEmpty) {
+      return null;
+    }
+    return SyncCapabilities(stated, complete: _declaredCapabilities != null);
+  }
 
   @override
   String? get sessionId => _lifecycle.sessionId;
@@ -272,13 +314,13 @@ class TransportCentralClient extends CRDTSessionClient {
     }
 
     switch (message.type) {
-      case MessageType.handshakeResponse:
+      case CentralMessageType.handshakeResponse:
         _handleHandshakeResponse(message as HandshakeResponseMessage);
 
-      case MessageType.change:
+      case CentralMessageType.change:
         _handleChangeMessage(message as ChangeMessage);
 
-      case MessageType.documentStatus:
+      case CentralMessageType.documentStatus:
         _handleDocumentStatusMessage(message as DocumentStatusMessage);
 
       case MessageType.ping:
@@ -288,8 +330,8 @@ class TransportCentralClient extends CRDTSessionClient {
         _handleErrorMessage(message as ErrorMessage);
 
       case MessageType.pong:
-      case MessageType.handshakeRequest:
-      case MessageType.documentStatusRequest:
+      case CentralMessageType.handshakeRequest:
+      case CentralMessageType.documentStatusRequest:
         break;
     }
   }
@@ -347,7 +389,7 @@ class TransportCentralClient extends CRDTSessionClient {
   void _handleErrorMessage(ErrorMessage message) {
     // The one code this mode answers by itself: a resync can close a gap, and
     // the connection stays up.
-    if (message.code == Protocol.errorOutOfSync) {
+    if (message.code == CentralProtocol.errorOutOfSync) {
       unawaited(requestSync());
       return;
     }

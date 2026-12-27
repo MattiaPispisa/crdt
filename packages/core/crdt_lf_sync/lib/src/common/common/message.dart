@@ -17,7 +17,7 @@ VersionVector _decodeVersionVector(String value) =>
 /// Codes are allocated in ranges so each communication mode and plugin can
 /// mint its own without collisions:
 ///
-/// - `0-19`: core protocol ([MessageType])
+/// - `0-19`: core protocol ([MessageType] and the server-client mode)
 /// - `20-39`: relay protocol
 /// - `40-59`: peer protocol
 /// - `60-79`: signaling protocol
@@ -30,37 +30,18 @@ abstract class MessageTypeValue {
   static const int firstPluginValue = 100;
 }
 
-/// Core protocol message types (range `0-19`).
+/// The message types every communication mode shares (range `0-19`).
 ///
-/// [ping], [pong] and [error] are shared by every communication mode; the
-/// remaining codes belong to the CRDT-aware sync protocol.
+/// The server-client mode mints its own codes in the same range.
 enum MessageType implements MessageTypeValue {
-  /// Handshake request message sent from client to server (server-client)
-  handshakeRequest(0),
-
-  /// Handshake response message sent from server to client (server-client)
-  handshakeResponse(1),
-
-  /// Message containing a CRDT change (server-client)
-  change(2),
-
-  /// Message containing a full snapshot (server-client)
-  documentStatus(3),
-
-  /// Document status request message sent from client to server (server-client)
-  documentStatusRequest(4),
-
-  /// Ping message to check the connection (shared)
+  /// Ping message to check the connection
   ping(5),
 
-  /// Pong message (shared)
+  /// Pong message
   pong(6),
 
-  /// Error message (shared)
-  error(7),
-
-  /// Message containing a set of changes (server-client)
-  changes(8);
+  /// Error message
+  error(7);
 
   const MessageType(this.value);
 

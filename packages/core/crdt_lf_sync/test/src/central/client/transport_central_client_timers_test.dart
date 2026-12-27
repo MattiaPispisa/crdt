@@ -48,7 +48,7 @@ class _FakeTransport implements Transport {
     final message = _codec.decode(data);
     if (message == null) return;
 
-    if (message.type == MessageType.handshakeRequest) {
+    if (message.type == CentralMessageType.handshakeRequest) {
       final code = refuseWith;
       if (code != null) {
         _push(
@@ -439,7 +439,7 @@ void main() {
       expect(await client.connect(), isFalse);
       await client.connectionStatus
           .firstWhere((s) => s == ConnectionStatus.connected)
-          .timeout(Protocol.reconnectInterval * 3);
+          .timeout(CentralProtocol.reconnectInterval * 3);
 
       expect(attempts, 2);
     });
@@ -455,7 +455,7 @@ void main() {
       expect(await client.connect(), isFalse);
       await client.disconnect();
       await Future<void>.delayed(
-        Protocol.reconnectInterval + const Duration(milliseconds: 200),
+        CentralProtocol.reconnectInterval + const Duration(milliseconds: 200),
       );
 
       expect(attempts, 1);

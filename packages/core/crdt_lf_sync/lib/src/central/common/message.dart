@@ -29,10 +29,38 @@ String _encodeSnapshot(Snapshot snapshot) => base64Encode(snapshot.toBytes());
 Snapshot _decodeSnapshot(String value) =>
     Snapshot.fromBytes(base64Decode(value));
 
+/// The message types of the server-client mode.
+///
+/// They share the core range `0-19` with [MessageType].
+enum CentralMessageType implements MessageTypeValue {
+  /// Handshake request message sent from client to server
+  handshakeRequest(0),
+
+  /// Handshake response message sent from server to client
+  handshakeResponse(1),
+
+  /// Message containing a CRDT change
+  change(2),
+
+  /// Message containing a full snapshot
+  documentStatus(3),
+
+  /// Document status request message sent from client to server
+  documentStatusRequest(4),
+
+  /// Message containing a set of changes
+  changes(8);
+
+  const CentralMessageType(this.value);
+
+  @override
+  final int value;
+}
+
 /// Base class for the CRDT-aware sync protocol messages (server-client mode).
 ///
 /// These messages carry decoded CRDT payloads (`Change`, `Snapshot`,
-/// `VersionVector`) and use the core type-code range ([MessageType], `0-8`).
+/// `VersionVector`) and use the codes of [CentralMessageType].
 abstract class CentralMessage extends Message {
   /// Constructor
   const CentralMessage(super.type, super.documentId);
@@ -88,22 +116,22 @@ abstract class CentralMessage extends Message {
   /// chained with other decoders (like [Message.fromJson]).
   static Message? fromJson(Map<String, dynamic> json) {
     final type = json['type'] as int;
-    if (type == MessageType.handshakeRequest.value) {
+    if (type == CentralMessageType.handshakeRequest.value) {
       return HandshakeRequestMessage.fromJson(json);
     }
-    if (type == MessageType.handshakeResponse.value) {
+    if (type == CentralMessageType.handshakeResponse.value) {
       return HandshakeResponseMessage.fromJson(json);
     }
-    if (type == MessageType.change.value) {
+    if (type == CentralMessageType.change.value) {
       return ChangeMessage.fromJson(json);
     }
-    if (type == MessageType.changes.value) {
+    if (type == CentralMessageType.changes.value) {
       return ChangesMessage.fromJson(json);
     }
-    if (type == MessageType.documentStatus.value) {
+    if (type == CentralMessageType.documentStatus.value) {
       return DocumentStatusMessage.fromJson(json);
     }
-    if (type == MessageType.documentStatusRequest.value) {
+    if (type == CentralMessageType.documentStatusRequest.value) {
       return DocumentStatusRequestMessage.fromJson(json);
     }
     return null;
@@ -120,7 +148,7 @@ class HandshakeRequestMessage extends CentralMessage implements OpeningMessage {
     this.protocolVersion = Protocol.protocolVersion,
     this.capabilities,
     this.acceptsFragments = false,
-  }) : super(MessageType.handshakeRequest, documentId);
+  }) : super(CentralMessageType.handshakeRequest, documentId);
 
   /// Create a handshake message from a JSON map
   factory HandshakeRequestMessage.fromJson(Map<String, dynamic> json) {
@@ -205,7 +233,7 @@ class HandshakeResponseMessage extends CentralMessage
     this.changes,
     this.protocolVersion = Protocol.protocolVersion,
     this.acceptsFragments = false,
-  }) : super(MessageType.handshakeResponse, documentId);
+  }) : super(CentralMessageType.handshakeResponse, documentId);
 
   /// Create a handshake response message from a JSON map
   factory HandshakeResponseMessage.fromJson(Map<String, dynamic> json) {
@@ -279,7 +307,7 @@ class ChangeMessage extends CentralMessage {
   const ChangeMessage({
     required this.change,
     required String documentId,
-  }) : super(MessageType.change, documentId);
+  }) : super(CentralMessageType.change, documentId);
 
   /// Create a change message from a JSON map
   factory ChangeMessage.fromJson(Map<String, dynamic> json) {
@@ -313,7 +341,7 @@ class ChangesMessage extends CentralMessage {
   const ChangesMessage({
     required this.changes,
     required String documentId,
-  }) : super(MessageType.changes, documentId);
+  }) : super(CentralMessageType.changes, documentId);
 
   /// Create a changes message from a JSON map
   factory ChangesMessage.fromJson(Map<String, dynamic> json) {
@@ -351,7 +379,7 @@ class DocumentStatusMessage extends CentralMessage {
     required this.versionVector,
     this.snapshot,
     this.changes,
-  }) : super(MessageType.documentStatus, documentId);
+  }) : super(CentralMessageType.documentStatus, documentId);
 
   /// Create a snapshot message from a JSON map
   factory DocumentStatusMessage.fromJson(Map<String, dynamic> json) {
@@ -403,7 +431,7 @@ class DocumentStatusRequestMessage extends CentralMessage {
   const DocumentStatusRequestMessage({
     required String documentId,
     this.versionVector,
-  }) : super(MessageType.documentStatusRequest, documentId);
+  }) : super(CentralMessageType.documentStatusRequest, documentId);
 
   /// Create a snapshot request message from a JSON map
   factory DocumentStatusRequestMessage.fromJson(Map<String, dynamic> json) {

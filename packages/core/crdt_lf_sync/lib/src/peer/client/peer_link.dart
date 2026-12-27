@@ -44,9 +44,8 @@ class PeerLink {
   /// Syncs [document] over [connection].
   ///
   /// [authenticator] proves this peer and checks the other one; by default
-  /// it accepts every peer. [capabilities] states what this build reads, as
-  /// on `CRDTSessionClient`: one passed here is complete, else it is derived
-  /// from [document].
+  /// it accepts every peer. [capabilities] states what this build reads: one
+  /// passed here is complete, else it is derived from [document].
   ///
   /// The [plugins] get the plugin messages of the other peer, and their codecs
   /// read and write them. The link does not attach or dispose them. [onOpen]

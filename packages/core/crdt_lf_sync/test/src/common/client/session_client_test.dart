@@ -5,84 +5,14 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/central_client.dart';
 import 'package:test/test.dart';
 
-import '../../utils/mock_handler.dart';
 import '../../utils/mock_session_client.dart';
 
-MockCRDTSessionClient _client({
-  DocumentCapabilities? capabilities,
-  CRDTDocument? document,
-}) {
-  final doc = document ?? CRDTDocument();
-  return MockCRDTSessionClient(
-    document: doc,
-    author: doc.peerId,
-    capabilities: capabilities,
-  );
+MockCRDTSessionClient _client() {
+  final doc = CRDTDocument();
+  return MockCRDTSessionClient(document: doc, author: doc.peerId);
 }
 
 void main() {
-  group('CRDTSessionClient.capabilities', () {
-    test('reads the document when nothing is declared', () {
-      final document = CRDTDocument();
-      MockHandler(document);
-
-      expect(
-        _client(document: document).capabilities.handlerTypes,
-        contains('MockHandler'),
-      );
-    });
-
-    test('a build with nothing set up claims the built-in kinds alone', () {
-      // The footgun this parameter exists for: a document reports what it has
-      // been set up for, and an app usually opens its handlers after connect().
-      // That is why a derived description travels as incomplete.
-      expect(
-        _client().capabilities.byHandlerType,
-        CRDTDocument.builtInCapabilities.byHandlerType,
-      );
-    });
-
-    test('the declaration wins, whatever the document has open', () {
-      // Stating the build once, at construction, is what stops the answer from
-      // depending on when the app happens to open a handler.
-      final declared = DocumentCapabilities({
-        'MockHandler': const HandlerFormats(
-          operationKinds: {0},
-          blobVersions: BlobVersionRange.single(1),
-        ),
-      });
-
-      expect(
-        _client(capabilities: declared).capabilities.byHandlerType,
-        {
-          ...CRDTDocument.builtInCapabilities.byHandlerType,
-          ...declared.byHandlerType,
-        },
-      );
-    });
-    test('a declared build reads the deletes of any document', () {
-      final document = CRDTDocument();
-      CRDTMapRefHandler(document, 'root')
-        ..child('title', CRDTFugueTextHandler.spec).insert(0, 'Hi')
-        ..removeChild('title');
-      final client = _client(
-        capabilities: DocumentCapabilities({
-          for (final spec in [
-            CRDTMapRefHandler.spec,
-            CRDTFugueTextHandler.spec,
-          ])
-            spec.type: spec.formats,
-        }),
-      );
-
-      expect(
-        client.statedCapabilities!
-            .missingFrom(document.describeDataRequirements()),
-        isEmpty,
-      );
-    });
-  });
-
   group('CRDTSessionClient.refuseBuild', () {
     test('latches the reason and moves to the terminal status', () async {
       final client = _client();

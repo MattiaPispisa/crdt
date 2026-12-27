@@ -13,6 +13,7 @@ import 'package:crdt_lf_sync/central_server.dart';
 export 'package:crdt_lf_sync/central_server.dart'
     show
         CRDTServerRegistry,
+        CentralServerEventTypeChecks,
         CentralSessionHost,
         SessionHostServer,
         SessionHostState;

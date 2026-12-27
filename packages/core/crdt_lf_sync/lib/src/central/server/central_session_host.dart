@@ -7,6 +7,7 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/central/common/common.dart';
 import 'package:crdt_lf_sync/src/central/server/central_client_session.dart';
 import 'package:crdt_lf_sync/src/central/server/registry.dart';
+import 'package:crdt_lf_sync/src/central/server/server_event.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
 import 'package:crdt_lf_sync/src/common/server/event.dart';
@@ -280,7 +281,7 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
   void _handleSessionEventClientOutOfSync(CentralSessionEventGeneric event) {
     addServerEvent(
       ServerEvent(
-        type: ServerEventType.clientOutOfSync,
+        type: CentralServerEventType.clientOutOfSync,
         message: 'Session ${event.sessionId} out of sync: ${event.message}',
       ),
     );
@@ -292,7 +293,7 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
   ) {
     addServerEvent(
       ServerEvent(
-        type: ServerEventType.clientDocumentStatusCreated,
+        type: CentralServerEventType.clientDocumentStatusCreated,
         message: 'Session ${event.sessionId} document'
             ' status request: ${event.message}',
       ),

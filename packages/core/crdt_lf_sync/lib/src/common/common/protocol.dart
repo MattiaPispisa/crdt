@@ -29,12 +29,6 @@ class Protocol {
   static final Duration clientTimeout =
       Duration(seconds: pingInterval.inSeconds * 4);
 
-  /// Maximum reconnect attempts
-  static const int maxReconnectAttempts = 5;
-
-  /// Reconnect interval
-  static const Duration reconnectInterval = Duration(milliseconds: 1000);
-
   /// Maximum buffer size
   static const int maxBufferSize = 1024 * 1024; // 1MB
 
@@ -71,9 +65,6 @@ class Protocol {
 
   /// Error document not found
   static const String errorDocumentNotFound = 'DOCUMENT_NOT_FOUND';
-
-  /// Error client out of sync
-  static const String errorOutOfSync = 'OUT_OF_SYNC';
 
   /// Error: the peer dropped a fragmented message larger than its
   /// [maxMessageSize].

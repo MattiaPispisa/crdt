@@ -125,12 +125,12 @@ void main() {
         final outOfSyncErrors = connection.sent
             .map(codec.decode)
             .whereType<ErrorMessage>()
-            .where((m) => m.code == Protocol.errorOutOfSync)
+            .where((m) => m.code == CentralProtocol.errorOutOfSync)
             .toList();
         expect(outOfSyncErrors, hasLength(1));
 
         expect(
-          events.where((e) => e.type == ServerEventType.clientOutOfSync),
+          events.where((e) => e.type == CentralServerEventType.clientOutOfSync),
           hasLength(1),
         );
       },

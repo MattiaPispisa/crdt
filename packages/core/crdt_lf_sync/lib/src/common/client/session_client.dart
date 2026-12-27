@@ -18,16 +18,9 @@ abstract class CRDTSessionClient implements PluginClient {
   /// Creates a client, with [plugins] attached to it.
   ///
   /// [plugins] extend what the client does with the frames it exchanges.
-  ///
-  /// [capabilities] states what this build can read. One passed here is sent
-  /// as **complete**, so the server also refuses a kind left out. Leave it out
-  /// and it is derived from the document with
-  /// [CRDTDocument.describeBuildCapabilities], sent as incomplete.
   CRDTSessionClient({
     List<ClientSyncPlugin>? plugins,
-    DocumentCapabilities? capabilities,
-  })  : plugins = List.unmodifiable(plugins ?? <ClientSyncPlugin>[]),
-        _declaredCapabilities = capabilities {
+  }) : plugins = List.unmodifiable(plugins ?? <ClientSyncPlugin>[]) {
     attachPlugins(this, this.plugins);
   }
 
@@ -46,43 +39,6 @@ abstract class CRDTSessionClient implements PluginClient {
       StreamController<ConnectionStatus>.broadcast();
 
   ConnectionStatus _connectionStatusValue = ConnectionStatus.disconnected;
-
-  final DocumentCapabilities? _declaredCapabilities;
-
-  /// What this build tells the server it can read.
-  ///
-  /// Defaults to [CRDTDocument.describeBuildCapabilities], sent as
-  /// **incomplete**: an app usually opens a handler after connecting, so a kind
-  /// it does not name is passed over rather than refused. One passed at
-  /// construction is sent as complete, and a kind left out refuses the client.
-  ///
-  /// Either way, a kind that **is** named is checked in full: a missing
-  /// operation kind, or a snapshot blob of another layout, refuses the client.
-  ///
-  /// One passed at construction also names
-  /// [CRDTDocument.builtInCapabilities], which every build reads.
-  DocumentCapabilities get capabilities {
-    final declared = _declaredCapabilities;
-    if (declared == null) {
-      return document.describeBuildCapabilities();
-    }
-    return DocumentCapabilities({
-      ...CRDTDocument.builtInCapabilities.byHandlerType,
-      ...declared.byHandlerType,
-    });
-  }
-
-  /// [capabilities] as the peer states them, or `null` when they claim nothing.
-  ///
-  /// Complete when they were passed at construction, incomplete when they come
-  /// from the document; see [capabilities].
-  SyncCapabilities? get statedCapabilities {
-    final stated = capabilities;
-    if (stated.isEmpty) {
-      return null;
-    }
-    return SyncCapabilities(stated, complete: _declaredCapabilities != null);
-  }
 
   final StreamController<SyncFault> _faults =
       StreamController<SyncFault>.broadcast();

@@ -468,7 +468,7 @@ void main() {
       connection.receive(
         utf8.encode(
           jsonEncode({
-            'type': MessageType.handshakeRequest.value,
+            'type': CentralMessageType.handshakeRequest.value,
             'documentId': documentId,
             'author': PeerId.generate().toString(),
             'versionVector': base64Encode(VersionVector({}).toBytes()),

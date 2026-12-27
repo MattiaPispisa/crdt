@@ -20,6 +20,46 @@ String _encVV(VersionVector vv) => base64Encode(vv.toBytes());
 String _encSnap(Snapshot s) => base64Encode(s.toBytes());
 
 void main() {
+  group('CentralMessageType', () {
+    test('should have all expected message types', () {
+      expect(CentralMessageType.values, hasLength(6));
+      expect(
+        CentralMessageType.values,
+        containsAll([
+          CentralMessageType.handshakeRequest,
+          CentralMessageType.handshakeResponse,
+          CentralMessageType.change,
+          CentralMessageType.changes,
+          CentralMessageType.documentStatus,
+          CentralMessageType.documentStatusRequest,
+        ]),
+      );
+    });
+
+    test('shares the core range with MessageType without overlapping', () {
+      final centralCodes = {
+        for (final type in CentralMessageType.values) type.name: type.value,
+      };
+      final sharedCodes = {
+        for (final type in MessageType.values) type.name: type.value,
+      };
+
+      expect(centralCodes, {
+        'handshakeRequest': 0,
+        'handshakeResponse': 1,
+        'change': 2,
+        'documentStatus': 3,
+        'documentStatusRequest': 4,
+        'changes': 8,
+      });
+      expect(sharedCodes, {'ping': 5, 'pong': 6, 'error': 7});
+      expect(
+        centralCodes.values.toSet().intersection(sharedCodes.values.toSet()),
+        isEmpty,
+      );
+    });
+  });
+
   group('CentralMessage factory methods', () {
     const documentId = 'test-doc-id';
     late CRDTDocument doc;
@@ -50,7 +90,7 @@ void main() {
       );
 
       expect(message, isA<ChangeMessage>());
-      expect(message.type, MessageType.change);
+      expect(message.type, CentralMessageType.change);
       expect(message.documentId, documentId);
       expect((message as ChangeMessage).change, change);
     });
@@ -74,7 +114,7 @@ void main() {
       );
 
       expect(message, isA<DocumentStatusMessage>());
-      expect(message.type, MessageType.documentStatus);
+      expect(message.type, CentralMessageType.documentStatus);
       expect(message.documentId, documentId);
       expect((message as DocumentStatusMessage).snapshot, snapshot);
     });
@@ -92,7 +132,7 @@ void main() {
       );
 
       expect(message, isA<DocumentStatusRequestMessage>());
-      expect(message.type, MessageType.documentStatusRequest);
+      expect(message.type, CentralMessageType.documentStatusRequest);
       expect(message.documentId, documentId);
       expect(
         (message as DocumentStatusRequestMessage).versionVector,
@@ -115,7 +155,7 @@ void main() {
         versionVector: versionVector,
       );
 
-      expect(message.type, MessageType.handshakeRequest);
+      expect(message.type, CentralMessageType.handshakeRequest);
       expect(message.documentId, documentId);
       expect(message.author, author);
       expect(message.versionVector, versionVector);
@@ -130,7 +170,7 @@ void main() {
 
       final json = message.toJson();
 
-      expect(json['type'], MessageType.handshakeRequest.value);
+      expect(json['type'], CentralMessageType.handshakeRequest.value);
       expect(json['documentId'], documentId);
       expect(json['author'], author.toString());
       expect(json['versionVector'], _encVV(versionVector));
@@ -138,7 +178,7 @@ void main() {
 
     test('should deserialize from JSON correctly', () {
       final json = {
-        'type': MessageType.handshakeRequest.value,
+        'type': CentralMessageType.handshakeRequest.value,
         'documentId': documentId,
         'author': author.toString(),
         'versionVector': _encVV(versionVector),
@@ -146,7 +186,7 @@ void main() {
 
       final message = HandshakeRequestMessage.fromJson(json);
 
-      expect(message.type, MessageType.handshakeRequest);
+      expect(message.type, CentralMessageType.handshakeRequest);
       expect(message.documentId, documentId);
       expect(message.author, author);
       expect(message.versionVector.toBytes(), versionVector.toBytes());
@@ -201,7 +241,7 @@ void main() {
       // version reads as 1 and the capabilities as null, which the server
       // takes as "nothing to check".
       final message = HandshakeRequestMessage.fromJson({
-        'type': MessageType.handshakeRequest.value,
+        'type': CentralMessageType.handshakeRequest.value,
         'documentId': documentId,
         'author': author.toString(),
         'versionVector': _encVV(versionVector),
@@ -300,7 +340,7 @@ void main() {
         versionVector: snapshot.versionVector,
       );
 
-      expect(message.type, MessageType.handshakeResponse);
+      expect(message.type, CentralMessageType.handshakeResponse);
       expect(message.documentId, documentId);
       expect(message.snapshot, snapshot);
       expect(message.changes, changes);
@@ -347,7 +387,7 @@ void main() {
 
       final json = message.toJson();
 
-      expect(json['type'], MessageType.handshakeResponse.value);
+      expect(json['type'], CentralMessageType.handshakeResponse.value);
       expect(json['documentId'], documentId);
       expect(json['snapshot'], _encSnap(snapshot));
       expect(json['changes'], changes.map(_encCh).toList());
@@ -357,7 +397,7 @@ void main() {
 
     test('should deserialize from JSON correctly', () {
       final json = {
-        'type': MessageType.handshakeResponse.value,
+        'type': CentralMessageType.handshakeResponse.value,
         'documentId': documentId,
         'snapshot': _encSnap(snapshot),
         'changes': changes.map(_encCh).toList(),
@@ -367,7 +407,7 @@ void main() {
 
       final message = HandshakeResponseMessage.fromJson(json);
 
-      expect(message.type, MessageType.handshakeResponse);
+      expect(message.type, CentralMessageType.handshakeResponse);
       expect(message.documentId, documentId);
       expect(message.snapshot, isNotNull);
       expect(message.changes, hasLength(changes.length));
@@ -376,7 +416,7 @@ void main() {
     test('should handle null snapshot and changes in JSON', () {
       final emptyVV = VersionVector({});
       final json = {
-        'type': MessageType.handshakeResponse.value,
+        'type': CentralMessageType.handshakeResponse.value,
         'documentId': documentId,
         'snapshot': null,
         'changes': null,
@@ -418,7 +458,7 @@ void main() {
         change: change,
       );
 
-      expect(message.type, MessageType.change);
+      expect(message.type, CentralMessageType.change);
       expect(message.documentId, documentId);
       expect(message.change, change);
     });
@@ -431,21 +471,21 @@ void main() {
 
       final json = message.toJson();
 
-      expect(json['type'], MessageType.change.value);
+      expect(json['type'], CentralMessageType.change.value);
       expect(json['documentId'], documentId);
       expect(json['change'], _encCh(change));
     });
 
     test('should deserialize from JSON correctly', () {
       final json = {
-        'type': MessageType.change.value,
+        'type': CentralMessageType.change.value,
         'documentId': documentId,
         'change': _encCh(change),
       };
 
       final message = ChangeMessage.fromJson(json);
 
-      expect(message.type, MessageType.change);
+      expect(message.type, CentralMessageType.change);
       expect(message.documentId, documentId);
       expect(message.change.id, change.id);
     });
@@ -469,7 +509,7 @@ void main() {
         versionVector: snapshot.versionVector,
       );
 
-      expect(message.type, MessageType.documentStatus);
+      expect(message.type, CentralMessageType.documentStatus);
       expect(message.documentId, documentId);
       expect(message.snapshot, snapshot);
     });
@@ -483,7 +523,7 @@ void main() {
 
       final json = message.toJson();
 
-      expect(json['type'], MessageType.documentStatus.value);
+      expect(json['type'], CentralMessageType.documentStatus.value);
       expect(json['documentId'], documentId);
       expect(json['snapshot'], _encSnap(snapshot));
       expect(json['versionVector'], _encVV(snapshot.versionVector));
@@ -491,7 +531,7 @@ void main() {
 
     test('should deserialize from JSON correctly', () {
       final json = {
-        'type': MessageType.documentStatus.value,
+        'type': CentralMessageType.documentStatus.value,
         'documentId': documentId,
         'snapshot': _encSnap(snapshot),
         'versionVector': _encVV(snapshot.versionVector),
@@ -499,7 +539,7 @@ void main() {
 
       final message = DocumentStatusMessage.fromJson(json);
 
-      expect(message.type, MessageType.documentStatus);
+      expect(message.type, CentralMessageType.documentStatus);
       expect(message.documentId, documentId);
       expect(message.snapshot, isNotNull);
     });
@@ -517,7 +557,7 @@ void main() {
         versionVector: versionVector,
       );
 
-      expect(message.type, MessageType.documentStatusRequest);
+      expect(message.type, CentralMessageType.documentStatusRequest);
       expect(message.documentId, documentId);
       expect(message.versionVector, versionVector);
     });
@@ -530,21 +570,21 @@ void main() {
 
       final json = message.toJson();
 
-      expect(json['type'], MessageType.documentStatusRequest.value);
+      expect(json['type'], CentralMessageType.documentStatusRequest.value);
       expect(json['documentId'], documentId);
       expect(json['versionVector'], _encVV(versionVector));
     });
 
     test('should deserialize from JSON correctly', () {
       final json = {
-        'type': MessageType.documentStatusRequest.value,
+        'type': CentralMessageType.documentStatusRequest.value,
         'documentId': documentId,
         'versionVector': _encVV(versionVector),
       };
 
       final message = DocumentStatusRequestMessage.fromJson(json);
 
-      expect(message.type, MessageType.documentStatusRequest);
+      expect(message.type, CentralMessageType.documentStatusRequest);
       expect(message.documentId, documentId);
       expect(message.versionVector?.toBytes(), versionVector.toBytes());
     });
@@ -577,7 +617,7 @@ void main() {
 
     test('should deserialize HandshakeRequestMessage', () {
       final json = {
-        'type': MessageType.handshakeRequest.value,
+        'type': CentralMessageType.handshakeRequest.value,
         'documentId': 'test-doc',
         'author': PeerId.generate().toString(),
         'versionVector': _encVV(VersionVector({})),
@@ -586,13 +626,13 @@ void main() {
       final message = CentralMessage.fromJson(json);
 
       expect(message, isA<HandshakeRequestMessage>());
-      expect(message!.type, MessageType.handshakeRequest);
+      expect(message!.type, CentralMessageType.handshakeRequest);
     });
 
     test('should deserialize HandshakeResponseMessage', () {
       final emptyVV = VersionVector({});
       final json = {
-        'type': MessageType.handshakeResponse.value,
+        'type': CentralMessageType.handshakeResponse.value,
         'documentId': 'test-doc',
         'snapshot': null,
         'changes': null,
@@ -603,7 +643,7 @@ void main() {
       final message = CentralMessage.fromJson(json);
 
       expect(message, isA<HandshakeResponseMessage>());
-      expect(message!.type, MessageType.handshakeResponse);
+      expect(message!.type, CentralMessageType.handshakeResponse);
     });
 
     test('should deserialize ChangeMessage', () {
@@ -615,7 +655,7 @@ void main() {
         author: peer,
       );
       final json = {
-        'type': MessageType.change.value,
+        'type': CentralMessageType.change.value,
         'documentId': 'test-doc',
         'change': _encCh(change),
       };
@@ -623,7 +663,7 @@ void main() {
       final message = CentralMessage.fromJson(json);
 
       expect(message, isA<ChangeMessage>());
-      expect(message!.type, MessageType.change);
+      expect(message!.type, CentralMessageType.change);
     });
 
     test('should deserialize DocumentStatusMessage', () {
@@ -636,7 +676,7 @@ void main() {
         },
       );
       final json = {
-        'type': MessageType.documentStatus.value,
+        'type': CentralMessageType.documentStatus.value,
         'documentId': 'test-doc',
         'snapshot': _encSnap(snapshot),
         'versionVector': _encVV(snapshot.versionVector),
@@ -645,19 +685,19 @@ void main() {
       final message = CentralMessage.fromJson(json);
 
       expect(message, isA<DocumentStatusMessage>());
-      expect(message!.type, MessageType.documentStatus);
+      expect(message!.type, CentralMessageType.documentStatus);
     });
 
     test('should deserialize DocumentStatusRequestMessage', () {
       final json = {
-        'type': MessageType.documentStatusRequest.value,
+        'type': CentralMessageType.documentStatusRequest.value,
         'documentId': 'test-doc',
       };
 
       final message = CentralMessage.fromJson(json);
 
       expect(message, isA<DocumentStatusRequestMessage>());
-      expect(message!.type, MessageType.documentStatusRequest);
+      expect(message!.type, CentralMessageType.documentStatusRequest);
     });
 
     test('should return null for a shared (ping/pong/error) type code', () {

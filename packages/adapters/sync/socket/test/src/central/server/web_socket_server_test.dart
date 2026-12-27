@@ -237,7 +237,7 @@ void main() {
         final message = await completer.future;
 
         expect(completer.isCompleted, isTrue);
-        expect(message.type, MessageType.handshakeResponse);
+        expect(message.type, CentralMessageType.handshakeResponse);
         expect(message.documentId, documentId);
         expect(message, isA<HandshakeResponseMessage>());
 
