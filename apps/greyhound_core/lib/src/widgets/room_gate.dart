@@ -51,6 +51,9 @@ class RoomGate extends StatefulWidget {
 enum _Step { loading, askPassword, askWhich, open }
 
 class _RoomGateState extends State<RoomGate> {
+  _RoomGateState() : _logger = loggerFor(LogScope.room);
+
+  final EnLogger _logger;
   _Step _step = _Step.loading;
   RoomKey? _saved;
   late RoomKey _key;
@@ -279,5 +282,3 @@ class _OfferedPasswordListenerState extends State<OfferedPasswordListener> {
         child: widget.child,
       );
 }
-
-EnLogger get _logger => loggerFor(LogScope.room);

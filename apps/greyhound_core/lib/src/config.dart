@@ -3,7 +3,6 @@
 
 import 'dart:ui' show Color;
 
-import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:markdown/markdown.dart' as md;
 
@@ -70,10 +69,10 @@ enum ProjectLink {
   /// The crdt_lf documentation site.
   docs;
 
-  /// The address opened on tap.
-  String get url => switch (this) {
+  /// The address opened on tap, in the app that [config] describes.
+  String urlIn(GreyhoundConfig config) => switch (this) {
     repo => kRepoUrl,
-    appSource => getIt<GreyhoundConfig>().sourceUrl,
+    appSource => config.sourceUrl,
     docs => kDocsUrl,
   };
 }

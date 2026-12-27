@@ -1,6 +1,7 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'package:en_logger/en_logger.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -16,9 +17,11 @@ import 'package:greyhound_core/src/screens/history_screen.dart';
 import 'package:greyhound_core/src/screens/home_screen.dart';
 import 'package:greyhound_core/src/screens/rooms_screen.dart';
 import 'package:greyhound_core/src/screens/settings_screen.dart';
+import 'package:greyhound_core/src/services/room/room_access.dart';
 import 'package:greyhound_core/src/widgets/room_shell.dart';
 
-/// The router of the app, starting at [initialLocation].
+/// The router of the app that [config] describes, starting at
+/// [initialLocation].
 ///
 /// Every page sits above Home, so a shared link still has a way back. A room
 /// link goes through [parseRoomId]: `/room/AbC123` becomes `/room/abc123`,
@@ -37,6 +40,7 @@ import 'package:greyhound_core/src/widgets/room_shell.dart';
 /// [roomBuilder] and [historyBuilder] build those two pages. Tests replace all
 /// three, because opening a room needs a connection.
 GoRouter createAppRouter({
+  required GreyhoundConfig config,
   String initialLocation = '/',
   Widget Function(String roomId, Widget child) roomShell = _roomShell,
   Widget Function(String roomId) roomBuilder = _editorScreen,
@@ -71,7 +75,12 @@ GoRouter createAppRouter({
               GoRoute(
                 path: 'room/:${AppRoute.roomIdParameter}',
                 name: AppRoute.room,
-                redirect: _redirectRoom,
+                redirect: (context, state) => _redirectRoom(
+                  context,
+                  state,
+                  access: config.access,
+                  logger: logger,
+                ),
                 builder: (_, state) => roomBuilder(
                   state.pathParameters[AppRoute.roomIdParameter]!,
                 ),
@@ -136,10 +145,14 @@ Widget _editorScreen(String roomId) => EditorScreen(roomId: roomId);
 
 Widget _historyScreen(String roomId) => const HistoryScreen();
 
-String? _redirectRoom(BuildContext context, GoRouterState state) {
+String? _redirectRoom(
+  BuildContext context,
+  GoRouterState state, {
+  required RoomAccess? access,
+  required EnLogger logger,
+}) {
   final raw = state.pathParameters[AppRoute.roomIdParameter]!;
   final roomId = parseRoomId(raw);
-  final logger = loggerFor(LogScope.router);
   if (roomId == null) {
     logger.warning('Invalid room id "${_loggable(raw)}", going home');
     return state.namedLocation(AppRoute.home);
@@ -149,7 +162,6 @@ String? _redirectRoom(BuildContext context, GoRouterState state) {
     return state.namedLocation(AppRoute.rooms);
   }
 
-  final access = getIt<GreyhoundConfig>().access;
   final password = access?.readInvite(state.uri)?.password;
   if (password != null) {
     context.read<OfferedPasswordCubit>().offer(roomId, password);

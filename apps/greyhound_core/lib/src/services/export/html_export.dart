@@ -4,23 +4,23 @@
 import 'dart:ui' show Color;
 
 import 'package:greyhound_core/src/config.dart';
-import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:markdown/markdown.dart' as md;
 
 /// Renders [markdown] as a standalone HTML page titled [title], declared as
-/// written in [languageCode].
+/// written in [languageCode]. [config] gives the name of the app and the
+/// colors of the links.
 ///
 /// Everything the page needs is inside it — the style sheet is inline and no
 /// script runs — so the file opens from disk with no network at all. Images
 /// keep their original URLs, so remote ones still need a connection.
 String markdownToHtmlDocument(
   String markdown, {
+  required GreyhoundConfig config,
   required String title,
   String languageCode = 'en',
 }) {
   final body = md.markdownToHtml(markdown, extensionSet: kMarkdownExtensionSet);
-  final config = getIt<GreyhoundConfig>();
   return '''
 <!DOCTYPE html>
 <html lang="$languageCode">

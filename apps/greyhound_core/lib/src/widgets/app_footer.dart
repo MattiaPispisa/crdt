@@ -4,6 +4,8 @@
 import 'package:flutter/material.dart';
 
 import 'package:greyhound_core/src/config.dart';
+import 'package:greyhound_core/src/di/service_locator.dart';
+import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/l10n/l10n_extension.dart';
 import 'package:greyhound_core/src/l10n/labels.dart';
 import 'package:greyhound_core/src/routing/app_navigation.dart';
@@ -17,6 +19,7 @@ class AppFooter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final config = getIt<GreyhoundConfig>();
     final linkStyle = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.primary,
     );
@@ -34,7 +37,7 @@ class AppFooter extends StatelessWidget {
             for (final link in ProjectLink.values)
               FooterLink(
                 label: projectLinkLabel(context, link),
-                url: link.url,
+                url: link.urlIn(config),
                 style: linkStyle,
               ),
             InkWell(

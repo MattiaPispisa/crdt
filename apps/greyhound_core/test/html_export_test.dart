@@ -10,7 +10,11 @@ import 'helpers/test_config.dart';
 void main() {
   group('markdownToHtmlDocument', () {
     test('wraps the rendered markdown in a standalone page', () {
-      final html = markdownToHtmlDocument('# Hi', title: 'Notes');
+      final html = markdownToHtmlDocument(
+        '# Hi',
+        config: testConfig,
+        title: 'Notes',
+      );
 
       expect(html, startsWith('<!DOCTYPE html>'));
       expect(html, contains('<meta charset="utf-8">'));
@@ -24,7 +28,8 @@ void main() {
     });
 
     test('renders the GitHub constructs the preview shows', () {
-      final html = markdownToHtmlDocument('''
+      final html = markdownToHtmlDocument(
+        '''
 # Title
 
 Some **bold**, *italic* and ~~struck~~ text.
@@ -39,7 +44,10 @@ Some **bold**, *italic* and ~~struck~~ text.
 ```dart
 void main() {}
 ```
-''', title: 'Doc');
+''',
+        config: testConfig,
+        title: 'Doc',
+      );
 
       expect(html, contains('<h1>Title</h1>'));
       expect(html, contains('<strong>bold</strong>'));
@@ -52,6 +60,7 @@ void main() {}
     test('declares the language it was exported in', () {
       final html = markdownToHtmlDocument(
         '# Ciao',
+        config: testConfig,
         title: 'Note',
         languageCode: 'it',
       );
@@ -59,19 +68,19 @@ void main() {}
       expect(html, contains('<html lang="it">'));
     });
 
-    test('names the app that made the page', () async {
-      await useOtherConfig();
-
+    test('names the app that made the page', () {
       expect(
-        markdownToHtmlDocument('# Hi', title: 'Notes'),
+        markdownToHtmlDocument('# Hi', config: otherConfig, title: 'Notes'),
         contains('<meta name="generator" content="Other App">'),
       );
     });
 
-    test('colors the links as the app says', () async {
-      await useOtherConfig();
-
-      final html = markdownToHtmlDocument('# Hi', title: 'Notes');
+    test('colors the links as the app says', () {
+      final html = markdownToHtmlDocument(
+        '# Hi',
+        config: otherConfig,
+        title: 'Notes',
+      );
 
       expect(html, contains('a { color: #010203; }'));
       expect(
@@ -83,6 +92,7 @@ void main() {}
     test('escapes markup coming from the document and from the title', () {
       final html = markdownToHtmlDocument(
         'a < b & c',
+        config: testConfig,
         title: '<script>x</script>',
       );
 

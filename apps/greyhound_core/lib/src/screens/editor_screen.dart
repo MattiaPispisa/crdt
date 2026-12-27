@@ -40,14 +40,16 @@ class EditorScreen extends StatefulWidget {
 enum _ViewMode { edit, split, view }
 
 class _EditorScreenState extends State<EditorScreen> {
+  _EditorScreenState() : _config = getIt();
+
+  final GreyhoundConfig _config;
   _ViewMode _mode = _ViewMode.split;
 
   @override
   Widget build(BuildContext context) {
     final room = context.read<RoomSession>();
-    final config = getIt<GreyhoundConfig>();
     final invite = switch (room.key) {
-      final key? => config.access?.inviteTo(widget.roomId, key.password),
+      final key? => _config.access?.inviteTo(widget.roomId, key.password),
       null => null,
     };
     return Scaffold(
@@ -83,7 +85,7 @@ class _EditorScreenState extends State<EditorScreen> {
             icon: const Icon(Icons.history),
             onPressed: () => context.goHistory(widget.roomId),
           ),
-          ExportMenu(fallbackName: '${config.exportPrefix}-${widget.roomId}'),
+          ExportMenu(fallbackName: '${_config.exportPrefix}-${widget.roomId}'),
         ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(52),

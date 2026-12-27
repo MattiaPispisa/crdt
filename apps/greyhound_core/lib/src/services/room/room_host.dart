@@ -42,6 +42,10 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
   /// What opens the room first; needed when [GreyhoundConfig.access] is set.
   RoomKey? get roomKey => null;
 
+  final GreyhoundConfig _config = getIt();
+  final EnLogger _roomLogger = loggerFor(LogScope.room);
+  final EnLogger _syncLogger = loggerFor(LogScope.sync);
+
   // Kept because `dispose` cannot read the context.
   late RoomsCubit _rooms;
   RoomKey? _key;
@@ -56,8 +60,6 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
   /// document that is about to be replaced.
   RoomSession? get room => _room;
 
-  RoomAccess? get _access => getIt<GreyhoundConfig>().access;
-
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -67,7 +69,7 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
 
     _rooms = context.read<RoomsCubit>();
     _key = roomKey;
-    if (_access != null) {
+    if (_config.access != null) {
       _lifecycle = AppLifecycleListener(onShow: _onShow);
     }
     unawaited(_openRoom());
@@ -101,7 +103,7 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
 
     if (password != null) {
       try {
-        _key = await _access!.createKey(roomId, password);
+        _key = await _config.access!.createKey(roomId, password);
       } catch (error, stackTrace) {
         _roomLogger.error(
           'Cannot create the key of room $roomId',
@@ -148,14 +150,13 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
   }
 
   Future<CRDTReplica> _openReplica(AwarenessService awareness) {
-    final config = getIt<GreyhoundConfig>();
-    final access = config.access;
+    final access = _config.access;
     final plugins = [awareness.plugin];
     return CRDTReplica.open(
       documentId: roomId,
-      storage: config.openRoomStorage,
+      storage: _config.openRoomStorage,
       sync: (document) => access == null
-          ? config.createClient(document, plugins)
+          ? _config.createClient(document, plugins)
           : access.createClient(document, plugins, _key!),
       // A device that cannot read its storage still edits the room. It starts
       // empty, fills up from the other peers, and keeps nothing for the next
@@ -218,7 +219,7 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
   /// Takes in what [client] says of the access to the room: a refusal, or that
   /// the key in use is right.
   void _followAccess(_OpenRoom open, CRDTSyncClient client) {
-    final access = _access;
+    final access = _config.access;
     if (access == null) {
       return;
     }
@@ -314,10 +315,6 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
       open.replica.then((replica) => replica?.close()),
     );
   }
-
-  EnLogger get _roomLogger => loggerFor(LogScope.room);
-
-  EnLogger get _syncLogger => loggerFor(LogScope.sync);
 
   void _logStatus(ConnectionStatus status) {
     final message = 'Room $roomId: ${status.name}';

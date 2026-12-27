@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/l10n/l10n_extension.dart';
+import 'package:greyhound_core/src/services/room/room_access.dart';
 
 /// Asks for the password of a room, in clear. It gives only one that
 /// `RoomAccess.parsePassword` accepts.
@@ -40,8 +41,11 @@ class PasswordForm extends StatefulWidget {
 }
 
 class _PasswordFormState extends State<PasswordForm> {
-  _PasswordFormState() : _controller = TextEditingController();
+  _PasswordFormState()
+    : _access = getIt<GreyhoundConfig>().access!,
+      _controller = TextEditingController();
 
+  final RoomAccess _access;
   final TextEditingController _controller;
 
   @override
@@ -59,7 +63,6 @@ class _PasswordFormState extends State<PasswordForm> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final access = getIt<GreyhoundConfig>().access!;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -75,14 +78,14 @@ class _PasswordFormState extends State<PasswordForm> {
           enableSuggestions: false,
           textInputAction: TextInputAction.done,
           onSubmitted: (typed) {
-            final password = access.parsePassword(typed);
+            final password = _access.parsePassword(typed);
             if (password != null) {
               widget.onSubmit(password);
             }
           },
           decoration: InputDecoration(
             labelText: l10n.password,
-            helperText: l10n.passwordMinLength(access.minPasswordLength),
+            helperText: l10n.passwordMinLength(_access.minPasswordLength),
             border: const OutlineInputBorder(),
           ),
         ),
@@ -96,7 +99,7 @@ class _PasswordFormState extends State<PasswordForm> {
             ValueListenableBuilder(
               valueListenable: _controller,
               builder: (context, value, _) {
-                final password = access.parsePassword(value.text);
+                final password = _access.parsePassword(value.text);
                 return FilledButton(
                   onPressed: password == null
                       ? null

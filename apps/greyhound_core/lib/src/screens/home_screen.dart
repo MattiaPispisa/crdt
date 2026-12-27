@@ -33,6 +33,9 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  _HomeScreenState() : _config = getIt();
+
+  final GreyhoundConfig _config;
   late final TextEditingController _nameController;
   final _roomController = TextEditingController();
 
@@ -67,10 +70,10 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Never a dead key — with the form half filled, creating is the only thing
   /// left to mean.
   void _submit() {
-    final target = _readTarget(_roomController.text);
+    final target = _readTarget(_roomController.text, _config.access);
     if (target != null) {
       _enter(target);
-    } else if (!_isBadInvite(_roomController.text)) {
+    } else if (!_isBadInvite(_roomController.text, _config.access)) {
       unawaited(_create());
     }
   }
@@ -83,7 +86,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _create() async {
-    final access = getIt<GreyhoundConfig>().access;
+    final access = _config.access;
     if (access == null) {
       _openRoom(generateRoomId());
       return;
@@ -103,7 +106,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final config = getIt<GreyhoundConfig>();
     return Scaffold(
       bottomNavigationBar: const AppFooter(),
       // Scroll on short viewports (mobile landscape / small phones) so the
@@ -123,10 +125,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Image.asset(config.logoAsset, height: _logoWidth),
+                        Image.asset(_config.logoAsset, height: _logoWidth),
                         const SizedBox(height: 16),
                         Text(
-                          config.appName,
+                          _config.appName,
                           style: Theme.of(context).textTheme.headlineMedium,
                           textAlign: TextAlign.center,
                         ),
@@ -153,6 +155,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           listenable: _roomController,
                           builder: (context, _) => _RoomActions(
                             controller: _roomController,
+                            access: _config.access,
                             onCreate: () => unawaited(_create()),
                             onSubmit: _submit,
                           ),
@@ -178,22 +181,18 @@ class _HomeScreenState extends State<HomeScreen> {
 
 /// The room [text] names, by its id or, where rooms have a password, by an
 /// invite.
-RoomInvite? _readTarget(String text) {
+RoomInvite? _readTarget(String text, RoomAccess? access) {
   final roomId = parseRoomId(text);
   if (roomId != null) {
     return RoomInvite(roomId: roomId);
   }
   final address = Uri.tryParse(text.trim());
-  return address == null
-      ? null
-      : getIt<GreyhoundConfig>().access?.readInvite(address);
+  return address == null ? null : access?.readInvite(address);
 }
 
 /// Whether [text] is an address that leads to no room.
-bool _isBadInvite(String text) =>
-    getIt<GreyhoundConfig>().access != null &&
-    text.contains('/') &&
-    _readTarget(text) == null;
+bool _isBadInvite(String text, RoomAccess? access) =>
+    access != null && text.contains('/') && _readTarget(text, access) == null;
 
 /// The two ways into a room, with the emphasis on the one the user is heading
 /// for: filled *Create* until the field holds an id worth joining, filled
@@ -201,11 +200,15 @@ bool _isBadInvite(String text) =>
 class _RoomActions extends StatelessWidget {
   const _RoomActions({
     required this.controller,
+    required this.access,
     required this.onCreate,
     required this.onSubmit,
   });
 
   final TextEditingController controller;
+
+  /// The password of the rooms; `null` where they have none.
+  final RoomAccess? access;
   final VoidCallback onCreate;
 
   /// Join what is typed, or create a room when it names none.
@@ -215,7 +218,7 @@ class _RoomActions extends StatelessWidget {
   Widget build(BuildContext context) {
     // The typed id, once it is one — half-typed input reads as "no id yet",
     // which is what keeps Create the highlighted action.
-    final joining = _readTarget(controller.text) != null;
+    final joining = _readTarget(controller.text, access) != null;
     const createIcon = Icon(Icons.add);
     final createLabel = Text(context.l10n.createRoom);
     final joinLabel = Text(context.l10n.join);
@@ -244,10 +247,10 @@ class _RoomActions extends StatelessWidget {
                 textInputAction: TextInputAction.go,
                 onSubmitted: (_) => onSubmit(),
                 decoration: InputDecoration(
-                  labelText: getIt<GreyhoundConfig>().access == null
+                  labelText: access == null
                       ? context.l10n.roomId
                       : context.l10n.roomIdOrInvite,
-                  errorText: _isBadInvite(controller.text)
+                  errorText: _isBadInvite(controller.text, access)
                       ? context.l10n.inviteInvalid
                       : null,
                   errorMaxLines: 2,

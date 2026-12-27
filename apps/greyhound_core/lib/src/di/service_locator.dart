@@ -26,7 +26,7 @@ void setupServiceLocator(GreyhoundConfig config) {
       instanceName: scope.name,
     );
   }
-  getIt.registerLazySingleton<GoRouter>(createAppRouter);
+  getIt.registerLazySingleton<GoRouter>(() => createAppRouter(config: config));
 }
 
 /// The logger of [scope], whose logs carry [LogScope.prefix].

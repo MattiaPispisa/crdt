@@ -39,6 +39,7 @@ Future<GoRouter> pumpRouterApp(
     'UserSettings.rooms': recentRoomsJson(opened),
   });
   final router = createAppRouter(
+    config: getIt(),
     initialLocation: initialLocation,
     roomShell: roomShell ?? (roomId, child) => child,
     roomBuilder:
