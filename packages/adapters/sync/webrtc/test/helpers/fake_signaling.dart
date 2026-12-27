@@ -68,6 +68,9 @@ class FakeSignalingChannel implements SignalingChannel {
   Stream<ErrorMessage> get errors => const Stream.empty();
 
   @override
+  Stream<SyncFault> get faults => const Stream.empty();
+
+  @override
   ErrorMessage? get refusal => null;
 
   /// Delivers [payload] as if [from] sent it.

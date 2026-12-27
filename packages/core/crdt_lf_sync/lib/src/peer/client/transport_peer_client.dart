@@ -149,6 +149,7 @@ class TransportPeerClient implements PluginClient {
   Future<void>? _leaving;
   StreamSubscription<SignalingPeerEvent>? _peerEventsSubscription;
   StreamSubscription<ConnectionStatus>? _statusSubscription;
+  StreamSubscription<SyncFault>? _faultsSubscription;
   StreamSubscription<IncomingPeerConnection>? _incomingSubscription;
 
   @override
@@ -224,10 +225,22 @@ class TransportPeerClient implements PluginClient {
 
   /// Sends [message] on every open link; does nothing with none.
   @override
-  Future<void> sendMessage(Message message) => Future.wait([
-        for (final slot in _slots.values)
-          for (final link in slot.openLinks) link.sendMessage(message),
-      ]);
+  Future<void> sendMessage(Message message) {
+    final sends = <Future<void>>[];
+    for (final link in [
+      for (final slot in _slots.values) ...slot.openLinks,
+    ]) {
+      final lastFault = link.lastFault;
+      sends.add(link.sendMessage(message));
+      // The links share their codecs: a message that one cannot encode would
+      // fail on each, one fault per link. An encode fault leaves the link open.
+      if (link.state == PeerLinkState.open &&
+          !identical(link.lastFault, lastFault)) {
+        break;
+      }
+    }
+    return Future.wait(sends);
+  }
 
   /// Closes the links and leaves the room. [connect] can run again.
   @override
@@ -284,6 +297,7 @@ class TransportPeerClient implements PluginClient {
     await tryCatchIgnore(_connector.close);
     await _peerEventsSubscription?.cancel();
     await _statusSubscription?.cancel();
+    await _faultsSubscription?.cancel();
     await tryCatchIgnore(_signaling.close);
     _emitPeers();
     _setStatus(ConnectionStatus.disconnected);
@@ -300,6 +314,7 @@ class TransportPeerClient implements PluginClient {
       }
     });
     _statusSubscription ??= _signaling.connectionStatus.listen(_setStatus);
+    _faultsSubscription ??= _signaling.faults.listen(_forwardFault);
     _incomingSubscription ??= _connector.incoming.listen(_onIncoming);
   }
 
@@ -390,8 +405,20 @@ class TransportPeerClient implements PluginClient {
           );
         },
       );
-    } catch (_) {
+    } catch (error, stackTrace) {
       if (generation == slot.generation) {
+        // With the signaling down every dial fails, for a cause already told.
+        if (_present.contains(peer) &&
+            _signaling.connectionStatusValue.isConnected) {
+          _reportFault(
+            SyncFault(
+              reason: 'The dial of the peer $peer failed',
+              error: error,
+              stackTrace: stackTrace,
+              kind: SyncFaultKind.connection,
+            ),
+          );
+        }
         _scheduleRedial(peer, slot);
         _dropIfIdle(peer, slot);
       }
@@ -432,7 +459,7 @@ class TransportPeerClient implements PluginClient {
     } else {
       slot.link = link;
     }
-    link.faults.listen(_reportFault);
+    link.faults.listen(_forwardFault);
     // Runs `open` now: the link must listen to the connection at once.
     unawaited(_run(peer, slot, link));
   }
@@ -590,6 +617,14 @@ class TransportPeerClient implements PluginClient {
     _linked = linked;
     if (!_peers.isClosed) {
       _peers.add(Set.unmodifiable(linked));
+    }
+  }
+
+  /// Reports a [fault] of a link or of the signaling, unless this client is
+  /// leaving.
+  void _forwardFault(SyncFault fault) {
+    if (_wantsConnection && !_disposed) {
+      _reportFault(fault);
     }
   }
 

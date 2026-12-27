@@ -8,6 +8,7 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/client/connection_lifecycle.dart';
 import 'package:crdt_lf_sync/src/common/client/handshake_gate.dart';
 import 'package:crdt_lf_sync/src/common/client/status.dart';
+import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/peer/signaling/client/signaling_channel.dart';
@@ -43,6 +44,7 @@ class TransportSignalingClient implements SignalingChannel {
         _peerEvents = StreamController<SignalingPeerEvent>.broadcast(),
         _payloads = StreamController<SignalingPayload>.broadcast(),
         _errors = StreamController<ErrorMessage>.broadcast(),
+        _faults = StreamController<SyncFault>.broadcast(),
         _peers = {} {
     _lifecycle = ConnectionLifecycle(
       name: 'TransportSignalingClient',
@@ -77,8 +79,7 @@ class TransportSignalingClient implements SignalingChannel {
       maxBufferSize: maxBufferSize ?? Protocol.maxBufferSize,
       maxFrameSize: Protocol.maxFrameSize,
       maxMessageSize: Protocol.maxMessageSize,
-      // The host never sends fragments.
-      reportFault: (_) {},
+      reportFault: _reportFault,
     );
 
     _lifecycle.messages.listen(_handleMessage);
@@ -99,6 +100,7 @@ class TransportSignalingClient implements SignalingChannel {
   final StreamController<SignalingPeerEvent> _peerEvents;
   final StreamController<SignalingPayload> _payloads;
   final StreamController<ErrorMessage> _errors;
+  final StreamController<SyncFault> _faults;
   final Set<PeerId> _peers;
   late final ConnectionLifecycle _lifecycle;
 
@@ -133,6 +135,9 @@ class TransportSignalingClient implements SignalingChannel {
 
   @override
   Stream<ErrorMessage> get errors => _errors.stream;
+
+  @override
+  Stream<SyncFault> get faults => _faults.stream;
 
   @override
   ErrorMessage? get refusal => _refusal;
@@ -207,6 +212,7 @@ class TransportSignalingClient implements SignalingChannel {
       _peerEvents.close(),
       _payloads.close(),
       _errors.close(),
+      _faults.close(),
     ]);
   }
 
@@ -314,6 +320,38 @@ class TransportSignalingClient implements SignalingChannel {
     }
     if (SignalingProtocol.refusalErrors.contains(message.code)) {
       _refuse(message);
+      return;
+    }
+    if (message.code == SignalingProtocol.errorPeerNotFound) {
+      // The peer has just left the room.
+      return;
+    }
+    _reportError(
+      'The signaling host reported an error',
+      message,
+      message.code == Protocol.errorMessageTooLarge ||
+              message.code == Protocol.errorInvalidMessage
+          ? SyncFaultKind.data
+          : SyncFaultKind.connection,
+    );
+  }
+
+  /// Reports [error] of the host; during a join it also explains why the join
+  /// fails.
+  void _reportError(String reason, ErrorMessage error, SyncFaultKind kind) {
+    // Queued before a leave.
+    if (!_lifecycle.wantsConnection) {
+      return;
+    }
+    if (_handshake.inProgress) {
+      _lifecycle.markLossExplained();
+    }
+    _reportFault(SyncFault(reason: reason, error: error, kind: kind));
+  }
+
+  void _reportFault(SyncFault fault) {
+    if (!_faults.isClosed) {
+      _faults.add(fault);
     }
   }
 
@@ -321,6 +359,11 @@ class TransportSignalingClient implements SignalingChannel {
   /// reconnect loop joins again.
   void _refuse(ErrorMessage error) {
     _refusal = error;
+    _reportError(
+      'The signaling host refused this peer',
+      error,
+      SyncFaultKind.refusal,
+    );
     _clearPeers();
     _handshake.reset();
 

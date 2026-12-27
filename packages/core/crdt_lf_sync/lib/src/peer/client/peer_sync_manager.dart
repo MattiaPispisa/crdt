@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/peer/common/common.dart';
 
@@ -22,6 +23,7 @@ class PeerSyncManager {
     required Future<void> Function({
       required String code,
       required String reason,
+      SyncFault? cause,
     }) refuse,
   })  : _send = send,
         _reportFault = reportFault,
@@ -34,8 +36,11 @@ class PeerSyncManager {
   final Future<void> Function(Message message) _send;
   final void Function(String reason, Object error, [StackTrace? stackTrace])
       _reportFault;
-  final Future<void> Function({required String code, required String reason})
-      _refuse;
+  final Future<void> Function({
+    required String code,
+    required String reason,
+    SyncFault? cause,
+  }) _refuse;
 
   // The items larger than the other peer's maxMessageSize, already reported.
   final Set<String> _oversized;
@@ -48,6 +53,10 @@ class PeerSyncManager {
   PeerId? _remotePeer;
   int? _remoteMaxMessageSize;
   bool _stateInFlight = false;
+
+  // Whether a fault told that this document cannot be encoded: each ping would
+  // tell it again.
+  bool _encodeFaultReported = false;
   String? _sentSnapshotId;
 
   /// Listens to the local changes; they are sent only after [onOpen].
@@ -88,17 +97,18 @@ class PeerSyncManager {
         pruneHistory: false,
       );
     } on ConcurrentSnapshotException catch (error, stackTrace) {
-      _reportFault(
-        'The peer holds a snapshot concurrent with this one: a document '
-        'synced peer to peer must not prune its history',
-        error,
-        stackTrace,
-      );
       // The later changes of the peer would land on missing history.
       await _refuse(
         code: PeerProtocol.errorConcurrentSnapshot,
         reason: 'The snapshots of ${document.peerId} and $_remotePeer are '
             'concurrent.',
+        cause: SyncFault(
+          reason: 'The peer holds a snapshot concurrent with this one: a '
+              'document synced peer to peer must not prune its history',
+          error: error,
+          stackTrace: stackTrace,
+          kind: SyncFaultKind.refusal,
+        ),
       );
     } catch (error, stackTrace) {
       _reportFault(
@@ -138,7 +148,18 @@ class PeerSyncManager {
     }
     final budget = _budget;
     if (budget != null) {
-      final size = _base64Length(change.toBytes().length);
+      final int size;
+      try {
+        size = _base64Length(change.toBytes().length);
+      } catch (error, stackTrace) {
+        _encodeFaultReported = true;
+        _reportFault(
+          'Could not encode change ${change.id} for the peer',
+          error,
+          stackTrace,
+        );
+        return;
+      }
       if (size > budget) {
         return _reportOversized('change ${change.id}', size);
       }
@@ -152,17 +173,21 @@ class PeerSyncManager {
 
   /// Sends what a peer at [remote] lacks, if anything.
   Future<void> _sendState(VersionVector remote) async {
-    final changes = document.exportChangesNewerThan(remote);
-    var snapshot = _snapshotFor(remote);
-    // A snapshot the peer could not merge would fail again: once per link.
-    if (snapshot != null && snapshot.id == _sentSnapshotId) {
-      snapshot = null;
-    }
-    if (snapshot == null && changes.isEmpty) {
+    final List<PeerStateMessage> messages;
+    try {
+      messages = _missingState(remote);
+      _encodeFaultReported = false;
+    } catch (error, stackTrace) {
+      if (!_encodeFaultReported) {
+        _encodeFaultReported = true;
+        _reportFault(
+          'Could not prepare the state for the peer',
+          error,
+          stackTrace,
+        );
+      }
       return;
     }
-
-    final messages = _stateMessages(snapshot, changes);
     if (messages.isEmpty) {
       return;
     }
@@ -176,6 +201,20 @@ class PeerSyncManager {
     } finally {
       _stateInFlight = false;
     }
+  }
+
+  /// The messages that bring a peer at [remote] up to date.
+  List<PeerStateMessage> _missingState(VersionVector remote) {
+    final changes = document.exportChangesNewerThan(remote);
+    var snapshot = _snapshotFor(remote);
+    // A snapshot the peer could not merge would fail again: once per link.
+    if (snapshot != null && snapshot.id == _sentSnapshotId) {
+      snapshot = null;
+    }
+    if (snapshot == null && changes.isEmpty) {
+      return const [];
+    }
+    return _stateMessages(snapshot, changes);
   }
 
   /// [snapshot] and [changes] in messages under the other peer's
@@ -249,6 +288,7 @@ class PeerSyncManager {
       'The peer takes messages up to $_remoteMaxMessageSize bytes: raise its '
       'maxMessageSize',
       StateError('[PeerSyncManager] $item needs $size bytes'),
+      StackTrace.current,
     );
   }
 
