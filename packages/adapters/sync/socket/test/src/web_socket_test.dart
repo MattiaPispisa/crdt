@@ -530,7 +530,68 @@ void main() {
         hasLength(1),
       );
     });
+
+    for (final (code, reason) in [(4001, 'kicked'), (1000, 'bye')]) {
+      test('a close with code $code reaches the client fault, once', () async {
+        const documentId = 'real-socket-document';
+
+        final registry = InMemoryCRDTServerRegistry();
+        await registry.addDocument(documentId);
+        final transformer = _RecordingTransformer();
+        final server = WebSocketServer.test(
+          serverFactory: () => HttpServer.bind(InternetAddress.loopbackIPv4, 0),
+          serverRegistry: registry,
+          serverTransformer: transformer,
+        );
+        expect(await server.start(), isTrue);
+
+        final document = CRDTDocument(
+          peerId: PeerId.generate(),
+          documentId: documentId,
+        );
+        final client = WebSocketClient(
+          url: 'ws://${server.host}:${server.port}',
+          document: document,
+          author: document.peerId,
+        );
+        addTearDown(() async {
+          client.dispose();
+          await server.dispose();
+        });
+        final faults = <SyncFault>[];
+        client.faults.listen(faults.add);
+        expect(await client.connect(), isTrue);
+
+        final reconnected = client.connectionStatus
+            .skipWhile((status) => status != ConnectionStatus.reconnecting)
+            .firstWhere((status) => status == ConnectionStatus.connected);
+        await transformer.sockets.single.close(code, reason);
+        await reconnected;
+
+        expect(faults, hasLength(1));
+        expect(faults.single.kind, SyncFaultKind.connection);
+        expect(
+          faults.single.error,
+          isA<TransportClosedException>()
+              .having((e) => e.code, 'code', code)
+              .having((e) => e.reason, 'reason', reason),
+        );
+        expect(faults.single.stackTrace, isNotNull);
+      });
+    }
   });
+}
+
+/// The default transformer, keeping the server side of every upgraded socket.
+class _RecordingTransformer extends DefaultWebSocketServerTransformer {
+  final sockets = <WebSocket>[];
+
+  @override
+  Future<WebSocket> upgrade(HttpRequest request) async {
+    final socket = await super.upgrade(request);
+    sockets.add(socket);
+    return socket;
+  }
 }
 
 class _Todo {

@@ -44,7 +44,12 @@ mixin IoWebSocketHost<S extends ClientSession> on SessionHostServer<S> {
   @protected
   @override
   Future<void> onStarted() async {
-    _httpServer!.listen(_handleRequest);
+    _httpServer!.listen(
+      _handleRequest,
+      onError: (Object error, StackTrace stackTrace) {
+        reportServerError('HTTP server error: $error', error, stackTrace);
+      },
+    );
   }
 
   @protected
@@ -56,14 +61,23 @@ mixin IoWebSocketHost<S extends ClientSession> on SessionHostServer<S> {
 
   void _handleRequest(HttpRequest request) {
     if (serverTransformer.isUpgradeRequest(request)) {
-      unawaited(
-        serverTransformer.upgrade(request).then(
-              (webSocket) => acceptConnection(IoWebSocketConnection(webSocket)),
-            ),
-      );
+      unawaited(_upgrade(request));
     } else {
       request.response.statusCode = HttpStatus.badRequest;
-      unawaited(request.response.close());
+      request.response.close().ignore();
+    }
+  }
+
+  Future<void> _upgrade(HttpRequest request) async {
+    try {
+      final webSocket = await serverTransformer.upgrade(request);
+      acceptConnection(IoWebSocketConnection(webSocket));
+    } catch (e, stackTrace) {
+      reportServerError(
+        'Failed to accept a WebSocket connection: $e',
+        e,
+        stackTrace,
+      );
     }
   }
 }
