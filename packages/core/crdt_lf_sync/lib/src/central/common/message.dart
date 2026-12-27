@@ -31,7 +31,7 @@ Snapshot _decodeSnapshot(String value) =>
 
 /// The message types of the server-client mode.
 ///
-/// They share the core range `0-19` with [MessageType].
+/// They use the codes `0-19` that [MessageType] leaves free.
 enum CentralMessageType implements MessageTypeValue {
   /// Handshake request message sent from client to server
   handshakeRequest(0),

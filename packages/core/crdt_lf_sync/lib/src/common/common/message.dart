@@ -17,7 +17,9 @@ VersionVector _decodeVersionVector(String value) =>
 /// Codes are allocated in ranges so each communication mode and plugin can
 /// mint its own without collisions:
 ///
-/// - `0-19`: core protocol ([MessageType] and the server-client mode)
+/// - `0-19`: two owners
+///   - `5-7`: the types every mode shares ([MessageType])
+///   - the rest: server-client protocol
 /// - `20-39`: relay protocol
 /// - `40-59`: peer protocol
 /// - `60-79`: signaling protocol
@@ -30,7 +32,7 @@ abstract class MessageTypeValue {
   static const int firstPluginValue = 100;
 }
 
-/// The message types every communication mode shares (range `0-19`).
+/// The message types every communication mode shares (codes `5-7`).
 enum MessageType implements MessageTypeValue {
   /// Ping message to check the connection
   ping(5),
