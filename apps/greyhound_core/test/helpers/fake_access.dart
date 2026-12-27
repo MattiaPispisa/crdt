@@ -4,7 +4,7 @@
 import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_lf_sync/peer.dart';
+import 'package:crdt_lf_sync/plugins.dart';
 import 'package:en_logger/en_logger.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

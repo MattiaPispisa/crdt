@@ -3,7 +3,7 @@
 
 import 'dart:convert';
 
-import 'package:crdt_lf_sync/signaling.dart'
+import 'package:crdt_lf_sync/transport.dart'
     show TransportConnection, TransportConnector;
 import 'package:web_socket_channel/status.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';

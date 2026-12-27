@@ -3,7 +3,7 @@
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_hive/crdt_lf_hive.dart';
-import 'package:crdt_lf_sync/peer.dart';
+import 'package:crdt_lf_sync/plugins.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:greyhound_core/src/l10n/localized_text.dart';
