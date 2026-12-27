@@ -16,7 +16,7 @@ const exampleDocumentId = 'example-document';
 /// Snapshot a document once its log passes this many changes.
 const _compactAfter = 20;
 
-/// A [DocumentSessionHost] whose documents live in Hive.
+/// A [CentralSessionHost] whose documents live in Hive.
 ///
 /// The host has no socket of its own: the Serverpod route upgrades the
 /// requests and hands them over. [PersistentServerRegistry] does the storing;
@@ -27,11 +27,11 @@ class ExampleHost {
   ExampleHost._({
     required this._backend,
     required PersistentServerRegistry registry,
-  }) : host = DocumentSessionHost(serverRegistry: registry);
+  }) : host = CentralSessionHost(serverRegistry: registry);
 
   /// Opens the Hive database in [dbPath] and makes sure [exampleDocumentId]
   /// exists. The host is left for the caller to start, so it can subscribe to
-  /// [DocumentSessionHost.serverEvents] first.
+  /// [CentralSessionHost.serverEvents] first.
   ///
   /// A second call with the same [dbPath] finds the document and its history
   /// again: that is the persistence.
@@ -66,7 +66,7 @@ class ExampleHost {
   final CRDTHiveBackend _backend;
 
   /// The CRDT-aware host behind `/sync`.
-  final DocumentSessionHost host;
+  final CentralSessionHost host;
 
   /// Sends every server event to [log], so the console shows what the
   /// protocol is doing. A real backend would use its logger.
@@ -76,7 +76,7 @@ class ExampleHost {
 
   /// Closes the open sessions, then the registry and the database under it.
   ///
-  /// The registry is closed by [DocumentSessionHost.dispose]: that is where
+  /// The registry is closed by [CentralSessionHost.dispose]: that is where
   /// the writes still waiting are flushed, so a backend that skips this loses
   /// data on shutdown. Every Hive box is closed after it — the backend closes
   /// only its own, and the box the identities share stays open otherwise.

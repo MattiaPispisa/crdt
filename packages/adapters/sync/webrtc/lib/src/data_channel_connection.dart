@@ -5,7 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:crdt_lf_sync/peer.dart' show TransportConnection;
+import 'package:crdt_lf_sync/transport.dart' show TransportConnection;
 import 'package:webrtc_interface/webrtc_interface.dart'
     show RTCDataChannel, RTCDataChannelMessage, RTCDataChannelState;
 

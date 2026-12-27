@@ -8,9 +8,9 @@ import 'dart:async';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/relay_client.dart';
 
-/// Mock implementation of [RelaySocketClient] for testing
-class MockRelaySocketClient extends RelaySocketClient {
-  MockRelaySocketClient({
+/// Mock implementation of [RelayClient] for testing
+class MockRelayClient extends RelayClient {
+  MockRelayClient({
     required this.document,
     required this.author,
     super.plugins,

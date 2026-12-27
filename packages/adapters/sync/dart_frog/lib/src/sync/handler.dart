@@ -6,12 +6,12 @@ import 'package:crdt_socket_sync_dart_frog/src/common/web_socket_handler.dart';
 import 'package:dart_frog/dart_frog.dart';
 
 /// A Dart Frog [Handler] that upgrades the request and hands the socket to
-/// [host], the CRDT-aware ([DocumentSessionHost]) side of the protocol.
+/// [host], the CRDT-aware ([CentralSessionHost]) side of the protocol.
 ///
 /// ```dart
 /// // routes/sync.dart
 /// Future<Response> onRequest(RequestContext context) async {
-///   return crdtSyncWebSocketHandler(context.read<DocumentSessionHost>())(
+///   return crdtSyncWebSocketHandler(context.read<CentralSessionHost>())(
 ///     context,
 ///   );
 /// }
@@ -30,7 +30,7 @@ import 'package:dart_frog/dart_frog.dart';
 ///   if (!await isAuthorized(token)) {
 ///     return Response(statusCode: HttpStatus.unauthorized);
 ///   }
-///   return crdtSyncWebSocketHandler(context.read<DocumentSessionHost>())(
+///   return crdtSyncWebSocketHandler(context.read<CentralSessionHost>())(
 ///     context,
 ///   );
 /// }
@@ -57,7 +57,7 @@ import 'package:dart_frog/dart_frog.dart';
 /// does not let you drop the other.
 /// {@endtemplate}
 Handler crdtSyncWebSocketHandler(
-  DocumentSessionHost host, {
+  CentralSessionHost host, {
   Iterable<String>? protocols,
   Iterable<String>? allowedOrigins,
   Duration? pingInterval,

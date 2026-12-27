@@ -23,7 +23,7 @@ plain `WebSocketClient` / `WebSocketRelayClient` of `crdt_socket_sync`.
 | Framework docs | [dart-frog.dev](https://dart-frog.dev) | [docs.serverpod.dev](https://docs.serverpod.dev) |
 
 Each endpoint serves a **session host**: `RelaySessionHost` for the relay,
-`DocumentSessionHost` for the server–client mode. The host keeps the rooms,
+`CentralSessionHost` for the server–client mode. The host keeps the rooms,
 the sessions and the broadcasting; the endpoint only hands it the sockets (see
 [Custom transport](./custom-transport.mdx#hand-connections-to-a-host)).
 
@@ -38,7 +38,7 @@ dart pub add crdt_socket_sync crdt_socket_sync_dart_frog
 
 ```dart
 // Server–client mode: crdtSyncWebSocketHandler, crdtSyncHostProvider,
-// DocumentSessionHost
+// CentralSessionHost
 import 'package:crdt_socket_sync_dart_frog/sync.dart';
 
 // Relay mode: crdtRelayWebSocketHandler, crdtRelayHostProvider,
@@ -54,7 +54,7 @@ dart pub add crdt_socket_sync crdt_socket_sync_serverpod
 ```
 
 ```dart
-// Server–client mode: CrdtSyncRoute, DocumentSessionHost
+// Server–client mode: CrdtSyncRoute, CentralSessionHost
 import 'package:crdt_socket_sync_serverpod/sync.dart';
 
 // Relay mode: CrdtRelayRoute, RelaySessionHost
@@ -144,7 +144,7 @@ Future<Response> onRequest(RequestContext context) async {
   if (!await isAuthorized(token)) {
     return Response(statusCode: HttpStatus.unauthorized);
   }
-  return crdtSyncWebSocketHandler(context.read<DocumentSessionHost>())(context);
+  return crdtSyncWebSocketHandler(context.read<CentralSessionHost>())(context);
 }
 ```
 

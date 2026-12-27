@@ -3,12 +3,12 @@
 
 import 'dart:async';
 
-import 'package:crdt_lf_sync/server.dart';
+import 'package:crdt_lf_sync/central_server.dart';
 import 'package:crdt_socket_sync_serverpod/src/common/web_socket_upgrade.dart';
 import 'package:serverpod/serverpod.dart';
 
 /// A Serverpod [Route] that upgrades the request and hands the socket to
-/// [sessionHost], the CRDT-aware ([DocumentSessionHost]) side of the
+/// [sessionHost], the CRDT-aware ([CentralSessionHost]) side of the
 /// protocol.
 ///
 /// ```dart
@@ -63,7 +63,7 @@ class CrdtSyncRoute extends Route {
   });
 
   /// The host that takes the upgraded sockets.
-  final DocumentSessionHost sessionHost;
+  final CentralSessionHost sessionHost;
 
   /// The WebSocket-level ping interval; `null` for Relic's default.
   final Duration? pingInterval;

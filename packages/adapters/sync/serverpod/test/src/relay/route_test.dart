@@ -44,21 +44,13 @@ void main() {
       final channel = WebSocketChannel.connect(url);
       await channel.ready;
 
-      final replies = <Message>[];
-      channel.stream.listen((frame) {
-        final message = codec.decode(bytesOf(frame));
-        if (message != null) {
-          replies.add(message);
-        }
-      });
-
       final hello = codec.encode(
         RelayHelloMessage(documentId: roomId, author: PeerId.generate()),
       )!;
       channel.sink.add(hello);
-      await settle();
 
-      final welcome = replies.single as RelayWelcomeMessage;
+      final reply = codec.decode(bytesOf(await channel.stream.first));
+      final welcome = reply! as RelayWelcomeMessage;
       expect(welcome.documentId, roomId);
       expect(welcome.sessionId, isNotEmpty);
 

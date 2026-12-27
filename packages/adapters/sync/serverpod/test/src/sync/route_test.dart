@@ -8,7 +8,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_lf_sync/server.dart';
+import 'package:crdt_lf_sync/central_server.dart';
 import 'package:crdt_socket_sync_serverpod/sync.dart';
 // `Message` is a protocol message in crdt_lf_sync and a request or
 // response in serverpod.
@@ -30,13 +30,13 @@ class _RefusingRoute extends CrdtSyncRoute {
 void main() {
   group('CrdtSyncRoute', () {
     late InMemoryCRDTServerRegistry registry;
-    late DocumentSessionHost host;
+    late CentralSessionHost host;
     late Serverpod pod;
     late Uri url;
 
     setUp(() {
       registry = InMemoryCRDTServerRegistry();
-      host = DocumentSessionHost(serverRegistry: registry);
+      host = CentralSessionHost(serverRegistry: registry);
     });
 
     tearDown(() async {
@@ -54,19 +54,11 @@ void main() {
       final codec = JsonMessageCodec<Message>(
         toJson: (message) => message.toJson(),
         fromJson: (json) =>
-            SyncMessage.fromJson(json) ?? Message.fromJson(json),
+            CentralMessage.fromJson(json) ?? Message.fromJson(json),
       );
 
       final channel = WebSocketChannel.connect(url);
       await channel.ready;
-
-      final replies = <Message>[];
-      channel.stream.listen((frame) {
-        final message = codec.decode(bytesOf(frame));
-        if (message != null) {
-          replies.add(message);
-        }
-      });
 
       final handshake = codec.encode(
         HandshakeRequestMessage(
@@ -76,9 +68,9 @@ void main() {
         ),
       )!;
       channel.sink.add(handshake);
-      await settle();
 
-      expect(replies.single, isA<HandshakeResponseMessage>());
+      final reply = codec.decode(bytesOf(await channel.stream.first));
+      expect(reply, isA<HandshakeResponseMessage>());
 
       await channel.sink.close();
     });

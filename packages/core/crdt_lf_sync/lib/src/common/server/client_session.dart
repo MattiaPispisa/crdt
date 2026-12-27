@@ -340,8 +340,7 @@ abstract class ClientSession {
   /// with [Protocol.errorInvalidMessage]: a client that hears nothing back
   /// cannot tell a rejected frame from a slow one, and waits for a reply that
   /// is never coming. Sessions may override it to say something more precise
-  /// first (a relay session diagnoses a CRDT-aware sync client that connected
-  /// to the wrong server).
+  /// first.
   @protected
   void handleUndecodable(List<int> data) {
     addSessionEvent(
@@ -440,7 +439,7 @@ abstract class ClientSession {
   }
 
   /// Close the session with reason
-  /// Ends the session and closes the socket under it. Runs once.
+  /// Ends the session and closes its connection. Runs once.
   Future<void> _closeSession({
     required String reason,
   }) async {

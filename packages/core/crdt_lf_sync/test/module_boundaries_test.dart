@@ -15,12 +15,12 @@ import 'src/utils/directives.dart';
 ///
 /// A key with a `/` is a submodule with its own imports.
 const _allowedImports = <String, Set<String>>{
+  'central': {'common'},
   'common': {},
   'peer': {'common', 'peer/signaling'},
   'peer/signaling': {'common'},
   'plugins': {'common', 'peer'},
   'relay': {'common'},
-  'server_client': {'common'},
 };
 
 void main() {
@@ -49,18 +49,18 @@ void main() {
       write('lib/src/common/a.dart', "import '$self/src/plugins/b.dart';\n");
       write(
         'lib/src/plugins/b.dart',
-        "import '$self/client.dart';\n"
+        "import '$self/central_client.dart';\n"
             "import '$self/src/common/a.dart';\n"
             "import '../x.dart';\n",
       );
       write(
         'lib/src/relay/c.dart',
-        "import '../server_client/d.dart';\n"
-            "export '$self/src/server_client/'\n"
+        "import '../central/d.dart';\n"
+            "export '$self/src/central/'\n"
             "    'd.dart';\n",
       );
       write(
-        'lib/src/server_client/d.dart',
+        'lib/src/central/d.dart',
         "import '$self/src/common/a.dart';\n",
       );
       write(
@@ -70,17 +70,17 @@ void main() {
       write('lib/src/x.dart', '');
       write('lib/src/unlisted/e.dart', '');
 
-      const relayToServerClient = 'src/relay/c.dart: relay -> server_client';
+      const relayToCentral = 'src/relay/c.dart: relay -> central';
       const submoduleToPeer =
           'src/peer/signaling/f.dart: peer/signaling -> peer';
       expect(
         _moduleViolations(p.join(root.path, 'lib')),
         unorderedEquals([
           'src/common/a.dart: common -> plugins ($self/src/plugins/b.dart)',
-          'src/plugins/b.dart: imports a public library ($self/client.dart)',
+          'src/plugins/b.dart: imports a public library ($self/central_client.dart)',
           'src/plugins/b.dart: imports a file outside a module (../x.dart)',
-          '$relayToServerClient (../server_client/d.dart)',
-          '$relayToServerClient ($self/src/server_client/d.dart)',
+          '$relayToCentral (../central/d.dart)',
+          '$relayToCentral ($self/src/central/d.dart)',
           '$submoduleToPeer ($self/src/peer/client/g.dart)',
           'src/x.dart: is outside a module',
           'src/unlisted/e.dart: is in a module missing from the graph',

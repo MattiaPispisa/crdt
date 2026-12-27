@@ -177,7 +177,7 @@ graph TD
 
 ## Plugins on a relay
 
-The relay client and server are regular `CRDTSocketClient` / `CRDTSocketServer`
+The relay client and server are regular `CRDTSessionClient` / `CRDTSyncServer`
 implementations, so the [plugin system](./plugins.mdx) works unchanged,
 including the awareness plugin: presence needs only sessions and broadcasting,
 never CRDT parsing.

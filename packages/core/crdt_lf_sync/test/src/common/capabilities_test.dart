@@ -4,7 +4,7 @@
 import 'dart:convert';
 
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_lf_sync/client.dart';
+import 'package:crdt_lf_sync/central_client.dart';
 import 'package:test/test.dart';
 
 import '../utils/mock_handler.dart';

@@ -15,13 +15,13 @@ void main() {
   group('RelaySyncManager', () {
     late CRDTDocument document;
     late CRDTFugueTextHandler handler;
-    late MockRelaySocketClient client;
+    late MockRelayClient client;
     late RelaySyncManager manager;
 
     setUp(() {
       document = CRDTDocument(peerId: PeerId.generate());
       handler = CRDTFugueTextHandler(document, 'content');
-      client = MockRelaySocketClient(
+      client = MockRelayClient(
         document: document,
         author: document.peerId,
       );
@@ -300,7 +300,7 @@ void main() {
   group('RelaySyncManager fault reporting', () {
     test('a room state it cannot read is reported, not thrown', () async {
       final document = CRDTDocument(peerId: PeerId.generate());
-      final client = MockRelaySocketClient(
+      final client = MockRelayClient(
         document: document,
         author: document.peerId,
       );

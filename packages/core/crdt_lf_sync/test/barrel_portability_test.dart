@@ -14,14 +14,17 @@ import 'src/utils/directives.dart';
 void main() {
   group('transport-free barrels', () {
     for (final barrel in [
-      'lib/client.dart',
+      'lib/central_client.dart',
+      'lib/central_server.dart',
       'lib/peer.dart',
+      'lib/plugins.dart',
       'lib/relay_client.dart',
       'lib/relay_server.dart',
       'lib/replica.dart',
-      'lib/server.dart',
+      'lib/session_host.dart',
       'lib/signaling.dart',
       'lib/signaling_server.dart',
+      'lib/transport.dart',
     ]) {
       test('$barrel does not reach dart:io or web_socket_channel', () {
         expect(File(barrel).existsSync(), isTrue);

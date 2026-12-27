@@ -17,7 +17,9 @@ VersionVector _decodeVersionVector(String value) =>
 /// Codes are allocated in ranges so each communication mode and plugin can
 /// mint its own without collisions:
 ///
-/// - `0-19`: core protocol ([MessageType])
+/// - `0-19`: two owners
+///   - `5-7`: the types every mode shares ([MessageType])
+///   - the rest: server-client protocol
 /// - `20-39`: relay protocol
 /// - `40-59`: peer protocol
 /// - `60-79`: signaling protocol
@@ -30,37 +32,16 @@ abstract class MessageTypeValue {
   static const int firstPluginValue = 100;
 }
 
-/// Core protocol message types (range `0-19`).
-///
-/// [ping], [pong] and [error] are shared by every communication mode; the
-/// remaining codes belong to the CRDT-aware sync protocol.
+/// The message types every communication mode shares (codes `5-7`).
 enum MessageType implements MessageTypeValue {
-  /// Handshake request message sent from client to server (server-client)
-  handshakeRequest(0),
-
-  /// Handshake response message sent from server to client (server-client)
-  handshakeResponse(1),
-
-  /// Message containing a CRDT change (server-client)
-  change(2),
-
-  /// Message containing a full snapshot (server-client)
-  documentStatus(3),
-
-  /// Document status request message sent from client to server (server-client)
-  documentStatusRequest(4),
-
-  /// Ping message to check the connection (shared)
+  /// Ping message to check the connection
   ping(5),
 
-  /// Pong message (shared)
+  /// Pong message
   pong(6),
 
-  /// Error message (shared)
-  error(7),
-
-  /// Message containing a set of changes (server-client)
-  changes(8);
+  /// Error message
+  error(7);
 
   const MessageType(this.value);
 
@@ -217,9 +198,9 @@ class PingMessage extends Message {
 
   /// The sender's current version vector, if reported.
   ///
-  /// Clients piggy-back their version vector on pings so the server can learn
-  /// how far each client has advanced and take a snapshot (and prune history)
-  /// once every connected client has confirmed a common frontier.
+  /// It tells the other side how far the sender is. A server uses it to prune
+  /// history that every client has. A peer uses it to send the changes the
+  /// sender lacks.
   final VersionVector? versionVector;
 
   @override

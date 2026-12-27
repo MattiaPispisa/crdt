@@ -29,12 +29,6 @@ class Protocol {
   static final Duration clientTimeout =
       Duration(seconds: pingInterval.inSeconds * 4);
 
-  /// Maximum reconnect attempts
-  static const int maxReconnectAttempts = 5;
-
-  /// Reconnect interval
-  static const Duration reconnectInterval = Duration(milliseconds: 1000);
-
   /// Maximum buffer size
   static const int maxBufferSize = 1024 * 1024; // 1MB
 
@@ -72,9 +66,6 @@ class Protocol {
   /// Error document not found
   static const String errorDocumentNotFound = 'DOCUMENT_NOT_FOUND';
 
-  /// Error client out of sync
-  static const String errorOutOfSync = 'OUT_OF_SYNC';
-
   /// Error: the peer dropped a fragmented message larger than its
   /// [maxMessageSize].
   static const String errorMessageTooLarge = 'MESSAGE_TOO_LARGE';
@@ -83,11 +74,10 @@ class Protocol {
   static const String errorUnsupportedProtocolVersion =
       'UNSUPPORTED_PROTOCOL_VERSION';
 
-  /// Error: the client cannot decode operations the server's document holds.
+  /// Error: one side cannot read what the other side's document holds.
   ///
-  /// Sent when the handshake capabilities miss an operation kind the server
-  /// has (see `SyncCapabilities`). Permanent: only a newer client build fixes
-  /// it.
+  /// Sent when the capabilities of the handshake miss something the document
+  /// needs (see `SyncCapabilities`). Permanent: only a newer build fixes it.
   static const String errorUnsupportedClient = 'UNSUPPORTED_CLIENT';
 
   /// The error codes a client can never recover from by trying again.

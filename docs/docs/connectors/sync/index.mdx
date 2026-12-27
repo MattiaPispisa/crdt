@@ -155,7 +155,7 @@ import 'package:crdt_socket_sync/replica.dart';
 // Server–client mode
 import 'package:crdt_socket_sync/client.dart'; // client interfaces
 import 'package:crdt_socket_sync/web_socket_client.dart'; // WebSocket client
-import 'package:crdt_socket_sync/server.dart'; // server interfaces, DocumentSessionHost (no dart:io)
+import 'package:crdt_socket_sync/server.dart'; // server interfaces, CentralSessionHost (no dart:io)
 import 'package:crdt_socket_sync/web_socket_server.dart'; // WebSocket server (dart:io)
 
 // Relay mode
@@ -172,11 +172,15 @@ import 'package:crdt_webrtc_sync/crdt_webrtc_sync.dart'; // WebRtcPeerClient, CR
 import 'package:crdt_webrtc_sync/signaling_server.dart'; // WebSocketSignalingServer (dart:io)
 ```
 
-With `crdt_lf_sync` you import five libraries, with the same names:
-`replica.dart`, `client.dart`, `server.dart`, `relay_client.dart` and
-`relay_server.dart`. Their clients are `TransportServerClient` and
-`TransportRelayClient`. The peer-to-peer mode adds `peer.dart`,
-`signaling.dart` and `signaling_server.dart`.
+With `crdt_lf_sync`, `replica.dart`, `relay_client.dart` and
+`relay_server.dart` have the same names. The server–client mode uses
+`central_client.dart` and `central_server.dart`. The clients of the two server
+modes are `TransportCentralClient` and `TransportRelayClient`. The peer-to-peer
+mode adds `peer.dart`, `signaling.dart` and `signaling_server.dart`.
+
+Three more libraries are not tied to one mode: `transport.dart`,
+`session_host.dart` and `plugins.dart`. They are for transport adapters and
+plugins.
 
 Runnable Dart Frog and Serverpod servers, one per mode, are listed in
 [Server frameworks](./server-frameworks.mdx#examples).

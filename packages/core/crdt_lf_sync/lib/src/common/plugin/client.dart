@@ -12,7 +12,7 @@ import 'package:crdt_lf_sync/src/common/plugin/plugin.dart';
 /// Once the plugin is attached to the client the [PluginClient]
 /// will be available.
 abstract class ClientSyncPlugin
-    with SocketClientProvider
+    with PluginClientProvider
     implements SyncPlugin {
   /// Called when a message is received.
   ///

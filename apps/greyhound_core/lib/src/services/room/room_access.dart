@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_lf_sync/peer.dart';
+import 'package:crdt_lf_sync/plugins.dart';
 import 'package:flutter/foundation.dart';
 
 /// How an app lets people into its rooms with a password.

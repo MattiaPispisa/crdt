@@ -5,7 +5,7 @@ import 'dart:async';
 
 import 'dart:io';
 
-import 'package:crdt_lf_sync/server.dart';
+import 'package:crdt_lf_sync/session_host.dart';
 import 'package:crdt_socket_sync/src/common/server/web_socket/io_connection.dart';
 import 'package:crdt_socket_sync/src/common/server/web_socket/transformer.dart';
 import 'package:meta/meta.dart';

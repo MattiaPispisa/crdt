@@ -24,8 +24,9 @@ its session hosts: you add the connection.
 
 - **You sync over WebSocket?** Use [`crdt_socket_sync`](https://pub.dev/packages/crdt_socket_sync):
   it holds the implementations that depend on a socket, and re-exports the
-  libraries of this package it implements (client, server, relay_client,
-  relay_server, replica).
+  libraries of this package it implements (central_client, central_server,
+  relay_client, relay_server, replica) as `client`, `server`, `relay_client`,
+  `relay_server` and `replica`.
 - **You sync peer to peer?** Use [`crdt_webrtc_sync`](https://pub.dev/packages/crdt_webrtc_sync):
   WebRTC, with a signaling server.
 - **You sync over something else** (an isolate port, the sockets of your
@@ -34,7 +35,7 @@ its session hosts: you add the connection.
 ## Features
 
 - 🔌 **Any transport**: a connection is four members (`TransportConnection`), a client opens it with one method (`TransportConnector`)
-- 🔄 **With a server**: a server that understands the documents (`DocumentSessionHost` + `TransportServerClient`), or a **relay** that only stores and forwards (`RelaySessionHost` + `TransportRelayClient`)
+- 🔄 **With a server**: a server that understands the documents (`CentralSessionHost` + `TransportCentralClient`), or a **relay** that only stores and forwards (`RelaySessionHost` + `TransportRelayClient`)
 - 🤝 **Peer to peer**: `TransportPeerClient` links the peers of a room, met through a `SignalingHost`, over a `PeerConnector` of your own
 - 🌐 **Pure Dart**: runs on the VM and on the web
 - 💾 **Offline first**: `CRDTReplica` opens the document, its storage and its client in the right order

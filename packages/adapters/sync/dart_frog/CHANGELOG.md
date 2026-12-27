@@ -1,12 +1,21 @@
-## [0.1.1](https://github.com/MattiaPispisa/crdt/tree/crdt_socket_sync_dart_frog-v0.1.1/packages/adapters/sync/dart_frog)
+## [0.2.0](https://github.com/MattiaPispisa/crdt/tree/crdt_socket_sync_dart_frog-v0.2.0/packages/adapters/sync/dart_frog)
 
 **Date:** --
 
-[compare to previous release](https://github.com/MattiaPispisa/crdt/compare/crdt_socket_sync_dart_frog-v0.1.0+2...crdt_socket_sync_dart_frog-v0.1.1)
+[compare to previous release](https://github.com/MattiaPispisa/crdt/compare/crdt_socket_sync_dart_frog-v0.1.0+2...crdt_socket_sync_dart_frog-v0.2.0)
+
+### Breaking
+
+- `relay.dart` no longer reaches `isClientOutOfSync` and `isClientDocumentStatusCreated`, which were
+  always `false` there.
 
 ### Changed
 
-- Needs `crdt_socket_sync` 0.10.3. [153](https://github.com/MattiaPispisa/crdt/issues/153)
+- Needs `crdt_socket_sync` 0.11.0. [153](https://github.com/MattiaPispisa/crdt/issues/153)
+
+### Deprecated
+
+- `DocumentSessionHost`: use `CentralSessionHost`.
 
 ## [0.1.0+2](https://github.com/MattiaPispisa/crdt/tree/crdt_socket_sync_dart_frog-v0.1.0+2/packages/adapters/sync/dart_frog)
 

@@ -4,10 +4,10 @@
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/relay_client.dart';
 
-/// Minimal in-memory [RelaySocketClient] to drive the awareness plugin
+/// Minimal in-memory [RelayClient] to drive the awareness plugin
 /// without a real transport. Extends the abstract class so the plugin
 /// back-reference is wired in the constructor.
-class FakeSyncClient extends RelaySocketClient {
+class FakeSyncClient extends RelayClient {
   FakeSyncClient({
     required this.document,
     super.plugins,

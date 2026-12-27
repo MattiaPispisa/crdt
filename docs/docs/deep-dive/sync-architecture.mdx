@@ -18,7 +18,7 @@ work together. To set up sync in an app, start from
 ```mermaid
 flowchart TB
     subgraph MODES["the three modes"]
-        SC["server_client"]
+        SC["central<br/>(server-client)"]
         R["relay"]
         P["peer<br/>+ signaling"]
     end
@@ -30,6 +30,9 @@ flowchart TB
 
 An arrow means "imports". The modes share only `common`, so each one can change
 alone. Signaling lives inside `peer`, the only mode that uses it.
+
+The server-client mode is called `Central*` in code, because the server holds
+the document and merges it.
 
 An adapter adds the transport: it implements `TransportConnection`, and the
 connector that opens it. See
@@ -70,12 +73,12 @@ plugin talks to.
 flowchart TB
     REP["CRDTReplica"] -->|"uses"| I["CRDTSyncClient"]
     I -.- PLC["PluginClient<br/>plugins, send a message"]
-    PLC -.- SOCK["CRDTSocketClient<br/>status, faults"]
+    PLC -.- SOCK["CRDTSessionClient<br/>status, faults"]
     PLC -.- PC["TransportPeerClient"]
-    SOCK -.- TC["TransportServerClient"]
+    SOCK -.- TC["TransportCentralClient"]
     SOCK -.- RC["TransportRelayClient"]
     PC -->|"one per peer"| LK["PeerLink<br/>(see Peer-to-peer)"]
-    TC --> SM["SyncManager"]
+    TC --> SM["CentralSyncManager"]
     RC --> RSM["RelaySyncManager<br/>pending changes, log position"]
     TC --> CL["ConnectionLifecycle<br/>connect, handshake, ping, reconnect"]
     RC --> CL
@@ -126,7 +129,7 @@ server mode has its own pair, and so has signaling:
 
 ```mermaid
 flowchart LR
-    DH["DocumentSessionHost"] -->|"creates"| DS["DocumentClientSession"]
+    DH["CentralSessionHost"] -->|"creates"| DS["CentralClientSession"]
     DH -->|"takes snapshots"| REG["CRDTServerRegistry<br/>holds the documents"]
     DS -->|"applies changes"| REG
     RH["RelaySessionHost"] -->|"creates"| RS["RelayClientSession"]

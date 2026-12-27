@@ -4,6 +4,7 @@
 import 'dart:convert';
 
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_sync/src/central/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/plugin/common.dart';
 import 'package:crdt_lf_sync/src/relay/common/common.dart';
@@ -217,7 +218,10 @@ void main() {
     });
 
     test('relay type codes do not collide with core or plugin codes', () {
-      final coreCodes = MessageType.values.map((type) => type.value).toSet();
+      final coreCodes = {
+        ...MessageType.values.map((type) => type.value),
+        ...CentralMessageType.values.map((type) => type.value),
+      };
       final relayCodes =
           RelayMessageType.values.map((type) => type.value).toSet();
 

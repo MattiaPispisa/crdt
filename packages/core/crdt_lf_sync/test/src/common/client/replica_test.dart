@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_lf_sync/client.dart';
+import 'package:crdt_lf_sync/central_client.dart';
 import 'package:crdt_lf_sync/replica.dart';
 import 'package:persistence_conformance/persistence_conformance.dart';
 import 'package:test/test.dart';
 
 import '../../utils/in_memory_transport.dart';
-import '../../utils/mock_socket_client.dart';
+import '../../utils/mock_session_client.dart';
 
 /// Storages that outlive the replicas opening them, and a log of what gets
 /// closed.
@@ -48,7 +48,7 @@ class _Storage extends InMemoryDocumentStorage {
   }
 }
 
-class _Client extends MockCRDTSocketClient {
+class _Client extends MockCRDTSessionClient {
   _Client(CRDTDocument document, this.log)
       : super(document: document, author: document.peerId);
 
@@ -267,14 +267,14 @@ void main() {
       final connector = InMemoryConnector(accept: (_) {})..reachable = false;
       final replica = await CRDTReplica.open(
         documentId: 'doc',
-        sync: (document) => TransportServerClient(
+        sync: (document) => TransportCentralClient(
           connector: connector,
           document: document,
           author: document.peerId,
         ),
       );
 
-      expect(replica, isA<CRDTReplica<TransportServerClient>>());
+      expect(replica, isA<CRDTReplica<TransportCentralClient>>());
       // Compiles only with the concrete type: `author` is not on the
       // interface.
       expect(replica.client!.author, replica.document.peerId);

@@ -47,7 +47,7 @@ class RelaySyncManager {
   final CRDTDocument document;
 
   /// The relay client
-  final RelaySocketClient client;
+  final RelayClient client;
 
   /// The at-least-once outbound queue
   final RelayPendingQueue _queue;

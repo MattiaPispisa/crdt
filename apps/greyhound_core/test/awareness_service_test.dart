@@ -7,7 +7,7 @@ library;
 import 'dart:ui';
 
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_lf_sync/peer.dart';
+import 'package:crdt_lf_sync/plugins.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:greyhound_core/src/services/awareness/awareness_service.dart';

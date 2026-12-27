@@ -7,7 +7,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:crdt_lf_sync/server.dart';
+import 'package:crdt_lf_sync/central_server.dart';
 import 'package:test/test.dart';
 
 import '../../utils/fake_connection.dart';

@@ -18,13 +18,13 @@ import '../utils/serve.dart';
 void main() {
   group('hostWebSocketHandler', () {
     late InMemoryCRDTServerRegistry registry;
-    late DocumentSessionHost host;
+    late CentralSessionHost host;
     late HttpServer server;
     late Uri url;
 
     setUp(() async {
       registry = InMemoryCRDTServerRegistry();
-      host = DocumentSessionHost(serverRegistry: registry);
+      host = CentralSessionHost(serverRegistry: registry);
       (server, url) = await serveOnLoopback(
         hostWebSocketHandler(
           host,
@@ -44,17 +44,14 @@ void main() {
     test('an upgraded request becomes a session on the host', () async {
       await host.start();
 
-      final events = <ServerEvent>[];
-      host.serverEvents.listen(events.add);
+      final connected = host.serverEvents.firstWhere(
+        (event) => event.type == ServerEventType.clientConnected,
+      );
 
       final channel = WebSocketChannel.connect(url);
       await channel.ready;
-      await settle();
 
-      expect(
-        events.map((e) => e.type),
-        contains(ServerEventType.clientConnected),
-      );
+      await expectLater(connected, completes);
 
       await channel.sink.close();
     });

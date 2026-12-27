@@ -4,7 +4,7 @@
 /// Server–client mode of `crdt_socket_sync` on a Dart Frog backend.
 ///
 /// The HTTP server stays Dart Frog's; each upgraded socket is handed to a
-/// [DocumentSessionHost], which holds the documents and takes the aligned
+/// [CentralSessionHost], which holds the documents and takes the aligned
 /// snapshots.
 library;
 
@@ -13,6 +13,10 @@ import 'package:crdt_socket_sync/server.dart';
 export 'package:crdt_socket_sync/server.dart'
     show
         CRDTServerRegistry,
+        CentralServerEventTypeChecks,
+        CentralSessionHost,
+        // The old name stays exported for the users of this library.
+        // ignore: deprecated_member_use
         DocumentSessionHost,
         SessionHostServer,
         SessionHostState,

@@ -1,0 +1,58 @@
+// Copyright 2025 Mattia Pispisa
+// SPDX-License-Identifier: MIT
+
+import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/plugin/server.dart';
+import 'package:crdt_lf_sync/src/common/server/event.dart';
+
+/// The server side of a sync.
+abstract class CRDTSyncServer {
+  /// Constructor
+  ///
+  /// [plugins] is the list of plugins to use for the server.
+  ///
+  /// The plugins are used to extend the server functionality.
+  CRDTSyncServer({
+    List<ServerSyncPlugin>? plugins,
+  }) : plugins = List.unmodifiable(plugins ?? <ServerSyncPlugin>[]) {
+    for (final plugin in this.plugins) {
+      plugin._server = this;
+    }
+  }
+
+  /// The server plugins
+  final List<ServerSyncPlugin> plugins;
+
+  /// Server events stream
+  Stream<ServerEvent> get serverEvents;
+
+  /// Start the server
+  Future<bool> start();
+
+  /// Stop the server
+  Future<void> stop();
+
+  /// Send a message to a specific client
+  Future<void> sendMessageToClient(String clientId, Message message);
+
+  /// Broadcast a message to all subscribed clients
+  Future<void> broadcastMessage(
+    Message message, {
+    List<String>? excludeClientIds,
+  });
+
+  /// Dispose the server
+  Future<void> dispose();
+}
+
+/// A provider that provide the server instance.
+mixin PluginServerProvider {
+  late final CRDTSyncServer _server;
+
+  /// The server instance.
+  ///
+  /// This is set by the server when the plugin is attached to the server.
+  ///
+  /// Do not use this property before the plugin is attached to the server.
+  CRDTSyncServer get server => _server;
+}

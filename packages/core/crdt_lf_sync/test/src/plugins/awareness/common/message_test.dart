@@ -1,7 +1,7 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
-import 'package:crdt_lf_sync/server.dart';
+import 'package:crdt_lf_sync/central_server.dart';
 import 'package:test/test.dart';
 
 void main() {

@@ -4,22 +4,22 @@
 import 'package:crdt_lf_sync/src/common/client/status.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 
-/// Why the server refused this client build.
+/// Why the other side refused this build.
 ///
-/// A permanent condition: reconnecting cannot fix it, only a newer client (or
+/// A permanent condition: reconnecting cannot fix it, only a newer build (or
 /// an older document) can. A client that holds one stops trying and stays in
 /// [ConnectionStatus.unsupported].
 class SyncIncompatibility {
-  /// Records a refusal the server sent as [code], explained by [message].
+  /// Records a refusal sent as [code], explained by [message].
   const SyncIncompatibility({
     required this.code,
     required this.message,
   });
 
-  /// The error code the server sent.
+  /// The error code of the refusal.
   final String code;
 
-  /// The server's explanation.
+  /// Why it was refused.
   final String message;
 
   /// Whether the peers disagree on [Protocol.protocolVersion].

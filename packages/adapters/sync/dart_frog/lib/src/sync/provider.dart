@@ -12,6 +12,6 @@ import 'package:dart_frog/dart_frog.dart';
 ///   return handler.use(crdtSyncHostProvider(host));
 /// }
 /// ```
-Middleware crdtSyncHostProvider(DocumentSessionHost host) {
-  return provider<DocumentSessionHost>((_) => host);
+Middleware crdtSyncHostProvider(CentralSessionHost host) {
+  return provider<CentralSessionHost>((_) => host);
 }

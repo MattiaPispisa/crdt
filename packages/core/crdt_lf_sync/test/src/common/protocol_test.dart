@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_lf_sync/client.dart';
+import 'package:crdt_lf_sync/central_client.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -56,7 +56,6 @@ void main() {
 
     test('the recoverable codes are not terminal', () {
       for (final code in [
-        Protocol.errorOutOfSync,
         Protocol.errorHandshakeFailed,
         Protocol.errorInvalidMessage,
         Protocol.errorMessageTooLarge,

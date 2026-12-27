@@ -4,7 +4,7 @@
 @TestOn('vm')
 library;
 
-import 'package:crdt_lf_sync/server.dart';
+import 'package:crdt_lf_sync/central_server.dart';
 import 'package:crdt_socket_sync_serverpod/src/common/web_socket_upgrade.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
@@ -15,7 +15,7 @@ import '../utils/serve.dart';
 void main() {
   group('hostWebSocketUpgrade', () {
     late InMemoryCRDTServerRegistry registry;
-    late DocumentSessionHost host;
+    late CentralSessionHost host;
     late Serverpod pod;
     late Uri url;
 
@@ -33,7 +33,7 @@ void main() {
 
     setUp(() {
       registry = InMemoryCRDTServerRegistry();
-      host = DocumentSessionHost(serverRegistry: registry);
+      host = CentralSessionHost(serverRegistry: registry);
     });
 
     tearDown(() async {
@@ -46,17 +46,14 @@ void main() {
       await serveUpgrade(pingInterval: const Duration(seconds: 5));
       await host.start();
 
-      final events = <ServerEvent>[];
-      host.serverEvents.listen(events.add);
+      final connected = host.serverEvents.firstWhere(
+        (event) => event.type == ServerEventType.clientConnected,
+      );
 
       final channel = WebSocketChannel.connect(url);
       await channel.ready;
-      await settle();
 
-      expect(
-        events.map((e) => e.type),
-        contains(ServerEventType.clientConnected),
-      );
+      await expectLater(connected, completes);
 
       await channel.sink.close();
     });

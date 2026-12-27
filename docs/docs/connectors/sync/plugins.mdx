@@ -32,6 +32,10 @@ the `plugins` list of the client or of the server.
   messages extend `Message` and use type codes from `100` up (see
   [Wire format](./compatibility.mdx#wire-format)).
 
+A package with only a plugin can import
+`package:crdt_lf_sync/plugins.dart`: it has the plugin contracts and is not tied
+to one sync mode.
+
 The awareness plugin is the reference to copy: its
 [client](https://github.com/MattiaPispisa/crdt/blob/main/packages/core/crdt_lf_sync/lib/src/plugins/awareness/client/awareness.dart)
 and its

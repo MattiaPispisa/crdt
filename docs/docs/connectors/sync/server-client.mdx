@@ -13,6 +13,9 @@ In this mode the server owns the documents, through a
 version vectors, applies incoming changes, broadcasts them to the other clients,
 and takes snapshots to prune the history every client has confirmed.
 
+In code this mode is called `Central*` (`CentralSessionHost`,
+`CentralMessageType`), because the server holds the document and merges it.
+
 This group has two pages: this one and the
 [server registry](./server-registry.mdx). Plugins, connection, compatibility
 and the framework adapters work the same in the relay mode: see
@@ -141,7 +144,9 @@ server.serverEvents.listen((event) {
 
 Every event has a `type`, a `message` and, for some types, `data`. The types
 are the values of `ServerEventType`: a client that connects, a handshake, a
-change applied, a snapshot taken, an error.
+change applied, a snapshot taken, an error. This mode adds the values of
+`CentralServerEventType`: a document status sent to a client, and a client out
+of sync.
 
 <NextSteps
   items={[
