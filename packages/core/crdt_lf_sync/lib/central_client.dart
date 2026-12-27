@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 /// Client side of the server–client mode, with `TransportCentralClient`.
+///
+/// The code calls this mode `Central`: the server holds the document and
+/// merges it.
 library;
 
 export 'src/central/client/central_sync_manager.dart';

@@ -27,7 +27,7 @@ mixin ServerEventTypeValue implements Enum {
   /// Whether the event is client disconnected
   bool get isClientDisconnected => this == ServerEventType.clientDisconnected;
 
-  /// Whether the event is a client event
+  /// Whether the event is an error
   bool get isError => this == ServerEventType.error;
 
   /// Whether the event is a broadcast event
@@ -54,8 +54,7 @@ enum ServerEventType with ServerEventTypeValue {
   /// A client has completed the handshake.
   clientHandshake,
 
-  /// A client has sent a change.
-  /// The server applies the change to the document.
+  /// A client has sent changes, and the server has taken them in.
   clientChangeApplied,
 
   /// A client has requested a ping
@@ -73,8 +72,7 @@ enum ServerEventType with ServerEventTypeValue {
   /// A message has been sent to a client
   messageSent,
 
-  /// The server took a snapshot because all clients reached a common frontier
-  /// and pruned the confirmed history.
+  /// A snapshot replaced the history it covers.
   snapshotCreated,
 }
 

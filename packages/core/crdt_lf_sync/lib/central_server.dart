@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 /// Server side of the server–client mode, with `CentralSessionHost`.
+///
+/// The code calls this mode `Central`: the server holds the document and
+/// merges it.
 library;
 
 export 'src/central/common/common.dart';

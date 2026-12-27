@@ -34,7 +34,7 @@ enum SessionHostState {
 }
 
 /// {@template session_host_server}
-/// A [CRDTSyncServer] that owns **sessions**, not a socket.
+/// A [CRDTSyncServer] that owns **sessions**, not a transport.
 ///
 /// Everything a server does once a peer is connected — keeping the session
 /// map, broadcasting, reporting [ServerEvent]s, tearing sessions down — lives
@@ -108,8 +108,8 @@ abstract class SessionHostServer<S extends ClientSession>
 
   /// Whether this host accepts sessions and does its background work.
   ///
-  /// It says nothing about a listening socket: a host embedded in another
-  /// HTTP server has no socket of its own and is still running.
+  /// A host embedded in another server has no transport of its own, and can
+  /// still be running.
   bool get isRunning => _state == SessionHostState.running;
 
   // A getter, not a constructor parameter: a parameter would need an explicit
@@ -120,7 +120,7 @@ abstract class SessionHostServer<S extends ClientSession>
   /// `false` (the default) means something else accepts the connections and
   /// hands them over — so [start] binds nothing, and the first
   /// [acceptConnection] starts the host implicitly. `true` means [start] and
-  /// [stop] drive a socket through [onStart], [onStarted] and [onStop].
+  /// [stop] drive the transport through [onStart], [onStarted] and [onStop].
   @protected
   bool get ownsTransport => false;
 
@@ -230,7 +230,7 @@ abstract class SessionHostServer<S extends ClientSession>
   ///
   /// Returns `null` — after closing [connection] — when this host cannot take
   /// it: it was disposed, it was stopped, or [sessionId] is already in use.
-  /// Closing is the point: the caller handed over a live socket, and a
+  /// Closing is the point: the caller handed over a live connection, and a
   /// refusal that left it open would leak it for the lifetime of the process.
   ///
   /// [sessionId] overrides the generated identifier. Only pass one that is
@@ -243,7 +243,7 @@ abstract class SessionHostServer<S extends ClientSession>
     if (_state == SessionHostState.disposed) {
       // Refused without an event: `dispose` closed `serverEvents`, so there
       // is nobody left to tell. Closing the connection is the part that
-      // matters — the caller handed over a live socket.
+      // matters — the caller handed over a live connection.
       unawaited(tryCatchIgnore(connection.close));
       return null;
     }

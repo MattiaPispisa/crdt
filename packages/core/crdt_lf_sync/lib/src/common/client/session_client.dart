@@ -13,7 +13,9 @@ import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/plugin/client.dart';
 import 'package:meta/meta.dart';
 
-/// Interface for the CRDT client
+/// The client of a session host.
+///
+/// The base of the clients of the server-client and relay modes.
 abstract class CRDTSessionClient implements PluginClient {
   /// Creates a client, with [plugins] attached to it.
   ///

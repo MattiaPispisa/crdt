@@ -18,6 +18,9 @@ import 'package:meta/meta.dart';
 /// CRDT-aware session host: the server half of the document sync protocol,
 /// with no transport of its own.
 ///
+/// `Central` is the name in code of the server-client mode: the server holds
+/// the document and merges it.
+///
 /// It keeps the [CRDTServerRegistry], turns accepted connections into
 /// [CentralClientSession]s, rebroadcasts applied changes, and takes an
 /// aligned snapshot once every subscribed client has confirmed the server's

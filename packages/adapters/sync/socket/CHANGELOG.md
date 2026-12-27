@@ -11,12 +11,24 @@
   the others. See [Migrating to 0.11.0](https://mattiapispisa.it/crdt/docs/migrations/crdt_socket_sync/v0-11). [225](https://github.com/MattiaPispisa/crdt/issues/225)
 - `ClientSyncPlugin.client` is a `PluginClient`: a plugin that uses other members checks the type of
   the client. See the same guide. [225](https://github.com/MattiaPispisa/crdt/issues/225)
+- Server–client values moved out of the shared types, to `CentralMessageType`, `CentralServerEventType`
+  and `CentralProtocol`, in `client.dart` and `server.dart`. The relay libraries do not export them.
+  See [What breaks](https://mattiapispisa.it/crdt/docs/migrations/crdt_socket_sync/v0-11#what-breaks).
+- `ServerEvent.type` is a `ServerEventTypeValue`: a `switch` expression on it needs a wildcard case.
+  `isClientOutOfSync` and `isClientDocumentStatusCreated` need `server.dart`.
+- `capabilities` and `statedCapabilities` moved from the base client to `TransportCentralClient`:
+  `WebSocketRelayClient` loses them, and it never used them.
 
 ### Added
 
 - Large messages pass in both modes: `WebSocketClient`, `WebSocketRelayClient`, `WebSocketServer` and
   `WebSocketRelayServer` take `maxFrameSize` and `maxMessageSize` (a larger opening reply stops the
   client with a `SyncFault`). See [Large messages](https://mattiapispisa.it/crdt/docs/connectors/sync/connection#large-messages). [225](https://github.com/MattiaPispisa/crdt/issues/225)
+
+### Deprecated
+
+- The old names (`CRDTSocketClient`, `CRDTSocketServer`, `SyncManager`, `DocumentSessionHost`, …) are
+  aliases of the new ones. See [New names](https://mattiapispisa.it/crdt/docs/migrations/crdt_socket_sync/v0-11#new-names).
 
 ### Fixed
 
@@ -34,7 +46,7 @@
 ### Changed
 
 - Built on the new `crdt_lf_sync`, which now holds the protocol: no change for users, every library
-  keeps its API. It also exports `TransportServerClient` and `TransportRelayClient`. [153](https://github.com/MattiaPispisa/crdt/issues/153)
+  keeps its API. It also exports `TransportCentralClient` and `TransportRelayClient`. [153](https://github.com/MattiaPispisa/crdt/issues/153)
 
 ## [0.10.2+1](https://github.com/MattiaPispisa/crdt/tree/crdt_socket_sync-v0.10.2+1/packages/core/crdt_socket_sync)
 

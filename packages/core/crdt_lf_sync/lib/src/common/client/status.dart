@@ -3,39 +3,39 @@
 
 /// Enum that represents the status of the connection
 enum ConnectionStatus {
-  /// The client is connected to the server
+  /// The client is connected
   connected,
 
-  /// The client is disconnected from the server
+  /// The client is disconnected
   disconnected,
 
-  /// The client is connecting to the server
+  /// The client is connecting
   connecting,
 
-  /// The client is reconnecting to the server
+  /// The client is reconnecting
   reconnecting,
 
   /// An error occurred in the connection
   error,
 
-  /// The server refused this client build; terminal, the client never leaves it
+  /// The other side refused this build; the client never leaves this status
   unsupported;
 
-  /// Whether the client is connected to the server
+  /// Whether the client is connected
   bool get isConnected => this == connected;
 
-  /// Whether the client is disconnected from the server
+  /// Whether the client is disconnected
   bool get isDisconnected => this == disconnected;
 
-  /// Whether the client is connecting to the server
+  /// Whether the client is connecting
   bool get isConnecting => this == connecting;
 
-  /// Whether the client is reconnecting to the server
+  /// Whether the client is reconnecting
   bool get isReconnecting => this == reconnecting;
 
   /// Whether the client is in an error state
   bool get isError => this == error;
 
-  /// Whether the server refused this client build
+  /// Whether the other side refused this build
   bool get isUnsupported => this == unsupported;
 }

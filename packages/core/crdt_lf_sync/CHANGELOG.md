@@ -6,7 +6,11 @@
 
 - The transport-independent sync of `crdt_lf`, split from `crdt_socket_sync`: protocol, server–client and
   relay modes, plugins and session hosts. [153](https://github.com/MattiaPispisa/crdt/issues/153)
-- `TransportServerClient` and `TransportRelayClient`: the two clients on a `TransportConnector` of your own.
+- The server–client mode is `Central*` in code (`central_client.dart`, `central_server.dart`,
+  `CentralSessionHost`); `CRDTSessionClient` and `CRDTSyncServer` are the bases of clients and servers.
+- `transport.dart`, `session_host.dart` and `plugins.dart`: libraries not tied to one sync mode, for
+  transport adapters and plugins.
+- `TransportCentralClient` and `TransportRelayClient`: the two clients on a `TransportConnector` of your own.
   See [Custom transport](https://mattiapispisa.it/crdt/docs/connectors/sync/custom-transport). [153](https://github.com/MattiaPispisa/crdt/issues/153)
 - `CRDTReplica<C extends CRDTSyncClient>`: a stored and synced document, on any client that implements
   `CRDTSyncClient`. [225](https://github.com/MattiaPispisa/crdt/issues/225)

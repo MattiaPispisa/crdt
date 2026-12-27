@@ -5,7 +5,7 @@ import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/plugin/server.dart';
 import 'package:crdt_lf_sync/src/common/server/event.dart';
 
-/// CRDT socket server interface
+/// The server side of a sync.
 abstract class CRDTSyncServer {
   /// Constructor
   ///

@@ -31,8 +31,6 @@ abstract class MessageTypeValue {
 }
 
 /// The message types every communication mode shares (range `0-19`).
-///
-/// The server-client mode mints its own codes in the same range.
 enum MessageType implements MessageTypeValue {
   /// Ping message to check the connection
   ping(5),
@@ -198,9 +196,9 @@ class PingMessage extends Message {
 
   /// The sender's current version vector, if reported.
   ///
-  /// Clients piggy-back their version vector on pings so the server can learn
-  /// how far each client has advanced and take a snapshot (and prune history)
-  /// once every connected client has confirmed a common frontier.
+  /// It tells the other side how far the sender is. A server uses it to prune
+  /// history that every client has. A peer uses it to send the changes the
+  /// sender lacks.
   final VersionVector? versionVector;
 
   @override

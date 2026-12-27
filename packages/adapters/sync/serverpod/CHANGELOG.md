@@ -4,10 +4,16 @@
 
 [compare to previous release](https://github.com/MattiaPispisa/crdt/compare/crdt_socket_sync_serverpod-v0.1.0+1...crdt_socket_sync_serverpod-v0.2.0)
 
+### Breaking
+
+- `sync.dart` exports `CentralSessionHost` in place of `DocumentSessionHost`.
+- `relay.dart` no longer reaches `isClientOutOfSync` and `isClientDocumentStatusCreated`, which were
+  always `false` there.
+
 ### Changed
 
 - Depends on `crdt_lf_sync` and no longer on `crdt_socket_sync`. If you also import
-  `crdt_socket_sync`, use `>=0.10.3`. [153](https://github.com/MattiaPispisa/crdt/issues/153)
+  `crdt_socket_sync`, use `>=0.11.0`. [153](https://github.com/MattiaPispisa/crdt/issues/153)
 
 ## [0.1.0+1](https://github.com/MattiaPispisa/crdt/tree/crdt_socket_sync_serverpod-v0.1.0+1/packages/adapters/sync/serverpod)
 

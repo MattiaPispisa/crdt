@@ -51,7 +51,7 @@ longer has. Pass `Duration.zero` to make the window as small as it gets.
 
 That window is also why a shutdown has to close the registry: what is still
 waiting has to be written before the process ends. `WebSocketServer.dispose`
-(and `DocumentSessionHost.dispose`) does it for you. Close the registry by hand
+(and `CentralSessionHost.dispose`) does it for you. Close the registry by hand
 only for a server that owns one without a host around it:
 
 ```dart
@@ -123,7 +123,7 @@ abstract interface class ServerDocumentCatalog {
 
 A snapshot comes with a prune, so the history it covers leaves the server. A
 client still replaying that history has to be given the snapshot instead.
-There is nothing to wire for it: a `WebSocketServer` or `DocumentSessionHost`
+There is nothing to wire for it: a `WebSocketServer` or `CentralSessionHost`
 sends each snapshot a document of its registry takes to the clients of that
 document, once the registry has stored it. `PersistentServerRegistry` waits
 until the disk can bring back the version of the snapshot, so a client never

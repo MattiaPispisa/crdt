@@ -40,14 +40,18 @@ an in-memory connection built on a `StreamController`.
 On the client, a `TransportConnector` opens the connections. Its one method,
 `connect()`, returns a new `TransportConnection`.
 
+`package:crdt_lf_sync/transport.dart` has these two contracts, for a file that
+needs nothing else.
+
 ## Server
 
 A server has two parts:
 
-- a **session host**: `DocumentSessionHost` (server–client) or
+- a **session host**: `CentralSessionHost` (server–client) or
   `RelaySessionHost` (relay). It keeps the registry or the store, the sessions,
   the broadcasting, the `ServerEvent` stream and the coordinator of aligned
-  snapshots. Both extend `SessionHostServer`.
+  snapshots. Both extend `SessionHostServer`, which is also in
+  `package:crdt_lf_sync/session_host.dart`, with no mode inside.
 - a **transport** that feeds it connections through
   `acceptConnection(TransportConnection)`.
 
@@ -65,7 +69,7 @@ directly and hand it each one:
 ```dart
 import 'package:crdt_socket_sync/server.dart';
 
-final host = DocumentSessionHost(serverRegistry: registry);
+final host = CentralSessionHost(serverRegistry: registry);
 await host.start();
 
 // Wherever your framework hands you a connected socket:
@@ -136,8 +140,8 @@ mixin MyTransportHost<S extends ClientSession> on SessionHostServer<S> {
   }
 }
 
-class MyDocumentServer extends DocumentSessionHost
-    with MyTransportHost<DocumentClientSession> {
+class MyDocumentServer extends CentralSessionHost
+    with MyTransportHost<CentralClientSession> {
   MyDocumentServer({required super.serverRegistry});
 
   @override
@@ -151,7 +155,7 @@ override.
 
 ## Client
 
-[`TransportServerClient`](https://pub.dev/documentation/crdt_lf_sync/latest/client/TransportServerClient-class.html)
+[`TransportCentralClient`](https://pub.dev/documentation/crdt_lf_sync/latest/central_client/TransportCentralClient-class.html)
 (server–client) and
 [`TransportRelayClient`](https://pub.dev/documentation/crdt_lf_sync/latest/relay_client/TransportRelayClient-class.html)
 (relay) are the clients of `crdt_lf_sync`. They take a `TransportConnector`
@@ -160,7 +164,7 @@ where the WebSocket clients take a `url`. `WebSocketClient` and
 every other parameter is the same.
 
 ```dart
-import 'package:crdt_lf_sync/client.dart';
+import 'package:crdt_lf_sync/central_client.dart';
 
 class MyConnector implements TransportConnector {
   @override
@@ -170,7 +174,7 @@ class MyConnector implements TransportConnector {
   }
 }
 
-final client = TransportServerClient(
+final client = TransportCentralClient(
   connector: MyConnector(),
   document: document,
   author: document.peerId,

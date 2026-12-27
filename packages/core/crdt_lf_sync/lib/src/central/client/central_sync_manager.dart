@@ -31,7 +31,7 @@ class CentralSyncManager {
   /// The local CRDT document
   final CRDTDocument document;
 
-  /// The socket client
+  /// The client that sends and receives
   final CRDTSessionClient client;
 
   /// Subscription to the local changes stream

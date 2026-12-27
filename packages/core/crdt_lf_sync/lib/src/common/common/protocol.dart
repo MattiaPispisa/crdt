@@ -74,11 +74,10 @@ class Protocol {
   static const String errorUnsupportedProtocolVersion =
       'UNSUPPORTED_PROTOCOL_VERSION';
 
-  /// Error: the client cannot decode operations the server's document holds.
+  /// Error: one side cannot read what the other side's document holds.
   ///
-  /// Sent when the handshake capabilities miss an operation kind the server
-  /// has (see `SyncCapabilities`). Permanent: only a newer client build fixes
-  /// it.
+  /// Sent when the capabilities of the handshake miss something the document
+  /// needs (see `SyncCapabilities`). Permanent: only a newer build fixes it.
   static const String errorUnsupportedClient = 'UNSUPPORTED_CLIENT';
 
   /// The error codes a client can never recover from by trying again.
