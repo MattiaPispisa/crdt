@@ -1,9 +1,10 @@
 ## [0.1.0](https://github.com/MattiaPispisa/crdt/tree/crdt_lf_quill-v0.1.0/packages/adapters/text/crdt_lf_quill)
 
-**Date:** --
+**Date:** 2026-11-14
 
-### Added
+### Initial Release
 
 - `CrdtQuillBinder`: binds a flutter_quill `QuillController` to a `CRDTFugueRichTextHandler`, with
   formats, embeds and undo; `CrdtQuillCursorsOverlay` draws the remote cursors. Needs `crdt_lf` 5.4.0
-  and `crdt_lf_flutter` 0.8.0. [209](https://github.com/MattiaPispisa/crdt/issues/209)
+  and `crdt_lf_flutter` 0.8.0. See the [docs site](https://mattiapispisa.it/crdt/docs/connectors/flutter/editors/quill).
+  [209](https://github.com/MattiaPispisa/crdt/issues/209)

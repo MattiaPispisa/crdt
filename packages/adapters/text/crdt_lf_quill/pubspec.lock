@@ -78,7 +78,7 @@ packages:
       path: "../../../core/crdt_lf"
       relative: true
     source: path
-    version: "5.4.0"
+    version: "5.6.0"
   crdt_lf_flutter:
     dependency: "direct main"
     description:
@@ -279,7 +279,7 @@ packages:
       path: "../../../core/hlc"
       relative: true
     source: path
-    version: "1.2.0"
+    version: "1.2.0+1"
   html:
     dependency: transitive
     description:

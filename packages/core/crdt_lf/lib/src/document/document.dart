@@ -4,13 +4,14 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:typed_data';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf/src/capabilities/data_requirements_tracker.dart';
 import 'package:crdt_lf/src/change/change_log.dart';
 import 'package:crdt_lf/src/compound/compound.dart';
-import 'package:crdt_lf/src/devtools/devtools.dart' as devtools;
+import 'package:crdt_lf/src/devtools/value_encoder.dart';
 import 'package:crdt_lf/src/document/document_clock.dart';
 import 'package:crdt_lf/src/document/document_events.dart';
 import 'package:crdt_lf/src/document/event_outbox.dart';
@@ -18,6 +19,7 @@ import 'package:crdt_lf/src/snapshot/blob_version.dart';
 import 'package:crdt_lf/src/snapshot/records.dart';
 import 'package:crdt_lf/src/snapshot/snapshot_state.dart';
 import 'package:crdt_lf/src/transaction/transaction_manager.dart';
+import 'package:crdt_lf/src/utils/binary_search.dart';
 import 'package:crdt_lf/src/utils/bytes.dart';
 import 'package:crdt_lf/src/utils/fnv1a.dart';
 import 'package:crdt_lf/src/utils/uuid.dart';
@@ -26,6 +28,7 @@ import 'package:hlc_dart/hlc_dart.dart';
 // [Handler] shares this library so the hooks the framework calls on it can stay
 // private. See the "Extension points" section of its documentation for the
 // members a custom handler is meant to override.
+part '../devtools/bridge.dart';
 part '../handler/handler.dart';
 part 'cache_coordinator.dart';
 part 'deletions_registry.dart';
@@ -52,7 +55,8 @@ abstract class BaseCRDTDocument {
   BaseCRDTDocument._(_HandlerRegistry registry)
       : _outbox = EventOutbox(),
         _registry = registry,
-        _cache = _CacheCoordinator(registry);
+        _cache = _CacheCoordinator(registry),
+        _handlerDebugNames = <String, String>{};
 
   bool _isDisposed = false;
 
@@ -61,6 +65,31 @@ abstract class BaseCRDTDocument {
   final _HandlerRegistry _registry;
 
   final _CacheCoordinator _cache;
+
+  final Map<String, String> _handlerDebugNames;
+
+  /// The debug name of the handler [handlerId]; `null` for none.
+  ///
+  /// {@template debug_name}
+  /// A debug name is a label for tools such as the DevTools extension. It
+  /// stays on this peer: it never goes into changes, snapshots or sync.
+  /// {@endtemplate}
+  String? handlerDebugName(String handlerId) => _handlerDebugNames[handlerId];
+
+  /// Sets the debug name of the handler [handlerId]; `null` removes it.
+  ///
+  /// Works by id, so the handler can be open, closed or deleted. See
+  /// [Handler.debugName].
+  void setHandlerDebugName(String handlerId, String? name) {
+    if (name == null) {
+      _handlerDebugNames.remove(handlerId);
+    } else {
+      _handlerDebugNames[handlerId] = name;
+    }
+    _debugNamesChanged();
+  }
+
+  void _debugNamesChanged() {}
 
   /// Who asked for the work running right now, stamped onto the delta events it
   /// produces; `null` outside any call that named one.
@@ -124,14 +153,17 @@ abstract class BaseCRDTDocument {
   ///
   /// It increases (at least once per [CRDTDocument.updates] event) every time
   /// the observable state of the handler **may have changed**:
-  /// changes targeting it are applied (local or imported),
+  /// a change is applied to it while it is open (local or imported),
   /// a snapshot carrying its state is imported/merged,
   /// or it or a handler it references is deleted.
   ///
+  /// An imported change to a closed handler leaves its revision as it is:
+  /// open the handler before you watch it.
+  ///
   /// **It never decreases** — in particular, history pruning
-  /// does not affect it — so two equal readings guarantee the handler state
-  /// did not change in between. **This is the signal reactive bindings should
-  /// watch.**
+  /// does not affect it — so two equal readings of an open handler guarantee
+  /// its state did not change in between. **This is the signal reactive
+  /// bindings should watch.**
   int revisionForHandler(String handlerId);
 
   /// Prepares the system to perform a mutation.
@@ -180,6 +212,9 @@ abstract class BaseCRDTDocument {
   /// a kind that arrives without being opened here. Declaring the same kind
   /// twice replaces what was there.
   ///
+  /// Throws [HandlerAlreadyRegisteredException] when a handler of this kind is
+  /// open with other formats.
+  ///
   /// ```dart
   /// document.register(CRDTFugueTextHandler.spec);
   /// document.register(CRDTListHandler.spec<Todo>('todo-list'));
@@ -189,7 +224,7 @@ abstract class BaseCRDTDocument {
   void register<T extends Handler<dynamic>>(HandlerSpec<T> spec) {
     _ensureNotDisposed('register');
 
-    _registry.specs[spec.type] = spec;
+    _registry.declare(spec);
   }
 
   /// The handler [spec] describes under [id], or the one already open there.
@@ -201,7 +236,8 @@ abstract class BaseCRDTDocument {
   /// ```
   ///
   /// Throws [HandlerAlreadyRegisteredException] when [id] is taken by a handler
-  /// of another kind, and [HandlerDeletedException] when [id] was deleted.
+  /// of another kind, or of the same kind with other formats, and
+  /// [HandlerDeletedException] when [id] was deleted.
   /// Throws an [ArgumentError] for `crdt_lf/deleted-handlers`, the id the
   /// document keeps its deletes under.
   T handler<T extends Handler<dynamic>>(HandlerSpec<T> spec, String id) {
@@ -421,13 +457,16 @@ class CRDTDocument extends BaseCRDTDocument {
   ///   If not provided, defaults to [HybridLogicalClock.initialize] (clock
   ///   starting at zero). Use [HybridLogicalClock.now] to start from the
   ///   current physical time.
+  /// - [debugName]: see [CRDTDocument.debugName].
   ///
   /// {@macro document_example}
   CRDTDocument({
     PeerId? peerId,
     String? documentId,
     HybridLogicalClock? initialClock,
-  })  : _log = ChangeLog(),
+    String? debugName,
+  })  : _debugName = debugName,
+        _log = ChangeLog(),
         _documentId = documentId ?? generateUuid(),
         _clock = DocumentClock(
           peerId ?? PeerId.generate(),
@@ -444,8 +483,23 @@ class CRDTDocument extends BaseCRDTDocument {
       outbox: _outbox,
       transactions: _transactionManager,
     );
-    devtools.handleCreated(this);
+    DevToolsBridge._created(this);
   }
+
+  String? _debugName;
+
+  /// The debug name of this document; `null` for none.
+  ///
+  /// {@macro debug_name}
+  String? get debugName => _debugName;
+
+  set debugName(String? name) {
+    _debugName = name;
+    _debugNamesChanged();
+  }
+
+  @override
+  void _debugNamesChanged() => DevToolsBridge._renamed(this);
 
   final ChangeLog _log;
 
@@ -490,12 +544,15 @@ class CRDTDocument extends BaseCRDTDocument {
   void _registerHandler(Handler<dynamic> handler) {
     super._registerHandler(handler);
     _cache.track(handler);
+    DevToolsBridge._handlersChanged(this);
   }
 
   @override
   Handler<dynamic>? _unregisterHandler(String id) {
     _cache.forget(id);
-    return super._unregisterHandler(id);
+    final handler = super._unregisterHandler(id);
+    DevToolsBridge._handlersChanged(this);
+    return handler;
   }
 
   /// The unfolded changes the snapshot carries for [handlerId]; none when they
@@ -625,8 +682,9 @@ class CRDTDocument extends BaseCRDTDocument {
   ///
   /// For a peer that received only changes or a snapshot and does not know the
   /// structure in advance. Only kinds this document knows are rebuilt — see
-  /// [register]. Reading from a known root with `getRef` or `resolved` works
-  /// without this.
+  /// [register]. Every handler it rebuilds stays open, in memory. Reading from
+  /// a known root with `child`, `getRef` or `resolved` works without this, and
+  /// opens only what it reads.
   void reconstruct() {
     _ensureNotDisposed('reconstruct');
 
@@ -1011,7 +1069,7 @@ class CRDTDocument extends BaseCRDTDocument {
       // change passes exactly once, whatever order it arrived in.
       _dataRequirements.fold(change);
     }
-    devtools.postChangedEvent(this);
+    DevToolsBridge._changed(this);
 
     // Always advance the clock past the applied change.
     _clock.receive(change.hlc);
@@ -1050,15 +1108,9 @@ class CRDTDocument extends BaseCRDTDocument {
   /// state at the current version.
   ///
   /// It holds the state of every handler the document holds data for, open or
-  /// not. A closed handler of a kind this document knows is built for the time
-  /// of the snapshot. The changes of a kind it does not know ride inside the
-  /// reserved `crdt_lf/unfolded-changes` entry, so the prune that follows
-  /// loses nothing another peer can read. The deletions registry
-  /// (`crdt_lf/deleted-handlers`) is a handler like any other and follows the
-  /// same rules; two more reserved entries, `crdt_lf/handler-manifest` (the
-  /// type of every handler the snapshot names) and `crdt_lf/capabilities`
-  /// (the operation kinds and blob versions this build read or wrote), round
-  /// out what [Snapshot.data] can hold.
+  /// not, so the prune that follows loses nothing another peer can read. A
+  /// closed handler stays closed. See
+  /// [Snapshots](https://mattiapispisa.it/crdt/docs/deep-dive/snapshots).
   ///
   /// Throws a [FormatException] when a handler got new changes on top of
   /// carried changes this build cannot read.
@@ -1116,10 +1168,6 @@ class CRDTDocument extends BaseCRDTDocument {
 
   Snapshot _takeSnapshot(bool pruneHistory) {
     _deletions.deleteLateChildren();
-    // Make sure every reachable nested handler is instantiated before
-    // snapshotting, otherwise children never resolved on this peer would be
-    // missing from the snapshot and lost on prune.
-    _registry.materializeReachable(this);
 
     final draft = _SnapshotWriter(this).write();
     final state = draft.data;
@@ -1150,6 +1198,7 @@ class CRDTDocument extends BaseCRDTDocument {
     // Before the prune, so a consumer mirroring this document writes the
     // snapshot down before it is told to drop the changes the snapshot covers.
     _snapshots.current = snapshot;
+    DevToolsBridge._snapshotChanged(this);
     _documentEvents.publish(
       DocumentSnapshotUpdated(
         snapshot: snapshot,
@@ -1229,6 +1278,7 @@ class CRDTDocument extends BaseCRDTDocument {
 
       // Before the prune, for the reason written down in [takeSnapshot].
       _snapshots.current = snapshot;
+      DevToolsBridge._snapshotChanged(this);
       _documentEvents.publish(
         DocumentSnapshotUpdated(
           snapshot: snapshot,
@@ -1282,6 +1332,7 @@ class CRDTDocument extends BaseCRDTDocument {
     // First: a record this build cannot read throws before anything moves.
     SnapshotRecords.unfoldedEntriesOf(snapshot);
     final merged = _snapshots.merge(snapshot);
+    DevToolsBridge._snapshotChanged(this);
     _dataRequirements.readRecord(snapshot);
     _clock.advancePast(snapshot.versionVector);
     _cache.bumpForSnapshot(snapshot);
@@ -1508,6 +1559,7 @@ class CRDTDocument extends BaseCRDTDocument {
   void _prune(VersionVector version) {
     _deletions.notePrune();
     final before = _log.frontiers;
+    final count = _log.changeCount;
     _log.prune(
       version,
       onPruned: _documentEvents.hasListener
@@ -1521,6 +1573,7 @@ class CRDTDocument extends BaseCRDTDocument {
               )
           : null,
     );
+    if (_log.changeCount != count) DevToolsBridge._pruned(this);
     // New frontiers: the caches were built on a history this document no
     // longer holds, so the next read rebuilds them from the snapshot.
     if (!setEquals(before, _log.frontiers)) {
@@ -1621,6 +1674,7 @@ class CRDTDocument extends BaseCRDTDocument {
     _flushOutbox();
     _documentEvents.close();
     _undo.dispose();
+    DevToolsBridge._disposed(this);
     super.dispose();
     _cache.clear();
   }

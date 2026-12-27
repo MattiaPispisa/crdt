@@ -69,6 +69,21 @@ void main() {
       });
     });
 
+    test('opens a child with no data from its parent reference', () {
+      final docA = CRDTDocument();
+      final empty = buildTree(docA).child('empty', CRDTFugueTextHandler.spec);
+      final relay = CRDTDocument()..importChanges(docA.exportChanges());
+
+      final docB = CRDTDocument()
+        ..register(CRDTMapRefHandler.spec)
+        ..register(CRDTListRefHandler.spec)
+        ..register(CRDTFugueTextHandler.spec)
+        ..importSnapshot(relay.takeSnapshot())
+        ..reconstruct();
+
+      expect(docB.registeredHandlers.keys, contains(empty.id));
+    });
+
     test('flat-document snapshot carries no manifest entry', () {
       final doc = CRDTDocument();
       final text = CRDTFugueTextHandler(doc, 'text')..insert(0, 'hello');

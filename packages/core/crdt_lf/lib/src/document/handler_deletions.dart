@@ -111,7 +111,8 @@ final class _LiveDeletions extends _HandlerDeletions<CRDTDocument> {
 
   /// Deletes [roots] and every handler reachable from them.
   void delete(Iterable<HandlerRef> roots) {
-    final ids = _subtreeIds(roots)..removeWhere(isDeleted);
+    final ids = _HandlerRegistry.reachableIds(_document, roots)
+      ..removeWhere(isDeleted);
     if (ids.isEmpty) {
       return;
     }
@@ -180,24 +181,6 @@ final class _LiveDeletions extends _HandlerDeletions<CRDTDocument> {
     });
   }
 
-  /// The ids of [roots] and of every handler reachable from them.
-  Set<String> _subtreeIds(Iterable<HandlerRef> roots) {
-    final ids = {for (final root in roots) root.id};
-    final queue = Queue<HandlerRef>.of(roots);
-    while (queue.isNotEmpty) {
-      final handler = _document.resolveHandler(queue.removeFirst());
-      if (handler == null || handler is! ContainerHandler) {
-        continue;
-      }
-      for (final ref in (handler as ContainerHandler).childRefs()) {
-        if (ids.add(ref.id)) {
-          queue.add(ref);
-        }
-      }
-    }
-    return ids;
-  }
-
   /// Closes the handlers the deletions registry names and this document has
   /// not closed yet, with the children they hold here.
   ///
@@ -233,7 +216,7 @@ final class _LiveDeletions extends _HandlerDeletions<CRDTDocument> {
         roots.add(HandlerRef(id, type));
       }
     }
-    reached.addAll(_subtreeIds(roots));
+    reached.addAll(_HandlerRegistry.reachableIds(_document, roots));
     _closeAndRecord(registry, reached);
   }
 
@@ -255,7 +238,8 @@ final class _LiveDeletions extends _HandlerDeletions<CRDTDocument> {
     }
     _closeAndRecord(
       registry,
-      _subtreeIds(children)..removeWhere(_deletedIds.contains),
+      _HandlerRegistry.reachableIds(_document, children)
+        ..removeWhere(_deletedIds.contains),
     );
   }
 

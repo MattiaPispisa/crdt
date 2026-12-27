@@ -1,15 +1,62 @@
-## [5.4.0](https://github.com/MattiaPispisa/crdt/tree/crdt_lf-v5.4.0/packages/core/crdt_lf)
+## [5.6.0](https://github.com/MattiaPispisa/crdt/tree/crdt_lf-v5.6.0/packages/core/crdt_lf)
 
 **Date:** --
+
+[compare to previous release](https://github.com/MattiaPispisa/crdt/compare/crdt_lf-v5.5.0...crdt_lf-v5.6.0)
+
+### Added
+
+- `CRDTPNCounterHandler`: a counter whose concurrent increments and decrements all count, in a
+  fixed decimal scale. See [Maps, sets and values](https://mattiapispisa.it/crdt/docs/use-cases/maps-sets-values#a-counter). [126](https://github.com/MattiaPispisa/crdt/issues/126)
+
+### Changed
+
+- One tag, one format: a constructor or `doc.handler` that brings other formats for a declared tag,
+  or `doc.register` that brings them while a handler of that tag is open, throws
+  `HandlerAlreadyRegisteredException`. Before, only a debug build caught the constructor case.
+- `takeSnapshot` no longer opens the children of open containers, so they stay out of memory.
+  Open a child with `child`, `getRef` or `reconstruct` before reading it by id. [228](https://github.com/MattiaPispisa/crdt/issues/228)
+
+## [5.5.0](https://github.com/MattiaPispisa/crdt/tree/crdt_lf-v5.5.0/packages/core/crdt_lf)
+
+**Date:** 2026-11-28
+
+[compare to previous release](https://github.com/MattiaPispisa/crdt/compare/crdt_lf-v5.4.0...crdt_lf-v5.5.0)
+
+### Added
+
+- `CRDTDocument.debugName`, `Handler.debugName` and `setHandlerDebugName`: local labels that
+  DevTools shows and searches in place of the ids.
+- The `crdt-lf-app-setup` agent skill: `dart run skills@ get --package crdt_lf` installs it in
+  your coding agent. See [Getting started](https://mattiapispisa.it/crdt/docs/getting-started). [234](https://github.com/MattiaPispisa/crdt/issues/234)
+
+### Changed
+
+- The DevTools extension was rebuilt: state, changes with a DAG graph, time travel, storage and
+  events, read-only. See [DevTools](https://mattiapispisa.it/crdt/docs/deep-dive/devtools).
+
+### Fixed
+
+- In debug and JIT runs, every document stayed in memory for the life of the isolate: DevTools now
+  tracks a document until it is disposed or collected.
+
+## [5.4.0](https://github.com/MattiaPispisa/crdt/tree/crdt_lf-v5.4.0/packages/core/crdt_lf)
+
+**Date:** 2026-11-14
 
 [compare to previous release](https://github.com/MattiaPispisa/crdt/compare/crdt_lf-v5.3.0...crdt_lf-v5.4.0)
 
 ### Added
 
 - `CRDTFugueRichTextHandler`: rich text, a Fugue text with [Peritext](https://doi.org/10.1145/3555644)
-  marks and embeds. See [Rich text](README.md#rich-text). [209](https://github.com/MattiaPispisa/crdt/issues/209)
+  marks and embeds. See [Rich text](https://mattiapispisa.it/crdt/docs/use-cases/rich-text). [209](https://github.com/MattiaPispisa/crdt/issues/209)
 - `RuneOffsets.isHighSurrogate`, `isLowSurrogate`, `splitsPair` and `snap` keep a code-unit offset
   on whole runes.
+
+### Changed
+
+- The documentation moved to the [docs site](https://mattiapispisa.it/crdt/docs/getting-started): the README is now a short
+  entry point. [216](https://github.com/MattiaPispisa/crdt/issues/216)
 
 ### Fixed
 

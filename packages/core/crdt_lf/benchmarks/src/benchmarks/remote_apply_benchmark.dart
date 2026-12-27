@@ -311,6 +311,43 @@ class MovableListRemoteBenchmark
   }
 }
 
+/// The PN-counter: its sum commutes, so it takes the incremental path even for
+/// a change that arrives from the past.
+class PNCounterRemoteBenchmark
+    extends RemoteChangeBenchmark<CRDTPNCounterHandler> {
+  /// Creates the benchmark for a counter with [size] increments.
+  PNCounterRemoteBenchmark(this.size)
+      : super('PN-counter remote increment from the past + read on $size '
+            'increments');
+
+  /// The number of increments the counter holds.
+  final int size;
+
+  @override
+  bool get remoteChangeIsFromThePast => true;
+
+  @override
+  CRDTPNCounterHandler createHandler(CRDTDocument doc) =>
+      CRDTPNCounterHandler(doc, 'counter', handlerType: 'CRDTPNCounterHandler');
+
+  @override
+  void seed(CRDTPNCounterHandler handler) {
+    for (var i = 0; i < size; i++) {
+      handler.increment();
+    }
+  }
+
+  @override
+  void edit(CRDTPNCounterHandler handler, int round) => handler.increment();
+
+  @override
+  void read(CRDTPNCounterHandler handler) {
+    if (handler.value.units == 0) {
+      throw StateError('empty value');
+    }
+  }
+}
+
 void main() {
   for (final size in [2000, 10000, 30000]) {
     FugueTextRemoteBenchmark(size).report();
@@ -329,5 +366,8 @@ void main() {
   }
   for (final size in [1000, 5000]) {
     MovableListRemoteBenchmark(size).report();
+  }
+  for (final size in [1000, 5000]) {
+    PNCounterRemoteBenchmark(size).report();
   }
 }

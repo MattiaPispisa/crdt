@@ -7,7 +7,7 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf/src/snapshot/blob_version.dart';
 import 'package:test/test.dart';
 
-import '../helpers/pn_counter_handler.dart';
+import '../helpers/handler.dart';
 
 /// One built-in blob: the handler that writes it, and the read that forces a
 /// decode.
@@ -76,6 +76,19 @@ final _blobs = <_Blob>[
     );
     if (seed) {
       h.set(7);
+    } else {
+      h.value;
+    }
+    return h;
+  }),
+  _Blob('PN-counter', 'counter', (doc, {required seed}) {
+    final h = CRDTPNCounterHandler(
+      doc,
+      'counter',
+      handlerType: 'CRDTPNCounterHandler',
+    );
+    if (seed) {
+      h.increment(3);
     } else {
       h.value;
     }
@@ -301,7 +314,7 @@ void main() {
       // Every handler written before the version existed reads back as v1.
       final doc = CRDTDocument(peerId: PeerId.generate());
 
-      expect(PNCounterHandler(doc, 'counter').snapshotBlobVersion, 1);
+      expect(TestHandler(doc).snapshotBlobVersion, 1);
     });
 
     for (final blob in _blobs) {

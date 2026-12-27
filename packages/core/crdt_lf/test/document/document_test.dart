@@ -1032,7 +1032,7 @@ void main() {
     });
 
     group('handlers', () {
-      test('a tag declared with other formats fails an assert', () {
+      test('a tag declared with other formats throws', () {
         doc.register(
           HandlerSpec<TestHandler>(
             'kind',
@@ -1049,7 +1049,25 @@ void main() {
 
         expect(
           () => TestHandler(doc, id: 'h', handlerType: 'kind'),
-          throwsA(isA<AssertionError>()),
+          throwsA(isA<HandlerAlreadyRegisteredException>()),
+        );
+        expect(doc.registeredHandlers, isNot(contains('h')));
+      });
+
+      test('opening an open id with other formats throws', () {
+        TestHandler(doc, id: 'h', handlerType: 'kind');
+        final other = HandlerSpec<TestHandler>(
+          'kind',
+          (doc, id) => TestHandler(doc, id: id, handlerType: 'kind'),
+          formats: const HandlerFormats(
+            operationKinds: {OperationType.kindDelete},
+            blobVersions: BlobVersionRange.single(1),
+          ),
+        );
+
+        expect(
+          () => doc.handler(other, 'h'),
+          throwsA(isA<HandlerAlreadyRegisteredException>()),
         );
       });
 
@@ -1547,6 +1565,38 @@ void main() {
       expect(snapshot.data, isNot(contains(SnapshotRecords.unfoldedKey)));
       expect(peer.registeredHandlers, isEmpty);
       expect(readOn(CRDTDocument()..importSnapshot(snapshot)), ['a', 'b']);
+    });
+
+    test('children of an open container are written and stay closed', () {
+      CRDTDocument treeReader() => CRDTDocument()
+        ..register(listSpec)
+        ..register(CRDTMapRefHandler.spec)
+        ..register(CRDTListRefHandler.spec)
+        ..register(CRDTFugueTextHandler.spec);
+      final root = CRDTMapRefHandler(writer, 'root');
+      final chapters = root.child('chapters', CRDTListRefHandler.spec);
+      final title = root.child('title', CRDTFugueTextHandler.spec)
+        ..insert(0, 'Doc');
+      final intro = chapters.insertChild(0, CRDTFugueTextHandler.spec)
+        ..insert(0, 'Intro');
+      root.child('empty', CRDTFugueTextHandler.spec);
+      final peer = treeReader()..importChanges(writer.exportChanges());
+      peer.handler(CRDTMapRefHandler.spec, 'root').value;
+
+      final snapshot = peer.takeSnapshot();
+
+      expect(peer.registeredHandlers.keys, ['root']);
+      expect(
+        snapshot.data.keys,
+        containsAll([chapters.id, title.id, intro.id]),
+      );
+      expect(snapshot.data, isNot(contains(SnapshotRecords.unfoldedKey)));
+      expect(
+        (treeReader()..importSnapshot(snapshot))
+            .handler(CRDTMapRefHandler.spec, 'root')
+            .resolved,
+        root.resolved,
+      );
     });
 
     test('changes it cannot fold ride on, until a peer that can folds them',
@@ -2224,6 +2274,29 @@ void main() {
 
       expect(chapters.value, [HandlerRef.of(title)]);
       expect(chapters.resolved, [null]);
+    });
+  });
+
+  group('debug names', () {
+    test('a document keeps its debug name', () {
+      final doc = CRDTDocument(debugName: 'notes');
+      expect(doc.debugName, 'notes');
+      doc.debugName = null;
+      expect(doc.debugName, isNull);
+      expect(CRDTDocument().debugName, isNull);
+    });
+
+    test('a handler debug name is kept by id, open or not', () {
+      final doc = CRDTDocument();
+      final text = CRDTTextHandler(doc, 'text')..debugName = 'title';
+      expect(text.debugName, 'title');
+      expect(doc.handlerDebugName('text'), 'title');
+
+      doc.setHandlerDebugName('closed', 'body');
+      expect(doc.handlerDebugName('closed'), 'body');
+
+      text.debugName = null;
+      expect(doc.handlerDebugName('text'), isNull);
     });
   });
 

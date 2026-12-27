@@ -30,6 +30,18 @@ scripts:
     name: "Docs build"
     description: "Build the documentation site"
     run: dart run scripts/docs_build.dart
+  recipes_sync:
+    name: "Recipes sync"
+    description: "Write the regions of crdt_lf_recipes into the README quick starts and the package examples"
+    run: dart run scripts/recipes_sync.dart
+  recipes_check:
+    name: "Recipes check"
+    description: "Fail when a README, an example or a docs page differs from its recipe"
+    run: dart run scripts/recipes_sync.dart --check
+  skills_check:
+    name: "Skills check"
+    description: "Lint the agent skills of the packages: spec, names, published archive, links to the docs site, API names"
+    run: dart run scripts/skills_check.dart
   update_references:
     name: "Update references"
     description: "Propagate package/app references into READMEs and cut a documentation release"
@@ -97,8 +109,8 @@ scripts:
 
   devtools_build:
     name: Devtools Build
-    description: Build the devtools extension
-    run: cd ./packages/core/crdt_lf_devtools_extension && dart run devtools_extensions build_and_copy --source=. --dest=../crdt_lf/extension/devtools && dart run devtools_extensions validate --package=../crdt_lf
+    description: Build the devtools extension (WebAssembly, JavaScript fallback) into crdt_lf
+    run: dart run scripts/devtools_build.dart
 
   fix_apply:
     name: Fix Apply
