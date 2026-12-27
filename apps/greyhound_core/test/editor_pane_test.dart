@@ -105,7 +105,9 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(SingleChildScrollView),
-        matching: find.text(placeholderMarkdown(const Locale('en'))),
+        matching: find.text(
+          placeholderMarkdown(const Locale('en'), config: testConfig),
+        ),
       ),
       findsOneWidget,
     );
@@ -113,7 +115,10 @@ void main() {
     // Typing removes the placeholder.
     await tester.enterText(find.byType(TextField), 'hello');
     await tester.pump();
-    expect(find.text(placeholderMarkdown(const Locale('en'))), findsNothing);
+    expect(
+      find.text(placeholderMarkdown(const Locale('en'), config: testConfig)),
+      findsNothing,
+    );
 
     // Let the awareness throttle timer drain before teardown.
     await tester.pump(const Duration(milliseconds: 100));
@@ -137,7 +142,10 @@ void main() {
       ),
     );
 
-    expect(find.text(placeholderMarkdown(const Locale('en'))), findsNothing);
+    expect(
+      find.text(placeholderMarkdown(const Locale('en'), config: testConfig)),
+      findsNothing,
+    );
   });
 
   testWidgets('the platform chord applies the matching toolbar action', (

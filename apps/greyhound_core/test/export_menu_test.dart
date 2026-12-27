@@ -12,6 +12,7 @@ import 'package:greyhound_core/src/widgets/export_menu.dart';
 
 import 'helpers/localized_app.dart';
 import 'helpers/recording_file_saver.dart';
+import 'helpers/test_config.dart';
 
 void main() {
   // The PDF format loads its fonts from the asset bundle.
@@ -36,7 +37,7 @@ void main() {
               actions: [
                 ExportMenu(
                   fallbackName: 'greyhound-42',
-                  exporter: DocumentExporter(saver: saver),
+                  exporter: DocumentExporter(config: testConfig, saver: saver),
                 ),
               ],
             ),

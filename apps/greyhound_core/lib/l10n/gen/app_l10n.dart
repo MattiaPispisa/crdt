@@ -608,6 +608,126 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'Could not delete room {roomId}'**
   String deleteRoomFailed(String roomId);
+
+  /// Confirms the creation of a room.
+  ///
+  /// In en, this message translates to:
+  /// **'Create'**
+  String get create;
+
+  /// Label of the password field of a room.
+  ///
+  /// In en, this message translates to:
+  /// **'Password'**
+  String get password;
+
+  /// Helper text of the password field.
+  ///
+  /// In en, this message translates to:
+  /// **'At least {count} characters'**
+  String passwordMinLength(int count);
+
+  /// Below the password proposed for a new room.
+  ///
+  /// In en, this message translates to:
+  /// **'Whoever knows it can enter the room. This device saves it without encryption.'**
+  String get passwordNote;
+
+  /// Title of the page asking the password of a room.
+  ///
+  /// In en, this message translates to:
+  /// **'Password of the room'**
+  String get enterPasswordTitle;
+
+  /// Below the title of the page asking the password of a room.
+  ///
+  /// In en, this message translates to:
+  /// **'Write the password you received. If nobody is in the room now, the one you write becomes the password in use.'**
+  String get enterPasswordNote;
+
+  /// Label of the field joining a room, in an app with invites.
+  ///
+  /// In en, this message translates to:
+  /// **'Room id or invite'**
+  String get roomIdOrInvite;
+
+  /// Error of the field joining a room, for an address that is no invite.
+  ///
+  /// In en, this message translates to:
+  /// **'This address is not an invite to a room'**
+  String get inviteInvalid;
+
+  /// Tooltip of the button copying the invite to the room.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy the invite'**
+  String get copyInvite;
+
+  /// Shown after the invite is copied.
+  ///
+  /// In en, this message translates to:
+  /// **'Invite copied. It contains the password.'**
+  String get inviteCopied;
+
+  /// Title of the question asked when an invite has another password than the saved one.
+  ///
+  /// In en, this message translates to:
+  /// **'Another password for this room'**
+  String get otherPasswordTitle;
+
+  /// Text of that question.
+  ///
+  /// In en, this message translates to:
+  /// **'The invite has a different password from the one saved on this device. If the new one opens the room, it replaces the saved one.'**
+  String get otherPasswordNote;
+
+  /// Answer: ignore the password of the invite.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep the saved one'**
+  String get keepSavedPassword;
+
+  /// Answer: enter with the password of the invite.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the one of the invite'**
+  String get useInvitePassword;
+
+  /// Shown in a room whose server refused the password.
+  ///
+  /// In en, this message translates to:
+  /// **'This is not the password in use now in the room. Somebody may have written it wrong, or a stranger may have entered first. You can keep writing: the changes stay on this device. After many attempts, wait a minute.'**
+  String get roomPasswordRefused;
+
+  /// Shown in a room with no place left, while the app keeps trying.
+  ///
+  /// In en, this message translates to:
+  /// **'The room is full. The app keeps trying to enter, and your changes stay on this device.'**
+  String get roomFull;
+
+  /// Shown in a room opened again in another tab, now read-only here.
+  ///
+  /// In en, this message translates to:
+  /// **'This room is now open in another tab of this browser. Here you can only read.'**
+  String get roomReplaced;
+
+  /// Enters the room again with the same password.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get tryAgain;
+
+  /// Enters the room with another password.
+  ///
+  /// In en, this message translates to:
+  /// **'Change password'**
+  String get changePassword;
+
+  /// Takes the room back from the other tab.
+  ///
+  /// In en, this message translates to:
+  /// **'Use here'**
+  String get useHere;
 }
 
 class _AppL10nDelegate extends LocalizationsDelegate<AppL10n> {

@@ -127,6 +127,37 @@ const webApps = [
       primary: 0x82D5C8,
     ),
   ),
+  WebApp(
+    directory: ['ninja_greyhound', 'client'],
+    logo: 'ninja_greyhound_logo.png',
+    name: 'Ninja Greyhound',
+    shortName: 'Ninja',
+    url: 'https://mattiapispisa.it/crdt/ninja_greyhound/',
+    title: 'Ninja Greyhound — peer-to-peer collaborative markdown editor',
+    description: 'Ninja Greyhound is a peer-to-peer markdown editor: write '
+        'together with no account and no document on a server. The people in '
+        "a room see each other's IP address. Built on crdt_lf, in Dart and "
+        'Flutter.',
+    socialDescription: 'Write markdown together, peer to peer: no account, '
+        'and no document on a server. A demo app for crdt_lf, the CRDT '
+        'library for Dart.',
+    jsonLdDescription: 'A peer-to-peer collaborative markdown editor built '
+        'on crdt_lf. The browsers in a room send the document to each other '
+        'over WebRTC.',
+    manifestDescription: 'Peer-to-peer collaborative markdown editor built '
+        'on crdt_lf.',
+    seed: 'Color(0xFF2C3E6B)',
+    light: WebColors(
+      surface: 0xFAF8FF,
+      onSurfaceVariant: 0x45464F,
+      primary: 0x485D92,
+    ),
+    dark: WebColors(
+      surface: 0x121318,
+      onSurfaceVariant: 0xC5C6D0,
+      primary: 0xB2C5FF,
+    ),
+  ),
 ];
 
 /// Writes the files of the web template in [templateDir] into [webDir],

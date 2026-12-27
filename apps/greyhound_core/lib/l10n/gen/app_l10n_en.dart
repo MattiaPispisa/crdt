@@ -303,4 +303,72 @@ class AppL10nEn extends AppL10n {
   String deleteRoomFailed(String roomId) {
     return 'Could not delete room $roomId';
   }
+
+  @override
+  String get create => 'Create';
+
+  @override
+  String get password => 'Password';
+
+  @override
+  String passwordMinLength(int count) {
+    return 'At least $count characters';
+  }
+
+  @override
+  String get passwordNote =>
+      'Whoever knows it can enter the room. This device saves it without encryption.';
+
+  @override
+  String get enterPasswordTitle => 'Password of the room';
+
+  @override
+  String get enterPasswordNote =>
+      'Write the password you received. If nobody is in the room now, the one you write becomes the password in use.';
+
+  @override
+  String get roomIdOrInvite => 'Room id or invite';
+
+  @override
+  String get inviteInvalid => 'This address is not an invite to a room';
+
+  @override
+  String get copyInvite => 'Copy the invite';
+
+  @override
+  String get inviteCopied => 'Invite copied. It contains the password.';
+
+  @override
+  String get otherPasswordTitle => 'Another password for this room';
+
+  @override
+  String get otherPasswordNote =>
+      'The invite has a different password from the one saved on this device. If the new one opens the room, it replaces the saved one.';
+
+  @override
+  String get keepSavedPassword => 'Keep the saved one';
+
+  @override
+  String get useInvitePassword => 'Use the one of the invite';
+
+  @override
+  String get roomPasswordRefused =>
+      'This is not the password in use now in the room. Somebody may have written it wrong, or a stranger may have entered first. You can keep writing: the changes stay on this device. After many attempts, wait a minute.';
+
+  @override
+  String get roomFull =>
+      'The room is full. The app keeps trying to enter, and your changes stay on this device.';
+
+  @override
+  String get roomReplaced =>
+      'This room is now open in another tab of this browser. Here you can only read.';
+
+  @override
+  String get tryAgain => 'Try again';
+
+  @override
+  String get changePassword => 'Change password';
+
+  @override
+  String get useHere => 'Use here';
 }

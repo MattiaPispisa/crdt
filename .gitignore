@@ -46,6 +46,7 @@ migrate_working_dir/
 .pub-preload-cache/
 .pub-cache/
 .pub/
+.widget_preview/
 build/
 coverage/
 flutter_*.png
@@ -160,6 +161,11 @@ yarn-error.log*
 /apps/greyhound_markdown/client/web/index.html
 /apps/greyhound_markdown/client/web/manifest.json
 /apps/greyhound_markdown/client/web/icons/
+/apps/ninja_greyhound/client/assets/
+/apps/ninja_greyhound/client/web/favicon.png
+/apps/ninja_greyhound/client/web/index.html
+/apps/ninja_greyhound/client/web/manifest.json
+/apps/ninja_greyhound/client/web/icons/
 
 # Docs site (Docusaurus)
 /docs/build/
