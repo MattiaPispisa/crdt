@@ -4,8 +4,8 @@
 /// Client side of the server–client mode, with `TransportServerClient`.
 library;
 
-export 'src/common/client/client.dart';
 export 'src/common/client/incompatibility.dart';
+export 'src/common/client/session_client.dart';
 export 'src/common/client/status.dart';
 export 'src/common/client/sync_client.dart';
 export 'src/common/client/sync_fault.dart';

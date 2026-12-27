@@ -15,7 +15,7 @@ abstract interface class PluginClient implements CRDTSyncClient {
 }
 
 /// A provider that can provide the client instance.
-mixin SocketClientProvider {
+mixin PluginClientProvider {
   late final PluginClient _client;
 
   /// The client instance.

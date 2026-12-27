@@ -8,7 +8,7 @@ import 'package:persistence_conformance/persistence_conformance.dart';
 import 'package:test/test.dart';
 
 import '../../utils/in_memory_transport.dart';
-import '../../utils/mock_socket_client.dart';
+import '../../utils/mock_session_client.dart';
 
 /// Storages that outlive the replicas opening them, and a log of what gets
 /// closed.
@@ -48,7 +48,7 @@ class _Storage extends InMemoryDocumentStorage {
   }
 }
 
-class _Client extends MockCRDTSocketClient {
+class _Client extends MockCRDTSessionClient {
   _Client(CRDTDocument document, this.log)
       : super(document: document, author: document.peerId);
 

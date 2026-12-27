@@ -8,7 +8,7 @@ export 'src/common/common/common.dart';
 export 'src/common/server/client_session.dart';
 export 'src/common/server/client_session_event.dart';
 export 'src/common/server/event.dart';
-export 'src/common/server/server.dart';
 export 'src/common/server/session_host.dart';
+export 'src/common/server/sync_server.dart';
 export 'src/peer/signaling/common/common.dart';
 export 'src/peer/signaling/server/signaling_host.dart';

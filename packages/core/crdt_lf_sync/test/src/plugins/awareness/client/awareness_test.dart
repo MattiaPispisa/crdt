@@ -7,21 +7,21 @@ import 'package:crdt_lf_sync/src/plugins/awareness/common/message.dart';
 import 'package:crdt_lf_sync/src/plugins/awareness/common/model.dart';
 import 'package:test/test.dart';
 
-import '../../../utils/mock_socket_client.dart';
+import '../../../utils/mock_session_client.dart';
 
 void main() {
   group('ClientAwarenessPlugin state merge', () {
-    // MockCRDTSocketClient reports this fixed session id.
+    // MockCRDTSessionClient reports this fixed session id.
     const sessionId = 'test-session-id';
 
     late CRDTDocument doc;
     late ClientAwarenessPlugin plugin;
-    late MockCRDTSocketClient client;
+    late MockCRDTSessionClient client;
 
     setUp(() {
       doc = CRDTDocument(peerId: PeerId.generate(), documentId: 'doc');
       plugin = ClientAwarenessPlugin();
-      client = MockCRDTSocketClient(
+      client = MockCRDTSessionClient(
         document: doc,
         author: doc.peerId,
         plugins: [plugin],

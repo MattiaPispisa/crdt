@@ -4,19 +4,19 @@
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/plugin/plugin.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session.dart';
-import 'package:crdt_lf_sync/src/common/server/server.dart';
+import 'package:crdt_lf_sync/src/common/server/sync_server.dart';
 
 /// Base class for all server plugins.
 ///
 /// `extends` (not ~~implements~~) this class to make the plugin work.
 ///
-/// Once the plugin is attached to the server the `CRDTSocketServer` will
+/// Once the plugin is attached to the server the `CRDTSyncServer` will
 /// be available.
 ///
 /// A plugin can be used to extend the server functionality.
 /// It can handle custom messages, and listen to events from the server.
 abstract class ServerSyncPlugin
-    with SocketServerProvider
+    with PluginServerProvider
     implements SyncPlugin {
   /// Called when a new client session is created.
   void onNewSession(ClientSession session);

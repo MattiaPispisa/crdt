@@ -45,7 +45,7 @@ class PeerLink {
   ///
   /// [authenticator] proves this peer and checks the other one; by default
   /// it accepts every peer. [capabilities] states what this build reads, as
-  /// on `CRDTSocketClient`: one passed here is complete, else it is derived
+  /// on `CRDTSessionClient`: one passed here is complete, else it is derived
   /// from [document].
   ///
   /// The [plugins] get the plugin messages of the other peer, and their codecs

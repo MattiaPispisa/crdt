@@ -12,12 +12,12 @@ import 'package:test/test.dart';
 
 import '../../utils/mock_handler.dart';
 import '../../utils/mock_operation.dart';
-import '../../utils/mock_socket_client.dart';
+import '../../utils/mock_session_client.dart';
 
 void main() {
   group('SyncManager', () {
     late CRDTDocument document;
-    late MockCRDTSocketClient mockClient;
+    late MockCRDTSessionClient mockClient;
     late SyncManager syncManager;
     late MockHandler handler;
     late PeerId peerId;
@@ -26,7 +26,7 @@ void main() {
       peerId = PeerId.generate();
       document = CRDTDocument(peerId: peerId);
       handler = MockHandler(document);
-      mockClient = MockCRDTSocketClient(
+      mockClient = MockCRDTSessionClient(
         document: document,
         author: peerId,
       )..clearSentMessages();

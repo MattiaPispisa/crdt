@@ -8,9 +8,9 @@ import 'dart:async';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/client.dart';
 
-/// Mock implementation of CRDTSocketClient for testing
-class MockCRDTSocketClient extends CRDTSocketClient {
-  MockCRDTSocketClient({
+/// Mock implementation of CRDTSessionClient for testing
+class MockCRDTSessionClient extends CRDTSessionClient {
+  MockCRDTSessionClient({
     required this.document,
     required this.author,
     super.plugins,

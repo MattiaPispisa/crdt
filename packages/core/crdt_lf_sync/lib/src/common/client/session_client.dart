@@ -14,7 +14,7 @@ import 'package:crdt_lf_sync/src/common/plugin/client.dart';
 import 'package:meta/meta.dart';
 
 /// Interface for the CRDT client
-abstract class CRDTSocketClient implements PluginClient {
+abstract class CRDTSessionClient implements PluginClient {
   /// Creates a client, with [plugins] attached to it.
   ///
   /// [plugins] extend what the client does with the frames it exchanges.
@@ -23,7 +23,7 @@ abstract class CRDTSocketClient implements PluginClient {
   /// as **complete**, so the server also refuses a kind left out. Leave it out
   /// and it is derived from the document with
   /// [CRDTDocument.describeBuildCapabilities], sent as incomplete.
-  CRDTSocketClient({
+  CRDTSessionClient({
     List<ClientSyncPlugin>? plugins,
     DocumentCapabilities? capabilities,
   })  : plugins = List.unmodifiable(plugins ?? <ClientSyncPlugin>[]),

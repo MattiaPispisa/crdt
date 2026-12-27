@@ -5,8 +5,8 @@ import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_lf_sync/src/common/client/client.dart';
 import 'package:crdt_lf_sync/src/common/client/connection_lifecycle.dart';
+import 'package:crdt_lf_sync/src/common/client/session_client.dart';
 import 'package:crdt_lf_sync/src/common/client/status.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
@@ -32,7 +32,7 @@ import 'package:crdt_lf_sync/src/server_client/common/common.dart';
 /// that joins them. See
 /// [Large messages](https://mattiapispisa.it/crdt/docs/connectors/sync/connection#large-messages).
 /// {@endtemplate}
-class TransportServerClient extends CRDTSocketClient {
+class TransportServerClient extends CRDTSessionClient {
   /// Syncs [document] as [author] over the connections [connector] opens.
   ///
   /// {@macro sync_limits}

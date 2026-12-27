@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_lf_sync/src/common/client/client.dart';
+import 'package:crdt_lf_sync/src/common/client/session_client.dart';
 
 /// Interface for a relay client.
 ///
@@ -10,18 +10,18 @@ import 'package:crdt_lf_sync/src/common/client/client.dart';
 /// interprets CRDT data: the relay persists and rebroadcasts opaque change
 /// blobs, and merging happens entirely on the clients.
 ///
-/// Deviations from the [CRDTSocketClient] contract:
+/// Deviations from the [CRDTSessionClient] contract:
 ///
-/// - [CRDTSocketClient.sendChange] enqueues the change and delivers it
+/// - [CRDTSessionClient.sendChange] enqueues the change and delivers it
 ///   at-least-once: the change leaves the queue only when the relay
 ///   acknowledges it. Local document changes are enqueued automatically.
-/// - [CRDTSocketClient.requestSync] asks the relay for the persisted room
+/// - [CRDTSessionClient.requestSync] asks the relay for the persisted room
 ///   state, which is merged into the document (`merge: true`).
-/// - [CRDTSocketClient.sessionId] is assigned by the relay on join and is
+/// - [CRDTSessionClient.sessionId] is assigned by the relay on join and is
 ///   `null` while disconnected.
-abstract class RelaySocketClient extends CRDTSocketClient {
+abstract class RelayClient extends CRDTSessionClient {
   /// Constructor
-  RelaySocketClient({super.plugins});
+  RelayClient({super.plugins});
 
   /// Number of local changes not yet acknowledged by the relay.
   int get pendingChangesCount;

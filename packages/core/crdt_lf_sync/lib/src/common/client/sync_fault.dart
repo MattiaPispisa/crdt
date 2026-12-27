@@ -10,7 +10,7 @@
 /// the client keeps going with what it already had.
 ///
 /// {@template sync_fault_not_thrown}
-/// Reported on `CRDTSocketClient.faults`, never thrown: this runs inside the
+/// Reported on `CRDTSessionClient.faults`, never thrown: this runs inside the
 /// callback that reads the socket, where a throw reaches no `catch` and no
 /// `onError` and ends up as an uncaught error in the zone.
 /// {@endtemplate}

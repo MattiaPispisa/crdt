@@ -5,15 +5,15 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/client.dart';
 import 'package:test/test.dart';
 
-import '../utils/mock_handler.dart';
-import '../utils/mock_socket_client.dart';
+import '../../utils/mock_handler.dart';
+import '../../utils/mock_session_client.dart';
 
-MockCRDTSocketClient _client({
+MockCRDTSessionClient _client({
   DocumentCapabilities? capabilities,
   CRDTDocument? document,
 }) {
   final doc = document ?? CRDTDocument();
-  return MockCRDTSocketClient(
+  return MockCRDTSessionClient(
     document: doc,
     author: doc.peerId,
     capabilities: capabilities,
@@ -21,7 +21,7 @@ MockCRDTSocketClient _client({
 }
 
 void main() {
-  group('CRDTSocketClient.capabilities', () {
+  group('CRDTSessionClient.capabilities', () {
     test('reads the document when nothing is declared', () {
       final document = CRDTDocument();
       MockHandler(document);
@@ -83,7 +83,7 @@ void main() {
     });
   });
 
-  group('CRDTSocketClient.refuseBuild', () {
+  group('CRDTSessionClient.refuseBuild', () {
     test('latches the reason and moves to the terminal status', () async {
       final client = _client();
       final seen = <ConnectionStatus>[];
@@ -118,7 +118,7 @@ void main() {
     });
   });
 
-  group('CRDTSocketClient.refuseServerProtocolMismatch', () {
+  group('CRDTSessionClient.refuseServerProtocolMismatch', () {
     test('refuses a server that speaks another version', () {
       final client = _client();
 
@@ -140,7 +140,7 @@ void main() {
     });
   });
 
-  group('CRDTSocketClient.lastFault', () {
+  group('CRDTSessionClient.lastFault', () {
     SyncFault fault(String reason) =>
         SyncFault(reason: reason, error: StateError(reason));
 

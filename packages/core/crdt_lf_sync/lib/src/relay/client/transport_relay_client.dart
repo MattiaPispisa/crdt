@@ -23,7 +23,7 @@ import 'package:crdt_lf_sync/src/relay/common/common.dart';
 /// ([maxReconnectAttempts] can bound it).
 ///
 /// {@macro transport_client}
-class TransportRelayClient extends RelaySocketClient {
+class TransportRelayClient extends RelayClient {
   /// Syncs [document] as [author] over the connections [connector] opens.
   ///
   /// {@macro sync_limits}

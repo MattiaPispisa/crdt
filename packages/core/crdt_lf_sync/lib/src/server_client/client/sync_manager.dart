@@ -4,13 +4,13 @@
 import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_lf_sync/src/common/client/client.dart';
+import 'package:crdt_lf_sync/src/common/client/session_client.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/server_client/common/common.dart';
 
 /// {@template sync_manager}
-/// Keeps a [CRDTDocument] and a [CRDTSocketClient] in step.
+/// Keeps a [CRDTDocument] and a [CRDTSessionClient] in step.
 ///
 /// It sends what the document writes locally, and applies what the server
 /// sends back.
@@ -32,7 +32,7 @@ class SyncManager {
   final CRDTDocument document;
 
   /// The socket client
-  final CRDTSocketClient client;
+  final CRDTSessionClient client;
 
   /// Subscription to the local changes stream
   StreamSubscription<Change>? _localChangesSubscription;

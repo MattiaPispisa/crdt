@@ -11,7 +11,7 @@ import 'package:crdt_lf_sync/src/common/plugin/server.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
 import 'package:crdt_lf_sync/src/common/server/event.dart';
-import 'package:crdt_lf_sync/src/common/server/server.dart';
+import 'package:crdt_lf_sync/src/common/server/sync_server.dart';
 import 'package:meta/meta.dart';
 
 /// The lifecycle of a [SessionHostServer].
@@ -34,7 +34,7 @@ enum SessionHostState {
 }
 
 /// {@template session_host_server}
-/// A [CRDTSocketServer] that owns **sessions**, not a socket.
+/// A [CRDTSyncServer] that owns **sessions**, not a socket.
 ///
 /// Everything a server does once a peer is connected — keeping the session
 /// map, broadcasting, reporting [ServerEvent]s, tearing sessions down — lives
@@ -54,7 +54,7 @@ enum SessionHostState {
 /// from the line that caused it — build a fresh plugin per host.
 /// {@endtemplate}
 abstract class SessionHostServer<S extends ClientSession>
-    extends CRDTSocketServer {
+    extends CRDTSyncServer {
   /// {@macro session_host_server}
   ///
   /// {@macro sync_limits}
@@ -210,8 +210,7 @@ abstract class SessionHostServer<S extends ClientSession>
     return UnimplementedError(
       '[$debugLabel] ownsTransport is true but $hook() is not overridden. '
       'Override onStart(), onStarted() and '
-      'onStop() to drive the transport this host owns'
-      ' (see IoWebSocketHost)',
+      'onStop() to drive the transport this host owns',
     );
   }
 
