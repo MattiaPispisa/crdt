@@ -12,10 +12,17 @@ if (keyPropertiesFile.exists()) {
     keyPropertiesFile.inputStream().use { keyProperties.load(it) }
 }
 
-// The environment variable keeps the password out of key.properties.
-fun signingPassword(name: String): String? =
-    keyProperties.getProperty(name)?.takeIf { it.isNotBlank() }
-        ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+// macOS asks to confirm each read of the keychain: only a release build needs it.
+val isReleaseBuild = gradle.startParameter.taskNames.any { it.contains("Release") }
+
+val keychainPassword: String by lazy {
+    providers.exec {
+        commandLine("/usr/bin/security", "find-generic-password", "-s", "ninja-greyhound-upload", "-w")
+    }.standardOutput.asText.get().trim()
+}
+
+fun signingPassword(name: String): String =
+    keyProperties.getProperty(name)?.takeIf { it.isNotBlank() } ?: keychainPassword
 
 android {
     namespace = "it.mattiapispisa.ninjagreyhound"
@@ -42,7 +49,10 @@ android {
     }
 
     signingConfigs {
-        if (keyPropertiesFile.exists() && signingPassword("storePassword") != null) {
+        if (isReleaseBuild) {
+            if (!keyPropertiesFile.exists()) {
+                throw GradleException("A release must be signed, and android/key.properties is missing. Use --profile instead.")
+            }
             create("release") {
                 storeFile = file(keyProperties.getProperty("storeFile"))
                 storePassword = signingPassword("storePassword")
