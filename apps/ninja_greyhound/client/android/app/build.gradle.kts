@@ -12,6 +12,11 @@ if (keyPropertiesFile.exists()) {
     keyPropertiesFile.inputStream().use { keyProperties.load(it) }
 }
 
+// The environment variable keeps the password out of key.properties.
+fun signingPassword(name: String): String? =
+    keyProperties.getProperty(name)?.takeIf { it.isNotBlank() }
+        ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+
 android {
     namespace = "it.mattiapispisa.ninjagreyhound"
     compileSdk = flutter.compileSdkVersion
@@ -37,12 +42,12 @@ android {
     }
 
     signingConfigs {
-        if (keyPropertiesFile.exists()) {
+        if (keyPropertiesFile.exists() && signingPassword("storePassword") != null) {
             create("release") {
                 storeFile = file(keyProperties.getProperty("storeFile"))
-                storePassword = keyProperties.getProperty("storePassword")
+                storePassword = signingPassword("storePassword")
                 keyAlias = keyProperties.getProperty("keyAlias")
-                keyPassword = keyProperties.getProperty("keyPassword")
+                keyPassword = signingPassword("keyPassword")
             }
         }
     }
