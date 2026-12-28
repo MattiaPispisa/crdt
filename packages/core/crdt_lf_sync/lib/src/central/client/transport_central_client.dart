@@ -382,7 +382,6 @@ class TransportCentralClient extends CRDTSessionClient {
         snapshot: message.snapshot,
         serverVersionVector: message.versionVector,
       ),
-      failureIsError: true,
     );
   }
 
@@ -399,7 +398,6 @@ class TransportCentralClient extends CRDTSessionClient {
         snapshot: message.snapshot,
         serverVersionVector: message.versionVector,
       ),
-      failureIsError: false,
     );
   }
 

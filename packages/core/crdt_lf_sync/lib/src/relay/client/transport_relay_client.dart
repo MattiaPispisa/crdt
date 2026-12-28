@@ -387,7 +387,7 @@ class TransportRelayClient extends RelayClient {
     // starting a loop. Read `lastFault` for the reason.
     await _lifecycle.importServedState(
       () => _syncManager.onWelcome(message),
-      failureIsError: true,
+      laterFailureIsError: true,
     );
   }
 

@@ -166,7 +166,7 @@ class _Client {
           unawaited(
             lifecycle.importServedState(
               import,
-              failureIsError: failureIsError,
+              laterFailureIsError: laterFailureIsError,
             ),
           );
         }
@@ -196,8 +196,8 @@ class _Client {
   /// Imports the state of each welcome, and tells whether it went in.
   FutureOr<bool> Function()? import;
 
-  /// Whether an import that fails moves the status to error.
-  bool failureIsError = true;
+  /// Whether a later import that fails moves the status to error.
+  bool laterFailureIsError = true;
 
   /// Whether the opening message fails in silence, as one with no encoding
   /// does in a build without asserts.
@@ -1532,17 +1532,17 @@ void main() {
       });
     });
 
-    for (final (failureIsError, status) in [
+    for (final (laterFailureIsError, status) in [
       (true, ConnectionStatus.error),
       (false, ConnectionStatus.connected),
     ]) {
       test(
           'a later state that fails leaves it ${status.name} when '
-          'failureIsError is $failureIsError', () {
+          'laterFailureIsError is $laterFailureIsError', () {
         return withClient((client, time) async {
           client
             ..import = (() => true)
-            ..failureIsError = failureIsError;
+            ..laterFailureIsError = laterFailureIsError;
           expect(await client.connect(), isTrue);
 
           client.import = () => false;

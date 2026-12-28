@@ -193,7 +193,6 @@ class TransportSignalingClient implements SignalingChannel {
 
   Future<void> _leave() async {
     _stopped = false;
-    _handshake.reset();
     await _lifecycle.disconnect();
     _room = null;
     _peerId = null;
