@@ -268,16 +268,16 @@ class ConnectionLifecycle {
       if (generation != _connectGeneration) {
         return false;
       }
-      if (connected) {
+      // A connection can be lost before this line runs: that is a failed
+      // connect, already reported by the loss.
+      final opened = connected && _handshake.isActive;
+      if (opened) {
         _hasConnected = true;
         _reconnectAttempts = 0;
         _lossExplained = false;
         // Seed liveness so a fresh connection is not immediately judged dead.
         channel.touch();
-        // The connection can be lost before this line runs.
-        if (_handshake.isActive) {
-          _startPingTimer();
-        }
+        _startPingTimer();
         _updateStatus(
           _stateNotImported
               ? ConnectionStatus.error
@@ -294,7 +294,7 @@ class ConnectionLifecycle {
         _retryFailedConnect();
       }
 
-      return connected;
+      return opened;
     } catch (error, stackTrace) {
       if (generation != _connectGeneration) {
         return false;

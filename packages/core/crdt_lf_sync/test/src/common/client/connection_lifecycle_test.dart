@@ -52,6 +52,20 @@ void _acceptAndPong(Message message, ScriptedConnection connection) {
   }
 }
 
+/// Answers as [_acceptAndPong], then loses each connection whose number,
+/// counted from one, passes [when] as soon as it has opened.
+void Function(Message, ScriptedConnection) _loseAsItOpens(
+  bool Function(int opening) when,
+) {
+  var openings = 0;
+  return (message, connection) {
+    _acceptAndPong(message, connection);
+    if (message is RelayHelloMessage && when(++openings)) {
+      connection.receiveError(StateError('broken'));
+    }
+  };
+}
+
 /// The least a client adds to a [ConnectionLifecycle].
 ///
 /// An [ErrorMessage] refuses it for good.
@@ -94,7 +108,7 @@ class _Client {
       ),
       reconnect: () => lifecycle.connect(),
       ping: () => send(_ping),
-      onConnected: () {},
+      onConnected: () => connects++,
       onDisconnected: () {},
       reconnectDelay: _reconnectDelay,
       maxReconnectAttempts: maxReconnectAttempts,
@@ -130,6 +144,9 @@ class _Client {
 
   /// Runs in each dial: it can wait, or throw to fail the dial.
   Future<void> Function()? onDial;
+
+  /// The number of `onConnected` calls.
+  int connects = 0;
 
   ConnectionStatus status = ConnectionStatus.disconnected;
   final List<ConnectionStatus> statuses;
@@ -426,12 +443,7 @@ void main() {
 
     test('a connection lost as it opens gets no ping timer', () {
       return withClient(
-        answer: (message, connection) {
-          _accept(message, connection);
-          if (message is RelayHelloMessage) {
-            connection.receiveError(StateError('broken'));
-          }
-        },
+        answer: _loseAsItOpens((_) => true),
         (client, time) async {
           await client.connect();
 
@@ -517,25 +529,82 @@ void main() {
     });
 
     test('a reconnect that is lost at once is tried again', () {
-      var opened = 0;
       return withClient(
-        answer: (message, connection) {
-          _acceptAndPong(message, connection);
-          if (message is RelayHelloMessage && ++opened == 2) {
-            connection.receiveError(StateError('broken'));
-          }
-        },
+        answer: _loseAsItOpens((opening) => opening == 2),
         (client, time) async {
           expect(await client.connect(), isTrue);
           client.connector.lastOpened.receiveError(StateError('broken'));
 
           await time.elapse(const Duration(seconds: 1));
 
+          // The lost attempt is a failed one: the next waits longer.
           expect(
             client.dialedAt.map((at) => at.inMilliseconds),
-            [0, 100, 200],
+            [0, 100, 300],
           );
           expect(client.status, ConnectionStatus.connected);
+        },
+      );
+    });
+
+    test('a connection lost as it opens is a failed connect', () {
+      return withClient(
+        maxReconnectAttempts: 0,
+        answer: _loseAsItOpens((_) => true),
+        (client, time) async {
+          expect(await client.connect(), isFalse);
+          await time.elapse(const Duration(minutes: 1));
+
+          expect(
+            client.statuses,
+            [ConnectionStatus.connecting, ConnectionStatus.error],
+          );
+          expect(client.connects, 0);
+          expect(client.faults, hasLength(1));
+          expect(client.dialedAt, [Duration.zero]);
+          expect(time.async.pendingTimers, isEmpty);
+        },
+      );
+    });
+
+    test('connections lost as they open count against the limit', () {
+      return withClient(
+        maxReconnectAttempts: 5,
+        answer: _loseAsItOpens((_) => true),
+        (client, time) async {
+          expect(await client.connect(), isFalse);
+          await time.elapse(const Duration(minutes: 1));
+
+          expect(
+            client.dialedAt.map((at) => at.inMilliseconds),
+            [0, 100, 300, 600, 1000, 1500],
+          );
+          expect(client.statuses, isNot(contains(ConnectionStatus.connected)));
+          expect(client.status, ConnectionStatus.error);
+          expect(client.connects, 0);
+          // One for each lost connection.
+          expect(client.faults, hasLength(6));
+          expect(time.async.pendingTimers, isEmpty);
+        },
+      );
+    });
+
+    test('connects after a first connection lost as it opens', () {
+      return withClient(
+        answer: _loseAsItOpens((opening) => opening == 1),
+        (client, time) async {
+          expect(await client.connect(), isFalse);
+          expect(client.status, ConnectionStatus.reconnecting);
+
+          await time.elapse(const Duration(seconds: 1));
+
+          expect(
+            client.dialedAt.map((at) => at.inMilliseconds),
+            [0, 100],
+          );
+          expect(client.status, ConnectionStatus.connected);
+          expect(client.connects, 1);
+          expect(client.faults, hasLength(1));
         },
       );
     });
