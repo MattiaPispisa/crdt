@@ -653,6 +653,35 @@ void main() {
       expect(b.text.value, 'on the new link');
     });
 
+    peerTest('a peer that joins again loses its stale link before the new dial',
+        () async {
+      final connector = _HeldConnector();
+      final signaling = _FakeSignaling(log: []);
+      final a = _Node(
+        peerClient(doc(1), signaling: signaling, connector: connector),
+        null,
+      );
+      nodes.add(a);
+      await a.client.connect();
+      signaling.addPeer(testPeerId(2));
+      await _elapse();
+      final pipe = InMemoryLink();
+      final link = PeerLink(connection: pipe.remote, document: doc(2));
+      connector.dials.single.complete(pipe.local);
+      expect(await link.open(), isTrue);
+      await _elapse();
+      expect(a.client.peersValue, {testPeerId(2)});
+
+      signaling
+        ..removePeer(testPeerId(2))
+        ..addPeer(testPeerId(2));
+      await _elapse();
+
+      expect(connector.dials, hasLength(2));
+      expect(pipe.local.isConnected, isFalse);
+      expect(a.client.peersValue, isEmpty);
+    });
+
     peerTest('a connect made while disconnect runs stays in the room',
         () async {
       final a = await joined(1);

@@ -1302,6 +1302,28 @@ void main() {
       expect(peer.state, PeerLinkState.open);
     });
 
+    linkTest('an onOpen that throws is a fault, the link keeps syncing',
+        () async {
+      final pipe = InMemoryLink();
+      final raw = _RawPeer(pipe.remote);
+      final error = StateError('onOpen');
+      final peer = track(
+        PeerLink(
+          connection: pipe.local,
+          document: doc(1),
+          onOpen: (_) => throw error,
+        ),
+      );
+      final opened = peer.open();
+      await raw.hello();
+      expect(await opened, isTrue);
+
+      await raw.send(Message.ping(documentId: _documentId, timestamp: 7));
+
+      expect((await onlyFault(peer)).error, same(error));
+      expect(raw.received.whereType<PongMessage>(), hasLength(1));
+    });
+
     for (final step in ['credentials', 'accept']) {
       linkTest('$step that throws after the link closed is no fault', () async {
         final pipe = InMemoryLink();

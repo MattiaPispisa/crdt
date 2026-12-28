@@ -115,22 +115,23 @@ void main() {
       });
     }
 
-    test('a failed handshake frees whoever waits on it', () async {
-      final client = _client();
-      bool? handshake;
-      unawaited(client.performHandshake().then((done) => handshake = done));
+    for (final code in [
+      Protocol.errorHandshakeFailed,
+      Protocol.errorUnsupportedClient,
+    ]) {
+      test('$code frees whoever waits on the handshake', () async {
+        final client = _client();
+        bool? handshake;
+        unawaited(client.performHandshake().then((done) => handshake = done));
 
-      client.receiveError(
-        const ErrorMessage(
-          code: Protocol.errorHandshakeFailed,
-          message: 'no',
-          documentId: 'doc',
-        ),
-      );
-      await pumpEventQueue();
+        client.receiveError(
+          ErrorMessage(code: code, message: 'no', documentId: 'doc'),
+        );
+        await pumpEventQueue();
 
-      expect(handshake, isFalse);
-    });
+        expect(handshake, isFalse);
+      });
+    }
 
     test('a server of another protocol version is one refusal fault', () async {
       final client = _client();
