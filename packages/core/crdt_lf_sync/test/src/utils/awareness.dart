@@ -33,6 +33,10 @@ class DocumentAwarenessMatcher extends Matcher {
       return false;
     }
 
+    if (item.states.length != documentAwareness.states.length) {
+      return false;
+    }
+
     for (final entry in item.states.entries) {
       final matcher = ClientAwarenessMatcher(clientAwareness: entry.value);
       if (!matcher.matches(
@@ -73,6 +77,10 @@ class ClientAwarenessMatcher extends Matcher {
     }
 
     if (item.clientId != clientAwareness.clientId) {
+      return false;
+    }
+
+    if (item.metadata.length != clientAwareness.metadata.length) {
       return false;
     }
 

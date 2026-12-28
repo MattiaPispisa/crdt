@@ -136,26 +136,35 @@ void main() {
       expect(connector.opened, hasLength(2));
     });
 
-    test('a handshake that times out is tried again', () {
+    test('a handshake that times out is one fault, and is tried again', () {
       return fakeTime((time) async {
         final connector = ScriptedConnector((_, __) {});
+        final faults = <SyncFault>[];
         final client = time.run(() {
           final doc = CRDTDocument(documentId: documentId);
           return TransportCentralClient(
             document: doc,
             author: doc.peerId,
             connector: connector,
-          );
+          )..faults.listen(faults.add);
         });
 
         time.run(() => unawaited(client.connect()));
+        await time.elapse(Protocol.handshakeTimeout);
+
+        expect(faults.single.kind, SyncFaultKind.connection);
+        expect(faults.single.error, isA<TimeoutException>());
+        expect(faults.single.stackTrace, isNotNull);
+
         await time.elapse(
-          (Protocol.handshakeTimeout + CentralProtocol.reconnectInterval) * 2 +
+          Protocol.handshakeTimeout +
+              CentralProtocol.reconnectInterval * 2 +
               const Duration(seconds: 1),
         );
 
         final attempts = connector.opened.length;
         expect(attempts, 3);
+        expect(faults, hasLength(2));
         expect(client.connectionStatusValue, isNot(ConnectionStatus.connected));
         time.run(client.dispose);
       });
@@ -171,6 +180,38 @@ void main() {
         ),
         throwsA(isA<StateError>()),
       );
+    });
+
+    test('sendMessage during the handshake throws, and sends nothing', () {
+      return fakeTime((time) async {
+        final connector = ScriptedConnector((_, __) {});
+        final client = time.run(() {
+          final doc = CRDTDocument(documentId: documentId);
+          return TransportCentralClient(
+            document: doc,
+            author: doc.peerId,
+            connector: connector,
+          );
+        });
+        time.run(() => unawaited(client.connect()));
+        await time.flush();
+
+        await expectLater(
+          time.complete(
+            () => client.sendMessage(
+              Message.ping(documentId: documentId, timestamp: 0),
+            ),
+          ),
+          throwsStateError,
+        );
+
+        expect(
+          connector.opened.single.sentMessages,
+          [isA<HandshakeRequestMessage>()],
+        );
+        expect(client.connectionStatusValue, ConnectionStatus.connecting);
+        time.run(client.dispose);
+      });
     });
 
     test('an out-of-sync error triggers a document status request', () async {
@@ -247,14 +288,16 @@ void main() {
       setup.connector.lastOpened.sent.clear();
 
       // A ping is the one frame with a visible answer: a pong goes back.
-      setup.connector.lastOpened.push(
-        Message.ping(documentId: '', timestamp: 0),
-      );
+      setup.connector.lastOpened
+        ..push(Message.ping(documentId: '', timestamp: 1))
+        ..push(Message.ping(documentId: documentId, timestamp: 2));
       await pumpEventQueue();
 
       expect(
-        setup.connector.lastOpened.sentMessages.whereType<PongMessage>(),
-        isEmpty,
+        setup.connector.lastOpened.sentMessages
+            .whereType<PongMessage>()
+            .map((pong) => pong.originalTimestamp),
+        [2],
       );
     });
 
@@ -342,8 +385,12 @@ void main() {
     test('each failed dial is one connection fault, with its cause', () {
       fakeAsync((async) {
         final cause = StateError('refused');
+        var dials = 0;
         final connector = ScriptedConnector(accept)
-          ..onDial = () => Future.error(cause, StackTrace.current);
+          ..onDial = () {
+            dials++;
+            return Future.error(cause, StackTrace.current);
+          };
         final (:client, :faults) = build(connector);
 
         unawaited(client.connect());
@@ -351,7 +398,8 @@ void main() {
         expect(faults, hasLength(3));
 
         async.elapse(const Duration(minutes: 1));
-        expect(faults, hasLength(1 + CentralProtocol.maxReconnectAttempts));
+        expect(dials, 1 + CentralProtocol.maxReconnectAttempts);
+        expect(faults, hasLength(dials));
         expect(client.connectionStatusValue, ConnectionStatus.error);
         for (final fault in faults) {
           expect(fault.kind, SyncFaultKind.connection);
@@ -385,6 +433,35 @@ void main() {
       });
     });
 
+    test('a send that fails is one fault, then a reconnect', () {
+      return fakeTime((time) async {
+        final connector = ScriptedConnector(accept);
+        final (:client, :faults) = time.run(() => build(connector));
+        expect(await time.complete(client.connect), isTrue);
+        final fault = OriginalFault();
+        connector.lastOpened.sendFault = fault;
+
+        await expectLater(
+          time.complete(
+            () => client.sendMessage(
+              Message.ping(documentId: documentId, timestamp: 0),
+            ),
+          ),
+          throwsA(same(fault.error)),
+        );
+        expect(faults.single.kind, SyncFaultKind.connection);
+        expect(faults.single.error, same(fault.error));
+        expect(client.connectionStatusValue, ConnectionStatus.reconnecting);
+
+        await time.elapse(CentralProtocol.reconnectInterval);
+
+        expect(connector.opened, hasLength(2));
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+        expect(faults, hasLength(1));
+        time.run(client.dispose);
+      });
+    });
+
     test('a silent server is one fault, then a reconnect', () {
       return fakeTime((time) async {
         final connector = ScriptedConnector(accept);
@@ -407,20 +484,6 @@ void main() {
         expect(connector.opened, hasLength(2));
         expect(client.connectionStatusValue, ConnectionStatus.connected);
         time.run(client.dispose);
-      });
-    });
-
-    test('a handshake that times out is one fault', () {
-      fakeAsync((async) {
-        final (:client, :faults) = build(ScriptedConnector((_, __) {}));
-        unawaited(client.connect());
-
-        async.elapse(Protocol.handshakeTimeout);
-
-        expect(faults.single.kind, SyncFaultKind.connection);
-        expect(faults.single.error, isA<TimeoutException>());
-        expect(faults.single.stackTrace, isNotNull);
-        end(async, client);
       });
     });
 
@@ -463,6 +526,32 @@ void main() {
         });
       });
     }
+
+    test('a server of another protocol version is refused for good', () {
+      return fakeTime((time) async {
+        final connector = ScriptedConnector(
+          (_, connection) => connection.push(
+            HandshakeResponseMessage(
+              documentId: documentId,
+              sessionId: 'session-1',
+              versionVector: VersionVector({}),
+              protocolVersion: Protocol.protocolVersion + 1,
+            ),
+          ),
+        );
+        final (:client, :faults) = time.run(() => build(connector));
+
+        expect(await time.complete(client.connect), isFalse);
+        await time.elapse(const Duration(minutes: 1));
+
+        expect(client.connectionStatusValue, ConnectionStatus.unsupported);
+        expect(client.incompatibility!.isProtocolVersionMismatch, isTrue);
+        expect(client.sessionId, isNull);
+        expect(faults.single.kind, SyncFaultKind.refusal);
+        expect(connector.opened.single.isClosed, isTrue);
+        time.run(client.dispose);
+      });
+    });
 
     test('a refused build stops for good, with one dial', () {
       return fakeTime((time) async {
