@@ -13,4 +13,7 @@ class FailingDocument extends CRDTDocument {
 
   @override
   bool applyChange(Change change, {Object? origin}) => fault.raise();
+
+  @override
+  int importChanges(List<Change> changes, {Object? origin}) => fault.raise();
 }

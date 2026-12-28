@@ -17,6 +17,14 @@ Future<void> fakeTime(Future<void> Function(FakeTime time) body) async {
   await time.flush();
 }
 
+/// Runs the whole test [body] in the fake zone of [fakeTime], so it awaits
+/// futures and delays as usual: a delay moves the clock.
+///
+/// Fails the test when [body] takes more than one minute of fake time.
+Future<void> inFakeTime(Future<void> Function() body) => fakeTime(
+      (time) => time.complete(body, step: const Duration(milliseconds: 1)),
+    );
+
 /// The clock of one [fakeTime] test.
 ///
 /// Create and use the objects under test inside [run] or [complete]. Await

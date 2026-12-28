@@ -3,6 +3,7 @@
 
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/peer.dart';
 
@@ -55,6 +56,9 @@ class InMemoryPeerNetwork {
   /// Every dial, also the ones that failed or hang, as (from, to).
   final List<(PeerId, PeerId)> attempts = [];
 
+  /// When each of the [attempts] started.
+  final List<DateTime> attemptTimes = [];
+
   /// The connector of [peerId]; replaces an earlier one.
   InMemoryPeerConnector connectorFor(PeerId peerId) {
     return _nodes[peerId] = InMemoryPeerConnector._(this, peerId);
@@ -62,6 +66,10 @@ class InMemoryPeerNetwork {
 
   /// [a] and [b] cannot dial each other.
   void block(PeerId a, PeerId b) => _blocked.add({a, b});
+
+  /// [a] and [b] can dial each other again.
+  void unblock(PeerId a, PeerId b) =>
+      _blocked.removeWhere((pair) => pair.containsAll({a, b}));
 
   /// Dials between [a] and [b] never complete, until [unhang].
   void hang(PeerId a, PeerId b) => _hanging.add({a, b});
@@ -95,6 +103,7 @@ class InMemoryPeerNetwork {
 
   Future<TransportConnection> _dial(PeerId from, PeerId to) {
     attempts.add((from, to));
+    attemptTimes.add(clock.now());
     if (_hanging.any((pair) => pair.containsAll({from, to}))) {
       return Completer<TransportConnection>().future;
     }
