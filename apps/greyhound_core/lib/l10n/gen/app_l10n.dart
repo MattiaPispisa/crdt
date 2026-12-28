@@ -399,6 +399,12 @@ abstract class AppL10n {
   /// **'Update required'**
   String get statusUnsupported;
 
+  /// The name shown instead of the one a person has not chosen, in the status bar and on the cursor.
+  ///
+  /// In en, this message translates to:
+  /// **'Anonymous'**
+  String get anonymousUser;
+
   /// Tooltip of the export button in the editor app bar.
   ///
   /// In en, this message translates to:

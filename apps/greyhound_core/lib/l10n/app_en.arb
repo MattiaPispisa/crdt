@@ -219,6 +219,10 @@
   "@statusUnsupported": {
     "description": "The other side refused this app build: it is too old to read what the room holds, or it speaks another protocol version. Reconnecting cannot fix it."
   },
+  "anonymousUser": "Anonymous",
+  "@anonymousUser": {
+    "description": "The name shown instead of the one a person has not chosen, in the status bar and on the cursor."
+  },
 
   "exportDocument": "Export document",
   "@exportDocument": {

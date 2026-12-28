@@ -50,6 +50,7 @@
   "statusDisconnected": "Desconectado",
   "statusError": "Error de conexión",
   "statusUnsupported": "Actualización necesaria",
+  "anonymousUser": "Anónimo",
   "exportDocument": "Exportar documento",
   "exportAs": "Exportar como {format}",
   "exportFileName": "Nombre del archivo",

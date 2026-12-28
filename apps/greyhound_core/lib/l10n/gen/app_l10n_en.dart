@@ -185,6 +185,9 @@ class AppL10nEn extends AppL10n {
   String get statusUnsupported => 'Update required';
 
   @override
+  String get anonymousUser => 'Anonymous';
+
+  @override
   String get exportDocument => 'Export document';
 
   @override

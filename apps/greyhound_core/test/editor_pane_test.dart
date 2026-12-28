@@ -47,6 +47,7 @@ Widget _app({
   required UserSettingsCubit settings,
   required CRDTUndoManager undo,
   TargetPlatform? platform,
+  Locale locale = const Locale('en'),
 }) {
   return BlocProvider<UserSettingsCubit>.value(
     value: settings,
@@ -56,6 +57,7 @@ Widget _app({
         Scaffold(
           body: EditorPane(awareness: awareness, undo: undo),
         ),
+        locale: locale,
         theme: platform == null ? null : ThemeData(platform: platform),
       ),
     ),
@@ -388,6 +390,41 @@ void main() {
       tester.state<EditableTextState>(find.byType(EditableText)),
       same(editorState),
     );
+
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets('the cursor label translates the default name and keeps a chosen '
+      'one', (tester) async {
+    final room = _room();
+    final text =
+        room.document.registeredHandlers[kHandlerId]! as CRDTFugueTextHandler;
+
+    await tester.pumpWidget(
+      _app(
+        document: room.document,
+        awareness: room.awareness,
+        undo: room.undo,
+        settings: UserSettingsCubit(
+          config: testConfig,
+          storage: MemoryStorage(),
+        ),
+        locale: const Locale('it'),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'hello');
+
+    final anchor = text.stablePositionAt(2);
+    room.awareness.peers.value = {
+      'a': PeerState(name: kDefaultUserName, color: Colors.red, base: anchor),
+      'b': PeerState(name: 'Ada', color: Colors.blue, base: anchor),
+    };
+    await tester.pump();
+
+    final overlay = tester.widget<CrdtTextCursorsOverlay>(
+      find.byType(CrdtTextCursorsOverlay),
+    );
+    expect(overlay.cursors.map((cursor) => cursor.label), ['Anonimo', 'Ada']);
 
     await tester.pump(const Duration(milliseconds: 100));
   });
