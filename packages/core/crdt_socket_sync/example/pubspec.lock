@@ -84,30 +84,34 @@ packages:
   crdt_lf:
     dependency: "direct main"
     description:
-      path: "../../crdt_lf"
-      relative: true
-    source: path
-    version: "5.6.0"
+      name: crdt_lf
+      sha256: "7e4d18069b7f5aee9db7b4e53c82d7e91bbc09b65c3f004b5cea606a45fc25ee"
+      url: "https://pub.dev"
+    source: hosted
+    version: "5.5.0"
   crdt_lf_hive:
     dependency: "direct main"
     description:
-      path: "../../../adapters/persistence/crdt_lf_hive"
-      relative: true
-    source: path
+      name: crdt_lf_hive
+      sha256: "0adc619bb7fa4b365c29668563129a05d0e382fb8a83b3590d2f451365b022ce"
+      url: "https://pub.dev"
+    source: hosted
     version: "0.5.3"
   crdt_lf_persistence:
     dependency: "direct overridden"
     description:
-      path: "../../crdt_lf_persistence"
-      relative: true
-    source: path
+      name: crdt_lf_persistence
+      sha256: "5e9c84732f52c4ca26d566433577899b6a243d3cbfeaa5d5e7dba15776d9d7e5"
+      url: "https://pub.dev"
+    source: hosted
     version: "0.2.1"
   crdt_socket_sync:
     dependency: "direct main"
     description:
-      path: ".."
-      relative: true
-    source: path
+      name: crdt_socket_sync
+      sha256: "49905eb8a4dcbd319a6ab425225a91aeb2c69d363dfea75228edaac6c04f00cb"
+      url: "https://pub.dev"
+    source: hosted
     version: "0.10.2+1"
   crypto:
     dependency: transitive
@@ -121,10 +125,10 @@ packages:
     dependency: "direct main"
     description:
       name: en_logger
-      sha256: "83bf82c2d189d725d085c73b0ab2a78abe2ba6c4107556ba8523e8cf393ce573"
+      sha256: "25d3907e9d1b4f57d3897209cfe7bb052b63945a48b9cca524e0bd273fab35a2"
       url: "https://pub.dev"
     source: hosted
-    version: "2.1.0"
+    version: "3.1.0"
   file:
     dependency: transitive
     description:
@@ -168,9 +172,10 @@ packages:
   hlc_dart:
     dependency: "direct main"
     description:
-      path: "../../hlc"
-      relative: true
-    source: path
+      name: hlc_dart
+      sha256: b6e18073f3a1b55d65e49e3a03d9f4fe260b462b10cd7ee215ea70cf279cf297
+      url: "https://pub.dev"
+    source: hosted
     version: "1.2.0+1"
   http_multi_server:
     dependency: transitive
