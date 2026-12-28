@@ -161,6 +161,9 @@ class ConnectionLifecycle {
   int _connectGeneration = 0;
   Timer? _pingTimer;
 
+  // The [disconnect] in progress.
+  Future<void>? _disconnecting;
+
   /// The session id the peer assigned on the open, `null` once disconnected.
   String? sessionId;
 
@@ -204,8 +207,17 @@ class ConnectionLifecycle {
 
   /// Opens a new transport and runs the opening exchange.
   ///
-  /// Returns `true` once connected. A failure starts the reconnect loop.
+  /// Returns `true` once connected, `false` when a [disconnect] runs first. A
+  /// failure starts the reconnect loop. Waits for a [disconnect] in progress.
   Future<bool> connect() async {
+    if (_disconnecting case final disconnecting?) {
+      final generation = _connectGeneration;
+      await disconnecting;
+      if (generation != _connectGeneration) {
+        return false;
+      }
+    }
+
     _wantsConnection = true;
 
     if (_status().isConnected) {
@@ -314,12 +326,21 @@ class ConnectionLifecycle {
   }
 
   /// Closes the transport and stops the reconnect loop.
-  Future<void> disconnect() async {
+  Future<void> disconnect() {
     _wantsConnection = false;
     _connectGeneration++;
     _reconnectAttempts = 0;
     _stopPingTimer();
+    _handshake.reset();
 
+    return _disconnecting ??= _closeTransport().whenComplete(() {
+      _disconnecting = null;
+      // A reconnect loop still running belongs to the past: it ends alone.
+      _isReconnecting = false;
+    });
+  }
+
+  Future<void> _closeTransport() async {
     if (_transport == null) {
       // No transport was ever opened, but a failed first connect can have
       // left the status on reconnecting.
@@ -332,10 +353,6 @@ class ConnectionLifecycle {
     await tryCatchIgnore(() async {
       await _transport!.close();
     });
-    if (_transport == null) {
-      // Another disconnect finished first.
-      return;
-    }
     _transport = null;
     sessionId = null;
     _channel?.close();
@@ -398,7 +415,12 @@ class ConnectionLifecycle {
         urgent: message.isUrgent,
       );
 
-      if (await _handshake.completed && !_stateNotImported) {
+      // Clears the error status an error message left on a connection that
+      // works. This connection can be lost or replaced by now.
+      if (await _handshake.completed &&
+          _handshake.isActive &&
+          identical(channel, _channel) &&
+          !_stateNotImported) {
         _updateStatus(ConnectionStatus.connected);
       }
     } catch (error, stackTrace) {
@@ -581,23 +603,28 @@ class ConnectionLifecycle {
       return;
     }
 
+    final generation = _connectGeneration;
     final delay = _reconnectDelay(_reconnectAttempts);
     _reconnectAttempts++;
     _updateStatus(ConnectionStatus.reconnecting);
 
     await Future<void>.delayed(delay);
 
-    // `disconnect` or `dispose` ran while this waited.
+    // `disconnect` or `dispose` ran while this waited: a later connect has
+    // its own loop.
+    if (generation != _connectGeneration) {
+      return;
+    }
     if (!_wantsConnection) {
       _isReconnecting = false;
       return;
     }
 
-    try {
-      await _reconnect();
-    } finally {
-      _isReconnecting = false;
+    await _reconnect();
+    if (generation != _connectGeneration) {
+      return;
     }
+    _isReconnecting = false;
 
     // An error status alone is no reason to dial again: the peer would serve
     // the same state.

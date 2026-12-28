@@ -22,19 +22,19 @@ const _pingTimeout = Duration(seconds: 1);
 Duration _reconnectDelay(int attempts) =>
     Duration(milliseconds: 100 * (attempts + 1));
 
+const _welcome = RelayWelcomeMessage(
+  documentId: _documentId,
+  sessionId: 'session-1',
+  changes: [],
+  seq: 0,
+  logLength: 0,
+  compact: false,
+);
+
 /// Answers the opening message, and nothing else.
 void _accept(Message message, ScriptedConnection connection) {
   if (message is RelayHelloMessage) {
-    connection.push(
-      const RelayWelcomeMessage(
-        documentId: _documentId,
-        sessionId: 'session-1',
-        changes: [],
-        seq: 0,
-        logLength: 0,
-        compact: false,
-      ),
-    );
+    connection.push(_welcome);
   }
 }
 
@@ -66,6 +66,19 @@ void Function(Message, ScriptedConnection) _loseAsItOpens(
   };
 }
 
+/// Answers the opening message of each connection whose number, counted from
+/// one, passes [when], and leaves the others waiting.
+void Function(Message, ScriptedConnection) _acceptOnly(
+  bool Function(int opening) when,
+) {
+  var openings = 0;
+  return (message, connection) {
+    if (message is RelayHelloMessage && when(++openings)) {
+      _accept(message, connection);
+    }
+  };
+}
+
 /// The least a client adds to a [ConnectionLifecycle].
 ///
 /// An [ErrorMessage] refuses it for good.
@@ -74,6 +87,7 @@ class _Client {
     this.time, {
     void Function(Message, ScriptedConnection) answer = _accept,
     int? maxReconnectAttempts,
+    int maxMessageSize = Protocol.maxMessageSize,
   })  : connector = ScriptedConnector(answer),
         dialedAt = [],
         faults = [],
@@ -116,7 +130,7 @@ class _Client {
       pingTimeout: _pingTimeout,
       maxBufferSize: Protocol.maxBufferSize,
       maxFrameSize: Protocol.maxFrameSize,
-      maxMessageSize: Protocol.maxMessageSize,
+      maxMessageSize: maxMessageSize,
       reportFault: (fault) {
         faults.add(fault);
         lostAt.add(time.async.elapsed);
@@ -195,6 +209,7 @@ void main() {
     Future<void> Function(_Client client, FakeTime time) body, {
     void Function(Message, ScriptedConnection) answer = _accept,
     int? maxReconnectAttempts,
+    int maxMessageSize = Protocol.maxMessageSize,
   }) =>
       fakeTime(
         (time) => body(
@@ -203,6 +218,7 @@ void main() {
               time,
               answer: answer,
               maxReconnectAttempts: maxReconnectAttempts,
+              maxMessageSize: maxMessageSize,
             ),
           ),
           time,
@@ -609,6 +625,27 @@ void main() {
       );
     });
 
+    test('an opening reply too large ends a reconnect that waits', () {
+      final reply =
+          FrameFragmenter(maxFrameSize: 2048).split(List.filled(4096, 0));
+      return withClient(
+        maxMessageSize: 1024,
+        answer: (_, connection) => connection.receive(reply.first),
+        (client, time) async {
+          client.onDial = unreachable;
+          expect(await client.connect(), isFalse);
+          expect(client.status, ConnectionStatus.reconnecting);
+
+          client.onDial = null;
+          expect(await client.connect(), isFalse);
+          await time.elapse(const Duration(minutes: 1));
+
+          expect(client.dialedAt, [Duration.zero, Duration.zero]);
+          expect(client.status, ConnectionStatus.error);
+        },
+      );
+    });
+
     test('a refusal ends the reconnects, and the connects that follow', () {
       return withClient(
         answer: (message, connection) => connection
@@ -644,6 +681,224 @@ void main() {
         expect(client.connects, 1);
       });
     });
+
+    test('opens a new connection after a disconnect during a handshake', () {
+      return withClient(
+        answer: _acceptOnly((opening) => opening > 1),
+        (client, time) async {
+          final first = time.run(client.lifecycle.connect);
+          await time.flush();
+          expect(client.dialedAt, hasLength(1));
+
+          await client.disconnect();
+          expect(await client.connect(), isTrue);
+          expect(await time.complete(() => first), isFalse);
+
+          // Nothing waited for the timeout of the first handshake.
+          expect(client.dialedAt, [Duration.zero, Duration.zero]);
+          expect(client.status, ConnectionStatus.connected);
+          expect(client.connects, 1);
+          expect(client.faults, isEmpty);
+        },
+      );
+    });
+
+    /// Brings a client to where each test disconnects it. `silence` stops the
+    /// peer from answering.
+    final states = <String,
+        Future<void> Function(
+      _Client client,
+      FakeTime time,
+      void Function() silence,
+    )>{
+      'an open connection': (client, time, silence) async {
+        expect(await client.connect(), isTrue);
+      },
+      'a handshake': (client, time, silence) async {
+        silence();
+        time.run(() => unawaited(client.lifecycle.connect()));
+        await time.flush();
+      },
+      'the handshake of a reconnect': (client, time, silence) async {
+        expect(await client.connect(), isTrue);
+        silence();
+        client.connector.lastOpened.receiveError(StateError('broken'));
+        await time.elapse(_reconnectDelay(0));
+        expect(client.dialedAt, hasLength(2));
+      },
+    };
+    for (final MapEntry(key: name, value: reach) in states.entries) {
+      test('right after a disconnect during $name opens a new connection', () {
+        var answers = true;
+        return withClient(
+          maxReconnectAttempts: 1,
+          answer: (message, connection) {
+            if (answers) {
+              _acceptAndPong(message, connection);
+            }
+          },
+          (client, time) async {
+            await reach(client, time, () => answers = false);
+            answers = true;
+            final old = client.connector.lastOpened;
+            client.dialedAt.clear();
+            client.faults.clear();
+            client.statuses.clear();
+
+            final connected = await time.complete(() {
+              unawaited(client.lifecycle.disconnect());
+              return client.lifecycle.connect();
+            });
+            expect(connected, isTrue);
+            await time.elapse(const Duration(minutes: 1));
+
+            expect(old.isClosed, isTrue);
+            expect(client.connector.lastOpened.isClosed, isFalse);
+            expect(client.dialedAt, hasLength(1));
+            expect(client.statuses, [
+              ConnectionStatus.disconnected,
+              ConnectionStatus.connecting,
+              ConnectionStatus.connected,
+            ]);
+            expect(client.faults, isEmpty);
+          },
+        );
+      });
+    }
+
+    test('waits for every disconnect in progress', () {
+      return withClient((client, time) async {
+        expect(await client.connect(), isTrue);
+        final closing =
+            client.connector.lastOpened.firstCloseGate = Completer<void>();
+        final connecting = time.run(() {
+          unawaited(client.lifecycle.disconnect());
+          unawaited(client.lifecycle.disconnect());
+          return client.lifecycle.connect();
+        });
+        await time.flush();
+        expect(client.dialedAt, hasLength(1));
+
+        closing.complete();
+
+        expect(await time.complete(() => connecting), isTrue);
+        expect(client.dialedAt, hasLength(2));
+        expect(client.status, ConnectionStatus.connected);
+      });
+    });
+
+    test('hears nothing of a reconnect that ends after a disconnect', () {
+      return withClient(
+        answer: _acceptOnly((opening) => opening == 1),
+        (client, time) async {
+          expect(await client.connect(), isTrue);
+          // The reconnect stops while it closes the lost connection.
+          final closing =
+              client.connector.lastOpened.firstCloseGate = Completer<void>();
+          client.connector.lastOpened.receiveError(StateError('broken'));
+          await time.elapse(_reconnectDelay(0));
+          await client.disconnect();
+          final connecting = time.run(client.lifecycle.connect);
+          await time.flush();
+          expect(client.dialedAt, hasLength(2));
+
+          closing.complete();
+          await time.elapse(_reconnectDelay(1));
+
+          expect(client.status, ConnectionStatus.connecting);
+          client.connector.lastOpened.push(_welcome);
+          expect(await time.complete(() => connecting), isTrue);
+        },
+      );
+    });
+
+    test('that fails after a disconnect waits its own delays', () {
+      return withClient((client, time) async {
+        client.onDial = unreachable;
+        expect(await client.connect(), isFalse);
+        // The next attempt waits for 500 ms.
+        await time.elapse(const Duration(seconds: 1));
+        await client.disconnect();
+        client.dialedAt.clear();
+        final connectedAt = time.async.elapsed;
+
+        expect(await client.connect(), isFalse);
+        await time.elapse(const Duration(seconds: 1));
+
+        expect(
+          client.dialedAt.map((at) => (at - connectedAt).inMilliseconds),
+          [0, 100, 300, 600, 1000],
+        );
+      });
+    });
+  });
+
+  group('ConnectionLifecycle send', () {
+    /// Connects, then leaves a send in flight, that ends as `sent`.
+    Future<({Future<void> sent})> sendInFlight(
+      _Client client,
+      FakeTime time,
+    ) async {
+      expect(await client.connect(), isTrue);
+      client.connector.lastOpened.gate = Completer<void>();
+      final sent = time.run(() => client.send(_message(1)));
+      await time.flush();
+      return (sent: sent);
+    }
+
+    test('that ends as the connection is lost lets the reconnect run', () {
+      return withClient(
+        answer: _acceptAndPong,
+        maxReconnectAttempts: 1,
+        (client, time) async {
+          final sending = await sendInFlight(client, time);
+
+          client.connector.lastOpened
+            ..gate!.complete()
+            ..receiveError(StateError('broken'));
+          await time.complete(() => sending.sent);
+          expect(client.status, ConnectionStatus.reconnecting);
+          await time.elapse(const Duration(minutes: 1));
+
+          expect(client.dialedAt, [Duration.zero, _reconnectDelay(0)]);
+          expect(client.statuses, [
+            ConnectionStatus.connecting,
+            ConnectionStatus.connected,
+            ConnectionStatus.error,
+            ConnectionStatus.reconnecting,
+            ConnectionStatus.connected,
+          ]);
+        },
+      );
+    });
+
+    test('that ends after a disconnect stays disconnected', () {
+      return withClient((client, time) async {
+        final sending = await sendInFlight(client, time);
+
+        await client.disconnect();
+        client.connector.lastOpened.gate!.complete();
+        await time.complete(() => sending.sent);
+
+        expect(client.status, ConnectionStatus.disconnected);
+      });
+    });
+
+    test('that ends on a replaced connection leaves the error of the next', () {
+      return withClient(answer: _acceptAndPong, (client, time) async {
+        final sending = await sendInFlight(client, time);
+        final replaced = client.connector.lastOpened
+          ..receiveError(StateError('broken'));
+        await time.elapse(_reconnectDelay(0));
+        expect(client.status, ConnectionStatus.connected);
+
+        client._updateStatus(ConnectionStatus.error);
+        replaced.gate!.complete();
+        await time.complete(() => sending.sent);
+
+        expect(client.status, ConnectionStatus.error);
+      });
+    });
   });
 
   group('ConnectionLifecycle disconnect', () {
@@ -657,6 +912,24 @@ void main() {
 
         expect(client.dialedAt, [Duration.zero]);
         expect(client.status, ConnectionStatus.disconnected);
+      });
+    });
+
+    test('cancels a connect that waits for another disconnect', () {
+      return withClient((client, time) async {
+        expect(await client.connect(), isTrue);
+
+        final connecting = time.run(() {
+          unawaited(client.lifecycle.disconnect());
+          return client.lifecycle.connect();
+        });
+        await client.disconnect();
+
+        expect(await time.complete(() => connecting), isFalse);
+        await time.elapse(const Duration(minutes: 1));
+        expect(client.dialedAt, hasLength(1));
+        expect(client.status, ConnectionStatus.disconnected);
+        expect(time.async.pendingTimers, isEmpty);
       });
     });
 

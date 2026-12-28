@@ -32,6 +32,9 @@ class FakeTransportConnection implements TransportConnection {
   /// When set, every send records its data, then waits for it.
   Completer<void>? gate;
 
+  /// When set, the first [close] waits for it, then ends.
+  Completer<void>? firstCloseGate;
+
   /// A test can clear it, as a transport that ends before [incoming] does.
   @override
   bool isConnected = true;
@@ -83,6 +86,10 @@ class FakeTransportConnection implements TransportConnection {
   @override
   Future<void> close() async {
     isConnected = false;
+    if (firstCloseGate case final gate?) {
+      firstCloseGate = null;
+      await gate.future;
+    }
     if (!_incoming.isClosed) {
       await _incoming.close();
     }
