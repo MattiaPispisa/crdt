@@ -98,28 +98,11 @@ void main() {
       expect(await store.logLength(roomId), 1);
     });
 
-    test('serves the stored log to a client that joins later', () async {
-      await host.start();
-
-      final first = await join(roomId);
-      first.receive(
-        wireCodec.encode(
-          const RelayPushMessage(documentId: roomId, changes: ['blob-a']),
-        )!,
-      );
-      await Future<void>.delayed(Duration.zero);
-
-      final late = await join(roomId);
-
-      final welcome = decodeAll(late).whereType<RelayWelcomeMessage>().single;
-      expect(welcome.changes, ['blob-a']);
-      expect(welcome.seq, 1);
-    });
-
-    test('a client of another room does not see the blobs', () async {
+    test('a push reaches the clients of its room alone', () async {
       await host.start();
 
       final author = await join(roomId);
+      final listener = await join(roomId);
       final outsider = await join('room-2');
 
       author.receive(
@@ -129,7 +112,11 @@ void main() {
       );
       await Future<void>.delayed(Duration.zero);
 
-      expect(decodeAll(outsider).whereType<RelayChangesMessage>(), isEmpty);
+      expect(
+        decodeAll(listener).whereType<RelayChangesMessage>(),
+        hasLength(1),
+      );
+      expect(decodeAll(outsider), [isA<RelayWelcomeMessage>()]);
     });
 
     test('stores an uploaded snapshot and truncates the log', () async {

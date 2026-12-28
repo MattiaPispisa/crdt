@@ -128,7 +128,7 @@ void main() {
       expect(manager.pendingChangesCount, 1);
     });
 
-    test('unacked changes survive a connection loss and are re-pushed',
+    test('after a loss nothing is pushed until the welcome, then everything',
         () async {
       await manager.onWelcome(welcome());
       handler.insert(0, 'a');
@@ -139,10 +139,15 @@ void main() {
       manager.onConnectionLost();
       client.clearSentMessages();
 
+      handler.insert(1, 'b');
+      await pumpEventQueue();
+      expect(client.sentMessages, isEmpty);
+      expect(manager.pendingChangesCount, 2);
+
       await manager.onWelcome(welcome());
       final push = client.getSentMessagesOfType<RelayPushMessage>().single;
-      expect(push.changes, hasLength(1));
-      expect(manager.pendingChangesCount, 1);
+      expect(push.changes, hasLength(2));
+      expect(manager.pendingChangesCount, 2);
     });
 
     test('rebroadcast changes are imported and re-delivery is harmless',
@@ -163,6 +168,41 @@ void main() {
 
       expect(handler.value, 'hi');
       expect(manager.lastKnownSeq, remote.length);
+    });
+
+    test('changes it cannot read are a data fault, and stay uncovered',
+        () async {
+      final good = blobsOfText('hi');
+      await manager.onWelcome(welcome(changes: good, seq: 1));
+
+      RelayChangesMessage changes(String blob, {required int seq}) =>
+          RelayChangesMessage(
+            documentId: document.documentId,
+            changes: [blob],
+            seq: seq,
+          );
+      manager
+        ..onChanges(changes('bm90IGEgY2hhbmdl', seq: 2)) // "not a change"
+        ..onChanges(changes(blobsOfText('yo').single, seq: 3));
+
+      expect(client.lastFault!.kind, SyncFaultKind.data);
+      expect(client.lastFault!.reason, contains('1 change blob'));
+      expect(handler.value, contains('yo'));
+      expect(manager.lastKnownSeq, 1);
+
+      await manager.onAck(
+        RelayAckMessage(
+          documentId: document.documentId,
+          seq: 4,
+          count: 1,
+          logLength: 4,
+          compact: true,
+        ),
+      );
+
+      final upload =
+          client.getSentMessagesOfType<RelaySnapshotUploadMessage>().single;
+      expect(upload.upToSeq, 1);
     });
 
     test('a compact welcome triggers a snapshot upload', () async {
@@ -224,12 +264,24 @@ void main() {
       await pumpEventQueue();
       expect(manager.pendingChangesCount, 1);
 
-      // Once the connection is back, the blob goes out.
-      client
-        ..setShouldThrowOnSendMessage = false
-        ..clearSentMessages();
-      await manager.onWelcome(welcome());
-      expect(client.getSentMessagesOfType<RelayPushMessage>(), hasLength(1));
+      client.setShouldThrowOnSendMessage = false;
+      handler.insert(1, 'b');
+      await pumpEventQueue();
+
+      final push = client.getSentMessagesOfType<RelayPushMessage>().single;
+      expect(push.changes, hasLength(2));
+    });
+
+    test('sends nothing once disposed', () async {
+      handler.insert(0, 'a');
+      await manager.onWelcome(welcome(seq: 1));
+      await manager.dispose();
+      client.clearSentMessages();
+
+      await manager.onWelcome(welcome(seq: 1, compact: true));
+
+      expect(manager.pendingChangesCount, 1);
+      expect(client.sentMessages, isEmpty);
     });
 
     group('welcome reconciliation', () {
@@ -284,18 +336,6 @@ void main() {
 
         expect(client.getSentMessagesOfType<RelayPushMessage>(), isEmpty);
       });
-
-      test('queues an unacked change once, not twice', () async {
-        handler.insert(0, 'a');
-        await pumpEventQueue();
-        expect(manager.pendingChangesCount, 1);
-
-        // The welcome does not carry it, so reconciliation finds it too.
-        await manager.onWelcome(welcome());
-
-        final push = client.getSentMessagesOfType<RelayPushMessage>().single;
-        expect(push.changes, hasLength(1));
-      });
     });
 
     test('requestState sends a state request', () async {
@@ -320,10 +360,12 @@ void main() {
       final faults = <SyncFault>[];
       final sub = client.faults.listen(faults.add);
       addTearDown(sub.cancel);
+      CRDTFugueTextHandler(document, 'content').insert(0, 'a');
+      await pumpEventQueue();
 
       // A relay carries opaque blobs and never checks them, so this is the
       // path that meets unreadable state most often.
-      await manager.onWelcome(
+      final imported = await manager.onWelcome(
         const RelayWelcomeMessage(
           documentId: 'room',
           sessionId: 's',
@@ -335,8 +377,11 @@ void main() {
         ),
       );
 
-      expect(faults, hasLength(1));
+      expect(imported, isFalse);
+      expect(faults.single.kind, SyncFaultKind.data);
       expect(faults.single.reason, contains('room state'));
+      expect(client.sentMessages, isEmpty);
+      expect(manager.pendingChangesCount, 1);
     });
 
     test('a snapshot it cannot take is a data fault', () async {

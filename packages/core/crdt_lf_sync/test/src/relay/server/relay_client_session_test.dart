@@ -51,14 +51,19 @@ class _RecordingPlugin extends ServerSyncPlugin {
 }
 
 /// A store that saves every snapshot it gets, as a user's own store may do.
-class _UnfilteredStore implements RelayStore {
+class _TestStore implements RelayStore {
   final InMemoryRelayStore _log = InMemoryRelayStore();
 
   final List<RelaySnapshotRecord> saved = [];
 
+  /// When set, every append fails with it.
+  OriginalFault? fault;
+
   @override
-  Future<int> append(String roomId, List<String> blobs) =>
-      _log.append(roomId, blobs);
+  Future<int> append(String roomId, List<String> blobs) => switch (fault) {
+        null => _log.append(roomId, blobs),
+        final fault => Future.error(fault.error, fault.stackTrace),
+      };
 
   @override
   Future<List<RelayLogEntry>> readLog(String roomId, {int afterSeq = 0}) =>
@@ -181,6 +186,46 @@ void main() {
       expect(welcome.logLength, 1);
     });
 
+    test('a room past the log threshold asks one client to compact', () async {
+      await store.append(documentId, List.filled(6, 'c'));
+
+      await hello();
+      await hello();
+
+      expect(
+        decodeSent().whereType<RelayWelcomeMessage>().map((w) => w.compact),
+        [true, false],
+      );
+    });
+
+    final beforeJoin = {
+      'a push': const RelayPushMessage(documentId: documentId, changes: ['b']),
+      'a snapshot upload': const RelaySnapshotUploadMessage(
+        documentId: documentId,
+        snapshot: 'snap',
+        upToSeq: 1,
+      ),
+      'a state request': const RelayStateRequestMessage(documentId: documentId),
+    };
+    for (final MapEntry(key: name, value: message) in beforeJoin.entries) {
+      test('$name before the hello is rejected', () async {
+        await store.append(documentId, ['a']);
+
+        connection.receive(wireCodec.encode(message)!);
+        await pumpEventQueue();
+
+        expect(
+          events.single,
+          isA<SessionEventGeneric>()
+              .having((e) => e.type, 'type', SessionEventType.error)
+              .having((e) => e.message, 'message', contains('did not join')),
+        );
+        expect(decodeSent(), isEmpty);
+        expect(await store.logLength(documentId), 1);
+        expect(await store.getSnapshot(documentId), isNull);
+      });
+    }
+
     test('hello fires plugin hooks in order', () async {
       final plugin = _RecordingPlugin();
       session.dispose();
@@ -243,34 +288,62 @@ void main() {
       expect(ack.compact, isTrue);
     });
 
-    test('push without a join is rejected', () async {
-      connection.receive(
-        wireCodec.encode(
-          const RelayPushMessage(documentId: documentId, changes: ['a']),
-        )!,
-      );
-      await pumpEventQueue();
-
-      expect(decodeSent(), isEmpty);
-      expect(await store.logLength(documentId), 0);
-      expect(
-        events.where((e) => e.type == SessionEventType.error),
-        hasLength(1),
-      );
-    });
-
-    test('an empty push is ignored', () async {
+    test('one the store cannot append is an error event, with no ack',
+        () async {
+      final failing = _TestStore();
+      final fault = OriginalFault();
+      session.dispose();
+      store = failing;
+      connection = FakeTransportConnection();
+      session = createSession();
+      events = [];
+      session.events.listen(events.add);
       await hello();
 
-      connection.receive(
-        wireCodec.encode(
-          const RelayPushMessage(documentId: documentId, changes: []),
-        )!,
-      );
-      await pumpEventQueue();
+      Future<void> push() async {
+        connection.receive(
+          wireCodec.encode(
+            const RelayPushMessage(documentId: documentId, changes: ['a']),
+          )!,
+        );
+        await pumpEventQueue();
+      }
 
-      expect(decodeSent().whereType<RelayAckMessage>(), isEmpty);
+      failing.fault = fault;
+      await push();
+
+      expect(events.last, fault.isCarried);
       expect(events.whereType<RelaySessionEventChangesPushed>(), isEmpty);
+      expect(decodeSent(), [isA<RelayWelcomeMessage>()]);
+      expect(connection.isConnected, isTrue);
+
+      failing.fault = null;
+      await push();
+      expect(decodeSent().last, isA<RelayAckMessage>());
+    });
+
+    test('an empty push is ignored, the next one is not', () async {
+      await hello();
+
+      for (final changes in [
+        <String>[],
+        ['a'],
+      ]) {
+        connection.receive(
+          wireCodec.encode(
+            RelayPushMessage(documentId: documentId, changes: changes),
+          )!,
+        );
+        await pumpEventQueue();
+      }
+
+      final ack = decodeSent().whereType<RelayAckMessage>().single;
+      expect(ack.seq, 1);
+      expect(ack.count, 1);
+      expect(
+        events.whereType<RelaySessionEventChangesPushed>().single.changes,
+        ['a'],
+      );
     });
   });
 
@@ -331,11 +404,11 @@ void main() {
   });
 
   group('RelayClientSession discarded snapshot upload', () {
-    late _UnfilteredStore unfiltered;
+    late _TestStore unfiltered;
 
     setUp(() async {
       session.dispose();
-      unfiltered = _UnfilteredStore();
+      unfiltered = _TestStore();
       store = unfiltered;
       connection = FakeTransportConnection();
       session = createSession();

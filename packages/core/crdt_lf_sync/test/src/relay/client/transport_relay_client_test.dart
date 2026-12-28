@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/relay_client.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:mocktail/mocktail.dart' show Fake;
 import 'package:test/test.dart';
 
 import '../../utils/fake_time.dart';
@@ -17,7 +18,6 @@ import '../../utils/scripted_connector.dart';
 RelayWelcomeMessage _welcome(
   String documentId, {
   List<String> changes = const [],
-  bool compact = false,
 }) =>
     RelayWelcomeMessage(
       documentId: documentId,
@@ -25,7 +25,7 @@ RelayWelcomeMessage _welcome(
       changes: changes,
       seq: changes.length,
       logLength: changes.length,
-      compact: compact,
+      compact: false,
     );
 
 /// A minimal relay: answers hello and state requests with a welcome, acks
@@ -33,18 +33,13 @@ RelayWelcomeMessage _welcome(
 ScriptedConnector _relay(
   String documentId, {
   List<String> initialChanges = const [],
-  bool compactOnWelcome = false,
 }) {
   var seq = 0;
   return ScriptedConnector((message, connection) {
     if (message is RelayHelloMessage || message is RelayStateRequestMessage) {
       seq = initialChanges.length;
       connection.push(
-        _welcome(
-          documentId,
-          changes: initialChanges,
-          compact: compactOnWelcome,
-        ),
+        _welcome(documentId, changes: initialChanges),
       );
     } else if (message is RelayPushMessage) {
       seq += message.changes.length;
@@ -67,6 +62,17 @@ ScriptedConnector _relay(
       );
     }
   });
+}
+
+/// An ack that throws when its count is read.
+class _FakeAckMessage extends Fake implements RelayAckMessage {
+  _FakeAckMessage(this.documentId);
+
+  @override
+  final String documentId;
+
+  @override
+  MessageTypeValue get type => RelayMessageType.relayAck;
 }
 
 /// Records the client plugin callbacks.
@@ -265,23 +271,6 @@ void main() {
       expect(handler.value, 'hi');
     });
 
-    test('a compact welcome answers with a snapshot upload', () async {
-      final initialChanges = blobsOfText('hello');
-      final connector = _relay(
-        documentId,
-        initialChanges: initialChanges,
-        compactOnWelcome: true,
-      );
-      final client = buildClient(connector);
-      await client.connect();
-      await pumpEventQueue();
-
-      final upload = connector.lastOpened.sentMessages
-          .whereType<RelaySnapshotUploadMessage>()
-          .single;
-      expect(upload.upToSeq, initialChanges.length);
-    });
-
     test('requestSync asks for the state and merges the reply', () async {
       final initialChanges = blobsOfText('hello');
       final connector = _relay(
@@ -330,6 +319,7 @@ void main() {
 
       connector.lastOpened.receive([0, 1, 2, 3]);
       await pumpEventQueue();
+      expect(client.lastFault!.kind, SyncFaultKind.data);
 
       final remote = blobsOfText('hi');
       connector.lastOpened.push(
@@ -348,17 +338,21 @@ void main() {
         () async {
       final connector = _relay(documentId);
       final client = buildClient(connector);
+      // The document does not hold it, so the welcome alone never pushes it.
+      final blob = blobsOfText('a').single;
 
-      handler.insert(0, 'a');
-      await pumpEventQueue();
+      await client.sendChange(Change.fromBytes(base64Decode(blob)));
       expect(client.pendingChangesCount, 1);
 
       await client.connect();
       await pumpEventQueue();
 
       expect(
-        connector.lastOpened.sentMessages.whereType<RelayPushMessage>(),
-        isNotEmpty,
+        connector.lastOpened.sentMessages
+            .whereType<RelayPushMessage>()
+            .single
+            .changes,
+        [blob],
       );
       expect(client.pendingChangesCount, 0);
     });
@@ -721,6 +715,35 @@ void main() {
       });
     });
 
+    test('a relay of another protocol version is refused for good', () {
+      return fakeTime((time) async {
+        final connector = ScriptedConnector(
+          (_, connection) => connection.push(
+            const RelayWelcomeMessage(
+              documentId: documentId,
+              sessionId: 'session-1',
+              changes: [],
+              seq: 0,
+              logLength: 0,
+              compact: false,
+              protocolVersion: Protocol.protocolVersion + 1,
+            ),
+          ),
+        );
+        final (:client, :faults) = time.run(() => build(connector));
+
+        expect(await time.complete(client.connect), isFalse);
+        await time.elapse(const Duration(minutes: 1));
+
+        expect(client.connectionStatusValue, ConnectionStatus.unsupported);
+        expect(client.incompatibility!.isProtocolVersionMismatch, isTrue);
+        expect(client.sessionId, isNull);
+        expect(faults.single.kind, SyncFaultKind.refusal);
+        expect(connector.opened.single.isClosed, isTrue);
+        time.run(client.dispose);
+      });
+    });
+
     test('a refused build stops for good, with one dial', () {
       return fakeTime((time) async {
         final connector = ScriptedConnector(
@@ -790,12 +813,45 @@ void main() {
       client.dispose();
       await pumpEventQueue();
 
-      expect(other.calls, hasLength(3));
+      expect(other.calls, [
+        'message:${RelayMessageType.relayWelcome.value}',
+        'connected:session-1',
+        'disconnected',
+      ]);
       expect(faults, hasLength(4));
       for (final fault in faults) {
         expect(fault.kind, SyncFaultKind.plugin);
         expect(fault.error, same(plugin.error));
       }
+    });
+
+    test('an unexpected error in handling a message is a data fault', () {
+      return fakeTime((time) async {
+        final connector = ScriptedConnector(accept);
+        final (:client, :faults) = time.run(
+          () => build(
+            connector,
+            messageCodec: JsonMessageCodec<Message>(
+              toJson: (message) => message.toJson(),
+              fromJson: (json) =>
+                  json['type'] == RelayMessageType.relayAck.value
+                      ? _FakeAckMessage(documentId)
+                      : RelayMessage.fromJson(json),
+            ),
+          ),
+        );
+        expect(await time.complete(client.connect), isTrue);
+
+        connector.lastOpened.receive(
+          utf8.encode('{"type": ${RelayMessageType.relayAck.value}}'),
+        );
+        await time.flush();
+
+        expect(faults.single.kind, SyncFaultKind.data);
+        expect(faults.single.error, isA<UnimplementedError>());
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+        time.run(client.dispose);
+      });
     });
 
     test('a pong it cannot send is one fault', () {
