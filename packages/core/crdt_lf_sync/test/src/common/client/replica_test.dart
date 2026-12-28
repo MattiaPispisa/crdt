@@ -23,6 +23,9 @@ class _Backend extends InMemoryStorageBackend {
   /// Fails the open after the document is built, as a restore that fails.
   bool fails = false;
 
+  /// Thrown by [close].
+  Error? closeFault;
+
   @override
   _Storage storageForDocument(String documentId) {
     if (fails) {
@@ -32,7 +35,12 @@ class _Backend extends InMemoryStorageBackend {
   }
 
   @override
-  void close() => log.add('backend');
+  void close() {
+    log.add('backend');
+    if (closeFault case final fault?) {
+      throw fault;
+    }
+  }
 }
 
 /// A storage that says, when it is closed, whether anything reached it.
@@ -44,6 +52,9 @@ class _Storage extends InMemoryDocumentStorage {
   /// Fails every write of a change.
   bool isFull = false;
 
+  /// Thrown by [close].
+  Error? closeFault;
+
   @override
   CRDTChangeStorage get changes =>
       isFull ? _FullChangeStorage(super.changes.documentId) : super.changes;
@@ -53,6 +64,9 @@ class _Storage extends InMemoryDocumentStorage {
   @override
   void close() {
     log.add(this.isNotEmpty ? 'storage (written)' : 'storage (empty)');
+    if (closeFault case final fault?) {
+      throw fault;
+    }
   }
 }
 
@@ -69,10 +83,16 @@ class _Client extends MockCRDTSessionClient {
 
   final List<String> log;
 
+  /// Thrown by [dispose].
+  Error? disposeFault;
+
   @override
   void dispose() {
     log.add('client');
     super.dispose();
+    if (disposeFault case final fault?) {
+      throw fault;
+    }
   }
 }
 
@@ -249,6 +269,61 @@ void main() {
       });
     }
 
+    for (final (name, ownsStorage, closed) in [
+      ('closes its own backend', true, ['storage (empty)', 'backend']),
+      ('leaves open a backend it does not own', false, ['storage (empty)']),
+    ]) {
+      test('$name when the storage fails to close', () async {
+        final replica = await CRDTReplica.open(
+          documentId: 'doc',
+          storage: () => backend,
+          ownsStorage: ownsStorage,
+        );
+        backend.storageForDocument('doc').closeFault = StateError('locked');
+        backend.closeFault = ArgumentError('backend');
+
+        await expectLater(replica.close(), throwsStateError);
+
+        expect(log, closed);
+        expect(replica.document.isDisposed, isTrue);
+      });
+    }
+
+    test('closes everything and throws the first error when several fail',
+        () async {
+      final replica = await CRDTReplica.open(
+        documentId: 'doc',
+        storage: () => backend,
+        sync: (document) => _Client(document, log),
+        onStorageError: (_, __) => throw UnsupportedError('last write'),
+      );
+      backend.storageForDocument('doc')
+        ..isFull = true
+        ..closeFault = StateError('locked');
+      backend.closeFault = ArgumentError('backend');
+      _textOf(replica.document).insert(0, 'last words');
+
+      await expectLater(replica.close(), throwsUnsupportedError);
+
+      expect(log, ['client', 'storage (empty)', 'backend']);
+      expect(replica.document.isDisposed, isTrue);
+    });
+
+    test('closes the rest when the client fails to dispose', () async {
+      final replica = await CRDTReplica.open(
+        documentId: 'doc',
+        storage: () => backend,
+        sync: (document) =>
+            _Client(document, log)..disposeFault = StateError('socket'),
+      );
+      _textOf(replica.document).insert(0, 'last words');
+
+      await expectLater(replica.close(), throwsStateError);
+
+      expect(log, ['client', 'storage (written)', 'backend']);
+      expect(replica.document.isDisposed, isTrue);
+    });
+
     test('goes on in memory when the storage fails and onStorageError is set',
         () async {
       final errors = <Object>[];
@@ -351,6 +426,23 @@ void main() {
           storage: () => backend,
           sync: (_) => throw StateError('bad url'),
         ),
+        throwsStateError,
+      );
+
+      expect(log, ['storage (empty)', 'backend']);
+    });
+
+    test('closes the backend when the failed open cannot close the storage',
+        () async {
+      backend.storageForDocument('doc').closeFault = StateError('locked');
+
+      await expectLater(
+        CRDTReplica.open(
+          documentId: 'doc',
+          storage: () => backend,
+          sync: (_) => throw ArgumentError('bad url'),
+        ),
+        // The error of the close takes the place of the client's.
         throwsStateError,
       );
 

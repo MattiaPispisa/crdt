@@ -39,6 +39,21 @@ Duration backoffDelay(
   return Duration(milliseconds: delay + jitterMs);
 }
 
+/// Runs every step in order, also after one fails, then throws the first error.
+Future<void> closeAll(List<FutureOr<void> Function()> steps) async {
+  (Object, StackTrace)? first;
+  for (final step in steps) {
+    try {
+      await step();
+    } catch (error, stackTrace) {
+      first ??= (error, stackTrace);
+    }
+  }
+  if (first case (final error, final stackTrace)) {
+    Error.throwWithStackTrace(error, stackTrace);
+  }
+}
+
 /// Try to execute a function and ignore the error
 Future<void> tryCatchIgnore(FutureOr<void> Function() fn) async {
   try {

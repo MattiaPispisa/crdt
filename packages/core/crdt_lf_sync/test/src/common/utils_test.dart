@@ -34,6 +34,40 @@ void main() {
       );
     });
   });
+
+  group('closeAll', () {
+    test('waits for each step before the next', () async {
+      final log = <String>[];
+
+      await closeAll([
+        () async {
+          await Future<void>.delayed(Duration.zero);
+          log.add('first');
+        },
+        () => log.add('second'),
+      ]);
+
+      expect(log, ['first', 'second']);
+    });
+
+    test('runs every step, then throws the first error with its stack',
+        () async {
+      var ran = false;
+      final stack = StackTrace.fromString('first stack');
+
+      try {
+        await closeAll([
+          () => Future<void>.error(const FormatException('first'), stack),
+          () => throw ArgumentError('second'),
+          () => ran = true,
+        ]);
+        fail('closeAll completed');
+      } on FormatException catch (_, thrownStack) {
+        expect(thrownStack.toString(), contains('first stack'));
+      }
+      expect(ran, isTrue);
+    });
+  });
   group('backoffDelay', () {
     test('a large base doubles without wrapping, up to maxDelay', () {
       // 4096 ms << 20 is 2^32, which a 32-bit shift wraps to 0.

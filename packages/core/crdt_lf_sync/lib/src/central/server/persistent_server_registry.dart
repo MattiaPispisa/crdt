@@ -8,6 +8,7 @@ import 'package:crdt_lf_persistence/crdt_lf_persistence.dart';
 import 'package:crdt_lf_sync/src/central/server/'
     'document_catalog.dart';
 import 'package:crdt_lf_sync/src/central/server/registry.dart';
+import 'package:crdt_lf_sync/src/common/common/utils.dart';
 
 /// A [CRDTServerRegistry] that keeps every document it serves on disk.
 ///
@@ -395,21 +396,11 @@ class _OpenDocument {
   /// The storage is closed here because this registry opened it.
   ///
   /// Everything is closed even when a step fails. The first error is thrown.
-  Future<void> dispose() async {
-    try {
-      try {
-        await persistence.dispose();
-      } catch (_) {
-        try {
-          await persistence.storage.close();
-        } catch (_) {
-          // The error above came first, and it is the one to report.
-        }
-        rethrow;
-      }
-      await persistence.storage.close();
-    } finally {
-      document.dispose();
-    }
+  Future<void> dispose() {
+    return closeAll([
+      persistence.dispose,
+      persistence.storage.close,
+      document.dispose,
+    ]);
   }
 }
