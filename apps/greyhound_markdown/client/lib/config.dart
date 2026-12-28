@@ -25,7 +25,7 @@ const GreyhoundConfig greyhoundConfig = GreyhoundConfig(
     es:
         'Un editor de Markdown colaborativo en tiempo real, creado con '
         'crdt_lf.',
-    fr: 'Un éditeur markdown collaboratif en temps réel, basé sur crdt_lf.',
+    fr: 'Un éditeur Markdown collaboratif en temps réel, basé sur crdt_lf.',
     it:
         'Un editor Markdown collaborativo in tempo reale, basato su '
         'crdt_lf.',
@@ -48,6 +48,11 @@ dir am selben Dokument.''',
 [`crdt_lf`](https://mattiapispisa.it/crdt/). Copia el **ID de la sala** desde la
 barra superior y compártelo: quien entre en la sala escribirá contigo en el
 mismo documento.''',
+    fr: '''
+**Greyhound Markdown** est un éditeur *collaboratif en temps réel* basé sur
+[`crdt_lf`](https://mattiapispisa.it/crdt/). Dans la barre du haut, copiez
+l’**ID du salon** et partagez-le : toutes les personnes qui rejoignent le salon
+écrivent avec vous dans le même document.''',
     it: '''
 **Greyhound Markdown** è un editor *collaborativo in tempo reale* basato su
 [`crdt_lf`](https://mattiapispisa.it/crdt/). Copia l’**ID della stanza** dalla
@@ -65,8 +70,8 @@ stesso documento.''',
         'Se eliminará la copia de este dispositivo. La del servidor se '
         'conserva: la recuperarás cuando vuelvas a abrir la sala.',
     fr:
-        'La copie sur cet appareil est supprimée. La copie sur le relais reste '
-        'et revient quand vous rouvrez le salon.',
+        'La copie enregistrée sur cet appareil sera supprimée. Celle du '
+        'serveur est conservée : vous la retrouverez en rouvrant le salon.',
     it:
         'La copia su questo dispositivo verrà eliminata. Quella sul server '
         'resta: la ritroverai quando riaprirai la stanza.',
