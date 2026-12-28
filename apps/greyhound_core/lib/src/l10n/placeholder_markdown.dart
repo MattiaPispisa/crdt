@@ -5,19 +5,15 @@ import 'package:flutter/widgets.dart';
 
 import 'package:greyhound_core/src/greyhound_config.dart';
 
-/// The welcome document of the app that [config] describes, for [locale].
+/// The welcome document of the app that [config] describes, for [locale]: the
+/// app name, its intro and a showcase of the markdown features.
 /// It falls back to English for a language it is not written in.
 ///
-/// Written in English and Italian only, while the interface is translated
-/// into more: this is long prose, and most of what it shows — the code fence,
-/// the URLs, the markdown syntax itself — reads the same in every language.
-/// A reader on a third language gets the English version, which is why the
-/// fallback is the `_` branch rather than an error.
+/// It is shown while a room is empty, and is never written into the shared
+/// document.
 ///
-/// Kept in Dart rather than in the ARB files: the document embeds a Dart code
-/// fence, and gen-l10n reads every `{` in a message as the start of an ICU
-/// placeholder. Escaping each brace would make the markdown unreadable in the
-/// one place where it is meant to be read as markdown.
+/// The text is in Dart, outside the ARB files, because it has a Dart code
+/// fence: gen-l10n reads a `{` as the start of a placeholder.
 String placeholderMarkdown(Locale locale, {required GreyhoundConfig config}) {
   final body = switch (locale.languageCode) {
     'de' => _kPlaceholderDe,
@@ -30,12 +26,9 @@ String placeholderMarkdown(Locale locale, {required GreyhoundConfig config}) {
   return '# ${config.appName}\n\n${config.welcomeIntro.of(locale)}\n\n$body';
 }
 
-/// Welcome document shown while a room is still empty: the raw markdown as the
-/// editor's grey hint, and the rendered version as the preview's empty state.
-///
-/// Purely visual — it is **never** written into the CRDT document (which is
-/// shared across every peer of the room, so seeding it would duplicate on each
-/// joiner). It doubles as a live showcase of the supported markdown features.
+/// The English body of [placeholderMarkdown], below the title and the intro.
+/// The code sample, the links and the `crdt_lf` API names are the same in every
+/// language.
 const String _kPlaceholderEn = '''
 ![crdt_lf](https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/logo.png)
 
@@ -76,8 +69,7 @@ Start typing to make it yours — this sample document disappears as soon as the
 room has any content.
 ''';
 
-/// The Italian [_kPlaceholderEn]. The code sample, the links and the `crdt_lf`
-/// API names stay as they are: they are the same in every language.
+/// The Italian [_kPlaceholderEn].
 const String _kPlaceholderIt = '''
 ![crdt_lf](https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/logo.png)
 

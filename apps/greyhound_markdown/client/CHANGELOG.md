@@ -9,6 +9,11 @@
 - **Delete a room** from this device, from the home or from the list, after a confirmation.
 - **Any color**: the home shows the colors in a grid, with a last entry to choose your own.
 
+### Changed
+
+- **New texts**: clearer wording in every language, the welcome document in all six, and a
+  person who chose no name is shown with a translated one.
+
 ## 0.14.0
 
 **Date:** 2026-11-03
