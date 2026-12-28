@@ -104,6 +104,12 @@ abstract class SessionHostServer<S extends ClientSession>
 
   SessionHostState _state = SessionHostState.idle;
 
+  // The call asked last and still under way: at most one of the two is set.
+  Future<bool>? _starting;
+  Future<void>? _stopping;
+
+  bool _disposeCalled = false;
+
   /// Where this host is in its lifecycle.
   SessionHostState get state => _state;
 
@@ -332,29 +338,73 @@ abstract class SessionHostServer<S extends ClientSession>
   }
 
   @override
-  Future<bool> start() async {
+  Future<bool> start() {
+    if (_disposeCalled) {
+      // Terminal, and silent for the same reason as a refused connection:
+      // there may be nobody left to tell.
+      return Future.value(false);
+    }
+
+    final stopping = _stopping;
+    _stopping = null;
+
+    // Nothing to share: this host is running before `start` returns.
+    if (!ownsTransport) {
+      return _start(null);
+    }
+
+    final pending = _starting;
+    if (pending != null) {
+      return pending;
+    }
+
+    late final Future<bool> starting;
+    starting = _start(stopping).whenComplete(() {
+      if (identical(_starting, starting)) {
+        _starting = null;
+      }
+    });
+    return _starting = starting;
+  }
+
+  Future<bool> _start(Future<void>? stopping) async {
+    if (stopping != null) {
+      await tryCatchIgnore(() => stopping);
+      if (_disposeCalled) {
+        return false;
+      }
+    }
+
     if (_state == SessionHostState.running) {
       return true;
     }
 
-    if (_state == SessionHostState.disposed) {
-      // Terminal, and silent for the same reason as a refused connection:
-      // `dispose` already closed `serverEvents`.
-      return false;
-    }
-
     try {
+      final previous = _state;
+
       if (ownsTransport) {
         await onStart();
+        if (_disposeCalled) {
+          await onStop();
+          return false;
+        }
       }
 
       _markRunning();
 
       if (ownsTransport) {
-        await onStarted();
+        try {
+          await onStarted();
+        } catch (_) {
+          // Not running after all, so that the next `start` tries again.
+          _state = previous;
+          await closeAllSessions();
+          await tryCatchIgnore(onStop);
+          rethrow;
+        }
       }
 
-      return true;
+      return !_disposeCalled;
     } on Exception catch (e, stackTrace) {
       // Only exceptions: a failed bind is reported as an event, a programming
       // error (a missing transport hook, say) must surface.
@@ -364,7 +414,33 @@ abstract class SessionHostServer<S extends ClientSession>
   }
 
   @override
-  Future<void> stop() async {
+  Future<void> stop() {
+    final pending = _stopping;
+    if (pending != null) {
+      return pending;
+    }
+
+    final starting = _starting;
+    if (starting == null && _state != SessionHostState.running) {
+      return Future.value();
+    }
+    _starting = null;
+
+    late final Future<void> stopping;
+    stopping = _stop(starting).whenComplete(() {
+      if (identical(_stopping, stopping)) {
+        _stopping = null;
+      }
+    });
+    return _stopping = stopping;
+  }
+
+  Future<void> _stop(Future<bool>? starting) async {
+    // With no start under way, the state changes before `stop` returns.
+    if (starting != null) {
+      await tryCatchIgnore(() => starting);
+    }
+
     if (_state != SessionHostState.running) {
       return;
     }
@@ -387,6 +463,8 @@ abstract class SessionHostServer<S extends ClientSession>
 
   @override
   Future<void> dispose() async {
+    _disposeCalled = true;
+
     await stop();
 
     for (final plugin in plugins) {

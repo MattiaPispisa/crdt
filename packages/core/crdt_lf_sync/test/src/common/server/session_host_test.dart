@@ -90,12 +90,25 @@ class _ForgetfulHost extends _EmbeddedHost {
 class _OwningHost extends _EmbeddedHost {
   _OwningHost({this.failOnStart = false});
 
-  final bool failOnStart;
+  bool failOnStart;
   static final startFault = OriginalFault(const SocketException('bind failed'));
+
+  /// What the next [onStart] or [onStarted] throws, once.
+  Object? startError;
+  Object? startedError;
+
+  /// When set, the hook waits for it.
+  Completer<void>? startGate;
+  Completer<void>? stopGate;
 
   int startCalls = 0;
   int startedCalls = 0;
   int stopCalls = 0;
+
+  /// The transports that are open. As a real host, this one keeps only the
+  /// last it opened.
+  final Set<int> open = {};
+  int? _current;
 
   @override
   bool get ownsTransport => true;
@@ -105,20 +118,35 @@ class _OwningHost extends _EmbeddedHost {
 
   @override
   Future<void> onStart() async {
-    startCalls++;
+    final transport = ++startCalls;
+    await startGate?.future;
     if (failOnStart) {
       startFault.raise();
     }
+    final error = startError;
+    if (error != null) {
+      startError = null;
+      Error.throwWithStackTrace(error, StackTrace.current);
+    }
+    open.add(_current = transport);
   }
 
   @override
   Future<void> onStarted() async {
     startedCalls++;
+    final error = startedError;
+    if (error != null) {
+      startedError = null;
+      Error.throwWithStackTrace(error, StackTrace.current);
+    }
   }
 
   @override
   Future<void> onStop() async {
     stopCalls++;
+    await stopGate?.future;
+    open.remove(_current);
+    _current = null;
   }
 }
 
@@ -540,4 +568,173 @@ void main() {
       expect(host.state, SessionHostState.idle);
     });
   });
+
+  group(
+    'SessionHostServer, lifecycle calls that overlap',
+    () {
+      late _OwningHost host;
+      late List<ServerEvent> events;
+
+      setUp(() {
+        host = _OwningHost();
+        events = [];
+        host.serverEvents.listen(events.add);
+      });
+
+      int started() =>
+          events.where((e) => e.type == ServerEventType.started).length;
+
+      test('two starts share one', () async {
+        expect(await Future.wait([host.start(), host.start()]), [true, true]);
+        await pumpEventQueue();
+
+        expect(host.startCalls, 1);
+        expect(started(), 1);
+      });
+
+      test('a stop during a start closes what the start opens', () async {
+        final gate = host.startGate = Completer<void>();
+        final starting = host.start();
+        var stopped = false;
+        final stopping = host.stop().then((_) => stopped = true);
+        await pumpEventQueue();
+        expect(stopped, isFalse);
+
+        gate.complete();
+        expect(await starting, isTrue);
+        await stopping;
+
+        expect(host.open, isEmpty);
+        expect(host.state, SessionHostState.stopped);
+      });
+
+      test('a start during a stop waits for it', () async {
+        await host.start();
+        final gate = host.stopGate = Completer<void>();
+        final stopping = host.stop();
+        final starting = host.start();
+        await pumpEventQueue();
+        expect(host.startCalls, 1);
+
+        gate.complete();
+        await stopping;
+        expect(await starting, isTrue);
+
+        expect(host.open, {2});
+        expect(host.state, SessionHostState.running);
+      });
+
+      test('the last of the calls made together wins', () async {
+        final calls = [host.start(), host.stop(), host.start()];
+        await Future.wait(calls);
+        expect(host.state, SessionHostState.running);
+        expect(host.open, hasLength(1));
+
+        await host.stop();
+        await Future.wait([host.start(), host.stop()]);
+        expect(host.state, SessionHostState.stopped);
+        expect(host.open, isEmpty);
+      });
+
+      for (final (step, fail) in <(String, void Function(_OwningHost))>[
+        ('onStart returns false', (h) => h.startError = Exception('no')),
+        ('onStart throws', (h) => h.startError = StateError('no')),
+        ('onStarted returns false', (h) => h.startedError = Exception('no')),
+        ('onStarted throws', (h) => h.startedError = StateError('no')),
+      ]) {
+        test('a start retries after $step', () async {
+          fail(host);
+          await host.start().then((_) {}, onError: (Object _) {});
+          expect(host.isRunning, isFalse);
+          expect(host.open, isEmpty);
+
+          expect(await host.start(), isTrue);
+          expect(host.startCalls, 2);
+          expect(host.open, {2});
+        });
+      }
+
+      test('a dispose during a start leaves nothing open', () async {
+        final gate = host.startGate = Completer<void>();
+        final first = host.start();
+        final second = host.start();
+        final disposing = host.dispose();
+        gate.complete();
+
+        expect(await first, isFalse);
+        expect(await second, isFalse);
+        await disposing;
+        await pumpEventQueue();
+
+        expect(host.startCalls, 1);
+        expect(started(), 0);
+        expect(host.open, isEmpty);
+        expect(host.state, SessionHostState.disposed);
+      });
+
+      test('no start opens a transport once dispose is called', () async {
+        await host.start();
+        final gate = host.stopGate = Completer<void>();
+        final stopping = host.stop();
+        final waiting = host.start();
+        final disposing = host.dispose();
+        final late = host.start();
+        gate.complete();
+
+        expect(await waiting, isFalse);
+        expect(await late, isFalse);
+        await Future.wait([stopping, disposing]);
+
+        expect(host.startCalls, 1);
+        expect(host.open, isEmpty);
+        expect(host.state, SessionHostState.disposed);
+      });
+
+      for (final (name, close)
+          in <(String, Future<void> Function(_OwningHost))>[
+        ('stop', (h) => h.stop()),
+        ('dispose', (h) => h.dispose()),
+      ]) {
+        test('$name ignores the error of the start it waits for', () async {
+          final gate = host.startGate = Completer<void>();
+          host.startError = StateError('no');
+          final failed = expectLater(host.start(), throwsStateError);
+          var closed = false;
+          final closing = close(host).then((_) => closed = true);
+          await pumpEventQueue();
+          expect(closed, isFalse);
+
+          gate.complete();
+          await failed;
+          await closing;
+
+          expect(host.open, isEmpty);
+        });
+      }
+
+      test('stop() with no start under way stops at once', () async {
+        await host.start();
+
+        final stopping = host.stop();
+
+        expect(host.state, SessionHostState.stopped);
+        await stopping;
+      });
+
+      test('a host with no transport of its own starts at once', () async {
+        final embedded = _EmbeddedHost();
+
+        final first = embedded.start();
+        expect(embedded.state, SessionHostState.running);
+        final stopping = embedded.stop();
+        final again = embedded.start();
+        expect(embedded.state, SessionHostState.running);
+
+        await embedded.stop();
+        expect(embedded.state, SessionHostState.stopped);
+        await Future.wait([first, stopping, again]);
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 5)),
+  );
 }

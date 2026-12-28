@@ -326,4 +326,47 @@ void main() {
       },
     );
   });
+
+  group(
+    'WebSocketServer on a real socket',
+    () {
+      const limit = Duration(seconds: 2);
+
+      test('stop() closes the port and start() serves again', () async {
+        final ports = <int>[];
+        final server = WebSocketServer(
+          serverFactory: () async {
+            final http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+            addTearDown(() => http.close(force: true));
+            ports.add(http.port);
+            return http;
+          },
+          serverRegistry: InMemoryCRDTServerRegistry(),
+        );
+        addTearDown(server.dispose);
+
+        await Future.wait([server.start(), server.start()]).timeout(limit);
+        await server.stop().timeout(limit);
+
+        for (final port in ports) {
+          await expectLater(
+            Socket.connect(InternetAddress.loopbackIPv4, port, timeout: limit),
+            throwsA(isA<SocketException>()),
+          );
+        }
+        expect(ports, hasLength(1));
+
+        expect(await server.start().timeout(limit), isTrue);
+        final connected = server.serverEvents.firstWhere(
+          (event) => event.type == ServerEventType.clientConnected,
+        );
+        final socket = await WebSocket.connect(
+          'ws://${server.host}:${server.port}',
+        ).timeout(limit);
+        addTearDown(socket.close);
+        await connected.timeout(limit);
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 15)),
+  );
 }
