@@ -6,11 +6,6 @@ on:
     branches:
       - main
 
-# melos.yaml points at `.fvm/flutter_sdk`, which only fvm creates: use the
-# Flutter SDK on the PATH, the version `.fvmrc` names.
-env:
-  MELOS_SDK_PATH: auto
-
 jobs:
 
   changes:
@@ -44,6 +39,7 @@ jobs:
           filters: |
             global:
               - '.github/workflows/**'
+              - '.github/actions/**'
               - '.fvmrc'
               - 'analysis_options.yaml'
               - 'packages/_internal/ws_lint/**'
@@ -313,13 +309,8 @@ jobs:
     steps:
       - name: 📚 Git Checkout
         uses: actions/checkout@v7
-      - name: 🐦 Setup Flutter
-        uses: kuhnroyal/flutter-fvm-config-action@v3
-        with:
-          setup: true
-          cache: true
-      - name: 📦 Setup melos and install dependencies
-        uses: bluefireteam/melos-action@v3
+      - name: 🧰 Setup Flutter and melos
+        uses: ./.github/actions/setup
       - name: ✨ Check Formatting
         run: melos run format
       - name: 🕵️ Analyze
@@ -350,13 +341,8 @@ jobs:
     steps:
       - name: 📚 Git Checkout
         uses: actions/checkout@v7
-      - name: 🐦 Setup Flutter
-        uses: kuhnroyal/flutter-fvm-config-action@v3
-        with:
-          setup: true
-          cache: true
-      - name: 📦 Setup melos and install dependencies
-        uses: bluefireteam/melos-action@v3
+      - name: 🧰 Setup Flutter and melos
+        uses: ./.github/actions/setup
       - name: ✨ Check Formatting
         run: melos run format
       - name: 🕵️ Analyze
@@ -381,13 +367,8 @@ jobs:
     steps:
       - name: 📚 Git Checkout
         uses: actions/checkout@v7
-      - name: 🐦 Setup Flutter
-        uses: kuhnroyal/flutter-fvm-config-action@v3
-        with:
-          setup: true
-          cache: true
-      - name: 📦 Setup melos and install dependencies
-        uses: bluefireteam/melos-action@v3
+      - name: 🧰 Setup Flutter and melos
+        uses: ./.github/actions/setup
       - name: ✨ Check Formatting
         run: melos run format
       - name: 🕵️ Analyze
@@ -455,13 +436,8 @@ jobs:
     steps:
       - name: 📚 Git Checkout
         uses: actions/checkout@v7
-      - name: 🐦 Setup Flutter
-        uses: kuhnroyal/flutter-fvm-config-action@v3
-        with:
-          setup: true
-          cache: true
-      - name: 📦 Setup melos and install dependencies
-        uses: bluefireteam/melos-action@v3
+      - name: 🧰 Setup Flutter and melos
+        uses: ./.github/actions/setup
       - name: 🧩 Build the DevTools extension
         run: melos run devtools_build
 
@@ -514,16 +490,11 @@ jobs:
     steps:
       - name: 📚 Git Checkout
         uses: actions/checkout@v7
-      - name: 🐦 Setup Flutter
-        uses: kuhnroyal/flutter-fvm-config-action@v3
-        with:
-          setup: true
-          cache: true
       # The check reads files only: no package needs its dependencies.
-      - name: 🧰 Setup melos
-        uses: bluefireteam/melos-action@v3
+      - name: 🧰 Setup Flutter and melos
+        uses: ./.github/actions/setup
         with:
-          run-bootstrap: false
+          bootstrap: 'false'
       - name: 🍳 Check the READMEs, the examples and the docs pages
         run: melos run recipes_check
 
@@ -534,13 +505,8 @@ jobs:
     steps:
       - name: 📚 Git Checkout
         uses: actions/checkout@v7
-      - name: 🐦 Setup Flutter
-        uses: kuhnroyal/flutter-fvm-config-action@v3
-        with:
-          setup: true
-          cache: true
-      - name: 📦 Setup melos and install the dependencies
-        uses: bluefireteam/melos-action@v3
+      - name: 🧰 Setup Flutter and melos
+        uses: ./.github/actions/setup
         env:
           MELOS_PACKAGES: crdt_lf
       - name: 🧠 Check the agent skills
@@ -551,13 +517,8 @@ jobs:
     steps:
       - name: 📚 Git Checkout
         uses: actions/checkout@v7
-      - name: 🐦 Setup Flutter
-        uses: kuhnroyal/flutter-fvm-config-action@v3
-        with:
-          setup: true
-          cache: true
-      - name: 📦 Setup melos and install the add_license dependencies
-        uses: bluefireteam/melos-action@v3
+      - name: 🧰 Setup Flutter and melos
+        uses: ./.github/actions/setup
         env:
           MELOS_PACKAGES: add_license
       - name: 🪪 Check license headers
