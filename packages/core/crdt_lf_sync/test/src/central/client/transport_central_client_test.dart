@@ -907,6 +907,29 @@ void main() {
       });
     });
 
+    test('one it cannot import as the connection is lost still reconnects',
+        () async {
+      // The loss comes before, during and after the import.
+      for (var turns = 0; turns < 6; turns++) {
+        await withClient((client, connector, time, document, faults) async {
+          expect(await time.complete(client.connect), isTrue);
+          document.fault = OriginalFault();
+          time.run(() {
+            connector.lastOpened.push(_welcome(documentId));
+            unawaited(loseAfter(turns, connector.lastOpened));
+          });
+          await time.flush();
+
+          expect(faults, hasLength(2));
+          expect(
+            client.connectionStatusValue,
+            ConnectionStatus.reconnecting,
+            reason: 'lost after $turns turns',
+          );
+        });
+      }
+    });
+
     test('a full state it can import brings back connected', () {
       return withClient((client, connector, time, document, faults) async {
         document.fault = OriginalFault();

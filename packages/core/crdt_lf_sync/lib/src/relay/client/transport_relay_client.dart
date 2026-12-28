@@ -9,7 +9,6 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/client/client_strings.dart';
 import 'package:crdt_lf_sync/src/common/client/connection_lifecycle.dart';
 import 'package:crdt_lf_sync/src/common/client/plugin_guard.dart';
-import 'package:crdt_lf_sync/src/common/client/status.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
@@ -386,12 +385,10 @@ class TransportRelayClient extends RelayClient {
     // refuses to push, and every local edit would queue for good. Rejoining
     // serves the same room state, so the status stays `error` instead of
     // starting a loop. Read `lastFault` for the reason.
-    final imported = await _lifecycle.importServedState(
+    await _lifecycle.importServedState(
       () => _syncManager.onWelcome(message),
+      failureIsError: true,
     );
-    if (!imported) {
-      updateConnectionStatus(ConnectionStatus.error);
-    }
   }
 
   Future<void> _handlePingMessage(PingMessage message) async {

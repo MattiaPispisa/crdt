@@ -143,8 +143,11 @@ class ConnectionLifecycle {
   Transport? _transport;
   FrameChannel? _channel;
   int _reconnectAttempts = 0;
-  bool _isReconnecting = false;
   bool _wantsConnection = false;
+  bool _isDisposed = false;
+
+  // The reconnect in progress, from its wait to the end of its attempt.
+  _Reconnect? _reconnecting;
 
   // Whether [_transport] has connected.
   bool _hasConnected = false;
@@ -161,8 +164,8 @@ class ConnectionLifecycle {
   int _connectGeneration = 0;
   Timer? _pingTimer;
 
-  // The attempt in progress, that every [connect] meanwhile shares.
-  Future<bool>? _connecting;
+  // The last attempt, until it ends. One that finds another here was replaced.
+  _Attempt? _attempt;
 
   // The `disconnect` in progress.
   Future<void>? _disconnecting;
@@ -186,7 +189,13 @@ class ConnectionLifecycle {
   /// When the first one of a connection does not go in, nothing brings the
   /// status back to [ConnectionStatus.connected] until a later one does, or
   /// until a new connection.
-  Future<bool> importServedState(FutureOr<bool> Function() import) async {
+  ///
+  /// With [failureIsError], a state that does not go in moves a connection
+  /// that is still open to [ConnectionStatus.error].
+  Future<bool> importServedState(
+    FutureOr<bool> Function() import, {
+    required bool failureIsError,
+  }) async {
     final channel = _channel;
     final isFirst = !_stateServed;
     _stateServed = true;
@@ -199,11 +208,14 @@ class ConnectionLifecycle {
       return imported;
     }
 
-    if (imported && _stateNotImported) {
+    if (!imported) {
+      _stateNotImported |= isFirst;
+      if (failureIsError) {
+        _updateStatus(ConnectionStatus.error);
+      }
+    } else if (_stateNotImported) {
       _stateNotImported = false;
       _updateStatus(ConnectionStatus.connected);
-    } else if (!imported && isFirst) {
-      _stateNotImported = true;
     }
     return imported;
   }
@@ -222,6 +234,9 @@ class ConnectionLifecycle {
         return false;
       }
     }
+    if (_isDisposed) {
+      return false;
+    }
 
     _wantsConnection = true;
 
@@ -235,16 +250,21 @@ class ConnectionLifecycle {
       return false;
     }
 
-    return _connecting ??= _openTransport();
+    final current = _attempt;
+    // A lost connection resets the handshake before its attempt ends.
+    if (current != null && (!current.isOpening || _handshake.isActive)) {
+      return current.result;
+    }
+    final attempt = _attempt = _Attempt();
+    return attempt.result = _openTransport(attempt);
   }
 
-  Future<bool> _openTransport() async {
-    final generation = _connectGeneration;
+  Future<bool> _openTransport(_Attempt attempt) async {
     try {
       await tryCatchIgnore(() async {
         await _transport?.close();
       });
-      if (generation != _connectGeneration) {
+      if (!identical(attempt, _attempt)) {
         return false;
       }
 
@@ -279,10 +299,11 @@ class ConnectionLifecycle {
         },
       );
 
-      final connected = await _open();
-      // `disconnect` or `dispose` ran during the handshake and closed this
-      // transport.
-      if (generation != _connectGeneration) {
+      final opening = _open();
+      attempt.isOpening = true;
+      final connected = await opening;
+      // A `disconnect` or another attempt closed this transport.
+      if (!identical(attempt, _attempt)) {
         return false;
       }
       // A connection can be lost before this line runs: that is a failed
@@ -290,6 +311,7 @@ class ConnectionLifecycle {
       final opened = connected && _handshake.isActive;
       if (opened) {
         _hasConnected = true;
+        _cancelReconnect();
         _reconnectAttempts = 0;
         _lossExplained = false;
         // Seed liveness so a fresh connection is not immediately judged dead.
@@ -308,47 +330,37 @@ class ConnectionLifecycle {
             StackTrace.current,
           );
         }
-        _retryFailedConnect();
+        _scheduleReconnect();
       }
 
       return opened;
     } catch (error, stackTrace) {
-      if (generation != _connectGeneration) {
+      if (!identical(attempt, _attempt)) {
         return false;
       }
       _reportConnectionFault(error, stackTrace);
       _updateStatus(ConnectionStatus.error);
-      _retryFailedConnect();
+      _scheduleReconnect();
       return false;
     } finally {
-      // After a disconnect, the attempt in progress is a later one.
-      if (generation == _connectGeneration) {
-        _connecting = null;
+      if (identical(attempt, _attempt)) {
+        _attempt = null;
       }
     }
-  }
-
-  void _retryFailedConnect() {
-    if (_isReconnecting || !_wantsConnection || _isUnsupported()) {
-      return;
-    }
-    unawaited(_attemptReconnect());
   }
 
   /// Closes the transport and stops the reconnect loop.
   Future<void> disconnect() {
     _wantsConnection = false;
     _connectGeneration++;
-    _connecting = null;
+    _attempt = null;
+    _cancelReconnect();
     _reconnectAttempts = 0;
     _stopPingTimer();
     _handshake.reset();
 
-    return _disconnecting ??= _closeTransport().whenComplete(() {
-      _disconnecting = null;
-      // A reconnect loop still running belongs to the past: it ends alone.
-      _isReconnecting = false;
-    });
+    return _disconnecting ??=
+        _closeTransport().whenComplete(() => _disconnecting = null);
   }
 
   Future<void> _closeTransport() async {
@@ -448,8 +460,9 @@ class ConnectionLifecycle {
     }
   }
 
-  /// Ends [messages].
+  /// Ends [messages], and every later [connect] with `false`.
   void dispose() {
+    _isDisposed = true;
     unawaited(_messages.close());
   }
 
@@ -518,6 +531,7 @@ class ConnectionLifecycle {
     StackTrace stackTrace,
   ) {
     _wantsConnection = false;
+    _cancelReconnect();
     _reportFault(
       SyncFault(
         reason: ClientStrings.openingTooLarge(_maxMessageSize),
@@ -526,6 +540,12 @@ class ConnectionLifecycle {
       ),
     );
     _updateStatus(ConnectionStatus.error);
+    _abandonTransport();
+  }
+
+  /// Closes the transport but leaves the status, and every field, to the next
+  /// [connect] or [disconnect].
+  void _abandonTransport() {
     _channel?.close();
     _handshake.reset();
     final transport = _transport;
@@ -580,6 +600,10 @@ class ConnectionLifecycle {
     StackTrace stackTrace, {
     bool attemptReconnect = true,
   }) {
+    // The disconnect does the rest, and has told of the loss.
+    if (_disconnecting != null) {
+      return;
+    }
     _reportConnectionFault(error, stackTrace);
 
     if (_handshake.isActive) {
@@ -592,62 +616,57 @@ class ConnectionLifecycle {
 
     // on reconnecting if an error occurs do not update the status
     // to error, because the reconnect will handle it.
-    if (!_isReconnecting) {
+    if (_reconnecting == null) {
       _updateStatus(ConnectionStatus.error);
     }
-    if (attemptReconnect && !_isUnsupported()) {
-      unawaited(_attemptReconnect());
+    if (attemptReconnect) {
+      _scheduleReconnect();
     }
   }
 
-  Future<void> _attemptReconnect() async {
-    if (_isReconnecting || !_wantsConnection || _isUnsupported()) {
+  /// Starts the wait of the next reconnect, unless one is in progress.
+  void _scheduleReconnect() {
+    if (_reconnecting != null || !_wantsConnection || _isUnsupported()) {
       return;
     }
-
-    _isReconnecting = true;
 
     final maxAttempts = _maxReconnectAttempts;
     if (maxAttempts != null && _reconnectAttempts >= maxAttempts) {
       _updateStatus(ConnectionStatus.error);
-      _isReconnecting = false;
+      _abandonTransport();
       return;
     }
 
-    final generation = _connectGeneration;
-    final delay = _reconnectDelay(_reconnectAttempts);
+    final reconnect = _reconnecting = _Reconnect();
+    reconnect.timer = Timer(
+      _reconnectDelay(_reconnectAttempts),
+      () => unawaited(_runReconnect(reconnect)),
+    );
     _reconnectAttempts++;
     _updateStatus(ConnectionStatus.reconnecting);
+  }
 
-    await Future<void>.delayed(delay);
-
-    // `disconnect` or `dispose` ran while this waited: a later connect has
-    // its own loop.
-    if (generation != _connectGeneration) {
-      return;
-    }
-    if (!_wantsConnection) {
-      _isReconnecting = false;
-      return;
-    }
-
+  Future<void> _runReconnect(_Reconnect reconnect) async {
+    var isCurrent = false;
     try {
       await _reconnect();
     } finally {
-      // The flag of a later generation belongs to its own loop.
-      if (generation == _connectGeneration) {
-        _isReconnecting = false;
+      // Cancelled by a connection that opened, or by a disconnect.
+      isCurrent = identical(reconnect, _reconnecting);
+      if (isCurrent) {
+        _reconnecting = null;
       }
     }
-    if (generation != _connectGeneration) {
-      return;
-    }
 
-    // An error status alone is no reason to dial again: the peer would serve
-    // the same state.
-    if (!_hasConnected || !_handshake.isActive) {
-      unawaited(_attemptReconnect());
+    // An attempt still in progress schedules its own reconnect.
+    if (isCurrent && _attempt == null) {
+      _scheduleReconnect();
     }
+  }
+
+  void _cancelReconnect() {
+    _reconnecting?.timer?.cancel();
+    _reconnecting = null;
   }
 
   void _startPingTimer() {
@@ -680,4 +699,17 @@ class ConnectionLifecycle {
 
     await tryCatchIgnore(_ping);
   }
+}
+
+/// One run of [ConnectionLifecycle.connect], known by its identity.
+class _Attempt {
+  late final Future<bool> result;
+
+  // Whether its opening exchange has started.
+  bool isOpening = false;
+}
+
+/// One reconnect, known by its identity.
+class _Reconnect {
+  Timer? timer;
 }

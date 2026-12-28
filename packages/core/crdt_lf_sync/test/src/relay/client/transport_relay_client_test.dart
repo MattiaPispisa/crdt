@@ -585,6 +585,27 @@ void main() {
       });
     });
 
+    test('one it cannot import as the connection is lost still reconnects',
+        () async {
+      // The loss comes before, during and after the import.
+      for (var turns = 0; turns < 6; turns++) {
+        await withClient([good], (client, connector, time, faults) async {
+          time.run(() {
+            connector.lastOpened.push(unreadable);
+            unawaited(loseAfter(turns, connector.lastOpened));
+          });
+          await time.flush();
+
+          expect(faults, hasLength(2));
+          expect(
+            client.connectionStatusValue,
+            ConnectionStatus.reconnecting,
+            reason: 'lost after $turns turns',
+          );
+        });
+      }
+    });
+
     test('the next ping clears the error status of a later one', () {
       return withClient([good], (client, connector, time, faults) async {
         connector.lastOpened.push(unreadable);

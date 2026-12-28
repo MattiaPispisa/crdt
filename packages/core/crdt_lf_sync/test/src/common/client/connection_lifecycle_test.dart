@@ -91,6 +91,7 @@ class _Client {
   })  : connector = ScriptedConnector(answer),
         dialedAt = [],
         faults = [],
+        _faultEvents = StreamController<SyncFault>.broadcast(),
         lostAt = [],
         connectionLostAt = [],
         statuses = [] {
@@ -136,6 +137,7 @@ class _Client {
       maxMessageSize: maxMessageSize,
       reportFault: (fault) {
         faults.add(fault);
+        _faultEvents.add(fault);
         lostAt.add(time.async.elapsed);
       },
       onConnectionLost: () => connectionLostAt.add(time.async.elapsed),
@@ -143,6 +145,11 @@ class _Client {
     lifecycle.messages.listen((message) {
       if (message is RelayWelcomeMessage) {
         _handshake.succeed();
+        if (import case final import?) {
+          unawaited(
+            lifecycle.importServedState(import, failureIsError: true),
+          );
+        }
       } else if (message is ErrorMessage) {
         _updateStatus(ConnectionStatus.unsupported);
         lifecycle.markLossExplained();
@@ -165,6 +172,9 @@ class _Client {
   /// Runs in each reconnect, before its connect: it can wait, or throw.
   Future<void> Function()? onReconnect;
 
+  /// Imports the state of each welcome, and tells whether it went in.
+  bool Function()? import;
+
   /// The number of `onConnected` calls.
   int connects = 0;
 
@@ -174,6 +184,9 @@ class _Client {
   /// The time of each dial.
   final List<Duration> dialedAt;
   final List<SyncFault> faults;
+
+  /// Tells of each fault as the stream of a real client: a microtask later.
+  final StreamController<SyncFault> _faultEvents;
 
   /// The time of each fault.
   final List<Duration> lostAt;
@@ -204,6 +217,27 @@ class _Client {
       );
 
   Future<void> disconnect() => time.complete(lifecycle.disconnect);
+
+  /// Closes the lifecycle as a client does in its own `dispose`.
+  void dispose() {
+    unawaited(lifecycle.disconnect());
+    lifecycle.dispose();
+  }
+
+  /// Connects as a listener of the faults, on the one number [nth]. Returns
+  /// the results.
+  List<bool> connectOnFault(int nth) {
+    final results = <bool>[];
+    var count = 0;
+    time.run(
+      () => _faultEvents.stream.listen((_) {
+        if (++count == nth) {
+          unawaited(lifecycle.connect().then(results.add));
+        }
+      }),
+    );
+    return results;
+  }
 
   Future<void> send(Message message) =>
       lifecycle.send(message, attemptReconnect: true);
@@ -642,6 +676,61 @@ void main() {
       );
     });
 
+    test('a connection opened by hand and lost is replaced after one delay',
+        () {
+      return withClient(answer: _acceptAndPong, (client, time) async {
+        expect(await client.connect(), isTrue);
+        client.connector.lastOpened.receiveError(StateError('broken'));
+        await time.elapse(_pingInterval ~/ 2);
+        expect(await client.connect(), isTrue);
+
+        client.connector.lastOpened.receiveError(StateError('broken'));
+        await time.flush();
+        expect(client.status, ConnectionStatus.reconnecting);
+        await time.elapse(const Duration(seconds: 1));
+
+        expect(
+          client.dialedAt.map((at) => at.inMilliseconds),
+          [0, 50, 150],
+        );
+        expect(client.status, ConnectionStatus.connected);
+      });
+    });
+
+    test('a connection opened by hand ends the wait of the reconnect', () {
+      return withClient(answer: _acceptAndPong, (client, time) async {
+        expect(await client.connect(), isTrue);
+        client.connector.lastOpened.receiveError(StateError('broken'));
+        await time.flush();
+        client.import = () => false;
+        expect(await client.connect(), isTrue);
+        final opened = client.connector.lastOpened;
+
+        await time.elapse(const Duration(minutes: 1));
+
+        expect(client.dialedAt, [Duration.zero, Duration.zero]);
+        expect(opened.isClosed, isFalse);
+        expect(client.status, ConnectionStatus.error);
+      });
+    });
+
+    test('closes the last connection after maxReconnectAttempts', () {
+      return withClient(
+        maxReconnectAttempts: 1,
+        answer: (_, __) {},
+        (client, time) async {
+          expect(await client.connect(), isFalse);
+          await time.elapse(const Duration(minutes: 1));
+
+          expect(client.connector.opened, hasLength(2));
+          expect(client.connector.lastOpened.isClosed, isTrue);
+          expect(client.status, ConnectionStatus.error);
+          expect(client.faults, hasLength(2));
+          expect(time.async.pendingTimers, isEmpty);
+        },
+      );
+    });
+
     test('that throws does not stop the reconnects that follow', () {
       return withClient((client, time) async {
         expect(await client.connectGuarded(), isTrue);
@@ -855,6 +944,101 @@ void main() {
       });
     });
 
+    test('on the fault of a failed attempt dials again', () {
+      return withClient(maxReconnectAttempts: 0, (client, time) async {
+        client.onDial =
+            () async => client.dialedAt.length == 1 ? unreachable() : null;
+        final results = client.connectOnFault(1);
+
+        expect(await client.connect(), isFalse);
+        await time.flush();
+
+        expect(results, [true]);
+        expect(client.dialedAt, hasLength(2));
+        expect(client.status, ConnectionStatus.connected);
+      });
+    });
+
+    /// Brings a client to an attempt that fails on the dial number `dials`,
+    /// and tells of it with the fault of the same number.
+    final failures = <String,
+        ({
+      int dials,
+      Future<void> Function(_Client client, FakeTime time) fail,
+    })>{
+      'a failed connect': (
+        dials: 1,
+        fail: (client, time) async {
+          expect(await client.connect(), isFalse);
+        },
+      ),
+      'a failed reconnect': (
+        dials: 2,
+        fail: (client, time) async {
+          expect(await client.connect(), isTrue);
+          client.connector.lastOpened.receiveError(StateError('broken'));
+          await time.elapse(_reconnectDelay(0));
+        },
+      ),
+    };
+    for (final MapEntry(key: name, value: (:dials, :fail))
+        in failures.entries) {
+      test('that replaces $name is the only attempt', () {
+        return withClient(answer: _acceptAndPong, (client, time) async {
+          final dial = Completer<void>();
+          client.onDial = () async {
+            if (client.dialedAt.length == dials) {
+              return unreachable();
+            }
+            if (client.dialedAt.length > dials) {
+              return dial.future;
+            }
+          };
+          final results = client.connectOnFault(dials);
+          await fail(client, time);
+          await time.flush();
+          // The timeout of the new handshake, and no reconnect.
+          expect(time.async.pendingTimers, hasLength(1));
+          client.statuses.clear();
+          final failed = client.faults.length;
+
+          final joining = time.run(client.lifecycle.connect);
+          await time.elapse(const Duration(seconds: 1));
+          expect(client.dialedAt, hasLength(dials + 1));
+          expect(client.statuses, isEmpty);
+          expect(client.status, ConnectionStatus.reconnecting);
+
+          dial.complete();
+          expect(await time.complete(() => joining), isTrue);
+          expect(results, [true]);
+          await time.elapse(const Duration(minutes: 1));
+
+          expect(client.dialedAt, hasLength(dials + 1));
+          expect(client.statuses, [ConnectionStatus.connected]);
+          expect(client.faults, hasLength(failed));
+        });
+      });
+    }
+
+    for (final ended in [false, true]) {
+      test('${ended ? 'after' : 'during'} a dispose does not dial', () {
+        return withClient((client, time) async {
+          expect(await client.connect(), isTrue);
+          time.run(client.dispose);
+          if (ended) {
+            await time.flush();
+          }
+
+          expect(await client.connect(), isFalse);
+          await time.elapse(const Duration(minutes: 1));
+
+          expect(client.dialedAt, hasLength(1));
+          expect(client.status, ConnectionStatus.disconnected);
+          expect(time.async.pendingTimers, isEmpty);
+        });
+      });
+    }
+
     test('opens a new connection after a disconnect during a handshake', () {
       return withClient(
         answer: _acceptOnly((opening) => opening > 1),
@@ -1058,6 +1242,29 @@ void main() {
         await time.complete(() => sending.sent);
 
         expect(client.status, ConnectionStatus.disconnected);
+      });
+    });
+
+    test('that fails during a disconnect is no second loss', () {
+      return withClient((client, time) async {
+        final sending = await sendInFlight(client, time);
+        final connection = client.connector.lastOpened;
+        final closing = connection.firstCloseGate = Completer<void>();
+        client.statuses.clear();
+        time.run(() {
+          unawaited(client.lifecycle.disconnect());
+          unawaited(sending.sent.then<void>((_) {}, onError: (_) {}));
+        });
+        await time.flush();
+
+        connection.gate!.completeError(StateError('broken'));
+        await time.flush();
+        closing.complete();
+        await time.flush();
+
+        expect(client.statuses, [ConnectionStatus.disconnected]);
+        expect(client.connectionLostAt, hasLength(1));
+        expect(client.faults, isEmpty);
       });
     });
 

@@ -64,6 +64,14 @@ class ScriptedConnection extends FakeTransportConnection {
   }
 }
 
+/// Loses [connection] after [turns] turns of the microtask queue.
+Future<void> loseAfter(int turns, ScriptedConnection connection) async {
+  for (var i = 0; i < turns; i++) {
+    await Future<void>.microtask(() {});
+  }
+  connection.receiveError(StateError('broken'));
+}
+
 /// A plugin that throws [error] from every callback, or from
 /// [onDisconnected] alone.
 class ThrowingPlugin extends ClientSyncPlugin {

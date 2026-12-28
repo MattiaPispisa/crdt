@@ -11,7 +11,6 @@ import 'package:crdt_lf_sync/src/common/client/client_strings.dart';
 import 'package:crdt_lf_sync/src/common/client/connection_lifecycle.dart';
 import 'package:crdt_lf_sync/src/common/client/plugin_guard.dart';
 import 'package:crdt_lf_sync/src/common/client/session_client.dart';
-import 'package:crdt_lf_sync/src/common/client/status.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
@@ -372,21 +371,19 @@ class TransportCentralClient extends CRDTSessionClient {
     // Complete the handshake first so that merge can send messages
     handshake.succeed();
 
-    final imported = await _lifecycle.importServedState(
+    // The handshake is already done, so nothing else would report a failed
+    // import: the client would look connected while holding none of the
+    // server's state. Reconnecting re-serves the same state, so the status
+    // stays `error` instead of starting a loop. Read `lastFault` for the
+    // reason.
+    await _lifecycle.importServedState(
       () => _syncManager.import(
         changes: message.changes,
         snapshot: message.snapshot,
         serverVersionVector: message.versionVector,
       ),
+      failureIsError: true,
     );
-
-    // The handshake is already done, so nothing else would report this: the
-    // client would look connected while holding none of the server's state.
-    // Reconnecting re-serves the same state, so the status stays `error`
-    // instead of starting a loop. Read `lastFault` for the reason.
-    if (!imported) {
-      updateConnectionStatus(ConnectionStatus.error);
-    }
   }
 
   void _handleChangeMessage(ChangeMessage message) {
@@ -402,6 +399,7 @@ class TransportCentralClient extends CRDTSessionClient {
         snapshot: message.snapshot,
         serverVersionVector: message.versionVector,
       ),
+      failureIsError: false,
     );
   }
 
