@@ -4,6 +4,7 @@
 import 'dart:io';
 
 import 'package:crdt_lf_sync/relay_server.dart';
+import 'package:crdt_socket_sync/src/common/common/web_socket_strings.dart';
 import 'package:crdt_socket_sync/src/common/server/web_socket/io_host.dart';
 import 'package:crdt_socket_sync/src/common/server/web_socket/transformer.dart';
 import 'package:meta/meta.dart';
@@ -76,5 +77,5 @@ class WebSocketRelayServer extends RelaySessionHost
 
   @protected
   @override
-  String get startedMessage => 'Relay server started on $host:$port';
+  String get startedMessage => WebSocketStrings.relayServerStarted(host, port);
 }

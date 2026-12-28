@@ -31,7 +31,9 @@ abstract class SessionEvent {
   /// The event type
   final SessionEventTypeValue type;
 
-  /// The message associated with the event
+  /// What happened, ready to log.
+  ///
+  /// The wording can change in any release: branch on [type].
   final String message;
 
   /// The session id

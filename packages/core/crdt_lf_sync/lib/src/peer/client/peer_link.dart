@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_sync/src/common/client/client_strings.dart';
 import 'package:crdt_lf_sync/src/common/client/handshake_gate.dart';
 import 'package:crdt_lf_sync/src/common/client/incompatibility.dart';
 import 'package:crdt_lf_sync/src/common/client/plugin_guard.dart';
@@ -17,6 +18,7 @@ import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/plugin/client.dart';
 import 'package:crdt_lf_sync/src/common/plugin/common.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_authenticator.dart';
+import 'package:crdt_lf_sync/src/peer/client/peer_strings.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_sync_manager.dart';
 import 'package:crdt_lf_sync/src/peer/common/common.dart';
 
@@ -180,7 +182,7 @@ class PeerLink {
     _incoming = _connection.incoming.listen(
       _receive,
       onError: (Object error, StackTrace stackTrace) => unawaited(
-        _fail('The connection to $_peerLabel was lost', error, stackTrace),
+        _fail(PeerStrings.connectionLost(_peerLabel), error, stackTrace),
       ),
       onDone: _onConnectionDone,
     );
@@ -207,7 +209,7 @@ class PeerLink {
       data = _codec.encode(hello)!;
     } catch (error, stackTrace) {
       _reportFault(
-        'prepare the hello and its credentials',
+        PeerStrings.prepareHello,
         error,
         stackTrace,
         SyncFaultKind.connection,
@@ -230,8 +232,8 @@ class PeerLink {
 
     if (!opened && _gate.timedOut) {
       await _fail(
-        'The link to $_peerLabel did not open',
-        TimeoutException('[PeerLink] the handshake timed out'),
+        PeerStrings.notOpened(_peerLabel),
+        TimeoutException(PeerStrings.handshakeTimeout),
         StackTrace.current,
       );
       return false;
@@ -264,9 +266,7 @@ class PeerLink {
 
     if (data == null) {
       final error = StateError(
-        '[PeerLink] cannot send a message of type ${message.type}'
-        ' that cannot be encoded.'
-        ' Have you added the plugin to the client?',
+        ClientStrings.cannotEncode('PeerLink', message.type),
       );
       _reportEncodeFault(message, error, StackTrace.current);
 
@@ -282,10 +282,7 @@ class PeerLink {
   /// Closes the link and the connection.
   Future<void> close() => _close();
 
-  String get _peerLabel {
-    final peer = _remotePeer ?? expectedPeer;
-    return peer == null ? 'the peer' : 'the peer $peer';
-  }
+  String get _peerLabel => PeerStrings.label(_remotePeer ?? expectedPeer);
 
   void _onConnectionDone() {
     if (_state != PeerLinkState.opening) {
@@ -295,7 +292,7 @@ class PeerLink {
     }
     unawaited(
       _fail(
-        'The connection to $_peerLabel closed before the link opened',
+        PeerStrings.closedBeforeOpen(_peerLabel),
         const TransportClosedException(),
         StackTrace.current,
       ),
@@ -329,7 +326,7 @@ class PeerLink {
         _refuseLargeHello(error, stackTrace);
         return;
       }
-      _reportFault('join a fragmented message', error, stackTrace);
+      _reportFault(ClientStrings.joinFragments, error, stackTrace);
       unawaited(
         _send(
           Message.error(
@@ -354,7 +351,7 @@ class PeerLink {
     try {
       message = _codec.decode(frame);
     } catch (error, stackTrace) {
-      _reportFault('read a frame from the peer', error, stackTrace);
+      _reportFault(PeerStrings.readFrame, error, stackTrace);
       return;
     }
 
@@ -365,8 +362,8 @@ class PeerLink {
         return;
       }
       _reportFault(
-        'read a frame from the peer',
-        StateError('[PeerLink] the frame is not a peer message'),
+        PeerStrings.readFrame,
+        StateError(PeerStrings.notAPeerMessage),
         StackTrace.current,
       );
       return;
@@ -395,11 +392,9 @@ class PeerLink {
     unawaited(
       _refuse(
         code: PeerProtocol.errorHelloTooLarge,
-        reason: 'The hello is larger than the maxMessageSize of '
-            '${document.peerId}, $max bytes.',
+        reason: PeerStrings.helloRefused(document.peerId, max),
         cause: SyncFault(
-          reason: 'The hello of the peer is larger than maxMessageSize '
-              '($max bytes): raise maxMessageSize',
+          reason: PeerStrings.remoteHelloTooLarge(max),
           error: error,
           stackTrace: stackTrace,
           kind: SyncFaultKind.refusal,
@@ -442,7 +437,7 @@ class PeerLink {
           }
       }
     } catch (error, stackTrace) {
-      _reportFault('handle a message of the peer', error, stackTrace);
+      _reportFault(PeerStrings.handleMessage, error, stackTrace);
     }
   }
 
@@ -457,12 +452,11 @@ class PeerLink {
       // This peer is the older one: it must update.
       final incompatibility = _incompatibility ??= SyncIncompatibility(
         code: Protocol.errorUnsupportedProtocolVersion,
-        message: 'The peer speaks protocol version $version, '
-            'this peer speaks ${Protocol.protocolVersion}.',
+        message: PeerStrings.protocolMismatch(version),
       );
       _reportRefusal(
         SyncFault(
-          reason: '$_peerLabel speaks a newer protocol version',
+          reason: PeerStrings.newerProtocol(_peerLabel),
           error: incompatibility,
           kind: SyncFaultKind.refusal,
         ),
@@ -472,23 +466,22 @@ class PeerLink {
     if (version < Protocol.protocolVersion) {
       return _refuse(
         code: Protocol.errorUnsupportedProtocolVersion,
-        reason: 'The peer speaks protocol version $version, '
-            'this peer speaks ${Protocol.protocolVersion}.',
+        reason: PeerStrings.protocolMismatch(version),
       );
     }
 
     if (hello.documentId != document.documentId) {
       return _refuse(
         code: Protocol.errorDocumentNotFound,
-        reason: 'This peer syncs ${document.documentId}, '
-            'not ${hello.documentId}.',
+        reason:
+            PeerStrings.otherDocument(document.documentId, hello.documentId),
       );
     }
 
     if (hello.author == document.peerId) {
       return _refuse(
         code: PeerProtocol.errorSamePeerId,
-        reason: 'Both peers have the peer id ${document.peerId}.',
+        reason: PeerStrings.samePeerId(document.peerId),
       );
     }
 
@@ -496,12 +489,11 @@ class PeerLink {
     if (expected != null && hello.author != expected) {
       return _refuse(
         code: PeerProtocol.errorPeerRefused,
-        reason: 'This connection is for the peer $expected.',
+        reason: PeerStrings.connectionFor(expected),
         cause: SyncFault(
-          reason: 'check the peer of a link',
+          reason: PeerStrings.checkPeer,
           error: StateError(
-            '[PeerLink] the connection of $expected carries the peer '
-            '${hello.author}',
+            PeerStrings.wrongPeer(expected, hello.author),
           ),
           stackTrace: StackTrace.current,
           kind: SyncFaultKind.refusal,
@@ -522,7 +514,7 @@ class PeerLink {
     } catch (error, stackTrace) {
       // Not a refusal: the next dial may get an answer.
       _reportFault(
-        'authenticate the peer',
+        PeerStrings.authenticate,
         error,
         stackTrace,
         SyncFaultKind.connection,
@@ -535,7 +527,7 @@ class PeerLink {
     if (!accepted) {
       return _refuse(
         code: PeerProtocol.errorPeerRefused,
-        reason: 'The peer ${hello.author} was refused.',
+        reason: PeerStrings.peerRefused(hello.author),
       );
     }
 
@@ -545,8 +537,7 @@ class PeerLink {
     if (missing.isNotEmpty) {
       return _refuse(
         code: Protocol.errorUnsupportedClient,
-        reason: 'The peer cannot read what this document holds: '
-            '${missing.join(', ')}.',
+        reason: PeerStrings.unsupportedPeer(missing),
       );
     }
 
@@ -571,9 +562,8 @@ class PeerLink {
     _reportRefusal(
       SyncFault(
         reason: error.code == PeerProtocol.errorHelloTooLarge
-            ? 'The hello of this peer is larger than the maxMessageSize of the '
-                'other one: raise its maxMessageSize'
-            : '$_peerLabel refused this peer',
+            ? PeerStrings.localHelloTooLarge
+            : PeerStrings.refusedBy(_peerLabel),
         error: error,
         kind: SyncFaultKind.refusal,
       ),
@@ -585,7 +575,7 @@ class PeerLink {
       return _close();
     }
 
-    _reportFault('The peer reported an error', error);
+    _reportFault(PeerStrings.peerError, error);
   }
 
   void _handlePing(PingMessage ping) {
@@ -612,9 +602,9 @@ class PeerLink {
     if (_channel.isExpired) {
       unawaited(
         _fail(
-          'The connection to $_peerLabel was lost',
+          PeerStrings.connectionLost(_peerLabel),
           TimeoutException(
-            '[PeerLink] nothing received for longer than the ping timeout',
+            PeerStrings.silent,
           ),
           StackTrace.current,
         ),
@@ -643,7 +633,7 @@ class PeerLink {
       data = _codec.encode(message)!;
     } catch (error, stackTrace) {
       return _fail(
-        'encode a message of type ${message.type} for $_peerLabel',
+        PeerStrings.encodeFor(_peerLabel, message.type),
         error,
         stackTrace,
         SyncFaultKind.data,
@@ -660,7 +650,7 @@ class PeerLink {
         // It is ending: `incoming` tells why, and closes the link.
         return;
       }
-      await _fail('Could not send to $_peerLabel', error, stackTrace);
+      await _fail(PeerStrings.sendFailed(_peerLabel), error, stackTrace);
     }
   }
 
@@ -680,7 +670,7 @@ class PeerLink {
     _reportRefusal(
       cause ??
           SyncFault(
-            reason: 'Refused $_peerLabel',
+            reason: PeerStrings.refused(_peerLabel),
             error: error,
             kind: SyncFaultKind.refusal,
           ),
@@ -718,7 +708,7 @@ class PeerLink {
     StackTrace stackTrace,
   ) {
     _reportFault(
-      'encode a message of type ${message.type}',
+      ClientStrings.encodeMessage(message.type),
       error,
       stackTrace,
     );

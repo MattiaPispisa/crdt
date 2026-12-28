@@ -7,6 +7,7 @@ import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/central/client/central_sync_manager.dart';
 import 'package:crdt_lf_sync/src/central/common/common.dart';
+import 'package:crdt_lf_sync/src/common/client/client_strings.dart';
 import 'package:crdt_lf_sync/src/common/client/connection_lifecycle.dart';
 import 'package:crdt_lf_sync/src/common/client/plugin_guard.dart';
 import 'package:crdt_lf_sync/src/common/client/session_client.dart';
@@ -312,7 +313,7 @@ class TransportCentralClient extends CRDTSessionClient {
       }
       reportSyncFault(
         SyncFault(
-          reason: 'handle a message of type ${message.type}',
+          reason: ClientStrings.handleMessage(message.type),
           error: error,
           stackTrace: stackTrace,
         ),

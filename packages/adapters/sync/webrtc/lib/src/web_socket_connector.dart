@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:crdt_lf_sync/transport.dart'
     show TransportClosedException, TransportConnection, TransportConnector;
+import 'package:crdt_webrtc_sync/src/signaling_strings.dart';
 import 'package:web_socket_channel/status.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -40,7 +41,7 @@ class WebSocketConnection implements TransportConnection {
   @override
   Future<void> send(List<int> data) async {
     if (!isConnected) {
-      throw StateError('[WebSocketConnection] is closed.');
+      throw StateError(SignalingStrings.connectionClosed);
     }
     _channel.sink.add(data);
   }
@@ -88,6 +89,6 @@ List<int> _toBytes(Object? data) {
     return utf8.encode(data);
   }
   throw const FormatException(
-    '[WebSocketConnection] a frame is neither bytes nor text.',
+    SignalingStrings.unreadableFrame,
   );
 }

@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_sync/src/common/client/client_strings.dart';
 import 'package:crdt_lf_sync/src/common/client/handshake_gate.dart';
 import 'package:crdt_lf_sync/src/common/client/incompatibility.dart';
 import 'package:crdt_lf_sync/src/common/client/plugin_client.dart';
@@ -131,12 +132,11 @@ abstract class CRDTSessionClient implements PluginClient {
 
     final incompatibility = SyncIncompatibility(
       code: Protocol.errorUnsupportedProtocolVersion,
-      message: 'The server speaks protocol version $serverVersion, '
-          'this client speaks ${Protocol.protocolVersion}.',
+      message: SessionClientStrings.protocolMismatch(serverVersion),
     );
     reportSyncFault(
       SyncFault(
-        reason: 'The server speaks another protocol version',
+        reason: SessionClientStrings.otherProtocolVersion,
         error: incompatibility,
         kind: SyncFaultKind.refusal,
       ),
@@ -165,7 +165,7 @@ abstract class CRDTSessionClient implements PluginClient {
     if (SyncIncompatibility.isTerminalCode(message.code)) {
       reportSyncFault(
         SyncFault(
-          reason: 'The server refused this build',
+          reason: SessionClientStrings.refusedBuild,
           error: message,
           kind: SyncFaultKind.refusal,
         ),
@@ -177,8 +177,7 @@ abstract class CRDTSessionClient implements PluginClient {
     if (message.code == Protocol.errorMessageTooLarge) {
       reportSyncFault(
         SyncFault(
-          reason: 'The server dropped a message larger than its '
-              'maxMessageSize',
+          reason: SessionClientStrings.messageTooLarge,
           error: message,
         ),
       );
@@ -189,8 +188,8 @@ abstract class CRDTSessionClient implements PluginClient {
     reportSyncFault(
       SyncFault(
         reason: invalidMessage
-            ? 'The server could not read a message of this client'
-            : 'The server refused this client',
+            ? SessionClientStrings.unreadableMessage
+            : SessionClientStrings.refusedClient,
         error: message,
         kind: invalidMessage ? SyncFaultKind.data : SyncFaultKind.refusal,
       ),

@@ -3,6 +3,7 @@
 
 import 'dart:async';
 
+import 'package:crdt_lf_sync/src/common/client/client_strings.dart';
 import 'package:crdt_lf_sync/src/common/client/handshake_gate.dart';
 import 'package:crdt_lf_sync/src/common/client/status.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
@@ -240,7 +241,7 @@ class ConnectionLifecycle {
       } else {
         if (_handshake.timedOut) {
           _reportConnectionFault(
-            TimeoutException('[$_name] no answer to the opening message'),
+            TimeoutException(ClientStrings.noOpeningAnswer(_name)),
             StackTrace.current,
           );
         }
@@ -332,9 +333,7 @@ class ConnectionLifecycle {
 
     if (data == null) {
       final error = StateError(
-        '[$_name] cannot send a message of type ${message.type}'
-        ' that cannot be encoded.'
-        ' Have you added the plugin to the client?',
+        ClientStrings.cannotEncode(_name, message.type),
       );
       _reportEncodeFault(message, error, StackTrace.current);
 
@@ -391,7 +390,7 @@ class ConnectionLifecycle {
         _stopOnOversizedOpening(error, stackTrace);
         return;
       }
-      _reportDataFault('join a fragmented message', error, stackTrace);
+      _reportDataFault(ClientStrings.joinFragments, error, stackTrace);
       return;
     }
     if (frame == null) {
@@ -406,7 +405,7 @@ class ConnectionLifecycle {
       message = _codec.decode(frame);
     } catch (error, stackTrace) {
       // Undecodable frame: drop it and keep processing later frames.
-      _reportDataFault('read a frame', error, stackTrace);
+      _reportDataFault(ClientStrings.readFrame, error, stackTrace);
       return;
     }
 
@@ -418,8 +417,8 @@ class ConnectionLifecycle {
         return;
       }
       _reportDataFault(
-        'read a frame',
-        StateError('[$_name] received a message of unknown type $type'),
+        ClientStrings.readFrame,
+        StateError(ClientStrings.unknownType(_name, type)),
         StackTrace.current,
       );
       return;
@@ -441,8 +440,7 @@ class ConnectionLifecycle {
     _wantsConnection = false;
     _reportFault(
       SyncFault(
-        reason: 'The opening reply of the other side is larger than '
-            'maxMessageSize ($_maxMessageSize bytes): raise maxMessageSize',
+        reason: ClientStrings.openingTooLarge(_maxMessageSize),
         error: error,
         stackTrace: stackTrace,
       ),
@@ -463,8 +461,9 @@ class ConnectionLifecycle {
     _lossExplained = true;
     _reportFault(
       SyncFault(
-        reason:
-            _hasConnected ? 'The connection was lost' : 'The connection failed',
+        reason: _hasConnected
+            ? ClientStrings.connectionLost
+            : ClientStrings.connectionFailed,
         error: error,
         stackTrace: stackTrace,
         kind: SyncFaultKind.connection,
@@ -490,7 +489,7 @@ class ConnectionLifecycle {
       markLossExplained();
     }
     _reportDataFault(
-      'encode a message of type ${message.type}',
+      ClientStrings.encodeMessage(message.type),
       error,
       stackTrace,
     );
@@ -581,7 +580,7 @@ class ConnectionLifecycle {
     if (_channel?.isExpired ?? false) {
       _handleTransportError(
         TimeoutException(
-          'Nothing received for longer than the ping timeout ($_pingTimeout)',
+          ClientStrings.silent(_pingTimeout),
         ),
         StackTrace.current,
       );

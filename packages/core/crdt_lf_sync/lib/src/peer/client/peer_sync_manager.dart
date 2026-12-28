@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/peer/client/peer_strings.dart';
 import 'package:crdt_lf_sync/src/peer/common/common.dart';
 
 /// Keeps a [CRDTDocument] in step with the other peer of a link.
@@ -100,11 +101,9 @@ class PeerSyncManager {
       // The later changes of the peer would land on missing history.
       await _refuse(
         code: PeerProtocol.errorConcurrentSnapshot,
-        reason: 'The snapshots of ${document.peerId} and $_remotePeer are '
-            'concurrent.',
+        reason: PeerStrings.snapshotsConcurrent(document.peerId, _remotePeer),
         cause: SyncFault(
-          reason: 'The peer holds a snapshot concurrent with this one: a '
-              'document synced peer to peer must not prune its history',
+          reason: PeerStrings.concurrentSnapshot,
           error: error,
           stackTrace: stackTrace,
           kind: SyncFaultKind.refusal,
@@ -112,7 +111,7 @@ class PeerSyncManager {
       );
     } catch (error, stackTrace) {
       _reportFault(
-        'Could not import the state the peer sent',
+        PeerStrings.importState,
         error,
         stackTrace,
       );
@@ -129,7 +128,7 @@ class PeerSyncManager {
       // Same as above.
     } catch (error, stackTrace) {
       _reportFault(
-        'Could not apply change ${change.id} from the peer',
+        PeerStrings.applyChange(change.id),
         error,
         stackTrace,
       );
@@ -154,7 +153,7 @@ class PeerSyncManager {
       } catch (error, stackTrace) {
         _encodeFaultReported = true;
         _reportFault(
-          'Could not encode change ${change.id} for the peer',
+          PeerStrings.encodeChange(change.id),
           error,
           stackTrace,
         );
@@ -181,7 +180,7 @@ class PeerSyncManager {
       if (!_encodeFaultReported) {
         _encodeFaultReported = true;
         _reportFault(
-          'Could not prepare the state for the peer',
+          PeerStrings.prepareState,
           error,
           stackTrace,
         );
@@ -285,9 +284,8 @@ class PeerSyncManager {
       return;
     }
     _reportFault(
-      'The peer takes messages up to $_remoteMaxMessageSize bytes: raise its '
-      'maxMessageSize',
-      StateError('[PeerSyncManager] $item needs $size bytes'),
+      PeerStrings.remoteLimit(_remoteMaxMessageSize),
+      StateError(PeerStrings.oversized(item, size)),
       StackTrace.current,
     );
   }

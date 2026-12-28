@@ -10,8 +10,10 @@ import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
 import 'package:crdt_lf_sync/src/common/server/event.dart';
+import 'package:crdt_lf_sync/src/common/server/server_strings.dart';
 import 'package:crdt_lf_sync/src/common/server/session_host.dart';
 import 'package:crdt_lf_sync/src/peer/signaling/common/common.dart';
+import 'package:crdt_lf_sync/src/peer/signaling/server/signaling_server_strings.dart';
 import 'package:meta/meta.dart';
 
 /// Decides whether [peerId] may join [room] with [token]; `false`, or a
@@ -86,16 +88,16 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
 
   @protected
   @override
-  String get startedMessage => 'Signaling server started';
+  String get startedMessage => SignalingServerStrings.started;
 
   @protected
   @override
-  String get stoppedMessage => 'Signaling server stopped';
+  String get stoppedMessage => SignalingServerStrings.stopped;
 
   @protected
   @override
   String startFailureMessage(Object error) =>
-      'Failed to start signaling server: $error';
+      SignalingServerStrings.startFailed(error);
 
   @protected
   @override
@@ -141,7 +143,7 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
       return session._reject(
         room,
         Protocol.errorInvalidMessage,
-        'This connection already joined a room.',
+        SignalingServerStrings.alreadyJoined,
       );
     }
 
@@ -170,7 +172,7 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
       return session._refuse(
         room,
         SignalingProtocol.errorJoinRefused,
-        'The host refused $peerId in room $room.',
+        SignalingServerStrings.joinRefused(room, peerId),
       );
     }
 
@@ -180,7 +182,7 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
       return session._refuse(
         room,
         SignalingProtocol.errorRoomFull,
-        'Room $room is full ($maxPeers peers).',
+        SignalingServerStrings.roomFull(room, maxPeers),
       );
     }
 
@@ -191,7 +193,7 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
           () => replaced._refuse(
             room,
             SignalingProtocol.errorPeerReplaced,
-            'A newer connection joined room $room as $peerId.',
+            SignalingServerStrings.replaced(room, peerId),
           ),
         ),
       );
@@ -222,7 +224,7 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
     addServerEvent(
       ServerEvent(
         type: ServerEventType.clientHandshake,
-        message: 'Session ${session.id} joined room $room as $peerId',
+        message: SignalingServerStrings.joined(session.id, room, peerId),
         data: {
           'clientId': session.id,
           'documentId': room,
@@ -241,7 +243,7 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
       return await authorize(room, peerId, token);
     } catch (e, stackTrace) {
       reportServerError(
-        'authorize failed for $peerId in room $room: $e',
+        SignalingServerStrings.authorizeFailed(room, peerId, e),
         e,
         stackTrace,
       );
@@ -284,7 +286,7 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
       return session._reject(
         message.documentId,
         Protocol.errorInvalidMessage,
-        'Join room ${message.documentId} before sending to its peers.',
+        SignalingServerStrings.notJoined(message.documentId),
       );
     }
 
@@ -292,7 +294,7 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
       return session._reject(
         room,
         Protocol.errorMessageTooLarge,
-        'A signal payload is at most $maxPayloadSize characters.',
+        SignalingServerStrings.payloadTooLarge(maxPayloadSize),
       );
     }
 
@@ -301,7 +303,7 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
       return session._reject(
         room,
         SignalingProtocol.errorPeerNotFound,
-        'Peer ${message.to} is not in room $room.',
+        SignalingServerStrings.notInRoom(room, message.to),
       );
     }
 
@@ -315,7 +317,7 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
       return session._reject(
         room,
         SignalingProtocol.errorPeerBusy,
-        'Peer ${message.to} is not reading its signals.',
+        SignalingServerStrings.notReading(message.to),
       );
     }
   }
@@ -396,7 +398,7 @@ class SignalingSession extends ClientSession {
       SessionEventGeneric(
         sessionId: id,
         type: SessionEventType.pingReceived,
-        message: 'Ping received from client',
+        message: SessionStrings.pingReceived,
       ),
     );
   }

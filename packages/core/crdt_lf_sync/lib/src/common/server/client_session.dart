@@ -12,6 +12,7 @@ import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/plugin/common.dart';
 import 'package:crdt_lf_sync/src/common/plugin/server.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
+import 'package:crdt_lf_sync/src/common/server/server_strings.dart';
 import 'package:meta/meta.dart';
 
 /// Client session on server
@@ -139,7 +140,7 @@ abstract class ClientSession {
       SessionEventGeneric(
         sessionId: id,
         type: SessionEventType.error,
-        message: 'Client refused for document $documentId: $reason',
+        message: SessionStrings.refused(documentId, reason),
       ),
     );
 
@@ -163,8 +164,7 @@ abstract class ClientSession {
     await refuse(
       documentId: documentId,
       code: Protocol.errorUnsupportedProtocolVersion,
-      reason: 'The client speaks protocol version $clientVersion, '
-          'this server speaks ${Protocol.protocolVersion}.',
+      reason: SessionStrings.protocolMismatch(clientVersion),
     );
     return true;
   }
@@ -176,7 +176,7 @@ abstract class ClientSession {
         SessionEventGeneric(
           sessionId: id,
           type: SessionEventType.error,
-          message: 'Session is closed',
+          message: SessionStrings.alreadyClosed,
         ),
       );
     }
@@ -189,8 +189,7 @@ abstract class ClientSession {
           SessionEventGeneric(
             sessionId: id,
             type: SessionEventType.error,
-            message: 'Failed to encode message: type ${message.type.value}. '
-                'This message is not supported by any plugin.',
+            message: SessionStrings.cannotEncode(message.type.value),
           ),
         );
         return;
@@ -205,20 +204,20 @@ abstract class ClientSession {
         SessionEventGeneric(
           sessionId: id,
           type: SessionEventType.error,
-          message: 'Failed to send message: $e',
+          message: SessionStrings.sendFailed(e),
           error: e,
           stackTrace: stackTrace,
         ),
       );
 
       // If we can't send, assume connection is dead
-      unawaited(_closeSession(reason: 'Failed to send message: $e'));
+      unawaited(_closeSession(reason: SessionStrings.sendFailed(e)));
       rethrow;
     }
   }
 
   /// Close the session
-  Future<void> close() => _closeSession(reason: 'Session manually closed');
+  Future<void> close() => _closeSession(reason: SessionStrings.manuallyClosed);
 
   /// Handle incoming data from the transport
   void _handleData(List<int> data) {
@@ -241,7 +240,7 @@ abstract class ClientSession {
         SessionEventGeneric(
           sessionId: id,
           type: SessionEventType.error,
-          message: 'Failed to decode message: $e',
+          message: SessionStrings.decodeFailed(e),
           data: {
             'stackTrace': stackTrace,
           },
@@ -278,7 +277,7 @@ abstract class ClientSession {
         SessionEventGeneric(
           sessionId: id,
           type: SessionEventType.error,
-          message: 'Failed to handle an undecodable frame: $e',
+          message: SessionStrings.undecodableFailed(e),
           error: e,
           stackTrace: stackTrace,
         ),
@@ -295,7 +294,7 @@ abstract class ClientSession {
       SessionEventGeneric(
         sessionId: id,
         type: SessionEventType.error,
-        message: 'Failed to join a fragmented message: $error',
+        message: SessionStrings.joinFailed(error),
         error: error,
         stackTrace: stackTrace,
       ),
@@ -326,14 +325,14 @@ abstract class ClientSession {
       SessionEventGeneric(
         sessionId: id,
         type: SessionEventType.error,
-        message: 'Connection error: $error',
+        message: SessionStrings.connectionError(error),
         error: error,
         stackTrace: stackTrace,
       ),
     );
 
     // Close the session on connection error
-    unawaited(_closeSession(reason: 'Connection error: $error'));
+    unawaited(_closeSession(reason: SessionStrings.connectionError(error)));
   }
 
   /// Handle connection closed
@@ -342,7 +341,7 @@ abstract class ClientSession {
       return;
     }
 
-    unawaited(_closeSession(reason: 'Client disconnected'));
+    unawaited(_closeSession(reason: SessionStrings.clientDisconnected));
   }
 
   /// Handle incoming message
@@ -360,7 +359,7 @@ abstract class ClientSession {
         SessionEventGeneric(
           sessionId: id,
           type: SessionEventType.error,
-          message: 'Failed to handle message: $e',
+          message: SessionStrings.handleFailed(e),
           error: e,
           stackTrace: stackTrace,
         ),
@@ -383,7 +382,7 @@ abstract class ClientSession {
           SessionEventGeneric(
             sessionId: id,
             type: SessionEventType.error,
-            message: 'Plugin ${plugin.name} failed in $hook: $e',
+            message: SessionStrings.pluginFailed(plugin.name, hook, e),
             error: e,
             stackTrace: stackTrace,
           ),
@@ -415,14 +414,11 @@ abstract class ClientSession {
     final type = Message.getTypeOrNull(data);
 
     if (!_undecodableReported) {
-      final size = '${data.length} bytes';
       addSessionEvent(
         SessionEventGeneric(
           sessionId: id,
           type: SessionEventType.error,
-          message: 'Failed to decode message: '
-              '${type == null ? size : 'type $type, $size'}. '
-              'This message is not supported by any plugin.',
+          message: SessionStrings.undecodable(type: type, bytes: data.length),
         ),
       );
     }
@@ -444,7 +440,7 @@ abstract class ClientSession {
             // have said which. A client takes an error that names none.
             documentId: '',
             code: Protocol.errorInvalidMessage,
-            message: 'This frame could not be read.',
+            message: SessionStrings.unreadableFrame,
           ),
         ),
       ),
@@ -503,21 +499,20 @@ abstract class ClientSession {
       SessionEventGeneric(
         sessionId: id,
         type: SessionEventType.error,
-        message: 'Client timeout - no activity for'
-            ' ${timeSinceLastActivity.inSeconds}s',
+        message: SessionStrings.inactive(timeSinceLastActivity.inSeconds),
         data: {
           'timeoutThreshold': Protocol.clientTimeout.inSeconds,
           'lastActivity': _channel.lastActivity.toIso8601String(),
         },
         error: TimeoutException(
-          '[ClientSession] Nothing received for longer than the client timeout',
+          SessionStrings.silent,
           Protocol.clientTimeout,
         ),
         stackTrace: StackTrace.current,
       ),
     );
 
-    unawaited(_closeSession(reason: 'Client timeout'));
+    unawaited(_closeSession(reason: SessionStrings.clientTimeout));
   }
 
   /// Close the session with reason
@@ -553,7 +548,7 @@ abstract class ClientSession {
 
   /// Dispose the session
   void dispose() {
-    unawaited(_closeSession(reason: 'Session disposed'));
+    unawaited(_closeSession(reason: SessionStrings.disposed));
     unawaited(_sessionEventController.close());
   }
 

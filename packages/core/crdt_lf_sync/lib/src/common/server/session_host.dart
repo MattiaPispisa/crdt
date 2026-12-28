@@ -11,6 +11,7 @@ import 'package:crdt_lf_sync/src/common/plugin/server.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
 import 'package:crdt_lf_sync/src/common/server/event.dart';
+import 'package:crdt_lf_sync/src/common/server/server_strings.dart';
 import 'package:crdt_lf_sync/src/common/server/sync_server.dart';
 import 'package:meta/meta.dart';
 
@@ -141,15 +142,16 @@ abstract class SessionHostServer<S extends ClientSession>
 
   /// Message of the [ServerEventType.started] event.
   @protected
-  String get startedMessage => 'Server started';
+  String get startedMessage => SessionHostStrings.started;
 
   /// Message of the [ServerEventType.stopped] event.
   @protected
-  String get stoppedMessage => 'Server stopped';
+  String get stoppedMessage => SessionHostStrings.stopped;
 
   /// Message of the [ServerEventType.error] event reported when [start] fails.
   @protected
-  String startFailureMessage(Object error) => 'Failed to start server: $error';
+  String startFailureMessage(Object error) =>
+      SessionHostStrings.startFailed(error);
 
   /// Create the session for a newly accepted [connection].
   @protected
@@ -252,7 +254,7 @@ abstract class SessionHostServer<S extends ClientSession>
     if (_state == SessionHostState.stopped) {
       return _refuseConnection(
         connection,
-        'the host is stopped',
+        SessionHostStrings.hostStopped,
       );
     }
 
@@ -260,7 +262,7 @@ abstract class SessionHostServer<S extends ClientSession>
       if (ownsTransport) {
         // A host that owns its transport cannot be handed a connection before
         // it has started: something is accepting on its behalf.
-        return _refuseConnection(connection, 'the host is not started');
+        return _refuseConnection(connection, SessionHostStrings.hostNotStarted);
       }
       // Embedded in another server: the connection is the start signal.
       _markRunning();
@@ -271,7 +273,7 @@ abstract class SessionHostServer<S extends ClientSession>
     if (_sessions.containsKey(id)) {
       return _refuseConnection(
         connection,
-        'session id $id is already in use',
+        SessionHostStrings.idInUse(id),
       );
     }
 
@@ -281,7 +283,7 @@ abstract class SessionHostServer<S extends ClientSession>
     addServerEvent(
       ServerEvent(
         type: ServerEventType.clientConnected,
-        message: 'Client connected with session id: $id',
+        message: SessionHostStrings.clientConnected(id),
         data: {
           'clientId': id,
         },
@@ -305,7 +307,7 @@ abstract class SessionHostServer<S extends ClientSession>
       await handleSessionEvent(event);
     } catch (e, stackTrace) {
       reportServerError(
-        'Failed to handle an event of session ${event.sessionId}: $e',
+        SessionHostStrings.eventFailed(event.sessionId, e),
         e,
         stackTrace,
         data: {
@@ -322,7 +324,7 @@ abstract class SessionHostServer<S extends ClientSession>
     addServerEvent(
       ServerEvent(
         type: ServerEventType.error,
-        message: 'Connection refused: $reason',
+        message: SessionHostStrings.connectionRefused(reason),
       ),
     );
 
@@ -392,7 +394,7 @@ abstract class SessionHostServer<S extends ClientSession>
         plugin.dispose();
       } catch (e, stackTrace) {
         reportServerError(
-          'Plugin ${plugin.name} failed in dispose: $e',
+          SessionStrings.pluginFailed(plugin.name, 'dispose', e),
           e,
           stackTrace,
         );
@@ -405,7 +407,7 @@ abstract class SessionHostServer<S extends ClientSession>
     try {
       await onDispose();
     } catch (e, stackTrace) {
-      reportServerError('Error disposing the host: $e', e, stackTrace);
+      reportServerError(SessionHostStrings.disposeFailed(e), e, stackTrace);
     }
 
     _state = SessionHostState.disposed;
@@ -421,7 +423,7 @@ abstract class SessionHostServer<S extends ClientSession>
       addServerEvent(
         ServerEvent(
           type: ServerEventType.messageSent,
-          message: 'Message sent to client $clientId',
+          message: SessionHostStrings.messageSent(clientId),
           data: {
             'clientId': clientId,
           },
@@ -456,7 +458,7 @@ abstract class SessionHostServer<S extends ClientSession>
         // remaining healthy clients. `sendMessage` already closed the failing
         // session; just record the error and continue.
         reportServerError(
-          'Failed to broadcast to session ${session.id}: $e',
+          SessionHostStrings.broadcastFailed(session.id, e),
           e,
           stackTrace,
           data: {
@@ -471,7 +473,7 @@ abstract class SessionHostServer<S extends ClientSession>
       addServerEvent(
         ServerEvent(
           type: ServerEventType.messageBroadcasted,
-          message: 'Message broadcasted to ${sessionsReached.length} clients',
+          message: SessionHostStrings.broadcasted(sessionsReached.length),
           data: {
             'documentId': documentId,
             'sessionsReached': sessionsReached,
@@ -502,7 +504,8 @@ abstract class SessionHostServer<S extends ClientSession>
     addServerEvent(
       ServerEvent(
         type: ServerEventType.error,
-        message: 'Session ${event.sessionId} error: ${event.message}',
+        message:
+            SessionHostStrings.sessionError(event.sessionId, event.message),
         data: event.data,
         error: event.error,
         stackTrace: event.stackTrace,
@@ -516,7 +519,7 @@ abstract class SessionHostServer<S extends ClientSession>
     addServerEvent(
       ServerEvent(
         type: ServerEventType.clientPingRequest,
-        message: 'Session ${event.sessionId} ping request: ${event.message}',
+        message: SessionHostStrings.sessionPing(event.sessionId, event.message),
       ),
     );
   }
@@ -527,7 +530,10 @@ abstract class SessionHostServer<S extends ClientSession>
     addServerEvent(
       ServerEvent(
         type: ServerEventType.clientDisconnected,
-        message: 'Session ${event.sessionId} disconnected: ${event.message}',
+        message: SessionHostStrings.sessionDisconnected(
+          event.sessionId,
+          event.message,
+        ),
       ),
     );
     final session = _sessions[event.sessionId];
@@ -552,7 +558,7 @@ abstract class SessionHostServer<S extends ClientSession>
     addServerEvent(
       ServerEvent(
         type: ServerEventType.clientDisconnected,
-        message: 'Client disconnected with session id: $sessionId',
+        message: SessionHostStrings.clientDisconnected(sessionId),
         data: {
           'clientId': sessionId,
         },
@@ -566,7 +572,7 @@ abstract class SessionHostServer<S extends ClientSession>
     addServerEvent(
       ServerEvent(
         type: ServerEventType.error,
-        message: 'Session $sessionId error: $error',
+        message: SessionHostStrings.sessionError(sessionId, error),
         data: {
           'clientId': sessionId,
         },

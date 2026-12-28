@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crdt_lf_sync/transport.dart' show TransportConnection;
+import 'package:crdt_webrtc_sync/src/webrtc_strings.dart';
 import 'package:meta/meta.dart';
 import 'package:webrtc_interface/webrtc_interface.dart'
     show RTCDataChannel, RTCDataChannelMessage, RTCDataChannelState;
@@ -23,8 +24,7 @@ void checkBufferThresholds({required int high, required int low}) {
 /// The data channel refused to send a message.
 class DataChannelSendException extends StateError {
   /// Records the failure of a send with [cause].
-  DataChannelSendException(this.cause)
-      : super('[DataChannelConnection] send failed: $cause');
+  DataChannelSendException(this.cause) : super(WebRtcStrings.sendFailed(cause));
 
   /// What the platform threw; in a browser it can be a JavaScript object.
   final Object cause;
@@ -190,7 +190,7 @@ class DataChannelConnection implements TransportConnection {
       throw StateError('[DataChannelConnection] call start() first.');
     }
     if (_closing != null || _ended) {
-      throw StateError('[DataChannelConnection] the channel is closed.');
+      throw StateError(WebRtcStrings.channelClosed);
     }
   }
 
@@ -275,8 +275,7 @@ class DataChannelConnection implements TransportConnection {
   void _failOpened() {
     if (!_opened.isCompleted) {
       _opened.completeError(
-        StateError('[DataChannelConnection] the channel closed before it '
-            'opened.'),
+        StateError(WebRtcStrings.channelNeverOpened),
       );
     }
   }

@@ -6,10 +6,12 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/central/common/common.dart';
+import 'package:crdt_lf_sync/src/central/server/central_server_strings.dart';
 import 'package:crdt_lf_sync/src/central/server/registry.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
+import 'package:crdt_lf_sync/src/common/server/server_strings.dart';
 
 /// {@template central_client_session}
 /// CRDT-aware client session on server.
@@ -133,7 +135,7 @@ class CentralClientSession extends ClientSession {
         Message.error(
           documentId: documentId,
           code: Protocol.errorDocumentNotFound,
-          message: 'Document not found: $documentId',
+          message: CentralServerStrings.documentNotFound(documentId),
         ),
       );
     }
@@ -147,8 +149,7 @@ class CentralClientSession extends ClientSession {
       return refuse(
         documentId: documentId,
         code: Protocol.errorUnsupportedClient,
-        reason: 'The client cannot read what this document holds: '
-            '${missing.join(', ')}.',
+        reason: CentralServerStrings.unsupportedClient(missing),
       );
     }
 
@@ -182,7 +183,7 @@ class CentralClientSession extends ClientSession {
       CentralSessionEventGeneric(
         sessionId: id,
         type: CentralSessionEventType.handshakeCompleted,
-        message: 'Handshake completed for document $documentId',
+        message: CentralServerStrings.handshakeCompleted(documentId),
         data: {
           'documentId': documentId,
           'peerId': _clientAuthor.toString(),
@@ -202,8 +203,10 @@ class CentralClientSession extends ClientSession {
         SessionEventGeneric(
           sessionId: id,
           type: SessionEventType.error,
-          message: 'Document not found: $documentId'
-              ', cannot apply changes ${changes.map((c) => c.id).join(', ')}',
+          message: CentralServerStrings.noDocumentForChanges(
+            documentId,
+            changes.map((c) => c.id),
+          ),
         ),
       );
       return;
@@ -214,8 +217,10 @@ class CentralClientSession extends ClientSession {
         SessionEventGeneric(
           sessionId: id,
           type: SessionEventType.error,
-          message: 'Client is not subscribed to document: $documentId'
-              ', cannot apply changes ${changes.map((c) => c.id).join(', ')}',
+          message: CentralServerStrings.notSubscribed(
+            documentId,
+            changes.map((c) => c.id),
+          ),
         ),
       );
       return;
@@ -229,7 +234,7 @@ class CentralClientSession extends ClientSession {
           addSessionEvent(
             CentralSessionEventChangeApplied(
               sessionId: id,
-              message: 'Change received and applied for document $documentId',
+              message: CentralServerStrings.changeApplied(documentId),
               documentId: documentId,
               change: change,
             ),
@@ -244,7 +249,7 @@ class CentralClientSession extends ClientSession {
           SessionEventGeneric(
             sessionId: id,
             type: SessionEventType.error,
-            message: 'Failed to apply change ${change.id}: $e',
+            message: CentralServerStrings.applyFailed(change.id, e),
             error: e,
             stackTrace: stackTrace,
           ),
@@ -259,14 +264,14 @@ class CentralClientSession extends ClientSession {
       Message.error(
         documentId: documentId,
         code: CentralProtocol.errorOutOfSync,
-        message: 'Client is out of sync. Please re-sync.',
+        message: CentralServerStrings.outOfSync,
       ),
     );
     addSessionEvent(
       CentralSessionEventGeneric(
         sessionId: id,
         type: CentralSessionEventType.clientOutOfSync,
-        message: 'Client is out of sync. Please re-sync.',
+        message: CentralServerStrings.outOfSync,
       ),
     );
   }
@@ -284,15 +289,14 @@ class CentralClientSession extends ClientSession {
         SessionEventGeneric(
           sessionId: id,
           type: SessionEventType.error,
-          message: 'Document not found: $documentId'
-              ', cannot send snapshot',
+          message: CentralServerStrings.noDocumentForSnapshot(documentId),
         ),
       );
       return sendMessage(
         Message.error(
           documentId: documentId,
           code: Protocol.errorDocumentNotFound,
-          message: 'Document not found: $documentId',
+          message: CentralServerStrings.documentNotFound(documentId),
         ),
       );
     }
@@ -328,7 +332,7 @@ class CentralClientSession extends ClientSession {
       CentralSessionEventGeneric(
         sessionId: id,
         type: CentralSessionEventType.documentStatusCreated,
-        message: 'Snapshot request completed for document $documentId',
+        message: CentralServerStrings.snapshotRequested(documentId),
         data: {
           'documentId': documentId,
           'peerId': _clientAuthor.toString(),
@@ -353,7 +357,7 @@ class CentralClientSession extends ClientSession {
       SessionEventGeneric(
         sessionId: id,
         type: SessionEventType.pingReceived,
-        message: 'Ping received from client',
+        message: SessionStrings.pingReceived,
       ),
     );
   }

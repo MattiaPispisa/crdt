@@ -17,6 +17,7 @@ import 'package:crdt_lf_sync/src/peer/client/peer_authenticator.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_connector.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_link.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_link_observer.dart';
+import 'package:crdt_lf_sync/src/peer/client/peer_strings.dart';
 import 'package:crdt_lf_sync/src/peer/common/common.dart';
 import 'package:crdt_lf_sync/src/peer/signaling/client/signaling_channel.dart';
 
@@ -403,7 +404,7 @@ class TransportPeerClient implements PluginClient {
             ),
           );
           throw TimeoutException(
-            '[TransportPeerClient] dial of $peer timed out',
+            PeerStrings.dialTimeout(peer),
             _dialTimeout,
           );
         },
@@ -415,7 +416,7 @@ class TransportPeerClient implements PluginClient {
             _signaling.connectionStatusValue.isConnected) {
           _reportFault(
             SyncFault(
-              reason: 'The dial of the peer $peer failed',
+              reason: PeerStrings.dialFailed(peer),
               error: error,
               stackTrace: stackTrace,
               kind: SyncFaultKind.connection,

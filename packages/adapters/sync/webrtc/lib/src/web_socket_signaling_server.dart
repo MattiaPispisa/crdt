@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:crdt_lf_sync/signaling_server.dart';
+import 'package:crdt_webrtc_sync/src/signaling_strings.dart';
 import 'package:crdt_webrtc_sync/src/web_socket_connector.dart';
 import 'package:meta/meta.dart';
 import 'package:web_socket_channel/io.dart';
@@ -78,7 +79,7 @@ class WebSocketSignalingServer extends SignalingHost {
 
   @protected
   @override
-  String get startedMessage => 'Signaling server started on $host:$port';
+  String get startedMessage => SignalingStrings.serverStarted(host, port);
 
   @protected
   @override
@@ -105,7 +106,11 @@ class WebSocketSignalingServer extends SignalingHost {
       server.listen(
         _handleRequest,
         onError: (Object error, StackTrace stackTrace) {
-          reportServerError('HTTP server error: $error', error, stackTrace);
+          reportServerError(
+            SignalingStrings.httpServerError(error),
+            error,
+            stackTrace,
+          );
         },
       );
     }
@@ -140,7 +145,7 @@ class WebSocketSignalingServer extends SignalingHost {
       acceptConnection(WebSocketConnection(IOWebSocketChannel(socket)));
     } catch (error, stackTrace) {
       reportServerError(
-        'Failed to accept a WebSocket connection: $error',
+        SignalingStrings.upgradeFailed(error),
         error,
         stackTrace,
       );

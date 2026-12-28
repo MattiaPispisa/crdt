@@ -10,6 +10,7 @@ import 'package:crdt_lf_sync/src/common/common/protocol.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/relay/client/pending_queue.dart';
 import 'package:crdt_lf_sync/src/relay/client/relay_client.dart';
+import 'package:crdt_lf_sync/src/relay/client/relay_client_strings.dart';
 import 'package:crdt_lf_sync/src/relay/client/seq_tracker.dart';
 import 'package:crdt_lf_sync/src/relay/common/common.dart';
 
@@ -136,7 +137,7 @@ class RelaySyncManager {
     } catch (error, stackTrace) {
       client.reportSyncFault(
         SyncFault(
-          reason: 'Could not import the room state the relay served',
+          reason: RelayClientStrings.importRoomState,
           error: error,
           stackTrace: stackTrace,
         ),
@@ -204,8 +205,7 @@ class RelaySyncManager {
     } catch (error, stackTrace) {
       client.reportSyncFault(
         SyncFault(
-          reason: 'Could not import ${message.changes.length} change blob(s) '
-              'the relay rebroadcast',
+          reason: RelayClientStrings.importChanges(message.changes.length),
           error: error,
           stackTrace: stackTrace,
         ),
@@ -252,7 +252,7 @@ class RelaySyncManager {
     } catch (error, stackTrace) {
       client.reportSyncFault(
         SyncFault(
-          reason: 'Could not encode the changes for the relay',
+          reason: RelayClientStrings.encodeChanges,
           error: error,
           stackTrace: stackTrace,
         ),
@@ -295,7 +295,7 @@ class RelaySyncManager {
     } catch (error, stackTrace) {
       client.reportSyncFault(
         SyncFault(
-          reason: 'Could not take the snapshot the relay asked for',
+          reason: RelayClientStrings.takeSnapshot,
           error: error,
           stackTrace: stackTrace,
         ),

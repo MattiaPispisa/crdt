@@ -90,7 +90,9 @@ class ServerEvent {
   /// The event type
   final ServerEventTypeValue type;
 
-  /// The associated message
+  /// What happened, ready to log.
+  ///
+  /// The wording can change in any release: branch on [type] and [error].
   final String message;
 
   /// Additional data associated with the event (optional)

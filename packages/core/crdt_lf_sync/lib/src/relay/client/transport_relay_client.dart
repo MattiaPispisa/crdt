@@ -6,6 +6,7 @@ import 'dart:math';
 
 import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_sync/src/common/client/client_strings.dart';
 import 'package:crdt_lf_sync/src/common/client/connection_lifecycle.dart';
 import 'package:crdt_lf_sync/src/common/client/plugin_guard.dart';
 import 'package:crdt_lf_sync/src/common/client/status.dart';
@@ -325,7 +326,7 @@ class TransportRelayClient extends RelayClient {
       }
       reportSyncFault(
         SyncFault(
-          reason: 'handle a message of type ${message.type}',
+          reason: ClientStrings.handleMessage(message.type),
           error: error,
           stackTrace: stackTrace,
         ),

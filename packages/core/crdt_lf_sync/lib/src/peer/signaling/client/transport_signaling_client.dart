@@ -12,6 +12,7 @@ import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/peer/signaling/client/signaling_channel.dart';
+import 'package:crdt_lf_sync/src/peer/signaling/client/signaling_client_strings.dart';
 import 'package:crdt_lf_sync/src/peer/signaling/common/common.dart';
 
 /// A [SignalingChannel] over the connections a [TransportConnector] opens.
@@ -293,9 +294,8 @@ class TransportSignalingClient implements SignalingChannel {
         ErrorMessage(
           documentId: message.documentId,
           code: Protocol.errorUnsupportedProtocolVersion,
-          message: 'The host speaks protocol version '
-              '${message.protocolVersion}, this client speaks '
-              '${Protocol.protocolVersion}.',
+          message:
+              SignalingClientStrings.protocolMismatch(message.protocolVersion),
         ),
       );
       return;
@@ -327,7 +327,7 @@ class TransportSignalingClient implements SignalingChannel {
       return;
     }
     _reportError(
-      'The signaling host reported an error',
+      SignalingClientStrings.hostError,
       message,
       message.code == Protocol.errorMessageTooLarge ||
               message.code == Protocol.errorInvalidMessage
@@ -360,7 +360,7 @@ class TransportSignalingClient implements SignalingChannel {
   void _refuse(ErrorMessage error) {
     _refusal = error;
     _reportError(
-      'The signaling host refused this peer',
+      SignalingClientStrings.refused,
       error,
       SyncFaultKind.refusal,
     );

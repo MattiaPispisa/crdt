@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:crdt_lf_sync/session_host.dart';
+import 'package:crdt_socket_sync/src/common/common/web_socket_strings.dart';
 import 'package:crdt_socket_sync/src/common/server/web_socket/io_connection.dart';
 import 'package:crdt_socket_sync/src/common/server/web_socket/transformer.dart';
 import 'package:meta/meta.dart';
@@ -47,7 +48,11 @@ mixin IoWebSocketHost<S extends ClientSession> on SessionHostServer<S> {
     _httpServer!.listen(
       _handleRequest,
       onError: (Object error, StackTrace stackTrace) {
-        reportServerError('HTTP server error: $error', error, stackTrace);
+        reportServerError(
+          WebSocketStrings.httpServerError(error),
+          error,
+          stackTrace,
+        );
       },
     );
   }
@@ -74,7 +79,7 @@ mixin IoWebSocketHost<S extends ClientSession> on SessionHostServer<S> {
       acceptConnection(IoWebSocketConnection(webSocket));
     } catch (e, stackTrace) {
       reportServerError(
-        'Failed to accept a WebSocket connection: $e',
+        WebSocketStrings.upgradeFailed(e),
         e,
         stackTrace,
       );

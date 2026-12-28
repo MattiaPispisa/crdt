@@ -3,6 +3,8 @@
 
 import 'dart:convert';
 
+import 'package:crdt_socket_sync/src/common/common/web_socket_strings.dart';
+
 /// Normalize a raw WebSocket frame into transport bytes.
 ///
 /// A frame is either a `String` (text frame) or a `List<int>` (binary frame).
@@ -16,6 +18,6 @@ List<int> frameToBytes(Object? data) {
     return data;
   }
   throw const FormatException(
-    '[frameToBytes] a frame is neither bytes nor text.',
+    WebSocketStrings.unreadableFrame,
   );
 }

@@ -37,6 +37,8 @@ class SyncFault {
   });
 
   /// What the client was doing, in a few words, ready to log.
+  ///
+  /// The wording can change in any release: branch on [kind] and [error].
   final String reason;
 
   /// What was thrown, or the `ErrorMessage` the other side sent.
