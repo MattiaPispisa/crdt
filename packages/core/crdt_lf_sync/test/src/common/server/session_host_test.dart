@@ -900,6 +900,37 @@ void main() {
         expect(host.sessionCount, 0);
       });
 
+      test('the end of a session leaves alone a new one with its id', () async {
+        final first = FakeTransportConnection();
+        final second = FakeTransportConnection();
+        host.acceptConnection(first, sessionId: 'reused');
+        _InertSession? accepted;
+        unawaited(
+          host.serverEvents
+              .firstWhere(
+                (event) => event.type == ServerEventType.clientDisconnected,
+              )
+              .then(
+                (_) => accepted =
+                    host.acceptConnection(second, sessionId: 'reused'),
+              ),
+        );
+
+        await first.peerCloses();
+        await pumpEventQueue();
+
+        expect(accepted, isNotNull);
+        expect(second.isClosed, isFalse);
+        expect(host.sessionCount, 1);
+        await subscribe(second);
+        await host.broadcastMessage(message);
+        expect(second.sent, hasLength(1));
+        expect(
+          events.where((type) => type == ServerEventType.clientDisconnected),
+          hasLength(1),
+        );
+      });
+
       test('a session that ends is dropped even when its events fail',
           () async {
         host.onEvent = (_) => OriginalFault().raise();

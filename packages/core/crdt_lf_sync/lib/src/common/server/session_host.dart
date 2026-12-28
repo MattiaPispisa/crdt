@@ -299,7 +299,11 @@ abstract class SessionHostServer<S extends ClientSession>
     session.events.listen(
       _runSessionEvent,
       onDone: () {
-        handleSessionClosed(id);
+        // A new session may hold the id by now: leave that one alone.
+        final current = _sessions[id];
+        if (current == null || identical(current, session)) {
+          handleSessionClosed(id);
+        }
       },
       onError: (dynamic error) => handleSessionError(id, error),
     );
