@@ -44,6 +44,10 @@ class _EmbeddedHost extends SessionHostServer<_InertSession> {
 
   int disposeCalls = 0;
 
+  int get sessionCount => sessions.length;
+
+  void emit(ServerEvent event) => addServerEvent(event);
+
   void failSession(String id, Object error) => handleSessionError(id, error);
 
   void fail(String message, OriginalFault fault) => reportServerError(
@@ -76,6 +80,17 @@ class _EmbeddedHost extends SessionHostServer<_InertSession> {
     required TransportConnection connection,
   }) {
     return _InertSession(id: id, connection: connection, plugins: plugins);
+  }
+}
+
+/// A connection whose [close] ends only once [closeGate] opens.
+class _SlowConnection extends FakeTransportConnection {
+  final closeGate = Completer<void>();
+
+  @override
+  Future<void> close() async {
+    await super.close();
+    await closeGate.future;
   }
 }
 
@@ -827,6 +842,164 @@ void main() {
         await embedded.stop();
         expect(embedded.state, SessionHostState.stopped);
         await Future.wait([first, stopping, again]);
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 5)),
+  );
+
+  group(
+    'SessionHostServer, connections of a host that stops or closes',
+    () {
+      final message = Message.error(documentId: 'doc', code: 'x', message: 'y');
+
+      late _EmbeddedHost host;
+      late List<ServerEventTypeValue> events;
+
+      setUp(() {
+        host = _EmbeddedHost();
+        events = [];
+        host.serverEvents.listen((event) => events.add(event.type));
+      });
+
+      Future<void> subscribe(FakeTransportConnection connection) {
+        connection.receive(
+          wireCodec.encode(Message.ping(documentId: 'doc', timestamp: 0))!,
+        );
+        return pumpEventQueue();
+      }
+
+      test('a stop leaves alone the session of a later start', () async {
+        final before = FakeTransportConnection();
+        final slow = _SlowConnection();
+        final last = FakeTransportConnection();
+        host
+          ..acceptConnection(before, sessionId: 'reused')
+          ..acceptConnection(slow)
+          ..acceptConnection(last);
+        final stopping = host.stop();
+        await pumpEventQueue();
+
+        final starting = host.start();
+        final after = FakeTransportConnection();
+        expect(host.acceptConnection(after, sessionId: 'reused'), isNotNull);
+        slow.closeGate.complete();
+        await Future.wait([stopping, starting]);
+        await subscribe(after);
+
+        expect(
+          [before, slow, last].map((connection) => connection.isClosed),
+          everyElement(isTrue),
+        );
+        expect(after.isClosed, isFalse);
+        expect(host.sessionCount, 1);
+        await host.broadcastMessage(message);
+        expect(after.sent, hasLength(1));
+
+        await host.stop();
+        expect(after.isClosed, isTrue);
+        expect(host.sessionCount, 0);
+      });
+
+      test('a session that ends is dropped even when its events fail',
+          () async {
+        host.onEvent = (_) => OriginalFault().raise();
+        host.acceptConnection(FakeTransportConnection())!.dispose();
+        await pumpEventQueue();
+
+        expect(host.sessionCount, 0);
+        expect(events.last, ServerEventType.clientDisconnected);
+      });
+
+      test('a host that emits its own event after dispose() fails an assert',
+          () async {
+        await host.dispose();
+
+        expect(
+          () => host.emit(
+            const ServerEvent(type: ServerEventType.error, message: 'late'),
+          ),
+          throwsA(
+            isA<AssertionError>().having(
+              (e) => e.message,
+              'message',
+              startsWith('[_EmbeddedHost]'),
+            ),
+          ),
+        );
+      });
+
+      test('a stop drops a session whose events cannot be handled', () async {
+        host
+          ..onEvent = ((_) => OriginalFault().raise())
+          ..acceptConnection(FakeTransportConnection());
+
+        await host.stop();
+
+        expect(host.sessionCount, 0);
+      });
+
+      for (final (name, wasRunning) in [
+        ('never started', false),
+        ('that runs', true),
+      ]) {
+        test('a connection during the dispose() of a host $name is refused',
+            () async {
+          if (wasRunning) {
+            await host.start();
+            await pumpEventQueue();
+            events.clear();
+          }
+
+          final disposing = host.dispose();
+          final connection = FakeTransportConnection();
+          expect(host.acceptConnection(connection), isNull);
+          await disposing;
+          await pumpEventQueue();
+
+          expect(connection.isClosed, isTrue);
+          expect(events, [if (wasRunning) ServerEventType.stopped]);
+          expect(host.state, SessionHostState.disposed);
+          expect(host.sessionCount, 0);
+        });
+      }
+
+      for (final (name, send) in <(String, Future<void> Function())>[
+        ('broadcastMessage', () => host.broadcastMessage(message)),
+        (
+          'sendMessageToClient',
+          () => host.sendMessageToClient('fixed', message),
+        ),
+      ]) {
+        test('a $name that ends after dispose() is silent', () async {
+          final connection = FakeTransportConnection();
+          host.acceptConnection(connection, sessionId: 'fixed');
+          await subscribe(connection);
+          final gate = connection.gate = Completer<void>();
+          final sending = send();
+          await pumpEventQueue();
+          expect(connection.sent, hasLength(1));
+
+          await host.dispose();
+          await pumpEventQueue();
+          events.clear();
+          gate.complete();
+
+          await expectLater(sending, completes);
+          await pumpEventQueue();
+          expect(events, isEmpty);
+        });
+      }
+
+      test('a stop that ends after dispose() is silent', () async {
+        final slow = _SlowConnection();
+        host.acceptConnection(slow);
+        final stopping = host.stop();
+        await host.start();
+
+        await host.dispose();
+        slow.closeGate.complete();
+
+        await expectLater(stopping, completes);
       });
     },
     timeout: const Timeout(Duration(seconds: 5)),

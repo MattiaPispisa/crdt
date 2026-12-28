@@ -249,10 +249,10 @@ abstract class SessionHostServer<S extends ClientSession>
     TransportConnection connection, {
     String? sessionId,
   }) {
-    if (_state == SessionHostState.disposed) {
-      // Refused without an event: `dispose` closed `serverEvents`, so there
-      // is nobody left to tell. Closing the connection is the part that
-      // matters — the caller handed over a live connection.
+    if (_disposeCalled) {
+      // Refused without an event: there may be nobody left to tell. Closing
+      // the connection is the part that matters — the caller handed over a
+      // live connection.
       unawaited(tryCatchIgnore(connection.close));
       return null;
     }
@@ -453,7 +453,7 @@ abstract class SessionHostServer<S extends ClientSession>
       await onStop();
     }
 
-    addServerEvent(
+    _addLateEvent(
       ServerEvent(
         type: ServerEventType.stopped,
         message: stoppedMessage,
@@ -498,7 +498,7 @@ abstract class SessionHostServer<S extends ClientSession>
     final session = _sessions[clientId];
     if (session != null) {
       await session.sendMessage(message);
-      addServerEvent(
+      _addLateEvent(
         ServerEvent(
           type: ServerEventType.messageSent,
           message: SessionHostStrings.messageSent(clientId),
@@ -548,7 +548,7 @@ abstract class SessionHostServer<S extends ClientSession>
     }
 
     if (sessionsReached.isNotEmpty) {
-      addServerEvent(
+      _addLateEvent(
         ServerEvent(
           type: ServerEventType.messageBroadcasted,
           message: SessionHostStrings.broadcasted(sessionsReached.length),
@@ -562,18 +562,21 @@ abstract class SessionHostServer<S extends ClientSession>
     }
   }
 
-  /// Gracefully close every session.
+  /// Gracefully close every session the host holds when this is called.
   ///
   /// Each close is guarded so one failing session does not prevent the others
   /// (and the transport under them) from being torn down.
   @protected
   Future<void> closeAllSessions() async {
+    final closing = Set.of(_sessions.values);
+
     await Future.forEach(
-      List.of(_sessions.values),
+      closing,
       (S session) => tryCatchIgnore(session.close),
     );
 
-    _sessions.clear();
+    // Not `clear`: an embedded host may have started again in the meantime.
+    _sessions.removeWhere((_, session) => closing.contains(session));
   }
 
   /// Report a session-level error.
@@ -673,6 +676,13 @@ abstract class SessionHostServer<S extends ClientSession>
     _serverEventController.add(event);
   }
 
+  /// Emits [event], or drops it once the host is disposed.
+  void _addLateEvent(ServerEvent event) {
+    if (!_serverEventController.isClosed) {
+      addServerEvent(event);
+    }
+  }
+
   /// Emits a [ServerEventType.error] event that carries [error] and
   /// [stackTrace]; does nothing once the host is disposed.
   @protected
@@ -682,10 +692,7 @@ abstract class SessionHostServer<S extends ClientSession>
     StackTrace stackTrace, {
     Map<String, dynamic>? data,
   }) {
-    if (_serverEventController.isClosed) {
-      return;
-    }
-    addServerEvent(
+    _addLateEvent(
       ServerEvent(
         type: ServerEventType.error,
         message: message,
