@@ -17,3 +17,9 @@ String projectLinkLabel(BuildContext context, ProjectLink link) {
     ProjectLink.docs => context.l10n.linkDocs,
   };
 }
+
+/// The name to show for a person who sent [name], translated when they have
+/// not chosen one.
+String peerNameLabel(BuildContext context, String name) {
+  return name == kDefaultUserName ? context.l10n.anonymousUser : name;
+}

@@ -39,25 +39,24 @@ class AppL10nIt extends AppL10n {
   String get lineNumbers => 'Numeri di riga';
 
   @override
-  String get lineNumbersSubtitle =>
-      'Mostra i numeri di riga accanto al sorgente';
+  String get lineNumbersSubtitle => 'Mostra il numero accanto a ogni riga';
 
   @override
   String get wordWrap => 'A capo automatico';
 
   @override
   String get wordWrapSubtitle =>
-      'Manda a capo le righe lunghe invece di scorrere di lato';
+      'Manda a capo le righe lunghe, senza scorrimento orizzontale';
 
   @override
-  String get markdownPreview => 'Anteprima markdown';
+  String get markdownPreview => 'Documento di esempio';
 
   @override
   String get markdownPreviewSubtitle =>
-      'Mostra un documento markdown di esempio quando la stanza è vuota';
+      'Mostra un documento Markdown di esempio quando la stanza è vuota';
 
   @override
-  String get viewChangelog => 'Vedi il changelog';
+  String get viewChangelog => 'Novità';
 
   @override
   String get viewLicenses => 'Vedi le licenze';
@@ -66,16 +65,16 @@ class AppL10nIt extends AppL10n {
   String get versionUnknown => '—';
 
   @override
-  String get creditPrefix => 'Powered by crdt_lf · creato da ';
+  String get creditPrefix => 'Basato su crdt_lf · creato da ';
 
   @override
   String get linkRepo => 'GitHub';
 
   @override
-  String get linkAppSource => 'Sorgente dell\'app';
+  String get linkAppSource => 'Codice sorgente dell’app';
 
   @override
-  String get linkDocs => 'Documentazione crdt_lf';
+  String get linkDocs => 'Documentazione di crdt_lf';
 
   @override
   String get yourName => 'Il tuo nome';
@@ -147,7 +146,7 @@ class AppL10nIt extends AppL10n {
   }
 
   @override
-  String get copyRoomId => 'Copia l\'ID della stanza';
+  String get copyRoomId => 'Copia l’ID della stanza';
 
   @override
   String get roomIdCopied => 'ID della stanza copiato';
@@ -162,10 +161,10 @@ class AppL10nIt extends AppL10n {
   String get viewModeView => 'Anteprima';
 
   @override
-  String get changelog => 'Changelog';
+  String get changelog => 'Novità';
 
   @override
-  String get changelogLoadError => 'Impossibile caricare il changelog.';
+  String get changelogLoadError => 'Impossibile caricare le novità.';
 
   @override
   String get statusConnected => 'Connesso';
@@ -183,7 +182,10 @@ class AppL10nIt extends AppL10n {
   String get statusError => 'Errore di connessione';
 
   @override
-  String get statusUnsupported => 'Aggiornamento richiesto';
+  String get statusUnsupported => 'Aggiornamento necessario';
+
+  @override
+  String get anonymousUser => 'Anonimo';
 
   @override
   String get exportDocument => 'Esporta il documento';
@@ -198,12 +200,12 @@ class AppL10nIt extends AppL10n {
 
   @override
   String exportSaved(String fileName) {
-    return 'Salvato $fileName';
+    return 'File salvato: $fileName';
   }
 
   @override
   String exportFailed(String error) {
-    return 'Esportazione fallita: $error';
+    return 'Esportazione non riuscita: $error';
   }
 
   @override
@@ -318,57 +320,57 @@ class AppL10nIt extends AppL10n {
 
   @override
   String get passwordNote =>
-      'Chi la conosce può entrare nella stanza. Questo dispositivo la salva senza cifrarla.';
+      'Chi la conosce può entrare nella stanza. Viene salvata su questo dispositivo senza cifratura.';
 
   @override
   String get enterPasswordTitle => 'Password della stanza';
 
   @override
   String get enterPasswordNote =>
-      'Scrivi la password che hai ricevuto. Se ora nella stanza non c\'è nessuno, quella che scrivi diventa la password in uso.';
+      'Inserisci la password che hai ricevuto. Se in questo momento nella stanza non c’è nessuno, la password della stanza sarà quella che inserisci tu.';
 
   @override
-  String get roomIdOrInvite => 'ID della stanza o invito';
+  String get roomIdOrInvite => 'ID stanza o link d’invito';
 
   @override
-  String get inviteInvalid => 'Questo indirizzo non è un invito a una stanza';
+  String get inviteInvalid => 'Link d’invito non valido';
 
   @override
-  String get copyInvite => 'Copia l\'invito';
+  String get copyInvite => 'Copia il link d’invito';
 
   @override
-  String get inviteCopied => 'Invito copiato. Contiene la password.';
+  String get inviteCopied => 'Link d’invito copiato. Contiene la password.';
 
   @override
-  String get otherPasswordTitle => 'Un\'altra password per questa stanza';
+  String get otherPasswordTitle => 'Quale password vuoi usare?';
 
   @override
   String get otherPasswordNote =>
-      'L\'invito ha una password diversa da quella salvata su questo dispositivo. Se quella nuova apre la stanza, sostituisce quella salvata.';
+      'Il link d’invito contiene una password diversa da quella salvata su questo dispositivo. Se usi quella del link e funziona, sostituirà quella salvata.';
 
   @override
-  String get keepSavedPassword => 'Tieni quella salvata';
+  String get keepSavedPassword => 'Usa quella salvata';
 
   @override
-  String get useInvitePassword => 'Usa quella dell\'invito';
+  String get useInvitePassword => 'Usa quella del link';
 
   @override
   String get roomPasswordRefused =>
-      'Non è la password in uso ora nella stanza. Qualcuno può averla scritta male, o un estraneo può essere entrato per primo. Puoi continuare a scrivere: le modifiche restano su questo dispositivo. Dopo molti tentativi, aspetta un minuto.';
+      'Al momento la stanza usa un’altra password. Forse c’è stato un errore di battitura, tuo o di qualcun altro, oppure un estraneo è entrato per primo con una password diversa. Puoi continuare a scrivere: le modifiche restano su questo dispositivo. Dopo troppi tentativi dovrai aspettare un minuto.';
 
   @override
   String get roomFull =>
-      'La stanza è piena. L\'app continua a provare a entrare, e le tue modifiche restano su questo dispositivo.';
+      'La stanza è piena. L’app riprova automaticamente; nel frattempo le tue modifiche restano su questo dispositivo.';
 
   @override
   String get roomReplaced =>
-      'Questa stanza ora è aperta in un\'altra scheda di questo browser. Qui puoi solo leggere.';
+      'Questa stanza ora è aperta in un’altra scheda di questo browser. Qui puoi solo leggere.';
 
   @override
   String get tryAgain => 'Riprova';
 
   @override
-  String get changePassword => 'Cambia password';
+  String get changePassword => 'Usa un’altra password';
 
   @override
   String get useHere => 'Usa qui';

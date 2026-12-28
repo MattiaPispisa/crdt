@@ -5,6 +5,7 @@ import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:greyhound_core/l10n/gen/app_l10n.dart';
 import 'package:greyhound_core/src/l10n/placeholder_markdown.dart';
 
 import 'helpers/test_config.dart';
@@ -21,9 +22,18 @@ void main() {
     );
   });
 
+  test('the welcome text is written in every language of the app', () {
+    final texts = {
+      for (final locale in AppL10n.supportedLocales)
+        placeholderMarkdown(locale, config: testConfig),
+    };
+
+    expect(texts, hasLength(AppL10n.supportedLocales.length));
+  });
+
   test('a language without a welcome text reads the English one', () {
     expect(
-      placeholderMarkdown(const Locale('fr'), config: otherConfig),
+      placeholderMarkdown(const Locale('nl'), config: otherConfig),
       placeholderMarkdown(const Locale('en'), config: otherConfig),
     );
   });

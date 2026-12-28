@@ -58,7 +58,7 @@ What others see:
 - The web app downloads files of the Flutter engine from Google.
 - The sample text of an empty room loads an image from
   `raw.githubusercontent.com`, so GitHub sees your IP address. To avoid it,
-  turn off **Markdown preview** in Settings before you open an empty room.
+  turn off **Sample document** in Settings before you open an empty room.
 - An image in a document is loaded from its address by the preview of each
   peer.
 

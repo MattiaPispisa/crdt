@@ -24,113 +24,120 @@ final GreyhoundConfig ninjaConfig = GreyhoundConfig(
   exportLinkColor: const Color(0xFF485D92),
   exportDarkLinkColor: const Color(0xFFB2C5FF),
   tagline: const LocalizedText(
-    en: 'A real-time peer-to-peer markdown editor built on crdt_lf.',
+    en: 'A real-time peer-to-peer Markdown editor built on crdt_lf.',
     de:
-        'Ein Peer-to-Peer-Markdown-Editor in Echtzeit, gebaut auf '
-        'crdt_lf.',
+        'Ein Peer-to-Peer-Markdown-Editor für die Zusammenarbeit in '
+        'Echtzeit, auf Basis von crdt_lf.',
     es:
-        'Un editor de markdown entre pares en tiempo real, creado con '
+        'Un editor de Markdown peer-to-peer en tiempo real, creado con '
         'crdt_lf.',
-    fr: 'Un éditeur markdown pair à pair en temps réel, basé sur crdt_lf.',
+    fr: 'Un éditeur Markdown pair à pair en temps réel, basé sur crdt_lf.',
     it:
-        'Un editor markdown peer-to-peer in tempo reale, costruito su '
+        'Un editor Markdown peer-to-peer in tempo reale, basato su '
         'crdt_lf.',
     pt:
-        'Um editor de markdown ponto a ponto em tempo real, feito com '
+        'Um editor de Markdown peer-to-peer em tempo real, feito com '
         'crdt_lf.',
   ),
   welcomeIntro: const LocalizedText(
     en: '''
 **Ninja Greyhound** is a *peer-to-peer* collaborative editor built on
-[`crdt_lf`](https://mattiapispisa.it/crdt/). Copy the **invite** from the top
-bar and send it: it contains the password, and whoever has it can enter the
-room. Everyone in the room edits the same document live.
+[`crdt_lf`](https://mattiapispisa.it/crdt/). Copy the **invite link** from the
+top bar and send it: it contains the password, so anyone who has it can join
+the room. Everyone in the room edits the same document live.
 
-No account, and no document on a server: each device keeps its own copy, and
-two people sync only while both are online. The people in a room see each
-other's IP address. The signaling server, which introduces them, sees the room
-id, the peer ids, the IP addresses and a code made from the password. The STUN
-server sees your IP address.''',
+There are no accounts, and no documents on a server: each device keeps its own
+copy, and two people sync only while both are online. The people in a room can
+see each other’s IP addresses. The signaling server, which puts them in touch,
+sees the room ID, the peer IDs, the IP addresses and a code made from the
+password. The STUN server sees your IP address.''',
     de: '''
-**Ninja Greyhound** ist ein kollaborativer *Peer-to-Peer*-Editor, gebaut auf
-[`crdt_lf`](https://mattiapispisa.it/crdt/). Kopiere die **Einladung** aus der
-oberen Leiste und verschicke sie: Sie enthält das Passwort, und wer sie hat,
-kann den Raum betreten. Alle im Raum bearbeiten dasselbe Dokument live.
+**Ninja Greyhound** ist ein *Peer-to-Peer*-Editor für die Zusammenarbeit in
+Echtzeit, auf Basis von [`crdt_lf`](https://mattiapispisa.it/crdt/). Kopiere
+oben in der Leiste den **Einladungslink** und verschicke ihn: Er enthält das
+Passwort. Wer ihn hat, kann also dem Raum beitreten. Dort schreiben alle live am
+selben Dokument.
 
-Kein Konto und kein Dokument auf einem Server: Jedes Gerät behält seine eigene
-Kopie, und zwei Personen synchronisieren nur, solange beide online sind. Die
-Personen in einem Raum sehen die IP-Adresse der anderen. Der Signaling-Server,
-der sie einander vorstellt, sieht die Raum-ID, die Peer-IDs, die IP-Adressen
-und einen aus dem Passwort berechneten Code. Der STUN-Server sieht deine
-IP-Adresse.''',
+Du brauchst kein Konto, und deine Dokumente liegen auf keinem Server: Jedes
+Gerät behält seine eigene Kopie, und zwei Personen tauschen ihre Änderungen nur
+aus, solange beide online sind. Wer in einem Raum ist, kann die IP-Adressen der
+anderen sehen. Der Signaling-Server, der die Verbindung vermittelt, sieht die
+Raum-ID, die Peer-IDs, die IP-Adressen und einen aus dem Passwort berechneten
+Code. Der STUN-Server sieht deine IP-Adresse.''',
     es: '''
-**Ninja Greyhound** es un editor colaborativo *entre pares* creado con
-[`crdt_lf`](https://mattiapispisa.it/crdt/). Copia la **invitación** de la
-barra superior y envíala: contiene la contraseña, y quien la tiene puede entrar
-en la sala. Todos en la sala editan el mismo documento en directo.
+**Ninja Greyhound** es un editor colaborativo *peer-to-peer* creado con
+[`crdt_lf`](https://mattiapispisa.it/crdt/). Copia el **enlace de invitación**
+desde la barra superior y envíalo a quien quieras: contiene la contraseña, así
+que cualquiera que lo tenga puede entrar en la sala. Una vez dentro, todos
+escriben en el mismo documento, en tiempo real.
 
-Sin cuenta y sin ningún documento en un servidor: cada dispositivo guarda su
-propia copia, y dos personas sincronizan solo mientras las dos están
-conectadas. Las personas de una sala ven la dirección IP de las demás. El
-servidor de señalización, que las presenta, ve el ID de la sala, los ID de los
-pares, las direcciones IP y un código calculado a partir de la contraseña. El
-servidor STUN ve tu dirección IP.''',
+No hace falta tener una cuenta, y ningún documento se guarda en un servidor:
+cada dispositivo conserva su propia copia, y los cambios solo pasan de una
+persona a otra mientras las dos están conectadas. Quienes están en una sala
+pueden ver las direcciones IP de los demás. El servidor de señalización, que
+pone en contacto a las personas, ve el ID de la sala, los ID de los peers, las
+direcciones IP y un código calculado a partir de la contraseña. El servidor STUN
+ve tu dirección IP.''',
     fr: '''
 **Ninja Greyhound** est un éditeur collaboratif *pair à pair* basé sur
-[`crdt_lf`](https://mattiapispisa.it/crdt/). Copiez l’**invitation** dans la
-barre du haut et envoyez-la : elle contient le mot de passe, et toute personne
-qui l’a peut entrer dans le salon. Tout le monde dans le salon modifie le même
-document en direct.
+[`crdt_lf`](https://mattiapispisa.it/crdt/). Dans la barre du haut, copiez
+le **lien d’invitation** et envoyez-le à qui vous voulez. Il contient le mot de
+passe : toute personne qui a ce lien peut donc rejoindre le salon. Une fois dans
+le salon, tout le monde écrit dans le même document, en temps réel.
 
-Aucun compte et aucun document sur un serveur : chaque appareil garde sa propre
-copie, et deux personnes se synchronisent seulement quand elles sont toutes
-deux en ligne. Les personnes d’un salon voient l’adresse IP des autres. Le
-serveur de signalisation, qui les met en relation, voit l’identifiant du salon,
-les identifiants des pairs, les adresses IP et un code calculé à partir du mot
-de passe. Le serveur STUN voit votre adresse IP.''',
-    it: '''
-**Ninja Greyhound** è un editor collaborativo *peer-to-peer* costruito su
-[`crdt_lf`](https://mattiapispisa.it/crdt/). Copia l’**invito** dalla barra in
-alto e mandalo: contiene la password, e chi lo ha può entrare nella stanza.
-Tutti nella stanza scrivono sullo stesso documento, dal vivo.
-
-Nessun account e nessun documento su un server: ogni dispositivo tiene la sua
-copia, e due persone si sincronizzano solo quando sono entrambe online. Chi è
-in una stanza vede l’indirizzo IP degli altri. Il server di signaling, che li
-mette in contatto, vede l’ID della stanza, gli ID dei peer, gli indirizzi IP e
-un codice ricavato dalla password. Il server STUN vede il tuo indirizzo IP.''',
-    pt: '''
-**Ninja Greyhound** é um editor colaborativo *ponto a ponto* feito com
-[`crdt_lf`](https://mattiapispisa.it/crdt/). Copie o **convite** na barra
-superior e envie: ele contém a senha, e quem o tem pode entrar na sala. Todos
-na sala editam o mesmo documento ao vivo.
-
-Sem conta e sem nenhum documento em um servidor: cada dispositivo guarda a sua
-própria cópia, e duas pessoas sincronizam apenas enquanto as duas estão online.
-As pessoas de uma sala veem o endereço IP umas das outras. O servidor de
-sinalização, que as apresenta, vê o ID da sala, os ID dos pares, os endereços
-IP e um código calculado a partir da senha. O servidor STUN vê o seu endereço
+Pas besoin de compte, et aucun document n’est enregistré sur un serveur : chaque
+appareil garde sa propre copie, et les modifications ne passent d’une personne à
+l’autre que lorsque les deux sont en ligne. Les personnes présentes dans un
+salon peuvent voir l’adresse IP des autres. Le serveur de signalisation, qui les
+met en relation, voit l’ID du salon, les ID des pairs, les adresses IP et un
+code calculé à partir du mot de passe. Le serveur STUN voit votre adresse
 IP.''',
+    it: '''
+**Ninja Greyhound** è un editor collaborativo *peer-to-peer* basato su
+[`crdt_lf`](https://mattiapispisa.it/crdt/). Copia il **link d’invito** dalla
+barra in alto e mandalo a chi vuoi: contiene la password, quindi chiunque lo
+abbia può entrare nella stanza. Una volta dentro, si scrive tutti insieme sullo
+stesso documento, in tempo reale.
+
+Non serve un account, e nessun documento viene salvato su un server: ogni
+dispositivo conserva la propria copia, e le modifiche passano da una persona
+all’altra solo quando sono entrambe online. Chi è in una stanza vede gli
+indirizzi IP degli altri. Il server di signaling, che mette in contatto le
+persone, vede l’ID della stanza, gli ID dei peer, gli indirizzi IP e un codice
+ricavato dalla password. Il server STUN vede il tuo indirizzo IP.''',
+    pt: '''
+**Ninja Greyhound** é um editor colaborativo *peer-to-peer* feito com
+[`crdt_lf`](https://mattiapispisa.it/crdt/). Na barra superior, copie o
+**link de convite** e envie para quem quiser: ele contém a senha, então qualquer
+pessoa que tiver o link pode entrar na sala. Lá dentro, todos escrevem no mesmo
+documento, em tempo real.
+
+Não é preciso criar uma conta, e nenhum documento fica em um servidor: cada
+dispositivo guarda a própria cópia, e as alterações só passam de uma pessoa para
+outra enquanto as duas estão online. Quem está em uma sala pode ver o endereço
+IP dos outros. O servidor de sinalização, que põe as pessoas em contato, vê o ID
+da sala, os IDs dos peers, os endereços IP e um código calculado a partir da
+senha. O servidor STUN vê o seu endereço IP.''',
   ),
   deleteRoomNotice: const LocalizedText(
     en:
-        'The copy on this device is deleted, and it may be the only one. The '
-        'copies on the devices of the other peers stay.',
+        'This deletes the copy on this device, which may be the only one. '
+        'Copies on other people’s devices are not deleted.',
     de:
-        'Die Kopie auf diesem Gerät wird gelöscht, und sie ist vielleicht die '
-        'einzige. Die Kopien auf den Geräten der anderen Peers bleiben.',
+        'Die Kopie auf diesem Gerät wird gelöscht. Vielleicht ist sie die '
+        'einzige. Kopien auf den Geräten anderer Personen bleiben erhalten.',
     es:
-        'La copia en este dispositivo se elimina, y puede que sea la única. '
-        'Las copias en los dispositivos de los otros pares se conservan.',
+        'Se eliminará la copia de este dispositivo, que podría ser la única. '
+        'Las copias de los demás se conservan.',
     fr:
-        'La copie sur cet appareil est supprimée, et c’est peut-être la seule. '
-        'Les copies sur les appareils des autres pairs restent.',
+        'La copie enregistrée sur cet appareil, qui est peut-être la seule, '
+        'sera supprimée. Celles des autres personnes sont conservées.',
     it:
-        'La copia su questo dispositivo viene eliminata, e potrebbe essere '
-        'l’unica. Le copie sui dispositivi degli altri peer restano.',
+        'La copia su questo dispositivo, che potrebbe essere l’unica, verrà '
+        'eliminata. Quelle sui dispositivi degli altri restano.',
     pt:
-        'A cópia neste dispositivo é excluída, e pode ser a única. As cópias '
-        'nos dispositivos dos outros pares permanecem.',
+        'A cópia salva neste dispositivo será excluída, e talvez ela seja a '
+        'única. As cópias nos dispositivos das outras pessoas serão mantidas.',
   ),
   settingsKey: 'NinjaUserSettings',
   openRoomStorage: _openRoomStorage,

@@ -60,7 +60,7 @@ void main() {
 
     await toggle('Line numbers');
     await toggle('Word wrap');
-    await toggle('Markdown preview');
+    await toggle('Sample document');
 
     expect(cubit.state.showLineNumbers, isTrue);
     expect(cubit.state.wordWrap, isFalse);
@@ -127,7 +127,7 @@ void main() {
     );
     expect(find.text('Other App'), findsOneWidget);
     expect(find.text("Un'altra app."), findsOneWidget);
-    await tester.scrollUntilVisible(find.text("Sorgente dell'app"), 100);
+    await tester.scrollUntilVisible(find.text('Codice sorgente dell’app'), 100);
     expect(find.text('https://example.com/other'), findsOneWidget);
   });
 }

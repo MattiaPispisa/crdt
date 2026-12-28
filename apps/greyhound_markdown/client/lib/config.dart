@@ -18,51 +18,71 @@ const GreyhoundConfig greyhoundConfig = GreyhoundConfig(
   exportLinkColor: Color(0xFF00695C),
   exportDarkLinkColor: Color(0xFF4DB6AC),
   tagline: LocalizedText(
-    en: 'A real-time collaborative markdown editor built on crdt_lf.',
+    en: 'A real-time collaborative Markdown editor built on crdt_lf.',
     de:
-        'Ein kollaborativer Markdown-Editor in Echtzeit, gebaut auf '
-        'crdt_lf.',
+        'Ein Markdown-Editor für die Zusammenarbeit in Echtzeit, auf Basis '
+        'von crdt_lf.',
     es:
-        'Un editor de markdown colaborativo en tiempo real, creado con '
+        'Un editor de Markdown colaborativo en tiempo real, creado con '
         'crdt_lf.',
-    fr: 'Un éditeur markdown collaboratif en temps réel, basé sur crdt_lf.',
+    fr: 'Un éditeur Markdown collaboratif en temps réel, basé sur crdt_lf.',
     it:
-        'Un editor markdown collaborativo in tempo reale, costruito su '
+        'Un editor Markdown collaborativo in tempo reale, basato su '
         'crdt_lf.',
     pt:
-        'Um editor de markdown colaborativo em tempo real, feito com '
+        'Um editor de Markdown colaborativo em tempo real, feito com '
         'crdt_lf.',
   ),
   welcomeIntro: LocalizedText(
     en: '''
 **Greyhound Markdown** is a *real-time collaborative* editor built on
-[`crdt_lf`](https://mattiapispisa.it/crdt/). Copy the **room link** from the
-top bar and share it — everyone edits the same document live.''',
+[`crdt_lf`](https://mattiapispisa.it/crdt/). Copy the **room ID** from the
+top bar and share it — everyone who joins the room edits the same document live.''',
+    de: '''
+**Greyhound Markdown** ist ein Editor für die *Zusammenarbeit in Echtzeit*, auf
+Basis von [`crdt_lf`](https://mattiapispisa.it/crdt/). Kopiere oben in der
+Leiste die **Raum-ID** und teile sie: Wer dem Raum beitritt, schreibt live mit
+dir am selben Dokument.''',
+    es: '''
+**Greyhound Markdown** es un editor *colaborativo en tiempo real* creado con
+[`crdt_lf`](https://mattiapispisa.it/crdt/). Copia el **ID de la sala** desde la
+barra superior y compártelo: quien entre en la sala escribirá contigo en el
+mismo documento.''',
+    fr: '''
+**Greyhound Markdown** est un éditeur *collaboratif en temps réel* basé sur
+[`crdt_lf`](https://mattiapispisa.it/crdt/). Dans la barre du haut, copiez
+l’**ID du salon** et partagez-le : toutes les personnes qui rejoignent le salon
+écrivent avec vous dans le même document.''',
     it: '''
-**Greyhound Markdown** è un editor *collaborativo in tempo reale* costruito su
-[`crdt_lf`](https://mattiapispisa.it/crdt/). Copia il **link della stanza**
-dalla barra in alto e condividilo — tutti scrivono sullo stesso documento, dal
-vivo.''',
+**Greyhound Markdown** è un editor *collaborativo in tempo reale* basato su
+[`crdt_lf`](https://mattiapispisa.it/crdt/). Copia l’**ID della stanza** dalla
+barra in alto e condividilo: chi entra nella stanza scrive insieme a te sullo
+stesso documento.''',
+    pt: '''
+**Greyhound Markdown** é um editor *colaborativo em tempo real* feito com
+[`crdt_lf`](https://mattiapispisa.it/crdt/). Na barra superior, copie o
+**ID da sala** e compartilhe: quem entrar na sala vai escrever com você no mesmo
+documento.''',
   ),
   deleteRoomNotice: LocalizedText(
     en:
-        'The copy on this device is deleted. The copy on the relay stays and '
-        'comes back when you open the room again.',
+        'This deletes the copy on this device. The copy on the server is '
+        'not deleted: it comes back when you open the room again.',
     de:
-        'Die Kopie auf diesem Gerät wird gelöscht. Die Kopie auf dem Relay '
-        'bleibt und kommt zurück, wenn du den Raum wieder öffnest.',
+        'Die Kopie auf diesem Gerät wird gelöscht. Die auf dem Server bleibt '
+        'erhalten: Sie ist wieder da, wenn du den Raum erneut öffnest.',
     es:
-        'La copia en este dispositivo se elimina. La copia en el relay se '
-        'conserva y vuelve cuando abres la sala de nuevo.',
+        'Se eliminará la copia de este dispositivo. La del servidor se '
+        'conserva: la recuperarás cuando vuelvas a abrir la sala.',
     fr:
-        'La copie sur cet appareil est supprimée. La copie sur le relais reste '
-        'et revient quand vous rouvrez le salon.',
+        'La copie enregistrée sur cet appareil sera supprimée. Celle du '
+        'serveur est conservée : vous la retrouverez en rouvrant le salon.',
     it:
-        'La copia su questo dispositivo viene eliminata. La copia sul relay '
-        'resta e torna aprendo di nuovo la stanza.',
+        'La copia su questo dispositivo verrà eliminata. Quella sul server '
+        'resta: la ritroverai quando riaprirai la stanza.',
     pt:
-        'A cópia neste dispositivo é excluída. A cópia no relay permanece e '
-        'volta quando você abre a sala de novo.',
+        'A cópia salva neste dispositivo será excluída. A do servidor será '
+        'mantida: você vai encontrá-la de novo quando reabrir a sala.',
   ),
   settingsKey: 'UserSettings',
   openRoomStorage: CRDTHive.open,
