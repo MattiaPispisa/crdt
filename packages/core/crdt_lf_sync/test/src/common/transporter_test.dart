@@ -33,6 +33,51 @@ void main() {
       expect(errors, hasLength(1));
     });
 
+    test('a peer that closes is a TransportClosedException', () async {
+      final connector = _FakeConnector();
+      final transport = Transport.create(connector);
+      final errors = <Object>[];
+      transport.incoming.listen((_) {}, onError: errors.add);
+
+      await transport.send([1]);
+      await connector.opened.single.peerCloses();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(
+        errors.single,
+        isA<TransportClosedException>()
+            .having((e) => e.code, 'code', isNull)
+            .having((e) => e.reason, 'reason', isNull),
+      );
+    });
+
+    test('keeps the close the connection already explained', () async {
+      final connector = _FakeConnector();
+      final transport = Transport.create(connector);
+      final errors = <Object>[];
+      transport.incoming.listen((_) {}, onError: errors.add);
+      const closed = TransportClosedException(code: 1008, reason: 'policy');
+
+      await transport.send([1]);
+      connector.opened.single.receiveError(closed);
+      await connector.opened.single.peerCloses();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(errors, [same(closed)]);
+    });
+
+    test('a TransportClosedException prints the code and the reason it has',
+        () {
+      expect(
+        '${const TransportClosedException(code: 1008, reason: 'policy')}',
+        allOf(contains('1008'), contains('policy')),
+      );
+      expect(
+        '${const TransportClosedException()}',
+        allOf(startsWith('TransportClosedException'), isNot(contains('null'))),
+      );
+    });
+
     test('refuses to send once the peer has closed', () async {
       // Without this a send opens a second socket behind the consumer's back:
       // a connection that never handshakes, on a client that looks healthy.

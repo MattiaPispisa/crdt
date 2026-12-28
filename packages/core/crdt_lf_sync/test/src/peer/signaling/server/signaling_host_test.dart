@@ -9,6 +9,7 @@ import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 import 'package:test/test.dart';
 
 import '../../../utils/fake_connection.dart';
+import '../../../utils/original_fault.dart';
 
 /// A connection whose sends never complete: a peer that stopped reading.
 class _StuckConnection extends FakeTransportConnection {
@@ -288,6 +289,51 @@ void main() {
       );
       expect(connection.isClosed, isTrue);
       expect(host.rooms, isEmpty);
+    });
+
+    test('an authorize that throws is reported with its cause', () async {
+      final fault = OriginalFault();
+      startHost(authorize: (_, __, ___) => fault.raise());
+
+      await join(PeerId.generate());
+      await settle();
+
+      expect(
+        events.where((e) => e.error != null),
+        [fault.isCarried],
+      );
+    });
+
+    test('an authorize that fails after dispose is silent', () async {
+      final fault = OriginalFault();
+      final gate = Completer<bool>();
+      startHost(authorize: (_, __, ___) => gate.future);
+      await join(PeerId.generate());
+
+      await host.dispose();
+      gate.completeError(fault.error, fault.stackTrace);
+      await settle();
+
+      expect(events.where((e) => e.error != null), isEmpty);
+    });
+
+    test('a replaced peer that cannot be told leaves no unhandled error',
+        () async {
+      final fault = OriginalFault();
+      startHost();
+      final peerId = PeerId.generate();
+      final (replaced, _) = await join(peerId);
+      replaced.sendFault = fault;
+
+      final (connection, _) = await join(peerId);
+      await settle();
+
+      expect(replaced.isClosed, isTrue);
+      expect(received(connection).single, isA<SignalingJoinedMessage>());
+      expect(
+        events.where((e) => e.type == ServerEventType.error),
+        [fault.isCarried],
+      );
     });
 
     test('a session that closes while authorize runs never joins', () async {

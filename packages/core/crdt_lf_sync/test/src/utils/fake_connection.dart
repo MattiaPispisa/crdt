@@ -5,6 +5,8 @@ import 'dart:async';
 
 import 'package:crdt_lf_sync/src/common/common/transporter.dart';
 
+import 'original_fault.dart';
+
 /// A [TransportConnection] with no transport under it.
 ///
 /// Tests push frames in with [receive] and read what the peer was sent out of
@@ -24,6 +26,9 @@ class FakeTransportConnection implements TransportConnection {
   /// Every frame the peer was sent, in order.
   final List<List<int>> sent = [];
 
+  /// When set, every send fails with it.
+  OriginalFault? sendFault;
+
   bool _isConnected = true;
 
   /// Whether this connection was closed, on either end.
@@ -38,11 +43,11 @@ class FakeTransportConnection implements TransportConnection {
   }
 
   /// Fail the incoming stream, the way a broken socket does.
-  void receiveError(Object error) {
+  void receiveError(Object error, [StackTrace? stackTrace]) {
     if (_incoming.isClosed) {
       return;
     }
-    _incoming.addError(error);
+    _incoming.addError(error, stackTrace);
   }
 
   /// End the stream the way a peer hanging up does.
@@ -63,6 +68,7 @@ class FakeTransportConnection implements TransportConnection {
 
   @override
   Future<void> send(List<int> data) async {
+    sendFault?.raise();
     sent.add(data);
   }
 

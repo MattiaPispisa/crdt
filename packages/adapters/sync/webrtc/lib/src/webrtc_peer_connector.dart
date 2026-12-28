@@ -12,9 +12,12 @@ import 'package:crdt_lf_sync/peer.dart'
         PeerProtocol,
         SignalingChannel,
         SignalingPayload,
+        SyncFault,
+        SyncFaultKind,
         TransportConnection;
 import 'package:crdt_webrtc_sync/src/data_channel_connection.dart';
 import 'package:crdt_webrtc_sync/src/webrtc_signal.dart';
+import 'package:crdt_webrtc_sync/src/webrtc_strings.dart';
 import 'package:webrtc_interface/webrtc_interface.dart'
     show
         RTCDataChannel,
@@ -97,7 +100,8 @@ class WebRtcPeerConnector implements PeerConnector {
         _zone = Zone.current,
         _random = Random.secure(),
         _sessions = {},
-        _incoming = StreamController<IncomingPeerConnection>() {
+        _incoming = StreamController<IncomingPeerConnection>(),
+        _faults = StreamController<SyncFault>.broadcast() {
     checkBufferThresholds(
       high: maxBufferedAmount,
       low: bufferedAmountLowThreshold,
@@ -126,18 +130,22 @@ class WebRtcPeerConnector implements PeerConnector {
   final Random _random;
   final Map<String, _Session> _sessions;
   final StreamController<IncomingPeerConnection> _incoming;
+  final StreamController<SyncFault> _faults;
   StreamSubscription<SignalingPayload>? _payloads;
   bool _closed = false;
 
   @override
   Stream<IncomingPeerConnection> get incoming => _incoming.stream;
 
+  @override
+  Stream<SyncFault> get faults => _faults.stream;
+
   /// Opens a peer connection to [peerId] and returns once its data channel
   /// is open.
   @override
   Future<TransportConnection> dial(PeerId peerId) {
     if (_closed) {
-      return Future.error(StateError('[WebRtcPeerConnector] is closed.'));
+      return Future.error(StateError(WebRtcStrings.connectorClosed));
     }
     _listen();
     final session = _open(peerId, _newSessionId(), dialer: true);
@@ -145,8 +153,8 @@ class WebRtcPeerConnector implements PeerConnector {
     return session.result.future;
   }
 
-  /// Closes every connection, then ends [incoming]. The signaling channel
-  /// stays open.
+  /// Closes every connection, then ends [incoming] and [faults]. The signaling
+  /// channel stays open.
   @override
   Future<void> close() async {
     if (_closed) {
@@ -156,11 +164,16 @@ class WebRtcPeerConnector implements PeerConnector {
     await _payloads?.cancel();
     final sessions = [..._sessions.values];
     for (final session in sessions) {
-      _fail(session, StateError('[WebRtcPeerConnector] is closed.'));
+      _fail(
+        session,
+        StateError(WebRtcStrings.connectorClosed),
+        StackTrace.current,
+      );
     }
     await Future.wait(sessions.map(_close));
     // Not awaited: it completes only once a listener takes the done event.
     unawaited(_incoming.close());
+    unawaited(_faults.close());
   }
 
   void _listen() {
@@ -186,9 +199,10 @@ class WebRtcPeerConnector implements PeerConnector {
       _fail(
         session,
         TimeoutException(
-          '[WebRtcPeerConnector] the connection with $peer did not open',
+          WebRtcStrings.openTimeout(peer),
           _dialTimeout,
         ),
+        StackTrace.current,
       );
     });
     return session;
@@ -197,6 +211,16 @@ class WebRtcPeerConnector implements PeerConnector {
   void _onPayload(SignalingPayload payload) {
     final signal = WebRtcSignal.decode(payload.payload);
     if (signal == null) {
+      if (!WebRtcSignal.isUnknownType(payload.payload)) {
+        _reportFault(
+          WebRtcStrings.readSignal(payload.from),
+          StateError(
+            WebRtcStrings.notASignal(payload.payload.length),
+          ),
+          StackTrace.current,
+          SyncFaultKind.data,
+        );
+      }
       return;
     }
     final session =
@@ -222,8 +246,8 @@ class WebRtcPeerConnector implements PeerConnector {
         if (session != null) {
           _fail(
             session,
-            StateError('[WebRtcPeerConnector] ${session.peer} dropped the '
-                'connection.'),
+            StateError(WebRtcStrings.dropped(session.peer)),
+            StackTrace.current,
             bye: false,
           );
         }
@@ -242,8 +266,9 @@ class WebRtcPeerConnector implements PeerConnector {
     for (final session in [...pending]) {
       _fail(
         session,
-        StateError('[WebRtcPeerConnector] a newer offer from $peer replaced '
-            'this connection.'),
+        StateError(WebRtcStrings.replaced(peer)),
+        StackTrace.current,
+        report: false,
       );
     }
   }
@@ -266,8 +291,8 @@ class WebRtcPeerConnector implements PeerConnector {
         session,
         WebRtcSignal.offer(session.id, offer.sdp!),
       );
-    } catch (error) {
-      _fail(session, error);
+    } catch (error, stackTrace) {
+      _fail(session, error, stackTrace);
     }
   }
 
@@ -282,6 +307,7 @@ class WebRtcPeerConnector implements PeerConnector {
             );
           }
         },
+        // `_fail` reported it.
         onError: (Object _) {},
       ),
     );
@@ -301,8 +327,8 @@ class WebRtcPeerConnector implements PeerConnector {
         session,
         WebRtcSignal.answer(session.id, answer.sdp!),
       );
-    } catch (error) {
-      _fail(session, error);
+    } catch (error, stackTrace) {
+      _fail(session, error, stackTrace);
     }
   }
 
@@ -312,8 +338,8 @@ class WebRtcPeerConnector implements PeerConnector {
         session,
         RTCSessionDescription(sdp, 'answer'),
       );
-    } catch (error) {
-      _fail(session, error);
+    } catch (error, stackTrace) {
+      _fail(session, error, stackTrace);
     }
   }
 
@@ -333,14 +359,21 @@ class WebRtcPeerConnector implements PeerConnector {
       )
       ..onConnectionState = _zone.bindUnaryCallbackGuarded(
         (RTCPeerConnectionState state) {
-          if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
-              state == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
-            _fail(
-              session,
-              StateError('[WebRtcPeerConnector] the peer connection with '
-                  '${session.peer} is ${state.name}.'),
-            );
+          final failed =
+              state == RTCPeerConnectionState.RTCPeerConnectionStateFailed;
+          if (!failed &&
+              state != RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
+            return;
           }
+          final error = StateError(
+            WebRtcStrings.connectionState(session.peer, state.name),
+          );
+          final stackTrace = StackTrace.current;
+          if (failed && session.result.isCompleted && session.closing == null) {
+            // Open: whoever reads the connection learns why it ends.
+            session.connection?.reportError(error, stackTrace);
+          }
+          _fail(session, error, stackTrace);
         },
       );
     return peerConnection;
@@ -368,7 +401,8 @@ class WebRtcPeerConnector implements PeerConnector {
           session.timeout?.cancel();
           session.result.complete(connection);
         },
-        onError: (Object error) => _fail(session, error),
+        onError: (Object error, StackTrace stackTrace) =>
+            _fail(session, error, stackTrace),
       ),
     );
     // The other side closed the channel, or the connection was closed.
@@ -376,8 +410,8 @@ class WebRtcPeerConnector implements PeerConnector {
       connection.done.then(
         (_) => _fail(
           session,
-          StateError('[WebRtcPeerConnector] the channel with '
-              '${session.peer} closed.'),
+          StateError(WebRtcStrings.channelEnded(session.peer)),
+          StackTrace.current,
         ),
       ),
     );
@@ -410,7 +444,20 @@ class WebRtcPeerConnector implements PeerConnector {
       return;
     }
     // A candidate the platform refuses leaves the others to connect.
-    unawaited(_ignoreErrors(() => peerConnection.addCandidate(candidate)));
+    unawaited(
+      Future.sync(() => peerConnection.addCandidate(candidate)).then(
+        (_) {},
+        onError: (Object error, StackTrace stackTrace) {
+          if (session.closing == null) {
+            _reportFault(
+              WebRtcStrings.candidateRefused(session.peer),
+              error,
+              stackTrace,
+            );
+          }
+        },
+      ),
+    );
   }
 
   Future<void> _sendDescription(_Session session, WebRtcSignal signal) async {
@@ -449,19 +496,35 @@ class WebRtcPeerConnector implements PeerConnector {
 
   void _checkOpen(_Session session) {
     if (session.closing != null) {
-      throw StateError('[WebRtcPeerConnector] the connection with '
-          '${session.peer} is closed.');
+      throw StateError(WebRtcStrings.connectionClosed(session.peer));
     }
   }
 
   /// Fails [session] with [error] if it is not open yet, then closes it;
-  /// tells the other side when [bye] and it knows the session.
-  void _fail(_Session session, Object error, {bool bye = true}) {
+  /// tells the other side when [bye] and it knows the session. With [report],
+  /// a failed accept is a fault: a failed dial reaches its caller.
+  void _fail(
+    _Session session,
+    Object error,
+    StackTrace stackTrace, {
+    bool bye = true,
+    bool report = true,
+  }) {
     if (session.closing != null) {
       return;
     }
     if (!session.result.isCompleted) {
-      session.result.completeError(error);
+      session.result.completeError(error, stackTrace);
+      // With the signaling down, it reports the cause itself.
+      if (report &&
+          !session.dialer &&
+          _signaling.connectionStatusValue.isConnected) {
+        _reportFault(
+          WebRtcStrings.acceptFailed(session.peer),
+          error,
+          stackTrace,
+        );
+      }
       if (bye && session.known) {
         unawaited(
           _ignoreErrors(() => _send(session, WebRtcSignal.bye(session.id))),
@@ -469,6 +532,24 @@ class WebRtcPeerConnector implements PeerConnector {
       }
     }
     unawaited(_close(session));
+  }
+
+  void _reportFault(
+    String reason,
+    Object error,
+    StackTrace stackTrace, [
+    SyncFaultKind kind = SyncFaultKind.connection,
+  ]) {
+    if (!_closed) {
+      _faults.add(
+        SyncFault(
+          reason: reason,
+          error: error,
+          stackTrace: stackTrace,
+          kind: kind,
+        ),
+      );
+    }
   }
 
   /// Closes the data channel, waits for it to close, then closes the peer

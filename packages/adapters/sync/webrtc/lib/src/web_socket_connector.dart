@@ -1,10 +1,12 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:crdt_lf_sync/transport.dart'
-    show TransportConnection, TransportConnector;
+    show TransportClosedException, TransportConnection, TransportConnector;
+import 'package:crdt_webrtc_sync/src/signaling_strings.dart';
 import 'package:web_socket_channel/status.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -21,7 +23,7 @@ class WebSocketSignalingConnector implements TransportConnector {
   Future<TransportConnection> connect() async {
     final channel = WebSocketChannel.connect(Uri.parse(url));
     await channel.ready;
-    return WebSocketConnection(channel);
+    return _ClientConnection(channel);
   }
 }
 
@@ -39,7 +41,7 @@ class WebSocketConnection implements TransportConnection {
   @override
   Future<void> send(List<int> data) async {
     if (!isConnected) {
-      throw StateError('[WebSocketConnection] is closed.');
+      throw StateError(SignalingStrings.connectionClosed);
     }
     _channel.sink.add(data);
   }
@@ -54,6 +56,31 @@ class WebSocketConnection implements TransportConnection {
   bool get isConnected => !_closed && _channel.closeCode == null;
 }
 
+/// A [WebSocketConnection] whose [incoming] ends with the close code and
+/// reason of the channel, as a [TransportClosedException].
+class _ClientConnection extends WebSocketConnection {
+  _ClientConnection(super._channel);
+
+  @override
+  Stream<List<int>> get incoming {
+    return super.incoming.transform(
+      StreamTransformer.fromHandlers(
+        handleDone: (sink) {
+          sink
+            ..addError(
+              TransportClosedException(
+                code: _channel.closeCode,
+                reason: _channel.closeReason,
+              ),
+              StackTrace.current,
+            )
+            ..close();
+        },
+      ),
+    );
+  }
+}
+
 List<int> _toBytes(Object? data) {
   if (data is List<int>) {
     return data;
@@ -62,6 +89,6 @@ List<int> _toBytes(Object? data) {
     return utf8.encode(data);
   }
   throw const FormatException(
-    '[WebSocketConnection] a frame is neither bytes nor text.',
+    SignalingStrings.unreadableFrame,
   );
 }

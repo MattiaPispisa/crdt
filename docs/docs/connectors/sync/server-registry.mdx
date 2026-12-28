@@ -185,10 +185,11 @@ class CustomServerRegistry
 }
 ```
 
-:::danger[Let `CausallyNotReadyException` through]
-`applyChange` **must** let `CausallyNotReadyException` propagate: the server
-relies on it to detect an out-of-sync client and start a re-sync. Swallowing it
-would silently drop the change.
+:::danger[Let errors through]
+`applyChange` returns `false` only for a duplicate, and `false` is silent.
+Every error **must** propagate: the server reports it as an `error` event. On a
+`CausallyNotReadyException` or a `MissingDependencyException` the server also
+asks the client to sync again.
 :::
 
 ## The relay is different

@@ -34,6 +34,13 @@ Two more things to check:
 - **Binary data.** Frames are any bytes, not UTF-8 text. Send them as binary,
   never as text.
 
+When the other side closes, end `incoming`. A client of a server or of
+signaling reports a lost connection as a
+[fault](./connection.mdx#faults-every-error-of-a-client). To give it a close
+code and reason, first add a `TransportClosedException` to `incoming` as an
+error. Between peers, end `incoming` with no error when the peer leaves: an
+error means the link was lost.
+
 The host tests run both protocols over
 an in-memory connection built on a `StreamController`.
 

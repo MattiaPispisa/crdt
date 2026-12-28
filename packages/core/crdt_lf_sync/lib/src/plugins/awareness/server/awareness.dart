@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/plugin/server.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session.dart';
 import 'package:crdt_lf_sync/src/plugins/awareness/common/common.dart';
@@ -49,9 +50,11 @@ class ServerAwarenessPlugin extends ServerSyncPlugin {
     switch (message.type) {
       case AwarenessMessageType.awarenessUpdate:
         unawaited(
-          _handleAwarenessUpdate(
-            session,
-            message as AwarenessUpdateMessage,
+          tryCatchIgnore(
+            () => _handleAwarenessUpdate(
+              session,
+              message as AwarenessUpdateMessage,
+            ),
           ),
         );
         return;
@@ -100,7 +103,11 @@ class ServerAwarenessPlugin extends ServerSyncPlugin {
     ClientSession session,
     AwarenessQueryMessage message,
   ) {
-    unawaited(_sendAwarenessStateToClient(message.documentId, session.id));
+    unawaited(
+      tryCatchIgnore(
+        () => _sendAwarenessStateToClient(message.documentId, session.id),
+      ),
+    );
   }
 
   @override
@@ -117,7 +124,9 @@ class ServerAwarenessPlugin extends ServerSyncPlugin {
         _documentAwareness[documentId] =
             awareness.copyWithRemovedClient(session.id);
 
-        unawaited(_broadcastAwarenessState(documentId));
+        unawaited(
+          tryCatchIgnore(() => _broadcastAwarenessState(documentId)),
+        );
 
         _updateController(
           ServerAwarenessEvent(
@@ -218,16 +227,20 @@ class ServerAwarenessPlugin extends ServerSyncPlugin {
     // send to all clients except the one that joined
     // the new incoming data
     unawaited(
-      _broadcastAwarenessUpdate(
-        documentId,
-        session.id,
-        excludeClientIds: [session.id],
+      tryCatchIgnore(
+        () => _broadcastAwarenessUpdate(
+          documentId,
+          session.id,
+          excludeClientIds: [session.id],
+        ),
       ),
     );
     unawaited(
-      _sendAwarenessStateToClient(
-        documentId,
-        session.id,
+      tryCatchIgnore(
+        () => _sendAwarenessStateToClient(
+          documentId,
+          session.id,
+        ),
       ),
     );
 

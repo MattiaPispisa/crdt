@@ -6,10 +6,13 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
+import 'package:crdt_lf_sync/src/common/server/server_strings.dart';
 import 'package:crdt_lf_sync/src/relay/common/common.dart';
 import 'package:crdt_lf_sync/src/relay/server/compaction.dart';
+import 'package:crdt_lf_sync/src/relay/server/relay_server_strings.dart';
 import 'package:crdt_lf_sync/src/relay/server/relay_session_event.dart';
 import 'package:crdt_lf_sync/src/relay/server/store.dart';
 
@@ -94,20 +97,19 @@ class RelayClientSession extends ClientSession {
         SessionEventGeneric(
           sessionId: id,
           type: SessionEventType.error,
-          message: 'Refused a CRDT-aware sync frame (type $type): '
-              'this server runs the relay protocol.',
+          message: RelayServerStrings.centralFrameRefused(type),
         ),
       );
 
       unawaited(
-        sendMessage(
-          Message.error(
-            // Names no document: see ClientSession.handleUndecodable.
-            documentId: '',
-            code: Protocol.errorInvalidMessage,
-            message: 'This server runs the relay protocol: '
-                'the CRDT-aware sync protocol is not supported. '
-                'Connect with a relay client.',
+        tryCatchIgnore(
+          () => sendMessage(
+            Message.error(
+              // Names no document: see ClientSession.handleUndecodable.
+              documentId: '',
+              code: Protocol.errorInvalidMessage,
+              message: RelayServerStrings.wrongProtocol,
+            ),
           ),
         ),
       );
@@ -141,7 +143,7 @@ class RelayClientSession extends ClientSession {
     addSessionEvent(
       RelaySessionEventJoined(
         sessionId: id,
-        message: 'Client joined relay room $documentId',
+        message: RelayServerStrings.joined(documentId),
         documentId: documentId,
         author: message.author,
       ),
@@ -157,7 +159,7 @@ class RelayClientSession extends ClientSession {
   Future<void> _handlePush(RelayPushMessage message) async {
     final documentId = message.documentId;
 
-    if (!_guardSubscribed(documentId, action: 'push changes')) {
+    if (!_guardSubscribed(documentId, action: RelayServerStrings.pushChanges)) {
       return;
     }
 
@@ -181,8 +183,10 @@ class RelayClientSession extends ClientSession {
     addSessionEvent(
       RelaySessionEventChangesPushed(
         sessionId: id,
-        message: '${message.changes.length} change blobs pushed'
-            ' to relay room $documentId',
+        message: RelayServerStrings.changesPushed(
+          documentId,
+          message.changes.length,
+        ),
         documentId: documentId,
         changes: message.changes,
         seq: seq,
@@ -199,7 +203,10 @@ class RelayClientSession extends ClientSession {
   ) async {
     final documentId = message.documentId;
 
-    if (!_guardSubscribed(documentId, action: 'upload a snapshot')) {
+    if (!_guardSubscribed(
+      documentId,
+      action: RelayServerStrings.uploadSnapshot,
+    )) {
       return;
     }
 
@@ -215,8 +222,8 @@ class RelayClientSession extends ClientSession {
     addSessionEvent(
       RelaySessionEventSnapshotUploaded(
         sessionId: id,
-        message: 'Snapshot uploaded for relay room $documentId'
-            ' (log truncated up to ${message.upToSeq})',
+        message:
+            RelayServerStrings.snapshotUploaded(documentId, message.upToSeq),
         documentId: documentId,
         upToSeq: message.upToSeq,
       ),
@@ -225,7 +232,10 @@ class RelayClientSession extends ClientSession {
 
   /// Handle a state request: reply with the current persisted room state.
   Future<void> _handleStateRequest(RelayStateRequestMessage message) async {
-    if (!_guardSubscribed(message.documentId, action: 'request the state')) {
+    if (!_guardSubscribed(
+      message.documentId,
+      action: RelayServerStrings.requestState,
+    )) {
       return;
     }
 
@@ -244,7 +254,7 @@ class RelayClientSession extends ClientSession {
       SessionEventGeneric(
         sessionId: id,
         type: SessionEventType.pingReceived,
-        message: 'Ping received from client',
+        message: SessionStrings.pingReceived,
       ),
     );
   }
@@ -283,8 +293,7 @@ class RelayClientSession extends ClientSession {
       SessionEventGeneric(
         sessionId: id,
         type: SessionEventType.error,
-        message: 'Client did not join relay room $documentId'
-            ', cannot $action',
+        message: RelayServerStrings.notJoined(documentId, action),
       ),
     );
     return false;

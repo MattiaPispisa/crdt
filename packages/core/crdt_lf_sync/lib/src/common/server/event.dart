@@ -83,19 +83,31 @@ class ServerEvent {
     required this.type,
     required this.message,
     this.data,
+    this.error,
+    this.stackTrace,
   });
 
   /// The event type
   final ServerEventTypeValue type;
 
-  /// The associated message
+  /// What happened, ready to log.
+  ///
+  /// The wording can change in any release: branch on [type] and [error].
   final String message;
 
   /// Additional data associated with the event (optional)
   final Map<String, dynamic>? data;
 
+  /// The error behind a [ServerEventType.error] event; `null` when no
+  /// exception caused it.
+  final Object? error;
+
+  /// Where [error] was thrown; `null` when there is none.
+  final StackTrace? stackTrace;
+
   @override
   String toString() {
-    return 'ServerEvent(type: $type, message: $message, data: $data)';
+    final cause = error == null ? '' : ', error: $error';
+    return 'ServerEvent(type: $type, message: $message, data: $data$cause)';
   }
 }

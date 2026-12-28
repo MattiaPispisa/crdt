@@ -3,6 +3,7 @@
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/client/status.dart';
+import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 
 /// Whether a [SignalingPeerEvent] is a join or a leave.
@@ -85,6 +86,10 @@ abstract interface class SignalingChannel {
 
   /// The errors the host sends.
   Stream<ErrorMessage> get errors;
+
+  /// The failures of this channel: of the connection to the host, and what
+  /// the host refuses or reports. Broadcast, and nothing is replayed.
+  Stream<SyncFault> get faults;
 
   /// The error that refused the last join or ended the membership, `null`
   /// while none.

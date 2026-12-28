@@ -25,9 +25,7 @@ class SocketSyncSession implements ExampleSyncSession {
   ///
   /// `metadata` seeds the awareness plugin (presence) sent to the server.
   ///
-  /// `logger` receives the faults the client reports: data that reached this
-  /// peer and could not be folded into the document. Nothing is retried, so an
-  /// app that cares has to decide what to do — here, logging is enough.
+  /// `logger` receives every fault the client reports.
   SocketSyncSession({
     required String url,
     required String documentId,
@@ -62,7 +60,11 @@ class SocketSyncSession implements ExampleSyncSession {
       localSessionId: () => client.sessionId,
     );
     _faults = client.faults.listen((fault) {
-      logger?.error('${fault.reason}: ${fault.error}');
+      logger?.error(
+        fault.reason,
+        error: fault.error,
+        stackTrace: fault.stackTrace,
+      );
     });
     unawaited(client.connect());
   }

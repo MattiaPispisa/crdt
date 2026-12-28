@@ -197,6 +197,28 @@ void main() {
       ]);
     });
 
+    test('a failed send on an open channel keeps its cause and stack trace',
+        () async {
+      final connection = connect();
+      channel.sendError = 'JS object';
+
+      Object? thrown;
+      StackTrace? stack;
+      try {
+        await connection.send([1]);
+      } catch (error, stackTrace) {
+        thrown = error;
+        stack = stackTrace;
+      }
+      expect(
+        thrown,
+        isA<DataChannelSendException>()
+            .having((e) => e.cause, 'cause', 'JS object'),
+      );
+      expect('$stack', contains('platform stack'));
+      expect(connection.isConnected, isTrue);
+    });
+
     test('a send waiting for room fails on close', () async {
       channel
         ..buffers = true

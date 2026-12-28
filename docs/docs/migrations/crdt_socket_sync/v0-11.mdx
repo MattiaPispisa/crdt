@@ -1,6 +1,6 @@
 ---
 title: crdt_socket_sync 0.10.x → 0.11.0
-description: New names, moved server-client values, a generic CRDTReplica. A 0.10.x peer still connects.
+description: New names, moved server-client values, a generic CRDTReplica, errors that are now reported. A 0.10.x peer still connects.
 ---
 
 # crdt_socket_sync 0.10.x → 0.11.0
@@ -14,7 +14,8 @@ two sides can be upgraded one at a time.
 pieces of a large message are any bytes.
 
 The Dart API changes in three places: `CRDTReplica`, the client of a plugin, and
-[some names and values](#what-breaks). The wire codes stay the same.
+[some names and values](#what-breaks). [Errors](#errors) are also reported in a
+new way. The wire codes stay the same.
 
 ## CRDTReplica
 
@@ -149,6 +150,31 @@ tells you about a missing value, so check your cases by hand.
 `capabilities` and `statedCapabilities` belong to the server-client clients
 (`TransportCentralClient`, so `WebSocketClient`), and no longer to the base
 client. `WebSocketRelayClient` loses them: it never used them.
+
+### Errors
+
+**`client.faults` reports more.** In 0.10.x it reported only data that did not
+get in. Now it also reports connection errors, refusals and plugin errors (see
+[Faults](../../connectors/sync/connection.mdx#faults-every-error-of-a-client)).
+To keep the old behavior, filter by kind:
+
+```dart
+client.faults
+    .where((fault) => fault.kind == SyncFaultKind.data)
+    .listen((fault) => log('${fault.reason}: ${fault.error}'));
+```
+
+**The registry throws.** `applyChange` of a server registry now throws when a
+change cannot be applied. `false` means only a duplicate:
+
+- Code that calls `applyChange` directly must catch the error.
+- A duplicate change no longer gives an `error` event on the server.
+- A registry of your own must throw on an error. A `false` for an error is now
+  silent.
+
+**A codec that fails throws.** `PluginAwareMessageCodec.decode` throws when a
+codec throws and no other codec reads the frame. So the codec of a plugin
+returns `null`, without throwing, for a `type` that is not its own.
 
 ### Server framework adapters
 

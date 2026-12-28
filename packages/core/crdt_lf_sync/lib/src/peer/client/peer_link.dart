@@ -5,8 +5,10 @@ import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_sync/src/common/client/client_strings.dart';
 import 'package:crdt_lf_sync/src/common/client/handshake_gate.dart';
 import 'package:crdt_lf_sync/src/common/client/incompatibility.dart';
+import 'package:crdt_lf_sync/src/common/client/plugin_guard.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_channel.dart';
@@ -16,6 +18,7 @@ import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/plugin/client.dart';
 import 'package:crdt_lf_sync/src/common/plugin/common.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_authenticator.dart';
+import 'package:crdt_lf_sync/src/peer/client/peer_strings.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_sync_manager.dart';
 import 'package:crdt_lf_sync/src/peer/common/common.dart';
 
@@ -133,6 +136,7 @@ class PeerLink {
   SyncFault? _lastFault;
   SyncIncompatibility? _incompatibility;
   ErrorMessage? _refusal;
+  bool _refusalReported = false;
   bool _helloReceived = false;
   StreamSubscription<List<int>>? _incoming;
   Timer? _pingTimer;
@@ -146,8 +150,7 @@ class PeerLink {
   /// Completes when the link is closed.
   Future<void> get done => _done.future;
 
-  /// What this link could not take in from the other peer, and the messages
-  /// of this peer that the other dropped. The link stays open.
+  /// The failures of this link. Some of them close it. See [SyncFault].
   Stream<SyncFault> get faults => _faults.stream;
 
   /// The last fault, `null` while there has been none.
@@ -178,8 +181,10 @@ class PeerLink {
     _channel.touch();
     _incoming = _connection.incoming.listen(
       _receive,
-      onError: (Object _) => unawaited(_close()),
-      onDone: () => unawaited(_close()),
+      onError: (Object error, StackTrace stackTrace) => unawaited(
+        _fail(PeerStrings.connectionLost(_peerLabel), error, stackTrace),
+      ),
+      onDone: _onConnectionDone,
     );
     _syncManager.start();
 
@@ -203,7 +208,12 @@ class PeerLink {
       );
       data = _codec.encode(hello)!;
     } catch (error, stackTrace) {
-      _reportFault('prepare the hello and its credentials', error, stackTrace);
+      _reportFault(
+        PeerStrings.prepareHello,
+        error,
+        stackTrace,
+        SyncFaultKind.connection,
+      );
       await _close();
       return false;
     }
@@ -220,6 +230,14 @@ class PeerLink {
       timeout: _handshakeTimeout,
     );
 
+    if (!opened && _gate.timedOut) {
+      await _fail(
+        PeerStrings.notOpened(_peerLabel),
+        TimeoutException(PeerStrings.handshakeTimeout),
+        StackTrace.current,
+      );
+      return false;
+    }
     if (!opened || _state != PeerLinkState.open) {
       await _close();
       return false;
@@ -230,28 +248,32 @@ class PeerLink {
   /// Sends [message] to the other peer; does nothing unless the link is open.
   ///
   /// A plugin message needs its plugin in the link. A message with no codec is
-  /// dropped, and fails an assert.
+  /// dropped, reported on [faults], and fails an assert. What a codec throws
+  /// is reported and rethrown. A send that fails on a live connection closes
+  /// the link.
   Future<void> sendMessage(Message message) async {
     if (_state != PeerLinkState.open) {
       return;
     }
 
-    final data = _codec.encode(message);
-
-    // ignore: prefer_asserts_with_message assert function
-    assert(() {
-      if (data == null) {
-        throw StateError(
-          '[PeerLink] cannot send a message of type ${message.type}'
-          ' that cannot be encoded.'
-          ' Have you added the plugin to the client?'
-          '\nMessage: $message',
-        );
-      }
-      return true;
-    }());
+    final List<int>? data;
+    try {
+      data = _codec.encode(message);
+    } catch (error, stackTrace) {
+      _reportEncodeFault(message, error, stackTrace);
+      rethrow;
+    }
 
     if (data == null) {
+      final error = StateError(
+        ClientStrings.cannotEncode('PeerLink', message.type),
+      );
+      _reportEncodeFault(message, error, StackTrace.current);
+
+      // ignore: prefer_asserts_with_message assert function
+      assert(() {
+        throw error;
+      }());
       return;
     }
     await _sendFrame(data, urgent: message.isUrgent);
@@ -259,6 +281,23 @@ class PeerLink {
 
   /// Closes the link and the connection.
   Future<void> close() => _close();
+
+  String get _peerLabel => PeerStrings.label(_remotePeer ?? expectedPeer);
+
+  void _onConnectionDone() {
+    if (_state != PeerLinkState.opening) {
+      // The peer left.
+      unawaited(_close());
+      return;
+    }
+    unawaited(
+      _fail(
+        PeerStrings.closedBeforeOpen(_peerLabel),
+        const TransportClosedException(),
+        StackTrace.current,
+      ),
+    );
+  }
 
   SyncCapabilities? get _statedCapabilities {
     final declared = _declaredCapabilities;
@@ -287,7 +326,7 @@ class PeerLink {
         _refuseLargeHello(error, stackTrace);
         return;
       }
-      _reportFault('join a fragmented message', error, stackTrace);
+      _reportFault(ClientStrings.joinFragments, error, stackTrace);
       unawaited(
         _send(
           Message.error(
@@ -312,7 +351,7 @@ class PeerLink {
     try {
       message = _codec.decode(frame);
     } catch (error, stackTrace) {
-      _reportFault('read a frame from the peer', error, stackTrace);
+      _reportFault(PeerStrings.readFrame, error, stackTrace);
       return;
     }
 
@@ -323,8 +362,9 @@ class PeerLink {
         return;
       }
       _reportFault(
-        'read a frame from the peer',
-        StateError('[PeerLink] the frame is not a peer message'),
+        PeerStrings.readFrame,
+        StateError(PeerStrings.notAPeerMessage),
+        StackTrace.current,
       );
       return;
     }
@@ -349,17 +389,16 @@ class PeerLink {
     StackTrace stackTrace,
   ) {
     final max = _channel.maxMessageSize;
-    _reportFault(
-      'The hello of the peer is larger than maxMessageSize ($max bytes): '
-      'raise maxMessageSize',
-      error,
-      stackTrace,
-    );
     unawaited(
       _refuse(
         code: PeerProtocol.errorHelloTooLarge,
-        reason: 'The hello is larger than the maxMessageSize of '
-            '${document.peerId}, $max bytes.',
+        reason: PeerStrings.helloRefused(document.peerId, max),
+        cause: SyncFault(
+          reason: PeerStrings.remoteHelloTooLarge(max),
+          error: error,
+          stackTrace: stackTrace,
+          kind: SyncFaultKind.refusal,
+        ),
       ),
     );
   }
@@ -390,11 +429,15 @@ class PeerLink {
           _syncManager.applyChange(change.change);
         case _ when message.type.value >= MessageTypeValue.firstPluginValue:
           for (final plugin in _plugins) {
-            plugin.onMessage(message);
+            guardPlugin(
+              plugin,
+              (plugin) => plugin.onMessage(message),
+              reportFault: _addFault,
+            );
           }
       }
     } catch (error, stackTrace) {
-      _reportFault('handle a message of the peer', error, stackTrace);
+      _reportFault(PeerStrings.handleMessage, error, stackTrace);
     }
   }
 
@@ -407,48 +450,54 @@ class PeerLink {
     final version = hello.protocolVersion;
     if (version > Protocol.protocolVersion) {
       // This peer is the older one: it must update.
-      _incompatibility ??= SyncIncompatibility(
+      final incompatibility = _incompatibility ??= SyncIncompatibility(
         code: Protocol.errorUnsupportedProtocolVersion,
-        message: 'The peer speaks protocol version $version, '
-            'this peer speaks ${Protocol.protocolVersion}.',
+        message: PeerStrings.protocolMismatch(version),
+      );
+      _reportRefusal(
+        SyncFault(
+          reason: PeerStrings.newerProtocol(_peerLabel),
+          error: incompatibility,
+          kind: SyncFaultKind.refusal,
+        ),
       );
       return _close();
     }
     if (version < Protocol.protocolVersion) {
       return _refuse(
         code: Protocol.errorUnsupportedProtocolVersion,
-        reason: 'The peer speaks protocol version $version, '
-            'this peer speaks ${Protocol.protocolVersion}.',
+        reason: PeerStrings.protocolMismatch(version),
       );
     }
 
     if (hello.documentId != document.documentId) {
       return _refuse(
         code: Protocol.errorDocumentNotFound,
-        reason: 'This peer syncs ${document.documentId}, '
-            'not ${hello.documentId}.',
+        reason:
+            PeerStrings.otherDocument(document.documentId, hello.documentId),
       );
     }
 
     if (hello.author == document.peerId) {
       return _refuse(
         code: PeerProtocol.errorSamePeerId,
-        reason: 'Both peers have the peer id ${document.peerId}.',
+        reason: PeerStrings.samePeerId(document.peerId),
       );
     }
 
     final expected = expectedPeer;
     if (expected != null && hello.author != expected) {
-      _reportFault(
-        'check the peer of a link',
-        StateError(
-          '[PeerLink] the connection of $expected carries the peer '
-          '${hello.author}',
-        ),
-      );
       return _refuse(
         code: PeerProtocol.errorPeerRefused,
-        reason: 'This connection is for the peer $expected.',
+        reason: PeerStrings.connectionFor(expected),
+        cause: SyncFault(
+          reason: PeerStrings.checkPeer,
+          error: StateError(
+            PeerStrings.wrongPeer(expected, hello.author),
+          ),
+          stackTrace: StackTrace.current,
+          kind: SyncFaultKind.refusal,
+        ),
       );
     }
 
@@ -464,7 +513,12 @@ class PeerLink {
       );
     } catch (error, stackTrace) {
       // Not a refusal: the next dial may get an answer.
-      _reportFault('authenticate the peer', error, stackTrace);
+      _reportFault(
+        PeerStrings.authenticate,
+        error,
+        stackTrace,
+        SyncFaultKind.connection,
+      );
       return _close();
     }
     if (_state != PeerLinkState.opening) {
@@ -473,7 +527,7 @@ class PeerLink {
     if (!accepted) {
       return _refuse(
         code: PeerProtocol.errorPeerRefused,
-        reason: 'The peer ${hello.author} was refused.',
+        reason: PeerStrings.peerRefused(hello.author),
       );
     }
 
@@ -483,8 +537,7 @@ class PeerLink {
     if (missing.isNotEmpty) {
       return _refuse(
         code: Protocol.errorUnsupportedClient,
-        reason: 'The peer cannot read what this document holds: '
-            '${missing.join(', ')}.',
+        reason: PeerStrings.unsupportedPeer(missing),
       );
     }
 
@@ -506,13 +559,15 @@ class PeerLink {
       _incompatibility ??=
           SyncIncompatibility(code: error.code, message: error.message);
     }
-    if (error.code == PeerProtocol.errorHelloTooLarge) {
-      _reportFault(
-        'The hello of this peer is larger than the maxMessageSize of the '
-        'other one: raise its maxMessageSize',
-        error,
-      );
-    }
+    _reportRefusal(
+      SyncFault(
+        reason: error.code == PeerProtocol.errorHelloTooLarge
+            ? PeerStrings.localHelloTooLarge
+            : PeerStrings.refusedBy(_peerLabel),
+        error: error,
+        kind: SyncFaultKind.refusal,
+      ),
+    );
   }
 
   Future<void> _handleError(ErrorMessage error) async {
@@ -520,7 +575,7 @@ class PeerLink {
       return _close();
     }
 
-    _reportFault('The peer reported an error', error);
+    _reportFault(PeerStrings.peerError, error);
   }
 
   void _handlePing(PingMessage ping) {
@@ -545,7 +600,15 @@ class PeerLink {
       return;
     }
     if (_channel.isExpired) {
-      unawaited(_close());
+      unawaited(
+        _fail(
+          PeerStrings.connectionLost(_peerLabel),
+          TimeoutException(
+            PeerStrings.silent,
+          ),
+          StackTrace.current,
+        ),
+      );
       return;
     }
     unawaited(
@@ -559,7 +622,8 @@ class PeerLink {
     );
   }
 
-  /// Queues [message]; a failed send closes the link.
+  /// Queues [message]. The link closes when the message cannot be encoded, or
+  /// the send fails on a live connection.
   Future<void> _send(Message message) async {
     if (_state == PeerLinkState.closed) {
       return;
@@ -567,8 +631,13 @@ class PeerLink {
     final List<int> data;
     try {
       data = _codec.encode(message)!;
-    } catch (_) {
-      return _close();
+    } catch (error, stackTrace) {
+      return _fail(
+        PeerStrings.encodeFor(_peerLabel, message.type),
+        error,
+        stackTrace,
+        SyncFaultKind.data,
+      );
     }
     await _sendFrame(data, urgent: message.isUrgent);
   }
@@ -576,26 +645,95 @@ class PeerLink {
   Future<void> _sendFrame(List<int> data, {required bool urgent}) async {
     try {
       await _channel.send(data, urgent: urgent);
-    } catch (_) {
-      await _close();
+    } catch (error, stackTrace) {
+      if (!_connection.isConnected) {
+        // It is ending: `incoming` tells why, and closes the link.
+        return;
+      }
+      await _fail(PeerStrings.sendFailed(_peerLabel), error, stackTrace);
     }
   }
 
-  /// Tells the peer [code] and closes the link.
-  Future<void> _refuse({required String code, required String reason}) async {
+  /// Tells the peer [code] and closes the link. The fault is [cause], by
+  /// default the error sent.
+  Future<void> _refuse({
+    required String code,
+    required String reason,
+    SyncFault? cause,
+  }) async {
     final error = ErrorMessage(
       documentId: document.documentId,
       code: code,
       message: reason,
     );
     _refusal ??= error;
+    _reportRefusal(
+      cause ??
+          SyncFault(
+            reason: PeerStrings.refused(_peerLabel),
+            error: error,
+            kind: SyncFaultKind.refusal,
+          ),
+    );
     await _send(error);
     await _close();
   }
 
-  void _reportFault(String reason, Object error, [StackTrace? stackTrace]) {
-    final fault =
-        SyncFault(reason: reason, error: error, stackTrace: stackTrace);
+  /// Reports why the link fails, and closes it. After a refusal the failure is
+  /// its consequence, and is not reported.
+  Future<void> _fail(
+    String reason,
+    Object error,
+    StackTrace stackTrace, [
+    SyncFaultKind kind = SyncFaultKind.connection,
+  ]) async {
+    if (_refusal == null && _incompatibility == null) {
+      _reportFault(reason, error, stackTrace, kind);
+    }
+    await _close();
+  }
+
+  /// Reports the first refusal, sent or received.
+  void _reportRefusal(SyncFault fault) {
+    if (_refusalReported) {
+      return;
+    }
+    _refusalReported = true;
+    _addFault(fault);
+  }
+
+  void _reportEncodeFault(
+    Message message,
+    Object error,
+    StackTrace stackTrace,
+  ) {
+    _reportFault(
+      ClientStrings.encodeMessage(message.type),
+      error,
+      stackTrace,
+    );
+  }
+
+  void _reportFault(
+    String reason,
+    Object error, [
+    StackTrace? stackTrace,
+    SyncFaultKind kind = SyncFaultKind.data,
+  ]) {
+    _addFault(
+      SyncFault(
+        reason: reason,
+        error: error,
+        stackTrace: stackTrace,
+        kind: kind,
+      ),
+    );
+  }
+
+  void _addFault(SyncFault fault) {
+    if (_state == PeerLinkState.closed) {
+      return;
+    }
     _lastFault = fault;
     if (!_faults.isClosed) {
       _faults.add(fault);

@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:crdt_lf_sync/signaling_server.dart';
+import 'package:crdt_webrtc_sync/src/signaling_strings.dart';
 import 'package:crdt_webrtc_sync/src/web_socket_connector.dart';
 import 'package:meta/meta.dart';
 import 'package:web_socket_channel/io.dart';
@@ -78,7 +79,7 @@ class WebSocketSignalingServer extends SignalingHost {
 
   @protected
   @override
-  String get startedMessage => 'Signaling server started on $host:$port';
+  String get startedMessage => SignalingStrings.serverStarted(host, port);
 
   @protected
   @override
@@ -102,7 +103,16 @@ class WebSocketSignalingServer extends SignalingHost {
     final server = _httpServer!;
     if (!identical(_listening, server)) {
       _listening = server;
-      server.listen(_handleRequest);
+      server.listen(
+        _handleRequest,
+        onError: (Object error, StackTrace stackTrace) {
+          reportServerError(
+            SignalingStrings.httpServerError(error),
+            error,
+            stackTrace,
+          );
+        },
+      );
     }
   }
 
@@ -130,18 +140,20 @@ class WebSocketSignalingServer extends SignalingHost {
   }
 
   Future<void> _upgrade(HttpRequest request) async {
-    final WebSocket socket;
     try {
-      socket = await WebSocketTransformer.upgrade(request);
-    } catch (_) {
-      // The transformer already answered the request.
-      return;
+      final socket = await WebSocketTransformer.upgrade(request);
+      acceptConnection(WebSocketConnection(IOWebSocketChannel(socket)));
+    } catch (error, stackTrace) {
+      reportServerError(
+        SignalingStrings.upgradeFailed(error),
+        error,
+        stackTrace,
+      );
     }
-    acceptConnection(WebSocketConnection(IOWebSocketChannel(socket)));
   }
 }
 
 void _answer(HttpRequest request, int status) {
   request.response.statusCode = status;
-  unawaited(request.response.close());
+  request.response.close().ignore();
 }

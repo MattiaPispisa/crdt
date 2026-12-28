@@ -39,6 +39,9 @@ class FakeAccess extends RoomAccess {
   /// While set, [createKey] waits for it.
   Completer<void>? deriving;
 
+  /// While set, every client created reports it as soon as it connects.
+  SyncFault? connectFault;
+
   @override
   int get minPasswordLength => 8;
 
@@ -103,7 +106,7 @@ class FakeAccess extends RoomAccess {
       plugins: plugins,
       token: key.token,
       refused: roomPassword != null && key.password != roomPassword,
-    );
+    )..connectFault = connectFault;
     clients.add(client);
     return client;
   }
@@ -127,6 +130,9 @@ class FakePeerClient extends FakeSyncClient {
   final StreamController<ConnectionStatus> _status;
 
   RoomRefusal? refusal;
+
+  /// What [connect] reports on [faults] before it does anything else.
+  SyncFault? connectFault;
   bool disposed = false;
 
   @override
@@ -145,6 +151,10 @@ class FakePeerClient extends FakeSyncClient {
 
   @override
   Future<bool> connect() async {
+    final fault = connectFault;
+    if (fault != null) {
+      reportSyncFault(fault);
+    }
     refused
         ? move(ConnectionStatus.error, refusal: RoomRefusalReason.password)
         : move(ConnectionStatus.connected);
@@ -192,8 +202,12 @@ class RecordingBackend extends InMemoryStorageBackend {
 /// Registers, until the end of the current test, a configuration with
 /// [access], and returns the openings and closings of its storage.
 ///
-/// A deleted room loses its password in [access].
-Future<List<String>> useAccess(RoomAccess? access) async {
+/// A deleted room loses its password in [access]. [createClient] replaces the
+/// one of [testConfig] when there is no [access].
+Future<List<String>> useAccess(
+  RoomAccess? access, {
+  CRDTSyncClient Function(CRDTDocument, List<ClientSyncPlugin>)? createClient,
+}) async {
   final events = <String>[];
   final shared = InMemoryStorageBackend();
 
@@ -219,7 +233,9 @@ Future<List<String>> useAccess(RoomAccess? access) async {
         events.add('open');
         return RecordingBackend(events: events, shared: shared);
       },
-      createClient: access == null ? testConfig.createClient : null,
+      createClient: access == null
+          ? createClient ?? testConfig.createClient
+          : null,
       access: access,
       onRoomDeleted: (roomId) async {
         if (access is FakeAccess) {
@@ -237,13 +253,14 @@ Future<List<String>> useAccess(RoomAccess? access) async {
 }
 
 /// The messages the app logs from now on, whatever the scope. Let some real
-/// time pass before reading them.
+/// time pass before reading them. [entries] receives the whole logs.
 ///
 /// The loggers are new: a log waits for the one before it, and that one can be
 /// stuck in the fake clock of a test that ended.
-Future<List<String>> recordLogs() async {
+Future<List<String>> recordLogs({List<EnLoggerEntry>? entries}) async {
   final messages = <String>[];
-  final logger = createAppLogger()..addHandler(_RecordingHandler(messages));
+  final logger = createAppLogger()
+    ..addHandler(_RecordingHandler(messages, entries ?? []));
   await getIt.unregister<EnLogger>();
   getIt.registerSingleton<EnLogger>(logger);
   for (final scope in LogScope.values) {
@@ -257,13 +274,16 @@ Future<List<String>> recordLogs() async {
 }
 
 class _RecordingHandler extends EnLoggerHandler {
-  _RecordingHandler(this.messages);
+  _RecordingHandler(this.messages, this.entries);
 
   final List<String> messages;
+  final List<EnLoggerEntry> entries;
 
   @override
-  void write(EnLoggerEntry entry) =>
-      messages.add('${entry.message} ${entry.error ?? ''}');
+  void write(EnLoggerEntry entry) {
+    messages.add('${entry.message} ${entry.error ?? ''}');
+    entries.add(entry);
+  }
 }
 
 /// Lets a room close and open: frames, with real time between them.

@@ -5,6 +5,7 @@ import 'dart:collection';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:crdt_lf_sync/src/common/common/frame_strings.dart';
 import 'package:crdt_lf_sync/src/common/common/protocol.dart';
 
 const int _messageIdOffset = 4;
@@ -155,7 +156,7 @@ class FrameReassembler {
     if (fragment.length < FrameFragmenter.headerSize) {
       throw FragmentReassemblyException(
         -1,
-        '[FrameReassembler] malformed fragment of ${fragment.length} bytes',
+        FrameStrings.shortFragment(fragment.length),
       );
     }
 
@@ -168,7 +169,7 @@ class FrameReassembler {
     final pending = _pending[id];
 
     if (index >= count) {
-      _fail(id, 'malformed fragment $index of $count, message $id');
+      _fail(id, FrameStrings.malformedFragment(index, count, id));
     }
 
     final isLast = index == count - 1;
@@ -182,22 +183,22 @@ class FrameReassembler {
 
     if (index == 0) {
       if (pending != null) {
-        _fail(id, 'message $id restarted before its last fragment');
+        _fail(id, FrameStrings.restarted(id));
       }
       if (_pending.length >= maxPendingMessages) {
-        _fail(id, 'more than $maxPendingMessages messages in reassembly');
+        _fail(id, FrameStrings.tooManyMessages(maxPendingMessages));
       }
     } else if (pending == null ||
         pending.count != count ||
         pending.nextIndex != index) {
-      _fail(id, 'fragment $index of $count out of order, message $id');
+      _fail(id, FrameStrings.outOfOrder(index, count, id));
     }
 
     final size = fragment.length - FrameFragmenter.headerSize;
     if (_pendingBytes + size > maxMessageSize) {
       _fail(
         id,
-        'message $id is larger than $maxMessageSize bytes',
+        FrameStrings.tooLarge(id, maxMessageSize),
         tooLarge: true,
       );
     }
@@ -215,7 +216,7 @@ class FrameReassembler {
     return frame.bytes.takeBytes();
   }
 
-  Never _fail(int messageId, String reason, {bool tooLarge = false}) {
+  Never _fail(int messageId, String message, {bool tooLarge = false}) {
     _drop(messageId);
     if (_dropped.length >= maxPendingMessages) {
       _dropped.remove(_dropped.first);
@@ -223,7 +224,7 @@ class FrameReassembler {
     _dropped.add(messageId);
     throw FragmentReassemblyException(
       messageId,
-      '[FrameReassembler] $reason',
+      message,
       tooLarge: tooLarge,
     );
   }

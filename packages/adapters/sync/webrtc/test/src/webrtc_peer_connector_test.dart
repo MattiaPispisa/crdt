@@ -41,12 +41,16 @@ Future<void> _settle() =>
 class _Node {
   _Node(this.id, this.signaling, this.connector)
       : accepted = [],
-        _incoming = null;
+        faults = [],
+        _incoming = null {
+    connector.faults.listen(faults.add);
+  }
 
   final PeerId id;
   final FakeSignalingChannel signaling;
   final WebRtcPeerConnector connector;
   final List<IncomingPeerConnection> accepted;
+  final List<SyncFault> faults;
   StreamSubscription<IncomingPeerConnection>? _incoming;
 
   void listen() => _incoming = connector.incoming.listen(accepted.add);
@@ -56,6 +60,21 @@ class _Node {
     await _incoming?.cancel();
     await signaling.close();
   }
+}
+
+/// A client, its signaling and its faults.
+class _Client {
+  _Client(this.client, this.signaling) : faults = [] {
+    client.faults.listen(faults.add);
+  }
+
+  final TransportPeerClient client;
+  final FakeSignalingChannel signaling;
+  final List<SyncFault> faults;
+
+  /// Makes a local change, which goes to every linked peer.
+  void write() =>
+      client.document.handler(CRDTFugueTextHandler.spec, 'text').insert(0, 'x');
 }
 
 void main() {
@@ -101,6 +120,42 @@ void main() {
     }
     nodes.add(created);
     return created;
+  }
+
+  /// A client on [platform], [rtc] by default, in the room of [hub].
+  Future<_Client> client(int n, {FakeRtc? platform}) async {
+    final document = CRDTDocument(documentId: 'doc', peerId: _peerId(n));
+    final signaling = FakeSignalingChannel(hub);
+    final created = _Client(
+      TransportPeerClient(
+        document: document,
+        signaling: signaling,
+        connector: WebRtcPeerConnector(
+          signaling: signaling,
+          createPeerConnection: (platform ?? rtc).create,
+        ),
+      ),
+      signaling,
+    );
+    addTearDown(() async {
+      created.client.dispose();
+      await _settle();
+      document.dispose();
+    });
+    await created.client.connect();
+    return created;
+  }
+
+  /// Two clients linked to each other; the first one dialed.
+  Future<(_Client, _Client)> linked() async {
+    final a = await client(1);
+    final b = await client(2);
+    await _waitUntil(
+      () => a.client.peersValue.isNotEmpty && b.client.peersValue.isNotEmpty,
+    );
+    await _settle();
+    expect(a.faults, isEmpty);
+    return (a, b);
   }
 
   List<String> typesFrom(PeerId from) => [
@@ -282,12 +337,25 @@ void main() {
       final b = await node(_b);
       final connection = await a.connector.dial(_b);
       await _waitUntil(() => b.accepted.isNotEmpty);
-      final ended = connection.incoming.toList();
+      final ended = expectLater(
+        connection.incoming,
+        emitsInOrder([
+          emitsError(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('RTCPeerConnectionStateFailed'),
+            ),
+          ),
+          emitsDone,
+        ]),
+      );
 
       rtc.created.first.setConnectionState(
         RTCPeerConnectionState.RTCPeerConnectionStateFailed,
       );
       await ended;
+      expect(a.faults, isEmpty);
       expect(connection.isConnected, isFalse);
       await _waitUntil(() => rtc.created.every((pc) => pc.closed));
     });
@@ -511,6 +579,181 @@ void main() {
       expect(bye.zone, 'connector');
       await connector.close();
       await signaling.close();
+    });
+  });
+
+  group('faults', () {
+    test('a send that throws before the channel closes is none', () async {
+      final (a, b) = await linked();
+      final channel = rtc.created.first.channels.single
+        ..sendError = 'InvalidStateError';
+
+      a.write();
+      await _settle();
+      expect(a.faults, isEmpty);
+      expect(channel.state, RTCDataChannelState.RTCDataChannelOpen);
+      channel
+        ..setState(RTCDataChannelState.RTCDataChannelClosed)
+        ..remote!.setState(RTCDataChannelState.RTCDataChannelClosed);
+
+      // The first peer dials again.
+      await _waitUntil(() => rtc.created.length == 4);
+      await _waitUntil(() => a.client.peersValue.isNotEmpty);
+      expect(a.faults, isEmpty);
+      expect(b.faults, isEmpty);
+    });
+
+    test('a failed offer is one of the client, with cause and stack trace',
+        () async {
+      final offline = FakeRtc()..createError = 'no WebRTC';
+      final a = await client(1, platform: offline);
+      await client(2);
+      await _waitUntil(() => a.faults.isNotEmpty);
+
+      expect(a.faults.first.kind, SyncFaultKind.connection);
+      expect(a.faults.first.error, 'no WebRTC');
+      expect('${a.faults.first.stackTrace}', contains('platform stack'));
+    });
+
+    test('a failed accept is one, with the peer, cause and stack trace',
+        () async {
+      rtc.remoteDescriptionError = 'bad sdp';
+      final a = await node(_a);
+      final b = await node(_b);
+
+      await expectLater(a.connector.dial(_b), throwsStateError);
+      await _settle();
+      expect(a.faults, isEmpty);
+      final fault = b.faults.single;
+      expect(fault.kind, SyncFaultKind.connection);
+      expect(fault.reason, contains('$_a'));
+      expect(fault.error, 'bad sdp');
+      expect('${fault.stackTrace}', contains('platform stack'));
+    });
+
+    test('a connection the dialer drops before it opens is one of the acceptor',
+        () async {
+      rtc.connects = false;
+      final a = await node(_a, dialTimeout: const Duration(milliseconds: 100));
+      final b = await node(_b);
+
+      await expectLater(a.connector.dial(_b), throwsA(isA<TimeoutException>()));
+      await _settle();
+      expect(a.faults, isEmpty);
+      expect(b.faults.single.kind, SyncFaultKind.connection);
+      expect('${b.faults.single.error}', contains('dropped'));
+      expect(b.faults.single.stackTrace, isNotNull);
+    });
+
+    test('an accept that a newer offer replaces, or that close ends, is none',
+        () async {
+      rtc.connects = false;
+      final a = await node(_a);
+      final b = await node(_b);
+      a.connector.dial(_b).ignore();
+      await _waitUntil(() => typesFrom(_b).contains('answer'));
+      a.connector.dial(_b).ignore();
+      await _waitUntil(
+        () => typesFrom(_b).where((type) => type == 'answer').length == 2,
+      );
+      expect(rtc.created[1].closed, isTrue);
+
+      await b.connector.close();
+      expect(b.faults, isEmpty);
+    });
+
+    test('a refused candidate is one, and the others connect', () async {
+      rtc
+        ..candidateError = 'bad candidate'
+        ..refusedCandidate = 'candidate:0:0';
+      final a = await node(_a);
+      final b = await node(_b);
+
+      await a.connector.dial(_b);
+      await _waitUntil(() => b.accepted.isNotEmpty);
+      expect(a.faults, isEmpty);
+      final fault = b.faults.single;
+      expect(fault.kind, SyncFaultKind.connection);
+      expect(fault.reason, contains('$_a'));
+      expect(fault.error, 'bad candidate');
+      expect('${fault.stackTrace}', contains('platform stack'));
+    });
+
+    test('a candidate refused after its connection closed is none', () async {
+      final gate = Completer<void>();
+      rtc
+        ..candidateError = 'bad candidate'
+        ..refusedCandidate = 'candidate:0:0'
+        ..refusedCandidateGate = gate.future;
+      final a = await node(_a);
+      final b = await node(_b);
+      final connection = await a.connector.dial(_b);
+      await _waitUntil(() => b.accepted.isNotEmpty);
+
+      await connection.close();
+      await _waitUntil(() => rtc.created[1].closed);
+      gate.complete();
+      await _settle();
+      expect(b.faults, isEmpty);
+    });
+
+    test('an open connection that fails during a local change is one',
+        () async {
+      final (a, _) = await linked();
+      rtc.created.first.channels.single.sendError = 'InvalidStateError';
+
+      a.write();
+      await pumpEventQueue();
+      rtc.created.first.setConnectionState(
+        RTCPeerConnectionState.RTCPeerConnectionStateFailed,
+      );
+      a.write();
+
+      await _waitUntil(() => rtc.created.length == 4);
+      await _waitUntil(() => a.client.peersValue.isNotEmpty);
+      final fault = a.faults.single;
+      expect(fault.kind, SyncFaultKind.connection);
+      expect('${fault.error}', contains('RTCPeerConnectionStateFailed'));
+      expect(fault.stackTrace, isNotNull);
+    });
+
+    for (final (n, signal) in [(1, 'offer'), (2, 'answer')]) {
+      test('with the signaling down, the $signal not sent is none', () async {
+        const lost = SyncFault(reason: 'signaling', error: 'down');
+        final gate = Completer<void>();
+        final held = FakeRtc()..createGate = gate.future;
+        final a = await client(1, platform: n == 1 ? held : null);
+        final b = await client(2, platform: n == 2 ? held : null);
+        await _waitUntil(() => n == 1 || typesFrom(_a).contains('offer'));
+        await _settle();
+
+        final waiting = n == 1 ? a : b;
+        waiting.signaling.goDown(lost);
+        gate.complete();
+        await _waitUntil(() => held.created.any((pc) => pc.closed));
+        await _settle();
+        expect(typesFrom(_peerId(n)), isEmpty);
+        expect(waiting.faults, [lost]);
+      });
+    }
+
+    test('an unreadable signal is one, without its content', () async {
+      final b = await node(_b);
+      b.signaling.inject(_a, 'secret');
+      await _settle();
+
+      final fault = b.faults.single;
+      expect(fault.kind, SyncFaultKind.data);
+      expect(fault.reason, contains('$_a'));
+      expect(fault.stackTrace, isNotNull);
+      expect('$fault', isNot(contains('secret')));
+    });
+
+    test('a signal of an unknown type is none', () async {
+      final b = await node(_b);
+      b.signaling.inject(_a, '{"session": "s", "type": "unknown"}');
+      await _settle();
+      expect(b.faults, isEmpty);
     });
   });
 

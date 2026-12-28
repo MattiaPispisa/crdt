@@ -35,12 +35,14 @@ class FakeSignalingChannel implements SignalingChannel {
       : _status = StreamController<ConnectionStatus>.broadcast(),
         _peerEvents = StreamController<SignalingPeerEvent>.broadcast(),
         _payloads = StreamController<SignalingPayload>.broadcast(),
+        _faults = StreamController<SyncFault>.broadcast(),
         _peers = {};
 
   final FakeSignalingHub _hub;
   final StreamController<ConnectionStatus> _status;
   final StreamController<SignalingPeerEvent> _peerEvents;
   final StreamController<SignalingPayload> _payloads;
+  final StreamController<SyncFault> _faults;
   final Set<PeerId> _peers;
 
   @override
@@ -68,7 +70,16 @@ class FakeSignalingChannel implements SignalingChannel {
   Stream<ErrorMessage> get errors => const Stream.empty();
 
   @override
+  Stream<SyncFault> get faults => _faults.stream;
+
+  @override
   ErrorMessage? get refusal => null;
+
+  /// Loses the connection to the host, and reports [fault].
+  void goDown(SyncFault fault) {
+    _setStatus(ConnectionStatus.reconnecting);
+    _faults.add(fault);
+  }
 
   /// Delivers [payload] as if [from] sent it.
   void inject(PeerId from, String payload) =>
@@ -132,6 +143,7 @@ class FakeSignalingChannel implements SignalingChannel {
       _status.close(),
       _peerEvents.close(),
       _payloads.close(),
+      _faults.close(),
     ]);
   }
 

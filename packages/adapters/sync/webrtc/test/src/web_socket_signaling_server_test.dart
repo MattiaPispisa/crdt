@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_webrtc_sync/crdt_webrtc_sync.dart';
 import 'package:crdt_webrtc_sync/signaling_server.dart';
+import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
 const _room = 'room';
@@ -48,6 +49,40 @@ Future<int> _httpStatus(String url) async {
   } finally {
     client.close(force: true);
   }
+}
+
+/// A [ServerSocket] whose stream also carries the errors of [errors].
+class _FailingServerSocket extends Fake implements ServerSocket {
+  _FailingServerSocket(this._inner)
+      : errors = StreamController<Socket>(sync: true);
+
+  final ServerSocket _inner;
+  final StreamController<Socket> errors;
+
+  @override
+  int get port => _inner.port;
+
+  @override
+  InternetAddress get address => _inner.address;
+
+  @override
+  StreamSubscription<Socket> listen(
+    void Function(Socket socket)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) {
+    _inner.listen(errors.add, onDone: errors.close);
+    return errors.stream.listen(
+      onData,
+      onError: onError,
+      onDone: onDone,
+      cancelOnError: cancelOnError,
+    );
+  }
+
+  @override
+  Future<ServerSocket> close() => _inner.close();
 }
 
 void main() {
@@ -241,6 +276,59 @@ void main() {
     expect(await server.start(), isFalse);
     expect((await error).type, ServerEventType.error);
     expect(server.port, 0);
+  });
+
+  test('a failed upgrade is an error event, and the next peer joins', () async {
+    final server = await start();
+    final event = server.serverEvents
+        .firstWhere((event) => event.type == ServerEventType.error);
+    final http = HttpClient();
+    addTearDown(() => http.close(force: true));
+
+    final request = await http.getUrl(Uri.http('127.0.0.1:${server.port}'));
+    request.headers
+      ..set(HttpHeaders.connectionHeader, 'Upgrade')
+      ..set(HttpHeaders.upgradeHeader, 'websocket')
+      ..set('Sec-WebSocket-Version', '13')
+      ..set('Sec-WebSocket-Key', 'dGhlIHNhbXBsZSBub25jZQ==')
+      ..set('Sec-WebSocket-Extensions', 'permessage-deflate; a="b');
+    request.close().ignore();
+
+    final failure = await event.timeout(const Duration(seconds: 5));
+    expect(failure.error, isA<HttpException>());
+    expect(failure.stackTrace, isNotNull);
+
+    final peer = client(urlOf(server));
+    expect(await peer.join(room: _room, peerId: _peerId(1)), isTrue);
+  });
+
+  test('an error of the http server is an event, and it stays up', () async {
+    late _FailingServerSocket socket;
+    final server = await IOOverrides.runZoned(
+      start,
+      serverSocketBind: (
+        address,
+        port, {
+        backlog = 0,
+        v6Only = false,
+        shared = false,
+      }) async {
+        final bound = await Zone.root
+            .run(() => ServerSocket.bind(address as InternetAddress, port));
+        return socket = _FailingServerSocket(bound);
+      },
+    );
+    final event = server.serverEvents
+        .firstWhere((event) => event.type == ServerEventType.error);
+
+    const error = SocketException('accept failed');
+    socket.errors.addError(error, StackTrace.current);
+
+    final failure = await event.timeout(const Duration(seconds: 5));
+    expect(failure.error, same(error));
+    expect(failure.stackTrace, isNotNull);
+    final peer = client(urlOf(server));
+    expect(await peer.join(room: _room, peerId: _peerId(1)), isTrue);
   });
 
   test('listens on every IPv4 interface by default', () async {

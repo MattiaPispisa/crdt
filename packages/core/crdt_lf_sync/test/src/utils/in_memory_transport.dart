@@ -58,11 +58,11 @@ class InMemoryConnection implements TransportConnection {
     _incoming.add(data);
   }
 
-  void receiveError(Object error) {
+  void receiveError(Object error, [StackTrace? stackTrace]) {
     if (_incoming.isClosed) {
       return;
     }
-    _incoming.addError(error);
+    _incoming.addError(error, stackTrace);
   }
 
   @override
@@ -103,8 +103,11 @@ class InMemoryLink {
   final InMemoryConnection local;
   final InMemoryConnection remote;
 
-  void breakLink([Object? error]) {
-    local.receiveError(error ?? StateError('The in-memory link broke.'));
+  void breakLink([Object? error, StackTrace? stackTrace]) {
+    local.receiveError(
+      error ?? StateError('The in-memory link broke.'),
+      stackTrace,
+    );
   }
 
   Future<void> drop() => local.close();

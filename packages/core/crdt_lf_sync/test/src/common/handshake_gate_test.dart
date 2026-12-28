@@ -49,6 +49,20 @@ void main() {
       expect(gate.completed, completion(isFalse));
     });
 
+    test('timedOut tells a timeout from a failed send', () async {
+      final gate = HandshakeGate();
+      expect(gate.timedOut, isFalse);
+
+      await gate.perform(send: () async {}, timeout: Duration.zero);
+      expect(gate.timedOut, isTrue);
+
+      await gate.perform(
+        send: () async => throw StateError('boom'),
+        timeout: const Duration(seconds: 10),
+      );
+      expect(gate.timedOut, isFalse);
+    });
+
     test('a timed out perform does not block the next one', () async {
       final gate = HandshakeGate();
 

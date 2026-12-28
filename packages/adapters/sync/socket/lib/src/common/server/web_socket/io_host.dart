@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:crdt_lf_sync/session_host.dart';
+import 'package:crdt_socket_sync/src/common/common/web_socket_strings.dart';
 import 'package:crdt_socket_sync/src/common/server/web_socket/io_connection.dart';
 import 'package:crdt_socket_sync/src/common/server/web_socket/transformer.dart';
 import 'package:meta/meta.dart';
@@ -44,7 +45,16 @@ mixin IoWebSocketHost<S extends ClientSession> on SessionHostServer<S> {
   @protected
   @override
   Future<void> onStarted() async {
-    _httpServer!.listen(_handleRequest);
+    _httpServer!.listen(
+      _handleRequest,
+      onError: (Object error, StackTrace stackTrace) {
+        reportServerError(
+          WebSocketStrings.httpServerError(error),
+          error,
+          stackTrace,
+        );
+      },
+    );
   }
 
   @protected
@@ -56,14 +66,23 @@ mixin IoWebSocketHost<S extends ClientSession> on SessionHostServer<S> {
 
   void _handleRequest(HttpRequest request) {
     if (serverTransformer.isUpgradeRequest(request)) {
-      unawaited(
-        serverTransformer.upgrade(request).then(
-              (webSocket) => acceptConnection(IoWebSocketConnection(webSocket)),
-            ),
-      );
+      unawaited(_upgrade(request));
     } else {
       request.response.statusCode = HttpStatus.badRequest;
-      unawaited(request.response.close());
+      request.response.close().ignore();
+    }
+  }
+
+  Future<void> _upgrade(HttpRequest request) async {
+    try {
+      final webSocket = await serverTransformer.upgrade(request);
+      acceptConnection(IoWebSocketConnection(webSocket));
+    } catch (e, stackTrace) {
+      reportServerError(
+        WebSocketStrings.upgradeFailed(e),
+        e,
+        stackTrace,
+      );
     }
   }
 }

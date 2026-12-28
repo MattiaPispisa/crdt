@@ -18,12 +18,23 @@
   `isClientOutOfSync` and `isClientDocumentStatusCreated` need `server.dart`.
 - `capabilities` and `statedCapabilities` moved from the base client to `TransportCentralClient`:
   `WebSocketRelayClient` loses them, and it never used them.
+- `client.faults` also reports connection errors, refusals and plugin errors. Filter on
+  `SyncFaultKind.data` for the old behavior. See [Errors](https://mattiapispisa.it/crdt/docs/migrations/crdt_socket_sync/v0-11#errors).
+- `applyChange` of a server registry throws on a failed change: `false` means only a duplicate, which
+  no longer gives an `error` event.
+- `PluginAwareMessageCodec.decode` throws when a codec fails: the codec of a plugin returns `null` for
+  a `type` that is not its own.
 
 ### Added
 
 - Large messages pass in both modes: `WebSocketClient`, `WebSocketRelayClient`, `WebSocketServer` and
   `WebSocketRelayServer` take `maxFrameSize` and `maxMessageSize` (a larger opening reply stops the
   client with a `SyncFault`). See [Large messages](https://mattiapispisa.it/crdt/docs/connectors/sync/connection#large-messages). [225](https://github.com/MattiaPispisa/crdt/issues/225)
+- `SyncFault.kind`: what sort of failure a fault is. See
+  [Faults](https://mattiapispisa.it/crdt/docs/connectors/sync/connection#faults-every-error-of-a-client).
+- `ServerEvent` and `SessionEventGeneric` carry the `error` and `stackTrace` of an exception.
+- `TransportClosedException`: a client fault for a lost connection gives the WebSocket close code and
+  reason.
 
 ### Deprecated
 
@@ -36,6 +47,9 @@
   `WebSocketRelayClient` try again instead of hanging. [225](https://github.com/MattiaPispisa/crdt/issues/225)
 - On the web, a `WebSocketRelayClient` `reconnectBaseDelay` of 4096 ms or more no longer turns the
   reconnect backoff into 0 ms. [225](https://github.com/MattiaPispisa/crdt/issues/225)
+- Server errors no longer end up as uncaught errors in the zone: they are `error` events.
+- Two server `error` events no longer print the content of a message or of a frame.
+- `connectionStatus` also emits the final `disconnected` when a connected client is disposed.
 
 ## [0.10.3](https://github.com/MattiaPispisa/crdt/tree/crdt_socket_sync-v0.10.3/packages/core/crdt_socket_sync)
 

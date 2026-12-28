@@ -22,6 +22,9 @@ final relayHost = RelaySessionHost(store: InMemoryRelayStore());
 /// is doing. A real backend would use its logger.
 void logRelayEvents(void Function(String line) log) {
   relayHost.serverEvents.listen(
-    (e) => log('[relay] ${e.type.name}: ${e.message}'),
+    (e) {
+      final trace = e.stackTrace == null ? '' : '\n${e.stackTrace}';
+      log('[relay] ${e.type.name}: ${e.message}$trace');
+    },
   );
 }

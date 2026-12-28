@@ -48,11 +48,10 @@ abstract class CRDTServerRegistry {
   /// Returns `true` if the change was applied, `false` if it was a duplicate
   /// (already known).
   ///
-  /// Implementations MUST let [CausallyNotReadyException] propagate when the
-  /// change depends on operations the document does not have (and that are not
-  /// covered by a snapshot). The server relies on this to detect an
-  /// out-of-sync client and trigger a re-sync; swallowing it would silently
-  /// drop the change.
+  /// Implementations MUST throw when the change cannot be applied: the server
+  /// reports the error, and `false` is silent. On a
+  /// [CausallyNotReadyException] or a [MissingDependencyException] it asks the
+  /// client to re-sync.
   Future<bool> applyChange(String documentId, Change change);
 
   /// Lets go of everything this registry holds open.
@@ -94,25 +93,11 @@ mixin CRDTServerRegistryDocuments implements CRDTServerRegistry {
 
   /// Applies [change] to [documentId] and returns whether it was new.
   ///
-  /// [CausallyNotReadyException] propagates, as [CRDTServerRegistry] requires:
-  /// the server needs it to tell a client it is out of sync.
-  /// [DocumentDisposedException] propagates too — it says the document was let
-  /// go under the caller, which is a bug in the caller and not a bad change.
-  /// Any other failure gives `false`: one bad change must not take the session
-  /// down.
+  /// Every failure propagates, as [CRDTServerRegistry.applyChange] requires.
   @override
   Future<bool> applyChange(String documentId, Change change) async {
     final document = await requireDocument(documentId);
-
-    try {
-      return document.applyChange(change);
-    } on CausallyNotReadyException {
-      rethrow;
-    } on DocumentDisposedException {
-      rethrow;
-    } catch (_) {
-      return false;
-    }
+    return document.applyChange(change);
   }
 
   /// Snapshots [documentId] and hands the snapshot to [afterSnapshot].

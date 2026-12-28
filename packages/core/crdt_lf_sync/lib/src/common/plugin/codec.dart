@@ -14,8 +14,9 @@ import 'package:crdt_lf_sync/src/common/plugin/common.dart';
 /// in turn and takes the first that reads them — a codec answers `null` for a
 /// frame that is not its own.
 ///
-/// Either way `null` means no codec here handles that message, which is what
-/// a peer running a plugin this build does not have looks like.
+/// `null` means no codec here handles that message, as with a plugin this
+/// build does not have. When no codec reads a frame and one of them threw,
+/// [decode] throws that error.
 /// {@endtemplate}
 class PluginAwareMessageCodec implements MessageCodec<Message> {
   /// {@macro plugin_aware_message_codec}
@@ -49,32 +50,25 @@ class PluginAwareMessageCodec implements MessageCodec<Message> {
 
   @override
   Message? decode(List<int> data) {
-    final message = _tryDecode(_defaultCodec, data);
-    if (message != null) {
-      return message;
-    }
+    (Object, StackTrace)? failure;
 
-    for (final codec in _pluginCodecs) {
-      final message = _tryDecode(codec, data);
-      if (message != null) {
-        return message;
+    for (final codec in [_defaultCodec, ..._pluginCodecs]) {
+      try {
+        final message = codec.decode(data);
+        if (message != null) {
+          return message;
+        }
+      } catch (error, stackTrace) {
+        // A codec may throw on a frame that is not its own: the next ones may
+        // still read it.
+        failure ??= (error, stackTrace);
       }
     }
 
-    return null;
-  }
-
-  /// What [codec] reads out of [data], or `null` when it reads nothing.
-  ///
-  /// A codec declines a frame that is not its own by answering `null`, but one
-  /// handed bytes in a shape it does not expect throws instead — and that must
-  /// not stop the codecs behind it from being asked.
-  static Message? _tryDecode(MessageCodec<Message> codec, List<int> data) {
-    try {
-      return codec.decode(data);
-    } catch (_) {
-      return null;
+    if (failure case (final error, final stackTrace)) {
+      Error.throwWithStackTrace(error, stackTrace);
     }
+    return null;
   }
 
   @override

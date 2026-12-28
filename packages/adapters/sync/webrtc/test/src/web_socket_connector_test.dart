@@ -8,6 +8,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crdt_webrtc_sync/crdt_webrtc_sync.dart'
+    show TransportClosedException;
 import 'package:crdt_webrtc_sync/src/web_socket_connector.dart';
 import 'package:test/fake.dart';
 import 'package:test/test.dart';
@@ -58,12 +60,22 @@ void main() {
     await incoming.cancel();
   });
 
-  test('ends when the server closes the socket', () async {
+  test('ends with the close code when the server closes the socket', () async {
     final connection = await WebSocketSignalingConnector(url()).connect();
-    final done = connection.incoming.toList();
+    final ended = expectLater(
+      connection.incoming,
+      emitsInOrder([
+        emitsError(
+          isA<TransportClosedException>()
+              .having((e) => e.code, 'code', 4001)
+              .having((e) => e.reason, 'reason', 'kicked'),
+        ),
+        emitsDone,
+      ]),
+    );
 
-    await sockets.single.close();
-    await done;
+    await sockets.single.close(4001, 'kicked');
+    await ended;
     expect(connection.isConnected, isFalse);
   });
 

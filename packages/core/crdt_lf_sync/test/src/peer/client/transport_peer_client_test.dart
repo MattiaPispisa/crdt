@@ -65,6 +65,7 @@ class _FakeSignaling implements SignalingChannel {
       StreamController.broadcast();
   final StreamController<SignalingPeerEvent> _peerEvents =
       StreamController.broadcast();
+  final StreamController<SyncFault> _faults = StreamController.broadcast();
   final Set<PeerId> _peers = {};
 
   @override
@@ -89,6 +90,19 @@ class _FakeSignaling implements SignalingChannel {
     _peerEvents.add(SignalingPeerEvent.joined(peer));
   }
 
+  void removePeer(PeerId peer) {
+    _peers.remove(peer);
+    _peerEvents.add(SignalingPeerEvent.left(peer));
+  }
+
+  void fault() => _faults.add(
+        const SyncFault(
+          reason: 'signaling',
+          error: 'down',
+          kind: SyncFaultKind.connection,
+        ),
+      );
+
   @override
   Stream<ConnectionStatus> get connectionStatus => _status.stream;
 
@@ -103,6 +117,9 @@ class _FakeSignaling implements SignalingChannel {
 
   @override
   Stream<ErrorMessage> get errors => const Stream.empty();
+
+  @override
+  Stream<SyncFault> get faults => _faults.stream;
 
   @override
   Future<bool> join({required String room, required PeerId peerId}) async {
@@ -136,6 +153,7 @@ class _FakeSignaling implements SignalingChannel {
     log.add('signaling');
     await _status.close();
     await _peerEvents.close();
+    await _faults.close();
   }
 }
 
@@ -154,6 +172,9 @@ class _LoggingConnector implements PeerConnector {
   Stream<IncomingPeerConnection> get incoming => _inner.incoming;
 
   @override
+  Stream<SyncFault> get faults => _inner.faults;
+
+  @override
   Future<void> close() {
     log.add('connector (open links: ${openLinks()})');
     return _inner.close();
@@ -165,6 +186,15 @@ class _HeldConnector implements PeerConnector {
   final List<Completer<TransportConnection>> dials = [];
   final StreamController<IncomingPeerConnection> _incoming =
       StreamController.broadcast();
+  final StreamController<SyncFault> _faults = StreamController.broadcast();
+
+  void fault() => _faults.add(
+        const SyncFault(
+          reason: 'connector',
+          error: 'refused',
+          kind: SyncFaultKind.connection,
+        ),
+      );
 
   @override
   Future<TransportConnection> dial(PeerId peerId) {
@@ -177,7 +207,38 @@ class _HeldConnector implements PeerConnector {
   Stream<IncomingPeerConnection> get incoming => _incoming.stream;
 
   @override
-  Future<void> close() => _incoming.close();
+  Stream<SyncFault> get faults => _faults.stream;
+
+  @override
+  Future<void> close() async {
+    await _incoming.close();
+    await _faults.close();
+  }
+}
+
+/// A [TransportConnection] whose close waits for [closeGate].
+class _SlowClosingConnection implements TransportConnection {
+  _SlowClosingConnection(this._inner);
+
+  final TransportConnection _inner;
+  final Completer<void> closeGate = Completer<void>();
+  bool closing = false;
+
+  @override
+  Stream<List<int>> get incoming => _inner.incoming;
+
+  @override
+  bool get isConnected => _inner.isConnected;
+
+  @override
+  Future<void> send(List<int> data) => _inner.send(data);
+
+  @override
+  Future<void> close() async {
+    closing = true;
+    await closeGate.future;
+    await _inner.close();
+  }
 }
 
 /// Throws on the first [failures] checks, then accepts every peer.
@@ -207,6 +268,7 @@ class _FlakyAuthenticator implements PeerAuthenticator {
 /// completes.
 class _LargeHelloAuthenticator implements PeerAuthenticator {
   final Completer<bool> answer = Completer<bool>();
+  bool asked = false;
 
   @override
   Future<Map<String, dynamic>?> credentials(PeerAuthContext context) async =>
@@ -216,8 +278,10 @@ class _LargeHelloAuthenticator implements PeerAuthenticator {
   Future<bool> accept(
     PeerAuthContext context,
     Map<String, dynamic>? credentials,
-  ) =>
-      answer.future;
+  ) {
+    asked = true;
+    return answer.future;
+  }
 }
 
 /// A peer: its document, its client and what the client reported.
@@ -225,12 +289,14 @@ class _Node {
   _Node(this.client, this.signaling) {
     client.peers.listen(peerUpdates.add);
     client.connectionStatus.listen(statuses.add);
+    client.faults.listen(faults.add);
   }
 
   final TransportPeerClient client;
   final TransportSignalingClient? signaling;
   final List<Set<PeerId>> peerUpdates = [];
   final List<ConnectionStatus> statuses = [];
+  final List<SyncFault> faults = [];
 
   CRDTDocument get document => client.document;
   PeerId get id => document.peerId;
@@ -738,6 +804,11 @@ void main() {
       // A second dial starts only after the first one timed out.
       await _waitUntil(() => network.attemptsBetween(a.id, b.id) >= 2);
       expect(a.client.peersValue, isEmpty);
+      final fault = a.faults.first;
+      expect(fault.kind, SyncFaultKind.connection);
+      expect(fault.error, isA<TimeoutException>());
+      expect(fault.reason, contains('${b.id}'));
+      expect(fault.stackTrace, isNotNull);
 
       network.unhang(a.id, b.id);
       await _waitUntil(() => a.client.peersValue.contains(b.id));
@@ -829,6 +900,169 @@ void main() {
       expect(a.client.lastFault!.error, isA<ConcurrentSnapshotException>());
     });
 
+    group('faults', () {
+      test('each failed dial is one, and names the peer', () async {
+        network.block(_peerId(1), _peerId(2));
+        final a = await joined(1);
+        final b = await joined(2);
+        await _waitUntil(() => network.attemptsBetween(a.id, b.id) >= 3);
+        await a.client.disconnect();
+
+        expect(a.faults, hasLength(network.attemptsBetween(a.id, b.id)));
+        for (final fault in a.faults) {
+          expect(fault.kind, SyncFaultKind.connection);
+          expect(fault.error, isA<StateError>());
+          expect(fault.reason, contains('${b.id}'));
+        }
+        // Only the lower peer dials.
+        expect(b.faults, isEmpty);
+      });
+
+      /// A client on a [_FakeSignaling] and a [_HeldConnector].
+      ({_Node node, _FakeSignaling signaling, _HeldConnector connector}) held({
+        PeerAuthenticator? authenticator,
+      }) {
+        final signaling = _FakeSignaling(log: []);
+        final connector = _HeldConnector();
+        final held = _Node(
+          peerClient(
+            doc(1),
+            signaling: signaling,
+            connector: connector,
+            authenticator: authenticator,
+          ),
+          null,
+        );
+        nodes.add(held);
+        return (node: held, signaling: signaling, connector: connector);
+      }
+
+      test('a dial that fails after the peer left is none', () async {
+        final (:node, :signaling, :connector) = held();
+        await node.client.connect();
+        signaling.addPeer(_peerId(2));
+        await _waitUntil(() => connector.dials.isNotEmpty);
+
+        signaling.removePeer(_peerId(2));
+        await pumpEventQueue();
+        connector.dials.single.completeError(StateError('gone'));
+        await pumpEventQueue();
+        expect(node.faults, isEmpty);
+      });
+
+      test('with the signaling down, only its faults arrive, not the redials',
+          () async {
+        final a = await joined(1);
+        final b = await joined(2);
+        await _waitUntil(() => a.client.peersValue.contains(b.id));
+
+        network.block(a.id, b.id);
+        await signalingConnectors.first.goOffline();
+        await _waitUntil(() => a.faults.isNotEmpty);
+        final attempts = network.attemptsBetween(a.id, b.id);
+        await network.cut(a.id, b.id);
+        await _waitUntil(
+          () => network.attemptsBetween(a.id, b.id) >= attempts + 3,
+        );
+
+        expect(a.faults.length, greaterThan(1));
+        for (final fault in a.faults) {
+          expect(fault.kind, SyncFaultKind.connection);
+          expect(fault.reason, startsWith('The connection'));
+        }
+      });
+
+      test('a message it cannot encode is one with two peers, links open',
+          () async {
+        final a = await joined(1);
+        final b = await joined(2);
+        final c = await joined(3);
+        await _waitUntil(() => a.client.peersValue.length == 2);
+
+        await expectLater(
+          a.client.sendMessage(
+            const AwarenessUpdateMessage(
+              documentId: _room,
+              state: ClientAwareness(
+                clientId: 'a',
+                metadata: {'token': 'secret'},
+              ),
+            ),
+          ),
+          throwsStateError,
+        );
+        await _settle(20);
+
+        expect(a.faults.single.kind, SyncFaultKind.data);
+        expect('${a.faults.single}', isNot(contains('secret')));
+        expect(a.client.peersValue, {b.id, c.id});
+      });
+
+      for (final end in ['disconnect', 'dispose']) {
+        void run(TransportPeerClient client) => end == 'disconnect'
+            ? unawaited(client.disconnect())
+            : client.dispose();
+
+        test('a signaling that falls while $end closes the links gives none',
+            () async {
+          final (:node, :signaling, :connector) = held();
+          await node.client.connect();
+          signaling
+            ..fault()
+            ..addPeer(_peerId(2));
+          await _waitUntil(() => connector.dials.isNotEmpty);
+          expect(node.faults, hasLength(1));
+
+          final connection = _SlowClosingConnection(InMemoryLink().local);
+          connector.dials.single.complete(connection);
+          await pumpEventQueue();
+          run(node.client);
+          await _waitUntil(() => connection.closing);
+          signaling.fault();
+          await pumpEventQueue();
+          connection.closeGate.complete();
+          await _settle(20);
+
+          expect(node.faults, hasLength(1));
+        });
+
+        test('a fault of the connector arrives, none after $end', () async {
+          final (:node, signaling: _, :connector) = held();
+          await node.client.connect();
+          connector.fault();
+          await pumpEventQueue();
+          expect(node.faults.single.reason, 'connector');
+
+          run(node.client);
+          connector.fault();
+          await _settle(20);
+          expect(node.faults, hasLength(1));
+        });
+
+        test('an authenticator that throws after $end gives none', () async {
+          final authenticator = _LargeHelloAuthenticator();
+          final (:node, :signaling, :connector) =
+              held(authenticator: authenticator);
+          await node.client.connect();
+          signaling.addPeer(_peerId(2));
+          await _waitUntil(() => connector.dials.isNotEmpty);
+
+          final pipe = InMemoryLink();
+          final other = PeerLink(connection: pipe.remote, document: doc(2));
+          connector.dials.single.complete(pipe.local);
+          await pumpEventQueue();
+          unawaited(other.open());
+          await _waitUntil(() => authenticator.asked);
+          run(node.client);
+          authenticator.answer.completeError(StateError('late'));
+          await _settle(20);
+
+          expect(node.faults, isEmpty);
+          expect(node.client.lastFault, isNull);
+        });
+      }
+    });
+
     test('an unsupported signaling host sets incompatibility', () async {
       final signaling = _FakeSignaling(
         log: [],
@@ -859,6 +1093,9 @@ void main() {
         client.signalingRefusal?.code,
         SignalingProtocol.errorJoinRefused,
       );
+      await _settle(20);
+      expect(nodes.last.faults.single.kind, SyncFaultKind.refusal);
+      expect(nodes.last.faults.single.error, same(client.signalingRefusal));
     });
 
     test('dispose closes the links, the connector, the signaling, the streams',

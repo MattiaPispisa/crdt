@@ -138,6 +138,7 @@ Monitor what happens on the server:
 server.serverEvents.listen((event) {
   if (event.type == ServerEventType.error) {
     log('Sync error: ${event.message}');
+    log('${event.error}\n${event.stackTrace}');
   }
 });
 ```
@@ -147,6 +148,10 @@ are the values of `ServerEventType`: a client that connects, a handshake, a
 change applied, a snapshot taken, an error. This mode adds the values of
 `CentralServerEventType`: a document status sent to a client, and a client out
 of sync.
+
+An `error` event caused by an exception also has `error` and `stackTrace`. One
+failure can give more than one event, for example one of the session and one of
+the broadcast that failed. They carry the same `error` object.
 
 <NextSteps
   items={[

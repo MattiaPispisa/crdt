@@ -31,7 +31,9 @@ abstract class SessionEvent {
   /// The event type
   final SessionEventTypeValue type;
 
-  /// The message associated with the event
+  /// What happened, ready to log.
+  ///
+  /// The wording can change in any release: branch on [type].
   final String message;
 
   /// The session id
@@ -46,6 +48,8 @@ class SessionEventGeneric extends SessionEvent {
     required super.message,
     required SessionEventType super.type,
     this.data,
+    this.error,
+    this.stackTrace,
   });
 
   @override
@@ -53,4 +57,10 @@ class SessionEventGeneric extends SessionEvent {
 
   /// The data associated with the event
   final Map<String, dynamic>? data;
+
+  /// The error behind the event; `null` when no exception caused it.
+  final Object? error;
+
+  /// Where [error] was thrown; `null` when there is none.
+  final StackTrace? stackTrace;
 }

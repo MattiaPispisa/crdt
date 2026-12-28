@@ -11,6 +11,7 @@ import 'package:crdt_lf_sync/src/relay/common/common.dart';
 import 'package:crdt_lf_sync/src/relay/server/compaction.dart';
 import 'package:crdt_lf_sync/src/relay/server/in_memory_relay_store.dart';
 import 'package:crdt_lf_sync/src/relay/server/relay_client_session.dart';
+import 'package:crdt_lf_sync/src/relay/server/relay_server_strings.dart';
 import 'package:crdt_lf_sync/src/relay/server/relay_session_event.dart';
 import 'package:crdt_lf_sync/src/relay/server/store.dart';
 import 'package:meta/meta.dart';
@@ -61,16 +62,16 @@ class RelaySessionHost extends SessionHostServer<RelayClientSession> {
 
   @protected
   @override
-  String get startedMessage => 'Relay server started';
+  String get startedMessage => RelayServerStrings.started;
 
   @protected
   @override
-  String get stoppedMessage => 'Relay server stopped';
+  String get stoppedMessage => RelayServerStrings.stopped;
 
   @protected
   @override
   String startFailureMessage(Object error) =>
-      'Failed to start relay server: $error';
+      RelayServerStrings.startFailed(error);
 
   @protected
   @override
@@ -122,7 +123,8 @@ class RelaySessionHost extends SessionHostServer<RelayClientSession> {
     addServerEvent(
       ServerEvent(
         type: ServerEventType.clientHandshake,
-        message: 'Session ${event.sessionId} joined: ${event.message}',
+        message:
+            RelayServerStrings.sessionJoined(event.sessionId, event.message),
         data: {
           'clientId': event.sessionId,
           'documentId': event.documentId,
@@ -140,7 +142,8 @@ class RelaySessionHost extends SessionHostServer<RelayClientSession> {
     addServerEvent(
       ServerEvent(
         type: ServerEventType.clientChangeApplied,
-        message: 'Session ${event.sessionId} pushed: ${event.message}',
+        message:
+            RelayServerStrings.sessionPushed(event.sessionId, event.message),
         data: {
           'clientId': event.sessionId,
           'documentId': event.documentId,
@@ -166,7 +169,8 @@ class RelaySessionHost extends SessionHostServer<RelayClientSession> {
     addServerEvent(
       ServerEvent(
         type: ServerEventType.snapshotCreated,
-        message: 'Session ${event.sessionId} compacted: ${event.message}',
+        message:
+            RelayServerStrings.sessionCompacted(event.sessionId, event.message),
         data: {
           'clientId': event.sessionId,
           'documentId': event.documentId,

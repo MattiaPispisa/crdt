@@ -70,6 +70,44 @@ void main() {
     });
   });
 
+  group('CRDTSessionClient refusal faults', () {
+    for (final (code, kind) in [
+      (Protocol.errorUnsupportedClient, SyncFaultKind.refusal),
+      (Protocol.errorDocumentNotFound, SyncFaultKind.refusal),
+      (Protocol.errorHandshakeFailed, SyncFaultKind.refusal),
+      (Protocol.errorInvalidMessage, SyncFaultKind.data),
+      (Protocol.errorMessageTooLarge, SyncFaultKind.data),
+    ]) {
+      test('$code is one ${kind.name} fault, with the message as error',
+          () async {
+        final client = _client();
+        final faults = <SyncFault>[];
+        client.faults.listen(faults.add);
+        final message =
+            ErrorMessage(code: code, message: 'no', documentId: 'doc');
+
+        client.receiveError(message);
+        await Future<void>.delayed(Duration.zero);
+
+        expect(faults.single.kind, kind);
+        expect(faults.single.error, same(message));
+        expect(faults.single.stackTrace, isNull);
+      });
+    }
+
+    test('a server of another protocol version is one refusal fault', () async {
+      final client = _client();
+      final faults = <SyncFault>[];
+      client.faults.listen(faults.add);
+
+      client.refuseProtocolMismatch(Protocol.protocolVersion + 1);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(faults.single.kind, SyncFaultKind.refusal);
+      expect(faults.single.error, same(client.incompatibility));
+    });
+  });
+
   group('CRDTSessionClient.lastFault', () {
     SyncFault fault(String reason) =>
         SyncFault(reason: reason, error: StateError(reason));

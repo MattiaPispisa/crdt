@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/central/common/common.dart';
 import 'package:crdt_lf_sync/src/central/server/central_client_session.dart';
+import 'package:crdt_lf_sync/src/central/server/central_server_strings.dart';
 import 'package:crdt_lf_sync/src/central/server/registry.dart';
 import 'package:crdt_lf_sync/src/central/server/server_event.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
@@ -78,8 +79,14 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
   @protected
   @override
   void onRunning() {
-    _registrySnapshots ??=
-        _serverRegistry.snapshots.listen(_broadcastRegistrySnapshot);
+    _registrySnapshots ??= _serverRegistry.snapshots.listen(
+      _broadcastRegistrySnapshot,
+      onError: (Object e, StackTrace stackTrace) => reportServerError(
+        CentralServerStrings.registrySnapshotsFailed(e),
+        e,
+        stackTrace,
+      ),
+    );
   }
 
   @protected
@@ -94,12 +101,11 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
     // leave the registry holding disposed documents.
     try {
       await _serverRegistry.close();
-    } catch (e) {
-      addServerEvent(
-        ServerEvent(
-          type: ServerEventType.error,
-          message: 'Error closing the document registry: $e',
-        ),
+    } catch (e, stackTrace) {
+      reportServerError(
+        CentralServerStrings.registryCloseFailed(e),
+        e,
+        stackTrace,
       );
     }
   }
@@ -143,8 +149,10 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
     addServerEvent(
       ServerEvent(
         type: ServerEventType.clientHandshake,
-        message:
-            'Session ${event.sessionId} handshake completed: ${event.message}',
+        message: CentralServerStrings.sessionHandshake(
+          event.sessionId,
+          event.message,
+        ),
         data: event.data,
       ),
     );
@@ -225,8 +233,7 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
     addServerEvent(
       ServerEvent(
         type: ServerEventType.snapshotCreated,
-        message: 'All clients aligned on document $documentId: '
-            'snapshot taken and confirmed history pruned',
+        message: CentralServerStrings.aligned(documentId),
         data: {
           'documentId': documentId,
         },
@@ -249,13 +256,11 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
           versionVector: document.getVersionVector(),
         ),
       );
-    } catch (e) {
-      addServerEvent(
-        ServerEvent(
-          type: ServerEventType.error,
-          message: 'Error broadcasting the snapshot of document '
-              '${event.documentId}: $e',
-        ),
+    } catch (e, stackTrace) {
+      reportServerError(
+        CentralServerStrings.snapshotBroadcastFailed(event.documentId, e),
+        e,
+        stackTrace,
       );
     }
   }
@@ -268,7 +273,10 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
     addServerEvent(
       ServerEvent(
         type: ServerEventType.clientChangeApplied,
-        message: 'Session ${event.sessionId} change applied: ${event.message}',
+        message: CentralServerStrings.sessionChangeApplied(
+          event.sessionId,
+          event.message,
+        ),
       ),
     );
     return broadcastMessage(
@@ -285,7 +293,10 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
     addServerEvent(
       ServerEvent(
         type: CentralServerEventType.clientOutOfSync,
-        message: 'Session ${event.sessionId} out of sync: ${event.message}',
+        message: CentralServerStrings.sessionOutOfSync(
+          event.sessionId,
+          event.message,
+        ),
       ),
     );
   }
@@ -297,8 +308,10 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
     addServerEvent(
       ServerEvent(
         type: CentralServerEventType.clientDocumentStatusCreated,
-        message: 'Session ${event.sessionId} document'
-            ' status request: ${event.message}',
+        message: CentralServerStrings.sessionStatusRequest(
+          event.sessionId,
+          event.message,
+        ),
       ),
     );
   }

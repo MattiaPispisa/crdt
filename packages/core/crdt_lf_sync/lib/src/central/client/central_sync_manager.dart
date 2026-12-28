@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_sync/src/central/client/central_client_strings.dart';
 import 'package:crdt_lf_sync/src/central/common/common.dart';
 import 'package:crdt_lf_sync/src/common/client/session_client.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
@@ -99,7 +100,7 @@ class CentralSyncManager {
   void _reportApplyFailure(Change change, Object error, StackTrace stackTrace) {
     client.reportSyncFault(
       SyncFault(
-        reason: 'Could not apply change ${change.id} from the server',
+        reason: CentralClientStrings.applyChange(change.id),
         error: error,
         stackTrace: stackTrace,
       ),
@@ -145,7 +146,7 @@ class CentralSyncManager {
     } catch (error, stackTrace) {
       client.reportSyncFault(
         SyncFault(
-          reason: 'Could not import the state the server served',
+          reason: CentralClientStrings.importState,
           error: error,
           stackTrace: stackTrace,
         ),

@@ -84,7 +84,7 @@ checked against the peer that sent it.
 Leave `compactAfter` off, and do not call `takeSnapshot`, on a document that
 syncs peer to peer. The peers do not agree yet on when to prune. When the
 snapshots of two peers cannot be merged, the link between them closes, and the
-client reports a [fault](./connection.mdx#faults-data-that-did-not-make-it-in).
+client reports a [fault](./connection.mdx#faults-every-error-of-a-client).
 The two peers then stay apart until one of them joins the room again.
 
 ### Room size

@@ -152,12 +152,25 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
   Future<CRDTReplica> _openReplica(AwarenessService awareness) {
     final access = _config.access;
     final plugins = [awareness.plugin];
+    // Kept for the faults that come after the state is gone.
+    final room = roomId;
     return CRDTReplica.open(
       documentId: roomId,
       storage: _config.openRoomStorage,
-      sync: (document) => access == null
-          ? _config.createClient(document, plugins)
-          : access.createClient(document, plugins, _key!),
+      sync: (document) {
+        final client = access == null
+            ? _config.createClient(document, plugins)
+            : access.createClient(document, plugins, _key!);
+        // Here, before the replica connects it: `faults` replays nothing.
+        client.faults.listen(
+          (fault) => _syncLogger.error(
+            'Room $room: ${fault.kind.name} fault, ${fault.reason}',
+            error: fault.error,
+            stackTrace: fault.stackTrace,
+          ),
+        );
+        return client;
+      },
       // A device that cannot read its storage still edits the room. It starts
       // empty, fills up from the other peers, and keeps nothing for the next
       // launch.

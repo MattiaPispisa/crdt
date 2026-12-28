@@ -82,5 +82,19 @@ void main() {
         'ServerEvent(type: ServerEventType.started, message: test, data: null)',
       );
     });
+
+    test('toString adds the error only when there is one', () {
+      final event = ServerEvent(
+        type: ServerEventType.error,
+        message: 'test',
+        error: StateError('broken'),
+      );
+
+      expect(
+        event.toString(),
+        'ServerEvent(type: ServerEventType.error, message: test, data: null, '
+        'error: Bad state: broken)',
+      );
+    });
   });
 }

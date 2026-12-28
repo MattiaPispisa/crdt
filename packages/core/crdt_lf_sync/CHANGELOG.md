@@ -23,3 +23,5 @@
   and `SignalingHost` with rooms, `maxPeers` and `authorize` (`signaling_server.dart`). [225](https://github.com/MattiaPispisa/crdt/issues/225)
 - Large messages pass in every sync mode: a frame over `maxFrameSize` goes as binary fragments, up to
   `maxMessageSize`. See [Large messages](https://mattiapispisa.it/crdt/docs/connectors/sync/connection#large-messages). [225](https://github.com/MattiaPispisa/crdt/issues/225)
+- One `faults` stream for every client error, with `SyncFault.kind`, and server `error` events with the
+  `error` and `stackTrace`. See [Faults](https://mattiapispisa.it/crdt/docs/connectors/sync/connection#faults-every-error-of-a-client).

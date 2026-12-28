@@ -18,6 +18,10 @@ class HandshakeGate {
   Completer<bool>? _completer;
   Timer? _timer;
   Duration _timeout = Duration.zero;
+  bool _timedOut = false;
+
+  /// Whether the last attempt ended with its timeout.
+  bool get timedOut => _timedOut;
 
   /// Whether a handshake is in flight (started and not yet resolved).
   bool get inProgress => _completer != null && !_completer!.isCompleted;
@@ -60,6 +64,7 @@ class HandshakeGate {
     _timer?.cancel();
     final completer = _completer = Completer<bool>();
     _timeout = timeout;
+    _timedOut = false;
     _startTimer(completer);
 
     try {
@@ -91,7 +96,10 @@ class HandshakeGate {
 
   void _startTimer(Completer<bool> completer) {
     _timer?.cancel();
-    _timer = Timer(_timeout, () => _fail(completer));
+    _timer = Timer(_timeout, () {
+      _timedOut = !completer.isCompleted;
+      _fail(completer);
+    });
   }
 
   /// Marks the in-flight handshake as successful (peer reply received).

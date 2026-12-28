@@ -168,5 +168,149 @@ void main() {
       expect(client.room, room);
       expect(client.connectionStatusValue, ConnectionStatus.connected);
     });
+
+    group('faults', () {
+      late List<SyncFault> faults;
+
+      setUp(() => faults = []);
+
+      /// Joins with two retries, through a host that answers each join with
+      /// [answer], then closes when [closes]; waits for every attempt.
+      Future<InMemoryConnector> joinWithRetries({
+        ErrorMessage? answer,
+        bool closes = false,
+        bool reachable = true,
+      }) async {
+        final connector = InMemoryConnector(
+          accept: (hostSide) => hostSide.incoming.listen((_) async {
+            if (answer != null) {
+              await hostSide.send(codec.encode(answer)!);
+            }
+            if (closes) {
+              await hostSide.close();
+            }
+          }),
+        )..reachable = reachable;
+        final client = TransportSignalingClient(
+          connector: connector,
+          handshakeTimeout: const Duration(milliseconds: 40),
+          reconnectBaseDelay: const Duration(milliseconds: 5),
+          reconnectMaxDelay: const Duration(milliseconds: 5),
+          reconnectJitter: Duration.zero,
+          maxReconnectAttempts: 2,
+        );
+        addTearDown(client.close);
+        client.faults.listen(faults.add);
+
+        expect(await client.join(room: room, peerId: self), isFalse);
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        return connector;
+      }
+
+      ErrorMessage error(String code) =>
+          ErrorMessage(documentId: room, code: code, message: 'no');
+
+      test('an unreachable host is one fault per attempt', () async {
+        await joinWithRetries(reachable: false);
+
+        expect(faults, hasLength(3));
+        for (final fault in faults) {
+          expect(fault.kind, SyncFaultKind.connection);
+          expect(fault.error, isA<StateError>());
+          expect(fault.stackTrace, isNotNull);
+        }
+      });
+
+      for (final (code, closes, kind, attempts) in [
+        (SignalingProtocol.errorRoomFull, true, SyncFaultKind.refusal, 3),
+        (SignalingProtocol.errorRoomFull, false, SyncFaultKind.refusal, 3),
+        (SignalingProtocol.errorJoinRefused, true, SyncFaultKind.refusal, 1),
+        // Not a refusal: the join ends with its timeout, or with the close.
+        (Protocol.errorInvalidMessage, true, SyncFaultKind.data, 3),
+        (Protocol.errorInvalidMessage, false, SyncFaultKind.data, 3),
+      ]) {
+        test(
+            '$code to a join is one fault per attempt, '
+            '${closes ? 'then the host closes' : 'then nothing arrives'}',
+            () async {
+          final connector =
+              await joinWithRetries(answer: error(code), closes: closes);
+
+          expect(connector.links, hasLength(attempts));
+          expect(faults, hasLength(attempts));
+          for (final fault in faults) {
+            expect(fault.kind, kind);
+            expect((fault.error as ErrorMessage).code, code);
+          }
+        });
+      }
+
+      test('a host of another protocol version is one refusal', () async {
+        client.faults.listen(faults.add);
+        await joinAnswered(
+          const SignalingJoinedMessage(
+            documentId: room,
+            peers: [],
+            protocolVersion: Protocol.protocolVersion + 1,
+          ),
+        );
+        await settle();
+
+        expect(faults.single.kind, SyncFaultKind.refusal);
+        expect(faults.single.error, same(client.refusal));
+      });
+
+      test('an error in the room is a fault of its kind, not a peer gone',
+          () async {
+        client.faults.listen(faults.add);
+        await joinAnswered(
+          const SignalingJoinedMessage(documentId: room, peers: []),
+        );
+
+        for (final code in [
+          SignalingProtocol.errorPeerNotFound,
+          Protocol.errorMessageTooLarge,
+          Protocol.errorInvalidMessage,
+          SignalingProtocol.errorPeerBusy,
+          SignalingProtocol.errorPeerReplaced,
+        ]) {
+          await hostSends(error(code));
+        }
+        await settle();
+
+        expect(
+          faults
+              .map((fault) => ((fault.error as ErrorMessage).code, fault.kind)),
+          [
+            (Protocol.errorMessageTooLarge, SyncFaultKind.data),
+            (Protocol.errorInvalidMessage, SyncFaultKind.data),
+            (SignalingProtocol.errorPeerBusy, SyncFaultKind.connection),
+            (SignalingProtocol.errorPeerReplaced, SyncFaultKind.refusal),
+          ],
+        );
+      });
+
+      test('an error that arrives during leave is no fault', () async {
+        client.faults.listen(faults.add);
+        await joinAnswered(
+          const SignalingJoinedMessage(documentId: room, peers: []),
+        );
+
+        unawaited(
+          hostSides.last.send(
+            codec.encode(error(SignalingProtocol.errorPeerBusy))!,
+          ),
+        );
+        await client.leave();
+        await settle();
+        expect(faults, isEmpty);
+      });
+
+      test('close ends the stream', () async {
+        final done = expectLater(client.faults, emitsDone);
+        await client.close();
+        await done;
+      });
+    });
   });
 }

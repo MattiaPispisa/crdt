@@ -162,6 +162,81 @@ void main() {
       verifyNever(() => mockWebSocketTransformer.upgrade(any()));
     });
 
+    test('should report a failed upgrade and accept the next one', () async {
+      stubHttpServer(
+        mockHttpServer: mockHttpServer,
+        httpRequestController: httpRequestController,
+      );
+      final error = StateError('cannot upgrade');
+      when(() => mockWebSocketTransformer.isUpgradeRequest(any()))
+          .thenReturn(true);
+      when(() => mockWebSocketTransformer.upgrade(any()))
+          .thenAnswer((_) => Future<WebSocket>.error(error));
+      final events = <ServerEvent>[];
+      server.serverEvents.listen(events.add);
+      await server.start();
+
+      httpRequestController.add(MockHttpRequest());
+      await Future<void>.delayed(Duration.zero);
+
+      final failure =
+          events.singleWhere((e) => e.type == ServerEventType.error);
+      expect(failure.error, same(error));
+      expect(failure.stackTrace, isNotNull);
+
+      stubWebSocket(
+        mockWebSocketTransformer: mockWebSocketTransformer,
+        serverSockets: mockWebSockets,
+        clientSockets: <MockWebSocket>[],
+        messagesSent: messagesSent,
+      );
+      httpRequestController.add(MockHttpRequest());
+      await Future<void>.delayed(Duration.zero);
+
+      expect(events.last.type, ServerEventType.clientConnected);
+    });
+
+    test('should report an error of the http server and stay up', () async {
+      stubHttpServer(
+        mockHttpServer: mockHttpServer,
+        httpRequestController: httpRequestController,
+      );
+      const error = SocketException('accept failed');
+      final events = <ServerEvent>[];
+      server.serverEvents.listen(events.add);
+      await server.start();
+
+      httpRequestController.addError(error, StackTrace.current);
+      await Future<void>.delayed(Duration.zero);
+
+      final failure =
+          events.singleWhere((e) => e.type == ServerEventType.error);
+      expect(failure.error, same(error));
+      expect(failure.stackTrace, isNotNull);
+      expect(server.isRunning, isTrue);
+    });
+
+    test('should ignore a 400 answer that cannot be sent', () async {
+      stubHttpServer(
+        mockHttpServer: mockHttpServer,
+        httpRequestController: httpRequestController,
+      );
+      when(() => mockWebSocketTransformer.isUpgradeRequest(any()))
+          .thenReturn(false);
+      final request = MockHttpRequest();
+      final response = MockHttpResponse();
+      when(() => request.response).thenReturn(response);
+      when(response.close).thenAnswer(
+        (_) => Future<dynamic>.error(const SocketException('client gone')),
+      );
+
+      await server.start();
+      httpRequestController.add(request);
+      await Future<void>.delayed(Duration.zero);
+
+      verify(response.close).called(1);
+    });
+
     test('should create a session', () async {
       final completer = Completer<ServerEvent>();
 

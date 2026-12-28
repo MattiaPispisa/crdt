@@ -3,6 +3,8 @@
 
 import 'dart:async';
 
+import 'package:crdt_lf_sync/src/common/common/utils.dart';
+
 /// An interface for transporting messages,
 /// define the methods necessary to send and receive messages,
 /// independently from the underlying transport mechanism.
@@ -49,6 +51,8 @@ abstract class TransportConnector {
 /// Send the data as binary.
 abstract class TransportConnection {
   /// Stream of incoming data, one event per message sent by the peer.
+  ///
+  /// An error says why the connection fails.
   Stream<List<int>> get incoming;
 
   /// Send [data] as a single message.
@@ -61,6 +65,30 @@ abstract class TransportConnection {
   bool get isConnected;
 }
 
+/// The connection closed.
+class TransportClosedException implements Exception {
+  /// Records a close, with what the transport tells about it.
+  const TransportClosedException({this.code, this.reason});
+
+  /// The close code of the transport, such as a WebSocket close code; `null`
+  /// when unknown.
+  final int? code;
+
+  /// The close reason; `null` when unknown.
+  final String? reason;
+
+  @override
+  String toString() {
+    final details = [
+      if (code != null) 'code: $code',
+      if (reason?.isNotEmpty ?? false) 'reason: $reason',
+    ];
+    return details.isEmpty
+        ? 'TransportClosedException: the connection was closed'
+        : 'TransportClosedException(${details.join(', ')})';
+  }
+}
+
 /// Internal implementation of the transport
 class _TransportImpl implements Transport {
   _TransportImpl(this._connector);
@@ -68,6 +96,7 @@ class _TransportImpl implements Transport {
   final TransportConnector _connector;
   TransportConnection? _connection;
   StreamSubscription<List<int>>? _incomingSubscription;
+  bool _closeReported = false;
 
   final _incomingController = StreamController<List<int>>.broadcast();
 
@@ -104,12 +133,21 @@ class _TransportImpl implements Transport {
 
   Future<void> _connect() async {
     await _incomingSubscription?.cancel();
-    _connection = await _connector.connect();
+    final connection = await _connector.connect();
+    if (_incomingController.isClosed) {
+      // [close] ran during the dial: this connection is not wanted.
+      await tryCatchIgnore(connection.close);
+      throw StateError('This transport was closed while it was connecting.');
+    }
+    _connection = connection;
 
     // Forward incoming messages to the controller
-    _incomingSubscription = _connection!.incoming.listen(
+    _incomingSubscription = connection.incoming.listen(
       _incomingController.add,
-      onError: _incomingController.addError,
+      onError: (Object error, StackTrace stackTrace) {
+        _closeReported |= error is TransportClosedException;
+        _incomingController.addError(error, stackTrace);
+      },
       onDone: _handlePeerClosed,
     );
   }
@@ -123,9 +161,12 @@ class _TransportImpl implements Transport {
 
     // An error, because a consumer of [incoming] gets no onDone of its own:
     // without it the peer's close is silent.
-    _incomingController.addError(
-      StateError('The peer closed the connection.'),
-    );
+    if (!_closeReported) {
+      _incomingController.addError(
+        const TransportClosedException(),
+        StackTrace.current,
+      );
+    }
     unawaited(_incomingController.close());
   }
 }

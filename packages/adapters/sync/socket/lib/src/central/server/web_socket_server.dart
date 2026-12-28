@@ -4,6 +4,7 @@
 import 'dart:io';
 
 import 'package:crdt_lf_sync/central_server.dart';
+import 'package:crdt_socket_sync/src/common/common/web_socket_strings.dart';
 import 'package:crdt_socket_sync/src/common/server/web_socket/io_host.dart';
 import 'package:crdt_socket_sync/src/common/server/web_socket/transformer.dart';
 import 'package:meta/meta.dart';
@@ -63,9 +64,9 @@ class WebSocketServer extends CentralSessionHost
 
   @protected
   @override
-  String get startedMessage => 'Server started on $host:$port';
+  String get startedMessage => WebSocketStrings.serverStarted(host, port);
 
   @protected
   @override
-  String get stoppedMessage => 'Server stopped';
+  String get stoppedMessage => WebSocketStrings.serverStopped;
 }
