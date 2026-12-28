@@ -28,6 +28,9 @@ class _Backend implements CRDTStorageBackend {
       <String, InMemorySnapshotStorage>{};
   final Map<String, PeerId> peers = <String, PeerId>{};
 
+  /// While this is on, every batch of changes fails to be written.
+  bool failChanges = false;
+
   /// While this is on, every snapshot write fails.
   bool failSnapshots = false;
 
@@ -37,6 +40,9 @@ class _Backend implements CRDTStorageBackend {
   /// What the storage of a document raises on close, by document id.
   final Map<String, OriginalFault> closeFaults = <String, OriginalFault>{};
 
+  /// The documents whose storage was asked to close.
+  final List<String> closed = <String>[];
+
   @override
   CRDTDocumentStorage storageForDocument(String documentId) {
     openFault?.raise();
@@ -44,7 +50,7 @@ class _Backend implements CRDTStorageBackend {
       this,
       changes: changes.putIfAbsent(
         documentId,
-        () => _CountingChangeStorage(InMemoryChangeStorage(documentId)),
+        () => _CountingChangeStorage(InMemoryChangeStorage(documentId), this),
       ),
       snapshots: snapshots.putIfAbsent(
         documentId,
@@ -83,7 +89,10 @@ class _FailingStorage extends CRDTDocumentStorage {
   final _Backend _backend;
 
   @override
-  void close() => _backend.closeFaults[documentId]?.raise();
+  void close() {
+    _backend.closed.add(documentId);
+    _backend.closeFaults[documentId]?.raise();
+  }
 }
 
 /// A snapshot storage that fails while its backend says so.
@@ -103,9 +112,10 @@ class _FailingSnapshotStorage extends InMemorySnapshotStorage {
 
 /// A change storage that counts the writes it is asked for.
 class _CountingChangeStorage implements CRDTChangeStorage {
-  _CountingChangeStorage(this._inner);
+  _CountingChangeStorage(this._inner, this._backend);
 
   final CRDTChangeStorage _inner;
+  final _Backend _backend;
 
   /// How many times [saveChanges] was called, whatever each batch held.
   int saveCalls = 0;
@@ -119,6 +129,9 @@ class _CountingChangeStorage implements CRDTChangeStorage {
   @override
   FutureOr<void> saveChanges(List<Change> changes) {
     saveCalls++;
+    if (_backend.failChanges) {
+      throw StateError('disk full');
+    }
     return _inner.saveChanges(changes);
   }
 
@@ -648,6 +661,7 @@ void main() {
           await registry.applyChange(id, change);
         }
       }
+      final broken = (await registry.getDocument('broken'))!;
       final healthy = (await registry.getDocument('healthy'))!;
       final fault = backend.closeFaults['broken'] = OriginalFault();
 
@@ -656,6 +670,56 @@ void main() {
       expect(errors, [same(fault.error)]);
       expect(await backend.changes['healthy']!.count, 1);
       expect(healthy.isDisposed, isTrue);
+      expect(broken.isDisposed, isTrue);
+    });
+
+    test('releaseDocument closes a document whose storage fails to close',
+        () async {
+      final registry = build();
+      addTearDown(registry.close);
+      await registry.addDocument('doc');
+      final document = (await registry.getDocument('doc'))!;
+      final fault = backend.closeFaults['doc'] = OriginalFault();
+
+      await expectLater(
+        registry.releaseDocument('doc'),
+        throwsA(same(fault.error)),
+      );
+
+      expect(document.isDisposed, isTrue);
+    });
+
+    test('a failed last write that throws still closes all, and is the error',
+        () async {
+      // An `onError` that throws is how a failed write leaves the persistence.
+      final first = OriginalFault();
+      var raised = false;
+      final registry = build(
+        writeDelay: const Duration(hours: 1),
+        onError: (_, __) {
+          if (!raised) {
+            raised = true;
+            first.raise();
+          }
+        },
+      );
+      addTearDown(registry.close);
+      await registry.addDocument('doc');
+      for (final change in _authored((list) => list.insert(0, 'a'))) {
+        await registry.applyChange('doc', change);
+      }
+      final document = (await registry.getDocument('doc'))!;
+      backend
+        ..failChanges = true
+        ..closeFaults['doc'] = OriginalFault();
+
+      await expectLater(
+        registry.releaseDocument('doc'),
+        throwsA(same(first.error)),
+      );
+
+      expect(backend.closed, ['doc']);
+      expect(document.isDisposed, isTrue);
     });
 
     // The bug this pins: `releaseDocument` dropped the id from the open map

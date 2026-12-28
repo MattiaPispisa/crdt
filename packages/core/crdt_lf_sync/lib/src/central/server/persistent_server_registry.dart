@@ -393,9 +393,23 @@ class _OpenDocument {
   /// Writes what is waiting, then lets go of everything.
   ///
   /// The storage is closed here because this registry opened it.
+  ///
+  /// Everything is closed even when a step fails. The first error is thrown.
   Future<void> dispose() async {
-    await persistence.dispose();
-    await persistence.storage.close();
-    document.dispose();
+    try {
+      try {
+        await persistence.dispose();
+      } catch (_) {
+        try {
+          await persistence.storage.close();
+        } catch (_) {
+          // The error above came first, and it is the one to report.
+        }
+        rethrow;
+      }
+      await persistence.storage.close();
+    } finally {
+      document.dispose();
+    }
   }
 }
