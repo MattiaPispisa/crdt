@@ -33,7 +33,7 @@ final GreyhoundConfig ninjaConfig = GreyhoundConfig(
         'crdt_lf.',
     fr: 'Un éditeur markdown pair à pair en temps réel, basé sur crdt_lf.',
     it:
-        'Un editor markdown peer-to-peer in tempo reale, costruito su '
+        'Un editor Markdown peer-to-peer in tempo reale, basato su '
         'crdt_lf.',
     pt:
         'Um editor de markdown ponto a ponto em tempo real, feito com '
@@ -89,16 +89,18 @@ serveur de signalisation, qui les met en relation, voit l’identifiant du salon
 les identifiants des pairs, les adresses IP et un code calculé à partir du mot
 de passe. Le serveur STUN voit votre adresse IP.''',
     it: '''
-**Ninja Greyhound** è un editor collaborativo *peer-to-peer* costruito su
-[`crdt_lf`](https://mattiapispisa.it/crdt/). Copia l’**invito** dalla barra in
-alto e mandalo: contiene la password, e chi lo ha può entrare nella stanza.
-Tutti nella stanza scrivono sullo stesso documento, dal vivo.
+**Ninja Greyhound** è un editor collaborativo *peer-to-peer* basato su
+[`crdt_lf`](https://mattiapispisa.it/crdt/). Copia il **link d’invito** dalla
+barra in alto e mandalo a chi vuoi: contiene la password, quindi chiunque lo
+abbia può entrare nella stanza. Una volta dentro, si scrive tutti insieme sullo
+stesso documento, in tempo reale.
 
-Nessun account e nessun documento su un server: ogni dispositivo tiene la sua
-copia, e due persone si sincronizzano solo quando sono entrambe online. Chi è
-in una stanza vede l’indirizzo IP degli altri. Il server di signaling, che li
-mette in contatto, vede l’ID della stanza, gli ID dei peer, gli indirizzi IP e
-un codice ricavato dalla password. Il server STUN vede il tuo indirizzo IP.''',
+Non serve un account, e nessun documento viene salvato su un server: ogni
+dispositivo conserva la propria copia, e le modifiche passano da una persona
+all’altra solo quando sono entrambe online. Chi è in una stanza vede gli
+indirizzi IP degli altri. Il server di signaling, che mette in contatto le
+persone, vede l’ID della stanza, gli ID dei peer, gli indirizzi IP e un codice
+ricavato dalla password. Il server STUN vede il tuo indirizzo IP.''',
     pt: '''
 **Ninja Greyhound** é um editor colaborativo *ponto a ponto* feito com
 [`crdt_lf`](https://mattiapispisa.it/crdt/). Copie o **convite** na barra
@@ -126,8 +128,8 @@ IP.''',
         'La copie sur cet appareil est supprimée, et c’est peut-être la seule. '
         'Les copies sur les appareils des autres pairs restent.',
     it:
-        'La copia su questo dispositivo viene eliminata, e potrebbe essere '
-        'l’unica. Le copie sui dispositivi degli altri peer restano.',
+        'La copia su questo dispositivo, che potrebbe essere l’unica, verrà '
+        'eliminata. Quelle sui dispositivi degli altri restano.',
     pt:
         'A cópia neste dispositivo é excluída, e pode ser a única. As cópias '
         'nos dispositivos dos outros pares permanecem.',

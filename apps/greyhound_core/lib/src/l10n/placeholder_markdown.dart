@@ -78,17 +78,17 @@ const String _kPlaceholderIt = '''
 ![crdt_lf](https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/logo.png)
 
 ## Formattazione
-Con la barra degli strumenti o in Markdown: **grassetto**, *corsivo*,
-~~barrato~~ e `codice inline`. I titoli vanno da `#` a `###`.
+Usa la barra degli strumenti o scrivi direttamente in Markdown: **grassetto**,
+*corsivo*, ~~barrato~~ e `codice inline`. Per i titoli usa da `#` a `###`.
 
 ## Elenchi
-- Punti elenco
-- con voci
-  1. e passi numerati
-  2. annidati
+- Un elenco puntato
+- con dentro un elenco numerato
+  1. primo punto
+  2. secondo punto
 
-> I CRDT lasciano scrivere tutti insieme e il testo converge lo stesso — senza
-> blocchi e senza conflitti.
+> Con i CRDT tutti possono scrivere nello stesso momento e alla fine si ritrovano
+> con lo stesso testo: nessuna attesa, nessun conflitto.
 
 ## Codice
 I blocchi di codice sono colorati in base al linguaggio:
@@ -103,13 +103,12 @@ void main() {
 ```
 
 ## Tabelle
-| Funzione            | Supportata |
-| ------------------- | :--------: |
-| Cursori dal vivo    |     sì     |
-| Modifiche offline   |     sì     |
-| Senza conflitti     |     sì     |
+| Funzione               | Supportata |
+| ---------------------- | :--------: |
+| Cursori in tempo reale |     sì     |
+| Modifiche offline      |     sì     |
+| Unione senza conflitti |     sì     |
 
 ---
-Inizia a scrivere per farlo tuo — questo testo di benvenuto sparisce appena il
-documento ha del contenuto.
+Ora tocca a te: appena inizi a scrivere, questo documento di esempio sparisce.
 ''';

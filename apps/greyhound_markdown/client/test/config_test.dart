@@ -83,7 +83,7 @@ void main() {
         'fr':
             'Un éditeur markdown collaboratif en temps réel, basé sur crdt_lf.',
         'it':
-            'Un editor markdown collaborativo in tempo reale, costruito su '
+            'Un editor Markdown collaborativo in tempo reale, basato su '
             'crdt_lf.',
         'pt':
             'Um editor de markdown colaborativo em tempo real, feito com '
