@@ -50,6 +50,24 @@
 - Server errors no longer end up as uncaught errors in the zone: they are `error` events.
 - Two server `error` events no longer print the content of a message or of a frame.
 - `connectionStatus` also emits the final `disconnected` when a connected client is disposed.
+- A successful `connect()` and a `disconnect()` give back every reconnect attempt, so a later lost
+  connection is retried again.
+- A served state that cannot be imported leaves the status on `error`: `connect()` or a ping no longer
+  turn it into `connected`.
+- A lost connection stops the pings of the client.
+- A connection lost while it opens is a failed connect: `connect()` returns `false` and it is retried.
+- `disconnect()` cancels the pending handshake, so the next `connect()` opens a new connection.
+- A send that ends after its connection is lost no longer sets the status back to `connected`.
+- A send on a lost connection fails: it no longer opens a second connection with no handshake.
+- A relay server ignores a snapshot older than the stored one, or past its last `seq`: log entries are
+  no longer lost.
+- Overlapping `start()` and `stop()` calls on a server open one server, and `stop()` closes it.
+- A server that stops or is disposed no longer keeps or loses a session, nor fails on a late event.
+- The end of a session no longer removes a new session with the same id.
+- `PersistentServerRegistry` closes a document even when its storage fails to close.
+- `CRDTReplica.close` closes the backend even when the storage fails to close.
+- `ServerAwarenessPlugin` ignores a query or an update for a document the session has not joined.
+- `ClientAwareness` and `DocumentAwareness` compare by content, with a matching `hashCode`.
 
 ## [0.10.3](https://github.com/MattiaPispisa/crdt/tree/crdt_socket_sync-v0.10.3/packages/core/crdt_socket_sync)
 

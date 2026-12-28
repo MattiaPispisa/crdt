@@ -161,7 +161,7 @@ class ConnectionLifecycle {
   int _connectGeneration = 0;
   Timer? _pingTimer;
 
-  // The [disconnect] in progress.
+  // The `disconnect` in progress.
   Future<void>? _disconnecting;
 
   /// The session id the peer assigned on the open, `null` once disconnected.
@@ -189,7 +189,7 @@ class ConnectionLifecycle {
     _stateServed = true;
 
     final result = import();
-    // No wait for a plain result: [connect] ends in the next microtask.
+    // No `await` on a plain result: `connect` resumes in the next microtask.
     final imported = result is bool ? result : await result;
     // The import can end after its connection.
     if (!identical(channel, _channel) || !_handshake.isActive) {
@@ -207,8 +207,9 @@ class ConnectionLifecycle {
 
   /// Opens a new transport and runs the opening exchange.
   ///
-  /// Returns `true` once connected, `false` when a [disconnect] runs first. A
-  /// failure starts the reconnect loop. Waits for a [disconnect] in progress.
+  /// Returns `true` once connected. A failure returns `false` and starts the
+  /// reconnect loop. A [disconnect] during the call also gives `false`; one
+  /// already in progress is waited for first.
   Future<bool> connect() async {
     if (_disconnecting case final disconnecting?) {
       final generation = _connectGeneration;

@@ -39,6 +39,24 @@ build.
 `ConnectionStatus.unsupported` is the one status the client of a server never
 leaves: see [Refusals are permanent](./compatibility.mdx#refusals-are-permanent).
 
+## A first state that cannot be read
+
+The client may fail to import the first state the server sends. `connect()`
+still returns `true`, because the connection is open. The status stays `error`,
+and a [fault](#faults-every-error-of-a-client) of kind `data` says why. The
+client does not reconnect for this: the server would send the same state.
+
+| Mode | What still works |
+| --- | --- |
+| Server–client | New local edits are sent, and incoming changes are applied when possible. |
+| Relay | Incoming changes are applied when possible. Local edits wait in a queue. |
+
+To get out of it, fix what the fault reports. The status returns to `connected`
+once a full state goes in:
+
+- `requestSync()` asks for the state again on the same connection;
+- `connect()` opens a new connection.
+
 ## Faults: every error of a client
 
 The status says whether the client is connected. **`client.faults` says what

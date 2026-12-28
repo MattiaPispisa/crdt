@@ -104,7 +104,7 @@ abstract class SessionHostServer<S extends ClientSession>
 
   SessionHostState _state = SessionHostState.idle;
 
-  // The call asked last and still under way: at most one of the two is set.
+  // The latest `start` or `stop` still running: at most one of the two is set.
   Future<bool>? _starting;
   Future<void>? _stopping;
 
@@ -238,7 +238,7 @@ abstract class SessionHostServer<S extends ClientSession>
   /// Register [connection] as a new session and return it.
   ///
   /// Returns `null` — after closing [connection] — when this host cannot take
-  /// it: it was disposed, it was stopped, or [sessionId] is already in use.
+  /// it: [dispose] was called, it was stopped, or [sessionId] is taken.
   /// Closing is the point: the caller handed over a live connection, and a
   /// refusal that left it open would leak it for the lifetime of the process.
   ///

@@ -60,8 +60,11 @@ strings**. Your server must handle:
   clients rely on it to bound their snapshot uploads.
 - Serve `snapshot + log` on hello and on stateRequest.
 - On `snapshotUpload`, store the snapshot and truncate the log up to `upToSeq`.
+- Discard an upload whose `upToSeq` is lower than the stored snapshot's, or
+  greater than the last assigned `seq`. A discarded upload changes nothing.
 - Drive compaction: set `compact: true` (rate-limited, one client per room)
   once the log passes your threshold.
+- Ignore an awareness query or update for a room the connection has not joined.
 
 See [Relay mode](./relay.mdx) for the flows these messages make.
 

@@ -18,6 +18,9 @@ abstract class Transport {
   Stream<List<int>> get incoming;
 
   /// Send a message
+  ///
+  /// The first send opens the connection. A transport opens only one: once it
+  /// is lost, a send throws a [StateError].
   Future<void> send(List<int> data);
 
   /// Close the connection
