@@ -50,10 +50,48 @@ class _RecordingPlugin extends ServerSyncPlugin {
   void dispose() {}
 }
 
+/// A store that saves every snapshot it gets, as a user's own store may do.
+class _UnfilteredStore implements RelayStore {
+  final InMemoryRelayStore _log = InMemoryRelayStore();
+
+  final List<RelaySnapshotRecord> saved = [];
+
+  @override
+  Future<int> append(String roomId, List<String> blobs) =>
+      _log.append(roomId, blobs);
+
+  @override
+  Future<List<RelayLogEntry>> readLog(String roomId, {int afterSeq = 0}) =>
+      _log.readLog(roomId, afterSeq: afterSeq);
+
+  @override
+  Future<int> logLength(String roomId) => _log.logLength(roomId);
+
+  @override
+  Future<int> lastSeq(String roomId) => _log.lastSeq(roomId);
+
+  @override
+  Future<RelaySnapshotRecord?> getSnapshot(String roomId) async =>
+      saved.isEmpty ? null : saved.last;
+
+  @override
+  Future<void> saveSnapshot(
+    String roomId,
+    RelaySnapshotRecord snapshot,
+  ) async =>
+      saved.add(snapshot);
+
+  @override
+  Future<Set<String>> get roomIds => _log.roomIds;
+
+  @override
+  Future<void> deleteRoom(String roomId) => _log.deleteRoom(roomId);
+}
+
 void main() {
   const documentId = 'room-1';
 
-  late InMemoryRelayStore store;
+  late RelayStore store;
   late RelayCompactionCoordinator compaction;
   late FakeTransportConnection connection;
   late RelayClientSession session;
@@ -289,6 +327,89 @@ void main() {
         decodeSent().whereType<RelayAckMessage>().last.compact,
         isTrue,
       );
+    });
+  });
+
+  group('RelayClientSession discarded snapshot upload', () {
+    late _UnfilteredStore unfiltered;
+
+    setUp(() async {
+      session.dispose();
+      unfiltered = _UnfilteredStore();
+      store = unfiltered;
+      connection = FakeTransportConnection();
+      session = createSession();
+      events = [];
+      session.events.listen(events.add);
+      await hello();
+    });
+
+    Future<void> receive(Message message) async {
+      connection.receive(wireCodec.encode(message)!);
+      await pumpEventQueue();
+    }
+
+    /// Pushes [count] changes; whether the ack asks for a compaction.
+    Future<bool> push(int count) async {
+      await receive(
+        RelayPushMessage(
+          documentId: documentId,
+          changes: List.filled(count, 'c'),
+        ),
+      );
+      return decodeSent().whereType<RelayAckMessage>().last.compact;
+    }
+
+    Future<void> upload(int upToSeq, {String snapshot = 'snap'}) => receive(
+          RelaySnapshotUploadMessage(
+            documentId: documentId,
+            snapshot: snapshot,
+            upToSeq: upToSeq,
+          ),
+        );
+
+    Iterable<int> uploadedEvents() => events
+        .whereType<RelaySessionEventSnapshotUploaded>()
+        .map((e) => e.upToSeq);
+
+    void expectNoError() {
+      expect(events.where((e) => e.type == SessionEventType.error), isEmpty);
+      expect(decodeSent().whereType<ErrorMessage>(), isEmpty);
+    }
+
+    test('an older snapshot changes nothing', () async {
+      await push(10);
+      await upload(8);
+      // Asks again: the wait between two requests starts here.
+      expect(await push(1), isTrue);
+
+      await upload(5);
+
+      expect(unfiltered.saved.map((s) => s.upToSeq), [8]);
+      expect(uploadedEvents(), [8]);
+      expect(await push(1), isFalse);
+      expectNoError();
+    });
+
+    test('a snapshot past the last entry changes nothing', () async {
+      expect(await push(10), isTrue);
+
+      await upload(11);
+
+      expect(unfiltered.saved, isEmpty);
+      expect(uploadedEvents(), isEmpty);
+      expect(await push(1), isFalse);
+      expectNoError();
+    });
+
+    test('a snapshot with the same upToSeq is saved', () async {
+      await push(10);
+      await upload(8, snapshot: 'first');
+
+      await upload(8, snapshot: 'second');
+
+      expect(unfiltered.saved.map((s) => s.blob), ['first', 'second']);
+      expect(uploadedEvents(), [8, 8]);
     });
   });
 

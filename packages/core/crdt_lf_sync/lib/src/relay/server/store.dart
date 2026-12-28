@@ -61,6 +61,9 @@ abstract class RelayStore {
 
   /// Stores [snapshot] as the latest [roomId] snapshot and deletes the log
   /// entries it covers (sequence number `<=` [RelaySnapshotRecord.upToSeq]).
+  ///
+  /// A [snapshot] with an `upToSeq` lower than the stored one, or greater than
+  /// [lastSeq], is ignored. An equal `upToSeq` replaces the stored snapshot.
   Future<void> saveSnapshot(String roomId, RelaySnapshotRecord snapshot);
 
   /// The ids of the rooms with persisted state

@@ -196,6 +196,7 @@ class RelayClientSession extends ClientSession {
 
   /// Handle a snapshot upload
   ///
+  /// 1. Discard a snapshot older than the stored one, or past the last entry
   /// 1. Persist the snapshot, truncating the covered log
   /// 1. Clear the compaction rate limit for the room
   Future<void> _handleSnapshotUpload(
@@ -207,6 +208,12 @@ class RelayClientSession extends ClientSession {
       documentId,
       action: RelayServerStrings.uploadSnapshot,
     )) {
+      return;
+    }
+
+    final stored = await _store.getSnapshot(documentId);
+    final lastSeq = await _store.lastSeq(documentId);
+    if (message.upToSeq > lastSeq || message.upToSeq < (stored?.upToSeq ?? 0)) {
       return;
     }
 

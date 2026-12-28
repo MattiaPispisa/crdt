@@ -57,6 +57,12 @@ class InMemoryRelayStore implements RelayStore {
     String roomId,
     RelaySnapshotRecord snapshot,
   ) async {
+    final upToSeq = snapshot.upToSeq;
+    // No await between the check and the write: the rule holds atomically.
+    if (upToSeq > (_rooms[roomId]?.lastSeq ?? 0) ||
+        upToSeq < (_rooms[roomId]?.snapshot?.upToSeq ?? 0)) {
+      return;
+    }
     final room = _room(roomId)..snapshot = snapshot;
     room.log.removeWhere((entry) => entry.seq <= snapshot.upToSeq);
   }
