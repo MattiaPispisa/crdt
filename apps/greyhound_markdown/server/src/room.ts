@@ -25,6 +25,8 @@ import {
 // when the log grows past LOG_COMPACT_LEN one client is asked
 // (compact: true on ack/welcome) to upload a snapshot, which replaces the
 // log prefix.
+// An upload is ignored if it ends after meta.seq, or before the stored snapshot
+// does: just before the first log entry (at meta.seq if the log is empty).
 //
 // Sessions: the DO assigns a sessionId per connection and hands it to the
 // client in the welcome. A connection becomes part of the room only after
@@ -218,6 +220,13 @@ export class RoomDO extends DurableObject {
     const upToSeq = msg.upToSeq;
     if (typeof snapshot !== "string" || typeof upToSeq !== "number") return;
     const meta = await this.getMeta();
+    const log = await this.ctx.storage.list({ prefix: "log:" });
+    const [firstKey] = log.keys();
+    const storedUpToSeq =
+      firstKey === undefined
+        ? meta.seq
+        : Number(firstKey.slice("log:".length)) - 1;
+    if (upToSeq < storedUpToSeq || upToSeq > meta.seq) return;
     const chunks: Record<string, string> = {};
     let count = 0;
     for (let i = 0; i < snapshot.length; i += SNAP_CHUNK_SIZE) {
@@ -230,7 +239,6 @@ export class RoomDO extends DurableObject {
     }
     meta.snapChunks = count;
     await this.ctx.storage.put("meta", meta);
-    const log = await this.ctx.storage.list({ prefix: "log:" });
     const stale = [...log.keys()].filter((k) => k <= logKey(upToSeq));
     // storage.delete accepts at most 128 keys per call.
     for (let i = 0; i < stale.length; i += 128) {
