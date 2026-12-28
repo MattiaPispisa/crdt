@@ -292,11 +292,8 @@ class ConnectionLifecycle {
 
       _transport!.incoming.listen(
         _handleIncomingData,
-        onError: (Object error, StackTrace stackTrace) {
-          if (identical(transport, _transport)) {
-            _handleTransportError(error, stackTrace);
-          }
-        },
+        onError: (Object error, StackTrace stackTrace) =>
+            _handleTransportError(error, stackTrace, attemptReconnect: true),
       );
 
       final opening = _open();
@@ -324,20 +321,15 @@ class ConnectionLifecycle {
         );
         _onConnected();
       } else {
-        if (_handshake.timedOut) {
-          _reportConnectionFault(
-            TimeoutException(ClientStrings.noOpeningAnswer(_name)),
-            StackTrace.current,
-          );
-        }
+        _reportConnectionFault(
+          TimeoutException(ClientStrings.noOpeningAnswer(_name)),
+          StackTrace.current,
+        );
         _scheduleReconnect();
       }
 
       return opened;
     } catch (error, stackTrace) {
-      if (!identical(attempt, _attempt)) {
-        return false;
-      }
       _reportConnectionFault(error, stackTrace);
       _updateStatus(ConnectionStatus.error);
       _scheduleReconnect();
@@ -399,7 +391,7 @@ class ConnectionLifecycle {
     Message message, {
     required bool attemptReconnect,
   }) async {
-    if (_status().isDisconnected || _transport == null) {
+    if (_transport == null) {
       throw StateError('Client not connected');
     }
 
@@ -598,7 +590,7 @@ class ConnectionLifecycle {
   void _handleTransportError(
     Object error,
     StackTrace stackTrace, {
-    bool attemptReconnect = true,
+    required bool attemptReconnect,
   }) {
     // The disconnect does the rest, and has told of the loss.
     if (_disconnecting != null) {
@@ -606,10 +598,7 @@ class ConnectionLifecycle {
     }
     _reportConnectionFault(error, stackTrace);
 
-    if (_handshake.isActive) {
-      _handshake.reset();
-    }
-
+    _handshake.reset();
     _stopPingTimer();
     _onConnectionLost?.call();
     _channel?.close();
@@ -679,20 +668,16 @@ class ConnectionLifecycle {
 
   void _stopPingTimer() {
     _pingTimer?.cancel();
-    _pingTimer = null;
   }
 
   Future<void> _sendPing() async {
-    if (_status().isDisconnected) {
-      return;
-    }
-
     if (_channel?.isExpired ?? false) {
       _handleTransportError(
         TimeoutException(
           ClientStrings.silent(_pingTimeout),
         ),
         StackTrace.current,
+        attemptReconnect: true,
       );
       return;
     }

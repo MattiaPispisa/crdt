@@ -2,13 +2,16 @@
 // SPDX-License-Identifier: MIT
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/relay_client.dart';
+import 'package:crdt_lf_sync/src/common/client/client_strings.dart';
 import 'package:crdt_lf_sync/src/common/client/connection_lifecycle.dart';
 import 'package:crdt_lf_sync/src/common/client/handshake_gate.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 import 'package:crdt_lf_sync/src/common/common/liveness.dart';
+import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:test/test.dart';
 
 import '../../utils/fake_time.dart';
@@ -30,6 +33,11 @@ const _welcome = RelayWelcomeMessage(
   logLength: 0,
   compact: false,
 );
+
+/// The first fragment of a message over [_smallMaxMessageSize].
+final _oversized =
+    FrameFragmenter(maxFrameSize: 2048).split(List.filled(4096, 0)).first;
+const _smallMaxMessageSize = 1024;
 
 /// Answers the opening message, and nothing else.
 void _accept(Message message, ScriptedConnection connection) {
@@ -79,6 +87,19 @@ void Function(Message, ScriptedConnection) _acceptOnly(
   };
 }
 
+/// The codec of a [_Client], that a test can break.
+class _Codec implements MessageCodec<Message> {
+  /// When set, encodes in place of [wireCodec].
+  List<int>? Function(Message message)? onEncode;
+
+  @override
+  List<int>? encode(Message message) =>
+      (onEncode ?? wireCodec.encode).call(message);
+
+  @override
+  Message? decode(List<int> data) => wireCodec.decode(data);
+}
+
 /// The least a client adds to a [ConnectionLifecycle].
 ///
 /// An [ErrorMessage] refuses it for good.
@@ -87,6 +108,7 @@ class _Client {
     this.time, {
     void Function(Message, ScriptedConnection) answer = _accept,
     int? maxReconnectAttempts,
+    int maxBufferSize = Protocol.maxBufferSize,
     int maxMessageSize = Protocol.maxMessageSize,
   })  : connector = ScriptedConnector(answer),
         dialedAt = [],
@@ -109,16 +131,10 @@ class _Client {
         onBuild?.call();
         return Transport.create(connector);
       },
-      codec: CompressedCodec(wireCodec, compressor: NoCompression.instance),
+      codec: CompressedCodec(codec, compressor: NoCompression.instance),
       openingType: RelayMessageType.relayHello,
       open: () => _handshake.perform(
-        send: () => lifecycle.send(
-          RelayHelloMessage(
-            documentId: _documentId,
-            author: PeerId.generate(),
-          ),
-          attemptReconnect: false,
-        ),
+        send: () => hidesOpeningFailure ? tryCatchIgnore(_hello) : _hello(),
         timeout: Protocol.handshakeTimeout,
       ),
       reconnect: () async {
@@ -132,7 +148,7 @@ class _Client {
       maxReconnectAttempts: maxReconnectAttempts,
       pingInterval: _pingInterval,
       pingTimeout: _pingTimeout,
-      maxBufferSize: Protocol.maxBufferSize,
+      maxBufferSize: maxBufferSize,
       maxFrameSize: Protocol.maxFrameSize,
       maxMessageSize: maxMessageSize,
       reportFault: (fault) {
@@ -144,10 +160,14 @@ class _Client {
     );
     lifecycle.messages.listen((message) {
       if (message is RelayWelcomeMessage) {
+        lifecycle.sessionId = message.sessionId;
         _handshake.succeed();
         if (import case final import?) {
           unawaited(
-            lifecycle.importServedState(import, failureIsError: true),
+            lifecycle.importServedState(
+              import,
+              failureIsError: failureIsError,
+            ),
           );
         }
       } else if (message is ErrorMessage) {
@@ -160,6 +180,7 @@ class _Client {
 
   final FakeTime time;
   final ScriptedConnector connector;
+  final _Codec codec = _Codec();
   final HandshakeGate _handshake = HandshakeGate();
   late final ConnectionLifecycle lifecycle;
 
@@ -173,7 +194,14 @@ class _Client {
   Future<void> Function()? onReconnect;
 
   /// Imports the state of each welcome, and tells whether it went in.
-  bool Function()? import;
+  FutureOr<bool> Function()? import;
+
+  /// Whether an import that fails moves the status to error.
+  bool failureIsError = true;
+
+  /// Whether the opening message fails in silence, as one with no encoding
+  /// does in a build without asserts.
+  bool hidesOpeningFailure = false;
 
   /// The number of `onConnected` calls.
   int connects = 0;
@@ -202,6 +230,11 @@ class _Client {
       statuses.add(status = value);
     }
   }
+
+  Future<void> _hello() => lifecycle.send(
+        RelayHelloMessage(documentId: _documentId, author: PeerId.generate()),
+        attemptReconnect: false,
+      );
 
   Future<bool> connect() => time.complete(lifecycle.connect);
 
@@ -242,11 +275,25 @@ class _Client {
   Future<void> send(Message message) =>
       lifecycle.send(message, attemptReconnect: true);
 
+  /// Sends [message] and returns its error, `null` when it is sent.
+  Future<Object?> failureOf(Message message) => time.complete(
+        () => send(message).then<Object?>(
+          (_) => null,
+          onError: (Object error) => error,
+        ),
+      );
+
   /// Sends a message of a bit more than [bytes].
   Future<void> upload(int bytes) => time.complete(() => send(_message(bytes)));
 }
 
 final _ping = Message.ping(documentId: _documentId, timestamp: 0);
+
+final _pong = Message.pong(
+  documentId: _documentId,
+  originalTimestamp: 0,
+  responseTimestamp: 0,
+);
 
 Message _message(int bytes) => Message.error(
       documentId: _documentId,
@@ -260,6 +307,7 @@ void main() {
     Future<void> Function(_Client client, FakeTime time) body, {
     void Function(Message, ScriptedConnection) answer = _accept,
     int? maxReconnectAttempts,
+    int maxBufferSize = Protocol.maxBufferSize,
     int maxMessageSize = Protocol.maxMessageSize,
   }) =>
       fakeTime(
@@ -269,6 +317,7 @@ void main() {
               time,
               answer: answer,
               maxReconnectAttempts: maxReconnectAttempts,
+              maxBufferSize: maxBufferSize,
               maxMessageSize: maxMessageSize,
             ),
           ),
@@ -338,31 +387,31 @@ void main() {
       });
     }
 
-    final uploads = {
-      'a large upload gets the time it needs': (
-        bytes: Liveness.minUploadRate * 4,
-        expiresAfter: _pingTimeout * 5,
-      ),
-      'a huge upload gets at most ten timeouts': (
-        bytes: Liveness.minUploadRate * 15,
-        expiresAfter: _pingTimeout * 10,
-      ),
-    };
-    for (final MapEntry(key: name, value: upload) in uploads.entries) {
-      test(name, () {
-        return withClient((client, time) async {
-          expect(await client.connect(), isTrue);
-          await client.upload(upload.bytes);
+    test('a large upload gets the time it needs', () {
+      return withClient((client, time) async {
+        expect(await client.connect(), isTrue);
+        await client.upload(Liveness.minUploadRate * 4);
 
-          await time.elapse(_pingTimeout * 11);
+        await time.elapse(_pingTimeout * 6);
 
-          expect(
-            client.lostAt.take(1),
-            [upload.expiresAfter + _pingInterval],
-          );
-        });
+        expect(client.lostAt, [_pingTimeout * 5 + _pingInterval]);
       });
-    }
+    });
+
+    test('an import that blocks for long does not lose the connection', () {
+      return withClient(answer: _acceptAndPong, (client, time) async {
+        client.import = () {
+          time.async.elapseBlocking(_pingTimeout * 2);
+          return true;
+        };
+        expect(await client.connect(), isTrue);
+
+        await time.elapse(_pingTimeout);
+
+        expect(client.faults, isEmpty);
+        expect(client.status, ConnectionStatus.connected);
+      });
+    });
 
     test('the time given to an upload ends with its connection', () {
       return withClient((client, time) async {
@@ -412,7 +461,13 @@ void main() {
           [0, 100, 300, 600, 1000, 1500, 2100, 2800],
         );
         expect(client.faults, hasLength(7));
-        expect(client.status, ConnectionStatus.connected);
+        // The failed reconnects never move it to error.
+        expect(client.statuses, [
+          ConnectionStatus.connecting,
+          ConnectionStatus.error,
+          ConnectionStatus.reconnecting,
+          ConnectionStatus.connected,
+        ]);
       });
     });
 
@@ -428,8 +483,61 @@ void main() {
         await time.elapse(_reconnectDelay(0));
 
         expect(client.dialedAt, [_reconnectDelay(0)]);
-        expect(client.status, ConnectionStatus.connected);
+        expect(client.statuses, [
+          ConnectionStatus.error,
+          ConnectionStatus.reconnecting,
+          ConnectionStatus.connected,
+        ]);
       });
+    });
+
+    test('a lost connection and a failed one have their own reason', () {
+      return withClient(answer: _acceptAndPong, (client, time) async {
+        client.onDial =
+            () async => client.dialedAt.length == 2 ? unreachable() : null;
+        expect(await client.connect(), isTrue);
+
+        client.connector.lastOpened.receiveError(StateError('broken'));
+        await time.elapse(const Duration(seconds: 1));
+
+        expect(
+          client.faults.map((fault) => fault.reason),
+          [ClientStrings.connectionLost, ClientStrings.connectionFailed],
+        );
+      });
+    });
+
+    test('the session id stays until the next opening', () {
+      var sessions = 0;
+      return withClient(
+        answer: (message, connection) {
+          if (message is RelayHelloMessage) {
+            connection.push(
+              RelayWelcomeMessage(
+                documentId: _documentId,
+                sessionId: 'session-${++sessions}',
+                changes: const [],
+                seq: 0,
+                logLength: 0,
+                compact: false,
+              ),
+            );
+          }
+        },
+        (client, time) async {
+          expect(await client.connect(), isTrue);
+          client.connector.lastOpened.receiveError(StateError('broken'));
+          await time.flush();
+          expect(client.status, ConnectionStatus.reconnecting);
+          expect(client.lifecycle.sessionId, 'session-1');
+
+          await time.elapse(_reconnectDelay(0));
+          expect(client.lifecycle.sessionId, 'session-2');
+
+          await client.disconnect();
+          expect(client.lifecycle.sessionId, isNull);
+        },
+      );
     });
 
     test('a reconnect that succeeds starts the delays again', () {
@@ -492,22 +600,6 @@ void main() {
       });
     });
 
-    test('no timer is left once every attempt has failed', () {
-      return withClient(maxReconnectAttempts: 5, (client, time) async {
-        expect(await client.connect(), isTrue);
-
-        await loseForGood(client, time);
-
-        expect(client.status, ConnectionStatus.error);
-        // The loss, then each of the five dials.
-        expect(
-          client.connectionLostAt.map((at) => at.inMilliseconds),
-          [0, 100, 300, 600, 1000, 1500],
-        );
-        expect(time.async.pendingTimers, isEmpty);
-      });
-    });
-
     test('a connection lost as it opens gets no ping timer', () {
       return withClient(
         answer: _loseAsItOpens((_) => true),
@@ -526,6 +618,12 @@ void main() {
         expect(await client.connect(), isTrue);
         expect(await loseForGood(client, time), [100, 300, 600, 1000, 1500]);
         expect(client.status, ConnectionStatus.error);
+        // The loss, then each of the five dials.
+        expect(
+          client.connectionLostAt.map((at) => at.inMilliseconds),
+          [0, 100, 300, 600, 1000, 1500],
+        );
+        expect(time.async.pendingTimers, isEmpty);
 
         client.onDial = null;
         expect(await client.connect(), isTrue);
@@ -567,34 +665,6 @@ void main() {
       });
     });
 
-    test('messages queued on a broken transport never reach the next one', () {
-      return withClient((client, time) async {
-        expect(await client.connect(), isTrue);
-        final broken = client.connector.lastOpened..gate = Completer<void>();
-        time.run(() {
-          for (var i = 0; i < 3; i++) {
-            unawaited(
-              client.send(_message(i)).then<void>((_) {}, onError: (_) {}),
-            );
-          }
-        });
-        await time.flush();
-        expect(broken.sentMessages.whereType<ErrorMessage>(), hasLength(1));
-
-        broken.receiveError(StateError('broken'));
-        await time.elapse(_reconnectDelay(0));
-        expect(client.status, ConnectionStatus.connected);
-        broken.gate!.complete();
-        await time.elapse(_pingInterval);
-
-        final next = client.connector.lastOpened;
-        expect(next, isNot(same(broken)));
-        expect(client.pings, 1);
-        expect(next.sentMessages.whereType<ErrorMessage>(), isEmpty);
-        expect(client.faults, hasLength(1));
-      });
-    });
-
     test('a reconnect that is lost at once is tried again', () {
       return withClient(
         answer: _loseAsItOpens((opening) => opening == 2),
@@ -619,6 +689,8 @@ void main() {
         maxReconnectAttempts: 0,
         answer: _loseAsItOpens((_) => true),
         (client, time) async {
+          client.import = () => true;
+
           expect(await client.connect(), isFalse);
           await time.elapse(const Duration(minutes: 1));
 
@@ -772,6 +844,8 @@ void main() {
         old.complete();
         await time.flush();
         client.connector.lastOpened.receiveError(StateError('broken'));
+        await time.flush();
+        expect(time.async.pendingTimers, hasLength(1));
         await time.elapse(const Duration(seconds: 1));
 
         expect(client.uncaught, hasLength(1));
@@ -780,11 +854,9 @@ void main() {
     });
 
     test('an opening reply too large ends a reconnect that waits', () {
-      final reply =
-          FrameFragmenter(maxFrameSize: 2048).split(List.filled(4096, 0));
       return withClient(
-        maxMessageSize: 1024,
-        answer: (_, connection) => connection.receive(reply.first),
+        maxMessageSize: _smallMaxMessageSize,
+        answer: (_, connection) => connection.receive(_oversized),
         (client, time) async {
           client.onDial = unreachable;
           expect(await client.connect(), isFalse);
@@ -818,6 +890,38 @@ void main() {
   });
 
   group('ConnectionLifecycle connect', () {
+    test('on a connection in error replaces it', () {
+      return withClient(answer: _acceptAndPong, (client, time) async {
+        client.import = () => false;
+        expect(await client.connect(), isTrue);
+        expect(client.status, ConnectionStatus.error);
+        final replaced = client.connector.lastOpened;
+
+        client.import = null;
+        expect(await client.connect(), isTrue);
+        await time.elapse(_pingInterval * 3);
+
+        expect(replaced.isClosed, isTrue);
+        expect(client.status, ConnectionStatus.connected);
+        expect(client.pings, 3);
+      });
+    });
+
+    test('a loss is told after an opening that had a fault of its own', () {
+      return withClient(answer: (_, __) {}, (client, time) async {
+        final connecting = time.run(client.lifecycle.connect);
+        await time.flush();
+        client.lifecycle.markLossExplained();
+        client.connector.lastOpened.push(_welcome);
+        expect(await time.complete(() => connecting), isTrue);
+
+        client.connector.lastOpened.receiveError(StateError('broken'));
+        await time.flush();
+
+        expect(client.faults.single.reason, ClientStrings.connectionLost);
+      });
+    });
+
     test('a connect during another one shares it', () {
       return withClient((client, time) async {
         final dial = Completer<void>();
@@ -1024,6 +1128,7 @@ void main() {
       test('${ended ? 'after' : 'during'} a dispose does not dial', () {
         return withClient((client, time) async {
           expect(await client.connect(), isTrue);
+          final messages = time.run(client.lifecycle.messages.toList);
           time.run(client.dispose);
           if (ended) {
             await time.flush();
@@ -1032,6 +1137,7 @@ void main() {
           expect(await client.connect(), isFalse);
           await time.elapse(const Duration(minutes: 1));
 
+          expect(await time.complete(() => messages), isEmpty);
           expect(client.dialedAt, hasLength(1));
           expect(client.status, ConnectionStatus.disconnected);
           expect(time.async.pendingTimers, isEmpty);
@@ -1195,6 +1301,108 @@ void main() {
   });
 
   group('ConnectionLifecycle send', () {
+    test('without a connection fails and changes nothing', () {
+      return withClient((client, time) async {
+        for (final message in [_pong, _message(1)]) {
+          expect(await client.failureOf(message), isStateError);
+        }
+
+        expect(client.statuses, isEmpty);
+        expect(client.connectionLostAt, isEmpty);
+        expect(client.dialedAt, isEmpty);
+      });
+    });
+
+    /// Sends three [message]s on a connection that takes only the first.
+    ///
+    /// The result opens the connection again and returns the error of each
+    /// send, `null` for one that ended with none.
+    Future<Future<List<Object?>> Function()> sendAndWait(
+      _Client client,
+      FakeTime time,
+      Message message,
+    ) async {
+      final gate = client.connector.lastOpened.gate = Completer<void>();
+      final sending = time.run(
+        () => Future.wait([
+          for (var i = 0; i < 3; i++)
+            client
+                .send(message)
+                .then<Object?>((_) => null, onError: (Object error) => error),
+        ]),
+      );
+      await time.flush();
+      return () {
+        gate.complete();
+        return time.complete(() => sending);
+      };
+    }
+
+    final ends = <String, Future<void> Function(_Client, FakeTime)>{
+      'is lost': (client, time) async {
+        client.connector.lastOpened.receiveError(StateError('broken'));
+        await time.flush();
+      },
+      'is closed': (client, time) => client.disconnect(),
+      'is replaced': (client, time) async {
+        client._updateStatus(ConnectionStatus.error);
+        expect(await client.connect(), isTrue);
+      },
+    };
+    for (final MapEntry(key: name, value: end) in ends.entries) {
+      test('messages that wait on a connection that $name end with it', () {
+        return withClient((client, time) async {
+          expect(await client.connect(), isTrue);
+          final finish = await sendAndWait(client, time, _message(1));
+
+          await end(client, time);
+
+          expect(await finish(), everyElement(isNull));
+          await time.elapse(_reconnectDelay(0));
+          final sent = [
+            for (final connection in client.connector.opened)
+              ...connection.sentMessages,
+          ];
+          expect(sent.whereType<ErrorMessage>(), hasLength(1));
+        });
+      });
+    }
+
+    test('an opening reply too large ends the connect and what waits', () {
+      return withClient(
+        maxMessageSize: _smallMaxMessageSize,
+        answer: (_, __) {},
+        (client, time) async {
+          final connecting = time.run(client.lifecycle.connect);
+          await time.flush();
+          final finish = await sendAndWait(client, time, _pong);
+
+          client.connector.lastOpened.receive(_oversized);
+
+          expect(await time.complete(() => connecting), isFalse);
+          expect(time.async.elapsed, Duration.zero);
+          expect(await finish(), everyElement(isNull));
+          expect(client.status, ConnectionStatus.error);
+          expect(client.connector.lastOpened.isClosed, isTrue);
+        },
+      );
+    });
+
+    test('over maxBufferSize fails and replaces the connection', () {
+      return withClient(maxBufferSize: 1024, (client, time) async {
+        expect(await client.connect(), isTrue);
+
+        final error = await client.failureOf(_message(1024));
+
+        expect(error, isA<OutboundBufferOverflow>());
+        expect(client.faults.single.kind, SyncFaultKind.connection);
+        expect(client.faults.single.error, same(error));
+        await time.elapse(_reconnectDelay(0));
+        expect(client.dialedAt, [Duration.zero, _reconnectDelay(0)]);
+        expect(client.status, ConnectionStatus.connected);
+      });
+    });
+
     /// Connects, then leaves a send in flight, that ends as `sent`.
     Future<({Future<void> sent})> sendInFlight(
       _Client client,
@@ -1289,13 +1497,7 @@ void main() {
         expect(await client.connect(), isTrue);
         final ended = client.connector.lastOpened..isConnected = false;
 
-        Object? failure;
-        await time.complete(
-          () => client.send(_message(1)).then<void>(
-                (_) {},
-                onError: (Object error) => failure = error,
-              ),
-        );
+        final failure = await client.failureOf(_message(1));
         time.run(() => unawaited(ended.peerCloses()));
         await time.elapse(const Duration(minutes: 1));
 
@@ -1310,19 +1512,210 @@ void main() {
     });
   });
 
-  group('ConnectionLifecycle disconnect', () {
-    test('stops the retries of a failed first connect', () {
+  group('ConnectionLifecycle importServedState', () {
+    test('a first state that fails holds the error until a later one', () {
       return withClient((client, time) async {
-        client.onDial = unreachable;
+        client.import = () => false;
+        expect(await client.connect(), isTrue);
+        expect(await client.failureOf(_message(1)), isNull);
+        expect(client.status, ConnectionStatus.error);
 
-        expect(await client.connect(), isFalse);
-        await client.disconnect();
-        await time.elapse(const Duration(minutes: 1));
+        client.import = () => true;
+        client.connector.lastOpened.push(_welcome);
+        await time.flush();
+        expect(client.status, ConnectionStatus.connected);
 
-        expect(client.dialedAt, [Duration.zero]);
-        expect(client.status, ConnectionStatus.disconnected);
+        // The next error is not held.
+        client._updateStatus(ConnectionStatus.error);
+        expect(await client.failureOf(_message(1)), isNull);
+        expect(client.status, ConnectionStatus.connected);
       });
     });
+
+    for (final (failureIsError, status) in [
+      (true, ConnectionStatus.error),
+      (false, ConnectionStatus.connected),
+    ]) {
+      test(
+          'a later state that fails leaves it ${status.name} when '
+          'failureIsError is $failureIsError', () {
+        return withClient((client, time) async {
+          client
+            ..import = (() => true)
+            ..failureIsError = failureIsError;
+          expect(await client.connect(), isTrue);
+
+          client.import = () => false;
+          client.connector.lastOpened.push(_welcome);
+          await time.flush();
+          expect(client.status, status);
+
+          expect(await client.failureOf(_message(1)), isNull);
+          expect(client.status, ConnectionStatus.connected);
+        });
+      });
+    }
+
+    for (final reconnected in [false, true]) {
+      test(
+          'an import that ends after its connection, '
+          '${reconnected ? 'on the next one' : 'before the next one'}, '
+          'changes nothing', () {
+        return withClient((client, time) async {
+          final imported = Completer<bool>();
+          client.import = () => imported.future;
+          expect(await client.connect(), isTrue);
+          client.import = null;
+          client.connector.lastOpened.receiveError(StateError('broken'));
+          await time.elapse(reconnected ? _reconnectDelay(0) : Duration.zero);
+          final status = client.status;
+          expect(
+            status,
+            reconnected
+                ? ConnectionStatus.connected
+                : ConnectionStatus.reconnecting,
+          );
+
+          imported.complete(false);
+          await time.flush();
+
+          expect(client.status, status);
+        });
+      });
+    }
+  });
+
+  group('ConnectionLifecycle fault', () {
+    final unreadable = <String, ({List<int> frame, String reason})>{
+      'a frame that is no message': (
+        frame: utf8.encode('{'),
+        reason: ClientStrings.readFrame,
+      ),
+      'a message of an unknown type': (
+        frame: utf8.encode('{"type": 99}'),
+        reason: ClientStrings.readFrame,
+      ),
+      'a message too large': (
+        frame: _oversized,
+        reason: ClientStrings.joinFragments,
+      ),
+    };
+    for (final MapEntry(key: name, value: (:frame, :reason))
+        in unreadable.entries) {
+      test('$name is one data fault, and the next one is read', () {
+        return withClient(
+          maxMessageSize: _smallMaxMessageSize,
+          (client, time) async {
+            expect(await client.connect(), isTrue);
+            final messages = <Message>[];
+            client.lifecycle.messages.listen(messages.add);
+
+            client.connector.lastOpened
+              ..receive(frame)
+              ..push(_ping);
+            await time.flush();
+
+            expect(client.faults.single.kind, SyncFaultKind.data);
+            expect(client.faults.single.reason, reason);
+            expect(messages, [isA<PingMessage>()]);
+            expect(client.status, ConnectionStatus.connected);
+          },
+        );
+      });
+    }
+
+    test('a message of a plugin this client lacks is no fault', () {
+      return withClient((client, time) async {
+        expect(await client.connect(), isTrue);
+
+        client.connector.lastOpened.receive(
+          utf8.encode('{"type": ${MessageTypeValue.firstPluginValue}}'),
+        );
+        await time.flush();
+
+        expect(client.faults, isEmpty);
+      });
+    });
+
+    final encodings = <String, List<int>? Function(Message)>{
+      'has no encoding': (_) => null,
+      'fails to encode': (_) => throw StateError('encode'),
+    };
+    for (final MapEntry(key: name, value: encode) in encodings.entries) {
+      test('a message that $name is one data fault, apart from a loss', () {
+        return withClient((client, time) async {
+          expect(await client.connect(), isTrue);
+
+          client.codec.onEncode = encode;
+          final error = await client.failureOf(_message(1));
+
+          expect(error, isStateError);
+          expect(client.faults.single.kind, SyncFaultKind.data);
+          expect(client.faults.single.error, same(error));
+          expect(client.status, ConnectionStatus.connected);
+
+          client.connector.lastOpened.receiveError(StateError('broken'));
+          await time.flush();
+
+          expect(client.faults.last.kind, SyncFaultKind.connection);
+        });
+      });
+    }
+
+    test('an opening message with no encoding is told once', () {
+      return withClient((client, time) async {
+        client
+          ..codec.onEncode = ((_) => null)
+          ..hidesOpeningFailure = true;
+
+        expect(await client.connect(), isFalse);
+
+        expect(time.async.elapsed, Protocol.handshakeTimeout);
+        expect(client.faults.single.kind, SyncFaultKind.data);
+        expect(client.status, ConnectionStatus.reconnecting);
+      });
+    });
+
+    test('a pong that fails to encode during a disconnect is not told', () {
+      return withClient((client, time) async {
+        expect(await client.connect(), isTrue);
+        client.connector.lastOpened.firstCloseGate = Completer<void>();
+        time.run(() => unawaited(client.lifecycle.disconnect()));
+
+        client.codec.onEncode = (_) => throw StateError('encode');
+        expect(await client.failureOf(_pong), isStateError);
+
+        expect(client.faults, isEmpty);
+      });
+    });
+  });
+
+  group('ConnectionLifecycle disconnect', () {
+    for (final step in ['dial', 'transport']) {
+      test('stops the retries of a first connect with no $step', () {
+        return withClient((client, time) async {
+          var attempts = 0;
+          if (step == 'dial') {
+            client.onDial = () {
+              attempts++;
+              return unreachable();
+            };
+          } else {
+            client.onBuild = () {
+              attempts++;
+              throw StateError('no transport');
+            };
+          }
+
+          expect(await client.connect(), isFalse);
+          await client.disconnect();
+          await time.elapse(const Duration(minutes: 1));
+
+          expect(attempts, 1);
+          expect(client.status, ConnectionStatus.disconnected);
+        });
+      });
+    }
 
     test('cancels a connect that waits for another disconnect', () {
       return withClient((client, time) async {

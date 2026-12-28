@@ -1,6 +1,8 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'dart:async';
+
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_persistence/crdt_lf_persistence.dart';
 import 'package:crdt_lf_sync/central_client.dart';
@@ -105,6 +107,9 @@ class _InterfaceClient implements CRDTSyncClient {
 
   final List<String> log;
 
+  /// When set, [connect] waits for it.
+  Completer<void>? network;
+
   @override
   ConnectionStatus connectionStatusValue = ConnectionStatus.disconnected;
 
@@ -123,6 +128,7 @@ class _InterfaceClient implements CRDTSyncClient {
   @override
   Future<bool> connect() async {
     log.add('connect');
+    await network?.future;
     connectionStatusValue = ConnectionStatus.connected;
     return true;
   }
@@ -417,6 +423,23 @@ void main() {
 
       await replica.close();
       expect(log, ['connect', 'client', 'storage (written)', 'backend']);
+    });
+
+    test('opens without waiting for the network', () async {
+      CRDTReplica<_InterfaceClient>? replica;
+      unawaited(
+        CRDTReplica.open(
+          documentId: 'doc',
+          sync: (document) =>
+              _InterfaceClient(document, log)..network = Completer<void>(),
+        ).then((opened) => replica = opened),
+      );
+      await pumpEventQueue();
+
+      expect(log, ['connect']);
+      expect(replica, isNotNull);
+
+      await replica!.close();
     });
 
     test('closes what it opened when the client cannot be built', () async {

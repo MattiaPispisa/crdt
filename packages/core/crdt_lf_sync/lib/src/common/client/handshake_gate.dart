@@ -61,7 +61,6 @@ class HandshakeGate {
     required Future<void> Function() send,
     required Duration timeout,
   }) async {
-    _timer?.cancel();
     final completer = _completer = Completer<bool>();
     _timeout = timeout;
     _timedOut = false;
@@ -80,7 +79,6 @@ class HandshakeGate {
     } finally {
       if (identical(_completer, completer)) {
         _timer?.cancel();
-        _timer = null;
       }
     }
   }
@@ -118,7 +116,6 @@ class HandshakeGate {
   /// After this the gate is back to its initial state ([isActive] is `false`).
   void reset() {
     _timer?.cancel();
-    _timer = null;
     final completer = _completer;
     if (completer != null) {
       _fail(completer);

@@ -1,12 +1,11 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
-import 'dart:async';
-
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/central_client.dart';
 import 'package:test/test.dart';
 
+import '../../utils/fake_time.dart';
 import '../../utils/mock_session_client.dart';
 
 MockCRDTSessionClient _client() {
@@ -119,17 +118,20 @@ void main() {
       Protocol.errorHandshakeFailed,
       Protocol.errorUnsupportedClient,
     ]) {
-      test('$code frees whoever waits on the handshake', () async {
-        final client = _client();
-        bool? handshake;
-        unawaited(client.performHandshake().then((done) => handshake = done));
+      test('$code frees whoever waits on the handshake', () {
+        return fakeTime((time) async {
+          final client = time.run(_client);
+          final handshake = time.run(client.performHandshake);
 
-        client.receiveError(
-          ErrorMessage(code: code, message: 'no', documentId: 'doc'),
-        );
-        await pumpEventQueue();
+          time.run(
+            () => client.receiveError(
+              ErrorMessage(code: code, message: 'no', documentId: 'doc'),
+            ),
+          );
 
-        expect(handshake, isFalse);
+          expect(await time.complete(() => handshake), isFalse);
+          expect(time.async.elapsed, Duration.zero);
+        });
       });
     }
 
@@ -158,17 +160,14 @@ void main() {
       expect(_client().lastFault, isNull);
     });
 
-    test('holds the fault for a listener that subscribed too late', () {
-      final client = _client()..reportSyncFault(fault('first'));
-
-      expect(client.lastFault?.reason, 'first');
-    });
-
-    test('keeps the latest one, and is never cleared', () {
+    test('keeps the latest one, and is never cleared', () async {
       final client = _client()
         ..reportSyncFault(fault('first'))
         ..reportSyncFault(fault('second'));
 
+      await client.connect();
+      expect(client.lastFault?.reason, 'second');
+      await client.disconnect();
       expect(client.lastFault?.reason, 'second');
     });
   });
