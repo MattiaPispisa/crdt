@@ -40,24 +40,24 @@ class AppL10nFr extends AppL10n {
 
   @override
   String get lineNumbersSubtitle =>
-      'Affiche les numéros de ligne à côté du code source';
+      'Affiche le numéro de chaque ligne dans la marge';
 
   @override
-  String get wordWrap => 'Retour à la ligne';
+  String get wordWrap => 'Retour à la ligne automatique';
 
   @override
   String get wordWrapSubtitle =>
-      'Coupe les longues lignes au lieu de défiler horizontalement';
+      'Adapte les longues lignes à la largeur de l’éditeur, sans défilement horizontal';
 
   @override
-  String get markdownPreview => 'Aperçu markdown';
+  String get markdownPreview => 'Document d’exemple';
 
   @override
   String get markdownPreviewSubtitle =>
-      'Affiche un document markdown d\'exemple tant que la salle est vide';
+      'Affiche un exemple de document Markdown tant que le salon est vide';
 
   @override
-  String get viewChangelog => 'Voir le changelog';
+  String get viewChangelog => 'Nouveautés';
 
   @override
   String get viewLicenses => 'Voir les licences';
@@ -66,16 +66,16 @@ class AppL10nFr extends AppL10n {
   String get versionUnknown => '—';
 
   @override
-  String get creditPrefix => 'Powered by crdt_lf · créé par ';
+  String get creditPrefix => 'Basé sur crdt_lf · créé par ';
 
   @override
   String get linkRepo => 'GitHub';
 
   @override
-  String get linkAppSource => 'Code source de l\'app';
+  String get linkAppSource => 'Code source de l’app';
 
   @override
-  String get linkDocs => 'Documentation crdt_lf';
+  String get linkDocs => 'Documentation de crdt_lf';
 
   @override
   String get yourName => 'Votre nom';
@@ -98,13 +98,13 @@ class AppL10nFr extends AppL10n {
   }
 
   @override
-  String get chooseColor => 'Choisir votre propre couleur';
+  String get chooseColor => 'Choisir une couleur personnalisée';
 
   @override
   String get colorDialogTitle => 'Votre couleur';
 
   @override
-  String get relativeJustNow => 'à l\'instant';
+  String get relativeJustNow => 'à l’instant';
 
   @override
   String relativeMinutesAgo(int count) {
@@ -147,25 +147,25 @@ class AppL10nFr extends AppL10n {
   }
 
   @override
-  String get copyRoomId => 'Copier l\'ID du salon';
+  String get copyRoomId => 'Copier l’ID du salon';
 
   @override
   String get roomIdCopied => 'ID du salon copié';
 
   @override
-  String get viewModeEdit => 'Modifier';
+  String get viewModeEdit => 'Édition';
 
   @override
-  String get viewModeSplit => 'Partagé';
+  String get viewModeSplit => 'Les deux';
 
   @override
   String get viewModeView => 'Aperçu';
 
   @override
-  String get changelog => 'Changelog';
+  String get changelog => 'Nouveautés';
 
   @override
-  String get changelogLoadError => 'Impossible de charger le changelog.';
+  String get changelogLoadError => 'Impossible de charger les nouveautés.';
 
   @override
   String get statusConnected => 'Connecté';
@@ -186,6 +186,9 @@ class AppL10nFr extends AppL10n {
   String get statusUnsupported => 'Mise à jour requise';
 
   @override
+  String get anonymousUser => 'Anonyme';
+
+  @override
   String get exportDocument => 'Exporter le document';
 
   @override
@@ -203,7 +206,7 @@ class AppL10nFr extends AppL10n {
 
   @override
   String exportFailed(String error) {
-    return 'Échec de l\'export : $error';
+    return 'Échec de l’export : $error';
   }
 
   @override
@@ -228,7 +231,7 @@ class AppL10nFr extends AppL10n {
   String get shortcutStrikethrough => 'Barré';
 
   @override
-  String get shortcutInlineCode => 'Code inline';
+  String get shortcutInlineCode => 'Code';
 
   @override
   String get shortcutHeading1 => 'Titre 1';
@@ -290,7 +293,7 @@ class AppL10nFr extends AppL10n {
 
   @override
   String deleteRoomTitle(String roomId) {
-    return 'Supprimer le salon $roomId ?';
+    return 'Supprimer le salon $roomId ?';
   }
 
   @override
@@ -298,7 +301,7 @@ class AppL10nFr extends AppL10n {
 
   @override
   String get deleteRoomPending =>
-      'Suppression en attente : fermez le salon dans les autres onglets';
+      'Suppression en attente : fermez le salon dans les autres onglets';
 
   @override
   String deleteRoomFailed(String roomId) {
@@ -318,60 +321,59 @@ class AppL10nFr extends AppL10n {
 
   @override
   String get passwordNote =>
-      'Toute personne qui le connaît peut entrer dans le salon. Cet appareil l\'enregistre sans le chiffrer.';
+      'Toute personne qui le connaît peut rejoindre le salon. Il est enregistré sans chiffrement sur cet appareil.';
 
   @override
   String get enterPasswordTitle => 'Mot de passe du salon';
 
   @override
   String get enterPasswordNote =>
-      'Écrivez le mot de passe que vous avez reçu. Si personne n\'est dans le salon en ce moment, le vôtre devient le mot de passe en cours.';
+      'Saisissez le mot de passe que vous avez reçu. S’il n’y a personne dans le salon en ce moment, ce mot de passe deviendra celui du salon.';
 
   @override
-  String get roomIdOrInvite => 'ID du salon ou invitation';
+  String get roomIdOrInvite => 'ID du salon ou lien d’invitation';
 
   @override
-  String get inviteInvalid =>
-      'Cette adresse n\'est pas une invitation à un salon';
+  String get inviteInvalid => 'Ce lien d’invitation n’est pas valide';
 
   @override
-  String get copyInvite => 'Copier l\'invitation';
+  String get copyInvite => 'Copier le lien d’invitation';
 
   @override
   String get inviteCopied =>
-      'Invitation copiée. Elle contient le mot de passe.';
+      'Lien d’invitation copié. Il contient le mot de passe.';
 
   @override
-  String get otherPasswordTitle => 'Un autre mot de passe pour ce salon';
+  String get otherPasswordTitle => 'Quel mot de passe voulez-vous utiliser ?';
 
   @override
   String get otherPasswordNote =>
-      'L\'invitation a un mot de passe différent de celui enregistré sur cet appareil. Si le nouveau ouvre le salon, il remplace celui enregistré.';
+      'Le lien d’invitation contient un mot de passe différent de celui qui est enregistré sur cet appareil. Si vous utilisez celui du lien et qu’il fonctionne, il remplacera le mot de passe enregistré.';
 
   @override
-  String get keepSavedPassword => 'Garder celui enregistré';
+  String get keepSavedPassword => 'Utiliser celui déjà enregistré';
 
   @override
-  String get useInvitePassword => 'Utiliser celui de l\'invitation';
+  String get useInvitePassword => 'Utiliser celui du lien';
 
   @override
   String get roomPasswordRefused =>
-      'Ce n\'est pas le mot de passe utilisé en ce moment dans le salon. Quelqu\'un l\'a peut-être mal écrit, ou un inconnu est peut-être entré en premier. Vous pouvez continuer à écrire : les modifications restent sur cet appareil. Après de nombreux essais, attendez une minute.';
+      'Le salon utilise actuellement un autre mot de passe. Vous ou quelqu’un d’autre avez peut-être fait une faute de frappe. Il se peut aussi qu’un inconnu soit entré en premier, avec un mot de passe différent. Vous pouvez continuer à écrire : vos modifications restent sur cet appareil. Après trop de tentatives, vous devrez attendre une minute.';
 
   @override
   String get roomFull =>
-      'Le salon est plein. L\'app continue d\'essayer d\'entrer, et vos modifications restent sur cet appareil.';
+      'Le salon est complet. L’app réessaie automatiquement ; en attendant, vos modifications restent sur cet appareil.';
 
   @override
   String get roomReplaced =>
-      'Ce salon est maintenant ouvert dans un autre onglet de ce navigateur. Ici, vous pouvez seulement lire.';
+      'Ce salon est maintenant ouvert dans un autre onglet de ce navigateur. Ici, il est en lecture seule.';
 
   @override
   String get tryAgain => 'Réessayer';
 
   @override
-  String get changePassword => 'Changer le mot de passe';
+  String get changePassword => 'Utiliser un autre mot de passe';
 
   @override
-  String get useHere => 'Utiliser ici';
+  String get useHere => 'Reprendre ici';
 }

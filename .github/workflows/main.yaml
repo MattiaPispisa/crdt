@@ -6,11 +6,6 @@ on:
     branches:
       - main
 
-# melos.yaml points at `.fvm/flutter_sdk`, which only fvm creates: use the
-# Flutter SDK on the PATH, the version `.fvmrc` names.
-env:
-  MELOS_SDK_PATH: auto
-
 jobs:
 
   changes:
@@ -36,6 +31,7 @@ jobs:
       crdt_socket_sync_dart_frog: ${{ steps.filter.outputs.crdt_socket_sync_dart_frog }}
       crdt_socket_sync_serverpod: ${{ steps.filter.outputs.crdt_socket_sync_serverpod }}
       crdt_lf_recipes: ${{ steps.filter.outputs.crdt_lf_recipes }}
+      ninja_greyhound: ${{ steps.filter.outputs.ninja_greyhound }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
@@ -44,6 +40,7 @@ jobs:
           filters: |
             global:
               - '.github/workflows/**'
+              - '.github/actions/**'
               - '.fvmrc'
               - 'analysis_options.yaml'
               - 'packages/_internal/ws_lint/**'
@@ -86,6 +83,10 @@ jobs:
               - 'packages/adapters/sync/serverpod/**'
             crdt_lf_recipes:
               - 'packages/_internal/crdt_lf_recipes/**'
+            ninja_greyhound:
+              - 'apps/greyhound_core/**'
+              - 'apps/ninja_greyhound/client/**'
+              - 'assets/images/ninja_greyhound_logo.png'
 
   hlc:
     needs: changes
@@ -313,13 +314,8 @@ jobs:
     steps:
       - name: 📚 Git Checkout
         uses: actions/checkout@v7
-      - name: 🐦 Setup Flutter
-        uses: kuhnroyal/flutter-fvm-config-action@v3
-        with:
-          setup: true
-          cache: true
-      - name: 📦 Setup melos and install dependencies
-        uses: bluefireteam/melos-action@v3
+      - name: 🧰 Setup Flutter and melos
+        uses: ./.github/actions/setup
       - name: ✨ Check Formatting
         run: melos run format
       - name: 🕵️ Analyze
@@ -350,13 +346,8 @@ jobs:
     steps:
       - name: 📚 Git Checkout
         uses: actions/checkout@v7
-      - name: 🐦 Setup Flutter
-        uses: kuhnroyal/flutter-fvm-config-action@v3
-        with:
-          setup: true
-          cache: true
-      - name: 📦 Setup melos and install dependencies
-        uses: bluefireteam/melos-action@v3
+      - name: 🧰 Setup Flutter and melos
+        uses: ./.github/actions/setup
       - name: ✨ Check Formatting
         run: melos run format
       - name: 🕵️ Analyze
@@ -381,13 +372,8 @@ jobs:
     steps:
       - name: 📚 Git Checkout
         uses: actions/checkout@v7
-      - name: 🐦 Setup Flutter
-        uses: kuhnroyal/flutter-fvm-config-action@v3
-        with:
-          setup: true
-          cache: true
-      - name: 📦 Setup melos and install dependencies
-        uses: bluefireteam/melos-action@v3
+      - name: 🧰 Setup Flutter and melos
+        uses: ./.github/actions/setup
       - name: ✨ Check Formatting
         run: melos run format
       - name: 🕵️ Analyze
@@ -455,13 +441,8 @@ jobs:
     steps:
       - name: 📚 Git Checkout
         uses: actions/checkout@v7
-      - name: 🐦 Setup Flutter
-        uses: kuhnroyal/flutter-fvm-config-action@v3
-        with:
-          setup: true
-          cache: true
-      - name: 📦 Setup melos and install dependencies
-        uses: bluefireteam/melos-action@v3
+      - name: 🧰 Setup Flutter and melos
+        uses: ./.github/actions/setup
       - name: 🧩 Build the DevTools extension
         run: melos run devtools_build
 
@@ -507,6 +488,21 @@ jobs:
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
+  ninja_greyhound:
+    needs: changes
+    if: >-
+      ${{ needs.changes.outputs.global == 'true'
+       || needs.changes.outputs.hlc == 'true'
+       || needs.changes.outputs.crdt_lf == 'true'
+       || needs.changes.outputs.crdt_lf_persistence == 'true'
+       || needs.changes.outputs.persistence_conformance == 'true'
+       || needs.changes.outputs.crdt_lf_hive == 'true'
+       || needs.changes.outputs.crdt_lf_sync == 'true'
+       || needs.changes.outputs.crdt_webrtc_sync == 'true'
+       || needs.changes.outputs.crdt_lf_flutter == 'true'
+       || needs.changes.outputs.ninja_greyhound == 'true' }}
+    uses: ./.github/workflows/ninja_checks.yaml
+
   # The README quick starts, the package examples and the snippets of the
   # docs pages come from the recipe regions.
   recipes_check:
@@ -514,16 +510,11 @@ jobs:
     steps:
       - name: 📚 Git Checkout
         uses: actions/checkout@v7
-      - name: 🐦 Setup Flutter
-        uses: kuhnroyal/flutter-fvm-config-action@v3
-        with:
-          setup: true
-          cache: true
       # The check reads files only: no package needs its dependencies.
-      - name: 🧰 Setup melos
-        uses: bluefireteam/melos-action@v3
+      - name: 🧰 Setup Flutter and melos
+        uses: ./.github/actions/setup
         with:
-          run-bootstrap: false
+          bootstrap: 'false'
       - name: 🍳 Check the READMEs, the examples and the docs pages
         run: melos run recipes_check
 
@@ -534,13 +525,8 @@ jobs:
     steps:
       - name: 📚 Git Checkout
         uses: actions/checkout@v7
-      - name: 🐦 Setup Flutter
-        uses: kuhnroyal/flutter-fvm-config-action@v3
-        with:
-          setup: true
-          cache: true
-      - name: 📦 Setup melos and install the dependencies
-        uses: bluefireteam/melos-action@v3
+      - name: 🧰 Setup Flutter and melos
+        uses: ./.github/actions/setup
         env:
           MELOS_PACKAGES: crdt_lf
       - name: 🧠 Check the agent skills
@@ -551,13 +537,8 @@ jobs:
     steps:
       - name: 📚 Git Checkout
         uses: actions/checkout@v7
-      - name: 🐦 Setup Flutter
-        uses: kuhnroyal/flutter-fvm-config-action@v3
-        with:
-          setup: true
-          cache: true
-      - name: 📦 Setup melos and install the add_license dependencies
-        uses: bluefireteam/melos-action@v3
+      - name: 🧰 Setup Flutter and melos
+        uses: ./.github/actions/setup
         env:
           MELOS_PACKAGES: add_license
       - name: 🪪 Check license headers
@@ -593,6 +574,7 @@ jobs:
       - devtools_build
       - crdt_lf_quill
       - crdt_lf_recipes
+      - ninja_greyhound
     steps:
       - name: Verify no job failed
         run: |

@@ -14,6 +14,7 @@ import 'package:greyhound_core/src/config.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/l10n/l10n_extension.dart';
+import 'package:greyhound_core/src/l10n/labels.dart';
 import 'package:greyhound_core/src/l10n/placeholder_markdown.dart';
 import 'package:greyhound_core/src/services/awareness/awareness_service.dart';
 import 'package:greyhound_core/src/widgets/editor_toolbar.dart';
@@ -79,7 +80,7 @@ class _EditorPaneState extends State<EditorPane> {
       if (entry.value.base != null)
         CrdtTextCursor(
           id: entry.key,
-          label: entry.value.name,
+          label: peerNameLabel(context, entry.value.name),
           color: entry.value.color,
           base: entry.value.base!,
           extent: entry.value.extent,

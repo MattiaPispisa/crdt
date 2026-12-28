@@ -39,25 +39,24 @@ class AppL10nPt extends AppL10n {
   String get lineNumbers => 'Números de linha';
 
   @override
-  String get lineNumbersSubtitle =>
-      'Mostra os números de linha ao lado do código-fonte';
+  String get lineNumbersSubtitle => 'Mostra o número ao lado de cada linha';
 
   @override
-  String get wordWrap => 'Quebra de linha';
+  String get wordWrap => 'Quebra automática de linha';
 
   @override
   String get wordWrapSubtitle =>
-      'Quebra as linhas longas em vez de rolar na horizontal';
+      'Ajusta as linhas longas à largura do editor, sem rolagem horizontal';
 
   @override
-  String get markdownPreview => 'Pré-visualização de markdown';
+  String get markdownPreview => 'Documento de exemplo';
 
   @override
   String get markdownPreviewSubtitle =>
-      'Mostra um documento markdown de exemplo enquanto a sala está vazia';
+      'Mostra um documento Markdown de exemplo enquanto a sala está vazia';
 
   @override
-  String get viewChangelog => 'Ver changelog';
+  String get viewChangelog => 'Novidades';
 
   @override
   String get viewLicenses => 'Ver licenças';
@@ -66,13 +65,13 @@ class AppL10nPt extends AppL10n {
   String get versionUnknown => '—';
 
   @override
-  String get creditPrefix => 'Powered by crdt_lf · criado por ';
+  String get creditPrefix => 'Feito com crdt_lf · criado por ';
 
   @override
   String get linkRepo => 'GitHub';
 
   @override
-  String get linkAppSource => 'Código do app';
+  String get linkAppSource => 'Código-fonte do app';
 
   @override
   String get linkDocs => 'Documentação do crdt_lf';
@@ -81,7 +80,7 @@ class AppL10nPt extends AppL10n {
   String get yourName => 'Seu nome';
 
   @override
-  String get createRoom => 'Criar uma sala nova';
+  String get createRoom => 'Criar nova sala';
 
   @override
   String get join => 'Entrar';
@@ -98,7 +97,7 @@ class AppL10nPt extends AppL10n {
   }
 
   @override
-  String get chooseColor => 'Escolha sua própria cor';
+  String get chooseColor => 'Escolher uma cor personalizada';
 
   @override
   String get colorDialogTitle => 'Sua cor';
@@ -159,13 +158,13 @@ class AppL10nPt extends AppL10n {
   String get viewModeSplit => 'Dividido';
 
   @override
-  String get viewModeView => 'Visualizar';
+  String get viewModeView => 'Prévia';
 
   @override
-  String get changelog => 'Changelog';
+  String get changelog => 'Novidades';
 
   @override
-  String get changelogLoadError => 'Não foi possível carregar o changelog.';
+  String get changelogLoadError => 'Não foi possível carregar as novidades.';
 
   @override
   String get statusConnected => 'Conectado';
@@ -184,6 +183,9 @@ class AppL10nPt extends AppL10n {
 
   @override
   String get statusUnsupported => 'Atualização necessária';
+
+  @override
+  String get anonymousUser => 'Anônimo';
 
   @override
   String get exportDocument => 'Exportar documento';
@@ -318,43 +320,43 @@ class AppL10nPt extends AppL10n {
 
   @override
   String get passwordNote =>
-      'Quem a conhece pode entrar na sala. Este dispositivo a salva sem criptografia.';
+      'Quem souber a senha pode entrar na sala. A senha fica salva neste dispositivo sem criptografia.';
 
   @override
   String get enterPasswordTitle => 'Senha da sala';
 
   @override
   String get enterPasswordNote =>
-      'Escreva a senha que você recebeu. Se não houver ninguém na sala agora, a que você escrever passa a ser a senha em uso.';
+      'Digite a senha que você recebeu. Se não houver ninguém na sala agora, a que você digitar será a senha da sala.';
 
   @override
-  String get roomIdOrInvite => 'ID da sala ou convite';
+  String get roomIdOrInvite => 'ID da sala ou link de convite';
 
   @override
-  String get inviteInvalid => 'Este endereço não é um convite para uma sala';
+  String get inviteInvalid => 'Link de convite inválido';
 
   @override
-  String get copyInvite => 'Copiar o convite';
+  String get copyInvite => 'Copiar link de convite';
 
   @override
-  String get inviteCopied => 'Convite copiado. Ele contém a senha.';
+  String get inviteCopied => 'Link de convite copiado. Ele contém a senha.';
 
   @override
-  String get otherPasswordTitle => 'Outra senha para esta sala';
+  String get otherPasswordTitle => 'Qual senha você quer usar?';
 
   @override
   String get otherPasswordNote =>
-      'O convite tem uma senha diferente da que está salva neste dispositivo. Se a nova abrir a sala, ela substitui a salva.';
+      'O link de convite contém uma senha diferente da que está salva neste dispositivo. Se você usar a do link e ela funcionar, a senha salva será substituída.';
 
   @override
-  String get keepSavedPassword => 'Manter a salva';
+  String get keepSavedPassword => 'Usar a senha salva';
 
   @override
-  String get useInvitePassword => 'Usar a do convite';
+  String get useInvitePassword => 'Usar a senha do link';
 
   @override
   String get roomPasswordRefused =>
-      'Esta não é a senha em uso agora na sala. Alguém pode ter escrito errado, ou um estranho pode ter entrado primeiro. Você pode continuar escrevendo: as alterações ficam neste dispositivo. Depois de muitas tentativas, espere um minuto.';
+      'No momento, a sala está usando outra senha. Pode ter havido um erro de digitação, seu ou de outra pessoa. Também é possível que um desconhecido tenha entrado antes com uma senha diferente. Você pode continuar escrevendo: suas alterações ficam neste dispositivo. Depois de muitas tentativas, será preciso esperar um minuto.';
 
   @override
   String get roomFull =>
@@ -368,7 +370,7 @@ class AppL10nPt extends AppL10n {
   String get tryAgain => 'Tentar de novo';
 
   @override
-  String get changePassword => 'Mudar a senha';
+  String get changePassword => 'Usar outra senha';
 
   @override
   String get useHere => 'Usar aqui';

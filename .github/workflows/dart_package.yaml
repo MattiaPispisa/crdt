@@ -26,9 +26,6 @@ on:
       CODECOV_TOKEN:
         required: true
 
-env:
-  MELOS_SDK_PATH: auto
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -40,18 +37,12 @@ jobs:
       - name: 📚 Git Checkout
         uses: actions/checkout@v7
 
-      - name: 🐦 Setup Flutter
-        uses: kuhnroyal/flutter-fvm-config-action@v3
-        with:
-          setup: true
-          cache: true
+      - name: 🧰 Setup Flutter and melos
+        uses: ./.github/actions/setup
 
       - name: 🗃️ Install SQLite
         if: ${{ inputs.install_sqlite }}
         run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
-
-      - name: 📦 Setup melos and install dependencies
-        uses: bluefireteam/melos-action@v3
 
       - name: ✨ Check Formatting
         run: melos run format

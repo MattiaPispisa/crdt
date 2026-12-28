@@ -66,6 +66,15 @@ void main() {
     expect(texts, hasLength(AppL10n.supportedLocales.length));
   });
 
+  test('the welcome intro is written in every language of the app', () {
+    final texts = {
+      for (final locale in AppL10n.supportedLocales)
+        greyhoundConfig.welcomeIntro.of(locale),
+    };
+
+    expect(texts, hasLength(AppL10n.supportedLocales.length));
+  });
+
   test('the tagline is written in every language of the app', () {
     expect(
       {
@@ -74,19 +83,19 @@ void main() {
       },
       {
         'de':
-            'Ein kollaborativer Markdown-Editor in Echtzeit, gebaut auf '
-            'crdt_lf.',
-        'en': 'A real-time collaborative markdown editor built on crdt_lf.',
+            'Ein Markdown-Editor für die Zusammenarbeit in Echtzeit, auf Basis '
+            'von crdt_lf.',
+        'en': 'A real-time collaborative Markdown editor built on crdt_lf.',
         'es':
-            'Un editor de markdown colaborativo en tiempo real, creado con '
+            'Un editor de Markdown colaborativo en tiempo real, creado con '
             'crdt_lf.',
         'fr':
-            'Un éditeur markdown collaboratif en temps réel, basé sur crdt_lf.',
+            'Un éditeur Markdown collaboratif en temps réel, basé sur crdt_lf.',
         'it':
-            'Un editor markdown collaborativo in tempo reale, costruito su '
+            'Un editor Markdown collaborativo in tempo reale, basato su '
             'crdt_lf.',
         'pt':
-            'Um editor de markdown colaborativo em tempo real, feito com '
+            'Um editor de Markdown colaborativo em tempo real, feito com '
             'crdt_lf.',
       },
     );

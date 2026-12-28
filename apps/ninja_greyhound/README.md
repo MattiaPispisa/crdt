@@ -58,7 +58,7 @@ What others see:
 - The web app downloads files of the Flutter engine from Google.
 - The sample text of an empty room loads an image from
   `raw.githubusercontent.com`, so GitHub sees your IP address. To avoid it,
-  turn off **Markdown preview** in Settings before you open an empty room.
+  turn off **Sample document** in Settings before you open an empty room.
 - An image in a document is loaded from its address by the preview of each
   peer.
 
@@ -141,6 +141,9 @@ You can also open `http://localhost:5002/#/room/<id>?key=<password>`.
 
 For another signaling server, add
 `--dart-define=NINJA_SIGNALING=wss://<host>`.
+The released apps read the address of the public server from
+[`client/production.json`](client/production.json). To use it in your build, add
+`--dart-define-from-file=production.json`.
 
 On an Android emulator or phone, forward the port of the signaling server
 first. `adb` is in the `platform-tools` folder of the Android SDK.

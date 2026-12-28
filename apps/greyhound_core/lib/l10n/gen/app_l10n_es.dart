@@ -39,25 +39,24 @@ class AppL10nEs extends AppL10n {
   String get lineNumbers => 'Números de línea';
 
   @override
-  String get lineNumbersSubtitle =>
-      'Muestra los números de línea junto al código fuente';
+  String get lineNumbersSubtitle => 'Muestra el número junto a cada línea';
 
   @override
   String get wordWrap => 'Ajuste de línea';
 
   @override
   String get wordWrapSubtitle =>
-      'Ajusta las líneas largas en vez de desplazar la vista en horizontal';
+      'Ajusta las líneas largas al ancho del editor, sin desplazamiento horizontal';
 
   @override
-  String get markdownPreview => 'Vista previa de markdown';
+  String get markdownPreview => 'Documento de ejemplo';
 
   @override
   String get markdownPreviewSubtitle =>
-      'Muestra un documento markdown de ejemplo mientras la sala está vacía';
+      'Muestra un documento Markdown de ejemplo mientras la sala está vacía';
 
   @override
-  String get viewChangelog => 'Ver changelog';
+  String get viewChangelog => 'Novedades';
 
   @override
   String get viewLicenses => 'Ver licencias';
@@ -66,13 +65,13 @@ class AppL10nEs extends AppL10n {
   String get versionUnknown => '—';
 
   @override
-  String get creditPrefix => 'Powered by crdt_lf · creado por ';
+  String get creditPrefix => 'Basado en crdt_lf · creado por ';
 
   @override
   String get linkRepo => 'GitHub';
 
   @override
-  String get linkAppSource => 'Código de la app';
+  String get linkAppSource => 'Código fuente de la app';
 
   @override
   String get linkDocs => 'Documentación de crdt_lf';
@@ -98,7 +97,7 @@ class AppL10nEs extends AppL10n {
   }
 
   @override
-  String get chooseColor => 'Elige tu propio color';
+  String get chooseColor => 'Elegir un color personalizado';
 
   @override
   String get colorDialogTitle => 'Tu color';
@@ -156,16 +155,16 @@ class AppL10nEs extends AppL10n {
   String get viewModeEdit => 'Editar';
 
   @override
-  String get viewModeSplit => 'Dividido';
+  String get viewModeSplit => 'Dividida';
 
   @override
-  String get viewModeView => 'Vista';
+  String get viewModeView => 'Vista previa';
 
   @override
-  String get changelog => 'Changelog';
+  String get changelog => 'Novedades';
 
   @override
-  String get changelogLoadError => 'No se pudo cargar el changelog.';
+  String get changelogLoadError => 'No se pudieron cargar las novedades.';
 
   @override
   String get statusConnected => 'Conectado';
@@ -184,6 +183,9 @@ class AppL10nEs extends AppL10n {
 
   @override
   String get statusUnsupported => 'Actualización necesaria';
+
+  @override
+  String get anonymousUser => 'Anónimo';
 
   @override
   String get exportDocument => 'Exportar documento';
@@ -318,43 +320,44 @@ class AppL10nEs extends AppL10n {
 
   @override
   String get passwordNote =>
-      'Quien la conoce puede entrar en la sala. Este dispositivo la guarda sin cifrar.';
+      'Quien la conozca podrá entrar en la sala. Se guarda sin cifrar en este dispositivo.';
 
   @override
   String get enterPasswordTitle => 'Contraseña de la sala';
 
   @override
   String get enterPasswordNote =>
-      'Escribe la contraseña que has recibido. Si ahora no hay nadie en la sala, la que escribas pasa a ser la contraseña en uso.';
+      'Escribe la contraseña que has recibido. Si ahora mismo no hay nadie en la sala, la que escribas será la contraseña de la sala.';
 
   @override
-  String get roomIdOrInvite => 'ID de la sala o invitación';
+  String get roomIdOrInvite => 'Enlace de invitación o ID de la sala';
 
   @override
-  String get inviteInvalid => 'Esta dirección no es una invitación a una sala';
+  String get inviteInvalid => 'El enlace de invitación no es válido';
 
   @override
-  String get copyInvite => 'Copiar la invitación';
+  String get copyInvite => 'Copiar enlace de invitación';
 
   @override
-  String get inviteCopied => 'Invitación copiada. Contiene la contraseña.';
+  String get inviteCopied =>
+      'Enlace de invitación copiado. Contiene la contraseña.';
 
   @override
-  String get otherPasswordTitle => 'Otra contraseña para esta sala';
+  String get otherPasswordTitle => '¿Qué contraseña quieres usar?';
 
   @override
   String get otherPasswordNote =>
-      'La invitación tiene una contraseña distinta de la guardada en este dispositivo. Si la nueva abre la sala, sustituye a la guardada.';
+      'El enlace de invitación contiene una contraseña distinta de la guardada en este dispositivo. Si usas la del enlace y funciona, sustituirá a la guardada.';
 
   @override
-  String get keepSavedPassword => 'Mantener la guardada';
+  String get keepSavedPassword => 'Usar la guardada';
 
   @override
-  String get useInvitePassword => 'Usar la de la invitación';
+  String get useInvitePassword => 'Usar la del enlace';
 
   @override
   String get roomPasswordRefused =>
-      'No es la contraseña en uso ahora en la sala. Puede que alguien la haya escrito mal, o que un extraño haya entrado primero. Puedes seguir escribiendo: los cambios se quedan en este dispositivo. Después de muchos intentos, espera un minuto.';
+      'Ahora mismo la sala usa otra contraseña. Puede que alguien la haya escrito mal, tú u otra persona, o que un desconocido haya entrado antes con una distinta. Puedes seguir escribiendo: tus cambios se quedan en este dispositivo. Tras demasiados intentos, tendrás que esperar un minuto.';
 
   @override
   String get roomFull =>
@@ -368,8 +371,8 @@ class AppL10nEs extends AppL10n {
   String get tryAgain => 'Reintentar';
 
   @override
-  String get changePassword => 'Cambiar contraseña';
+  String get changePassword => 'Usar otra contraseña';
 
   @override
-  String get useHere => 'Usar aquí';
+  String get useHere => 'Escribir aquí';
 }

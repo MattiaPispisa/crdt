@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:greyhound_core/src/l10n/l10n_extension.dart';
+import 'package:greyhound_core/src/l10n/labels.dart';
 import 'package:greyhound_core/src/services/awareness/awareness_service.dart';
 
 /// Connection indicator plus one chip per connected peer.
@@ -66,7 +67,7 @@ class StatusBar extends StatelessWidget {
                     for (final peer in value.values)
                       Chip(
                         avatar: CircleAvatar(backgroundColor: peer.color),
-                        label: Text(peer.name),
+                        label: Text(peerNameLabel(context, peer.name)),
                         visualDensity: VisualDensity.compact,
                         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),

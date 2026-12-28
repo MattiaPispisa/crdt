@@ -10,7 +10,7 @@ import 'helpers/fake_access.dart';
 import 'helpers/router_app.dart';
 
 final _passwordField = find.widgetWithText(TextField, 'Password');
-const _conflict = 'Another password for this room';
+const _conflict = 'Which password do you want to use?';
 
 void main() {
   testRoom('a room with a saved key opens at once', (tester) async {
@@ -32,7 +32,7 @@ void main() {
     await pumpRealRoom(tester);
     await settleRoom(tester);
 
-    expect(find.text('Password of the room'), findsOneWidget);
+    expect(find.text('Enter the room password'), findsOneWidget);
     expect(find.byType(BackButton), findsOneWidget);
     expect(events, isEmpty);
 
@@ -73,8 +73,8 @@ void main() {
 
   group('an invite with another password than the saved one', () {
     for (final (answer, used) in [
-      ('Keep the saved one', 'saved-word'),
-      ('Use the one of the invite', 'secret-word'),
+      ('Keep the saved password', 'saved-word'),
+      ('Use the one in the link', 'secret-word'),
     ]) {
       testRoom('asks first: "$answer"', (tester) async {
         final access = FakeAccess(saved: {'abc123': 'saved-word'});
@@ -106,7 +106,7 @@ void main() {
         initialLocation: '/room/abc123?key=secret-word',
       );
       await settleRoom(tester);
-      await tester.tap(find.text('Use the one of the invite'));
+      await tester.tap(find.text('Use the one in the link'));
       await settleRoom(tester);
 
       expect(find.text('Try again'), findsOneWidget);
@@ -131,7 +131,7 @@ void main() {
       ).read<OfferedPasswordCubit>().offer('abc123', 'secret-word');
       await settleRoom(tester);
       expect(find.text(_conflict), findsOneWidget);
-      await tester.tap(find.text('Use the one of the invite'));
+      await tester.tap(find.text('Use the one in the link'));
       await settleRoom(tester);
 
       expect(access.clients.last.token, 'token of secret-word');
