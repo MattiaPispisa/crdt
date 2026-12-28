@@ -11,6 +11,7 @@ abstract final class RelayServerStrings {
   static const wrongProtocol = 'This server runs the relay protocol: '
       'the CRDT-aware sync protocol is not supported. '
       'Connect with a relay client.';
+  static const storeFailed = 'The relay store failed';
   static const pushChanges = 'push changes';
   static const uploadSnapshot = 'upload a snapshot';
   static const requestState = 'request the state';

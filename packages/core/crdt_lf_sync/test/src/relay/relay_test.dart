@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/relay_client.dart';
@@ -12,6 +13,8 @@ import 'package:test/test.dart';
 import '../utils/awareness.dart';
 import '../utils/fake_time.dart';
 import '../utils/in_memory_transport.dart';
+import '../utils/original_fault.dart';
+import '../utils/slow_store.dart';
 import '../utils/wire.dart';
 
 /// A relay client bound to the in-memory transport, with the connector that
@@ -260,6 +263,99 @@ void main() {
       await time.flush();
       expect(handler2.value, 'aaaaaa');
       expect(handler1.value, 'aaaaaa');
+    });
+
+    group('with a store that takes time,', () {
+      late SlowStore slow;
+      late _ClientSetup writer;
+      late CRDTFugueTextHandler text;
+      late CRDTFugueTextHandler readerText;
+
+      void slowTest(String description, Future<void> Function() body) {
+        roomTest(description, () async {
+          store = slow = SlowStore();
+          await startServer();
+          writer = await setupClient(documentId: roomId);
+          text = CRDTFugueTextHandler(writer.client.document, handlerId);
+          final reader = await setupClient(documentId: roomId);
+          readerText = CRDTFugueTextHandler(reader.client.document, handlerId);
+          await body();
+        });
+      }
+
+      slowTest('an edit just before the connection ends reaches the other',
+          () async {
+        final gate = Completer<void>();
+        SlowStore.once(slow.after, StoreCall.append, () => gate.future);
+        time.run(() => text.insert(0, 'hello'));
+        await time.flush();
+        await goOffline(writer);
+
+        time.run(gate.complete);
+        await time.flush();
+        expect(readerText.value, 'hello');
+
+        writer.connector.reachable = true;
+        await time.elapse(reconnectDelay * 4);
+        expect(writer.client.pendingChangesCount, 0);
+        time.run(() => text.insert(5, ' world'));
+        await time.flush();
+        expect(readerText.value, 'hello world');
+        expect(text.value, 'hello world');
+      });
+
+      slowTest('an edit the relay fails to save once arrives all the same',
+          () async {
+        SlowStore.once(
+          slow.before,
+          StoreCall.append,
+          OriginalFault().raise,
+        );
+        time.run(() => text.insert(0, 'x'));
+        await time.flush();
+        time.run(() => text.insert(1, 'y'));
+
+        await time.elapse(const Duration(seconds: 11));
+
+        expect(readerText.value, 'xy');
+        expect(writer.client.pendingChangesCount, 0);
+        expect(writer.connector.links, hasLength(2));
+      });
+
+      slowTest('a relay that saves nothing is not dialed all the time',
+          () async {
+        slow.before[StoreCall.append] = OriginalFault().raise;
+        time.run(() => text.insert(0, 'x'));
+
+        await time.elapse(const Duration(minutes: 1));
+
+        expect(writer.connector.links.length, inInclusiveRange(2, 7));
+        expect(writer.client.pendingChangesCount, 1);
+      });
+
+      slowTest('a compaction during a join leaves nothing out', () async {
+        time.run(() => text.insert(0, 'abc'));
+        await time.flush();
+        final snapshot = base64Encode(
+          writer.client.document.takeSnapshot(pruneHistory: false).toBytes(),
+        );
+        SlowStore.once(
+          slow.after,
+          StoreCall.getSnapshot,
+          () => slow.saveSnapshot(
+            roomId,
+            RelaySnapshotRecord(blob: snapshot, upToSeq: 1),
+          ),
+        );
+
+        final late = await setupClient(documentId: roomId);
+
+        expect(
+          CRDTFugueTextHandler(late.client.document, handlerId).value,
+          'abc',
+        );
+        expect(late.client.lastKnownSeq, 1);
+      });
     });
 
     roomTest('awareness flows through the relay', () async {

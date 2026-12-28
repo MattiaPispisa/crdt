@@ -47,6 +47,8 @@ abstract class ClientSession {
     List<ServerSyncPlugin> plugins = const [],
   })  : _isClosed = false,
         _undecodableReported = false,
+        _isDisposed = false,
+        _workInProgress = 0,
         _connection = connection,
         _plugins = plugins,
         _channel = FrameChannel(
@@ -106,6 +108,17 @@ abstract class ClientSession {
 
   /// Whether the session is closed
   bool _isClosed;
+
+  bool _isDisposed;
+
+  /// How many calls of [outliveSession] are running
+  int _workInProgress;
+
+  Timer? _closeTimer;
+
+  /// Whether the session is closed
+  @internal
+  bool get isClosed => _isClosed;
 
   /// Whether the frame [handleUndecodable] gets already has its error event
   bool _undecodableReported;
@@ -169,43 +182,31 @@ abstract class ClientSession {
     return true;
   }
 
-  /// Runs [sendMessage], and says whether the client got the message.
+  /// Like [sendMessage], and says whether the client got the message.
   @internal
-  Future<bool> deliver(Message message) async {
-    var delivered = true;
-    await runZoned(
-      () => sendMessage(message),
-      zoneValues: {
-        this: () => delivered = false,
-      },
-    );
-    return delivered;
-  }
-
-  void _noteUndelivered() {
-    if (Zone.current[this] case final void Function() note) {
-      note();
-    }
-  }
+  Future<bool> deliver(Message message) => _send(message);
 
   /// Send a message to the client
   Future<void> sendMessage(Message message) async {
+    await _send(message);
+  }
+
+  Future<bool> _send(Message message) async {
     if (_isClosed) {
-      _noteUndelivered();
-      return addSessionEvent(
+      addSessionEvent(
         SessionEventGeneric(
           sessionId: id,
           type: SessionEventType.error,
           message: SessionStrings.alreadyClosed,
         ),
       );
+      return false;
     }
 
     try {
       final data = _messageCodec.encode(message);
 
       if (data == null) {
-        _noteUndelivered();
         addSessionEvent(
           SessionEventGeneric(
             sessionId: id,
@@ -213,16 +214,13 @@ abstract class ClientSession {
             message: SessionStrings.cannotEncode(message.type.value),
           ),
         );
-        return;
+        return false;
       }
 
-      final sent = await _channel.send(
+      return await _channel.send(
         data,
         urgent: message.isUrgent,
       );
-      if (!sent) {
-        _noteUndelivered();
-      }
     } catch (e, stackTrace) {
       addSessionEvent(
         SessionEventGeneric(
@@ -238,6 +236,39 @@ abstract class ClientSession {
       unawaited(_closeSession(reason: SessionStrings.sendFailed(e)));
       rethrow;
     }
+  }
+
+  /// Runs [work], and keeps [events] open until it ends, also after a
+  /// [dispose].
+  @internal
+  Future<void> outliveSession(Future<void> Function() work) async {
+    _workInProgress++;
+    try {
+      await work();
+    } finally {
+      _workInProgress--;
+      _closeEventsWhenDone();
+    }
+  }
+
+  void _closeEventsWhenDone() {
+    if (_isDisposed && _workInProgress == 0) {
+      unawaited(_sessionEventController.close());
+    }
+  }
+
+  /// Closes the session with [reason] after [delay], unless it ends first.
+  ///
+  /// Does nothing when a close is already planned.
+  @internal
+  void closeAfter(Duration delay, {required String reason}) {
+    if (_isClosed) {
+      return;
+    }
+    _closeTimer ??= Timer(
+      delay,
+      () => unawaited(_closeSession(reason: reason)),
+    );
   }
 
   /// Close the session
@@ -375,16 +406,22 @@ abstract class ClientSession {
     try {
       await handleTypedMessage(message);
     } catch (e, stackTrace) {
-      addSessionEvent(
-        SessionEventGeneric(
-          sessionId: id,
-          type: SessionEventType.error,
-          message: SessionStrings.handleFailed(e),
-          error: e,
-          stackTrace: stackTrace,
-        ),
-      );
+      reportHandleFailure(e, stackTrace);
     }
+  }
+
+  /// Emits the event of a message whose handling failed with [error].
+  @internal
+  void reportHandleFailure(Object error, StackTrace stackTrace) {
+    addSessionEvent(
+      SessionEventGeneric(
+        sessionId: id,
+        type: SessionEventType.error,
+        message: SessionStrings.handleFailed(error),
+        error: error,
+        stackTrace: stackTrace,
+      ),
+    );
   }
 
   /// Runs [notify] on every plugin; what one throws in [hook] goes to
@@ -539,6 +576,7 @@ abstract class ClientSession {
 
     _isClosed = true;
     _heartbeatTimer?.cancel();
+    _closeTimer?.cancel();
     _channel.close();
 
     _notifyPlugins('onSessionClosed', (plugin) => plugin.onSessionClosed(this));
@@ -562,7 +600,8 @@ abstract class ClientSession {
   /// Dispose the session
   void dispose() {
     unawaited(_closeSession(reason: SessionStrings.disposed));
-    unawaited(_sessionEventController.close());
+    _isDisposed = true;
+    _closeEventsWhenDone();
   }
 
   /// Emit a [SessionEvent] on [events].

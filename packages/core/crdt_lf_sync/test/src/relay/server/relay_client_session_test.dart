@@ -1,6 +1,7 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:crdt_lf/crdt_lf.dart';
@@ -18,9 +19,11 @@ import 'package:crdt_lf_sync/src/relay/server/store.dart';
 import 'package:test/test.dart';
 
 import '../../utils/fake_connection.dart';
+import '../../utils/fake_time.dart';
 import '../../utils/null_codec.dart';
 import '../../utils/original_fault.dart';
 import '../../utils/scripted_connector.dart';
+import '../../utils/slow_store.dart';
 
 /// Records the plugin hooks fired by the session.
 class _RecordingPlugin extends ServerSyncPlugin {
@@ -152,10 +155,9 @@ void main() {
       expect(welcome.compact, isFalse);
 
       expect(session.isSubscribedTo(documentId), isTrue);
-      expect(
-        events.whereType<RelaySessionEventJoined>().single.documentId,
-        documentId,
-      );
+      final joined = events.whereType<RelaySessionEventJoined>().single;
+      expect(joined.documentId, documentId);
+      expect(session.clientAuthor, joined.author);
     });
 
     test('refuses a client that speaks another protocol version', () async {
@@ -510,6 +512,278 @@ void main() {
     });
   });
 
+  group('RelayClientSession, with a store that takes time,', () {
+    const push = RelayPushMessage(documentId: documentId, changes: ['a', 'b']);
+    const closeDelay = Duration(seconds: 10);
+
+    late SlowStore slow;
+    late FakeTime time;
+    late bool ended;
+
+    /// A test in simulated time, on a session that joined an empty room.
+    void slowTest(String description, Future<void> Function() body) {
+      test(description, () {
+        return fakeTime((fakeTime) async {
+          time = fakeTime;
+          session.dispose();
+          store = slow = SlowStore();
+          connection = FakeTransportConnection();
+          events = [];
+          ended = false;
+          session = time.run(createSession);
+          time.run(
+            () => session.events.listen(events.add, onDone: () => ended = true),
+          );
+          await time.complete(hello);
+          connection.sent.clear();
+          events.clear();
+
+          await body();
+
+          time.run(session.dispose);
+          await time.flush();
+          expect(time.async.pendingTimers, isEmpty);
+        });
+      });
+    }
+
+    Future<void> receive(Message message) {
+      time.run(() => connection.receive(wireCodec.encode(message)!));
+      return time.flush();
+    }
+
+    /// Holds up the answer of the next [call].
+    Completer<void> holdUp(StoreCall call) {
+      final gate = Completer<void>();
+      SlowStore.once(slow.after, call, () => gate.future);
+      return gate;
+    }
+
+    Iterable<SessionEvent> errors() =>
+        events.where((e) => e.type == SessionEventType.error);
+
+    final ends = <String, void Function()>{
+      'closed': () => session.close(),
+      'disposed': () => session.dispose(),
+    };
+    for (final MapEntry(key: name, value: end) in ends.entries) {
+      slowTest('a push saved once the session is $name has its event',
+          () async {
+        final gate = holdUp(StoreCall.append);
+        await receive(push);
+        time.run(end);
+        await time.flush();
+        expect(ended, isFalse);
+
+        time.run(gate.complete);
+        await time.flush();
+
+        final pushed =
+            events.whereType<RelaySessionEventChangesPushed>().single;
+        expect(pushed.changes, ['a', 'b']);
+        expect(pushed.seq, 2);
+        expect(errors(), isEmpty);
+      });
+    }
+
+    slowTest('the events of a disposed session end with its last push',
+        () async {
+      final gates = <Completer<void>>[];
+      for (var i = 0; i < 2; i++) {
+        gates.add(holdUp(StoreCall.append));
+        await receive(push);
+      }
+      time.run(session.dispose);
+
+      for (final (i, gate) in gates.indexed) {
+        await time.flush();
+        expect(ended, isFalse);
+        time.run(gate.complete);
+        await time.flush();
+        expect(
+          events.whereType<RelaySessionEventChangesPushed>(),
+          hasLength(i + 1),
+        );
+      }
+      expect(ended, isTrue);
+    });
+
+    slowTest('a push whose ack cannot be sent has its event', () async {
+      connection.sendFault = OriginalFault();
+
+      await receive(push);
+
+      expect(
+        events.whereType<RelaySessionEventChangesPushed>().single.seq,
+        2,
+      );
+      expect(connection.isClosed, isTrue);
+    });
+
+    slowTest(
+        'a push that is not saved once the session is disposed is an error',
+        () async {
+      final fault = OriginalFault();
+      final gate = Completer<void>();
+      slow.before[StoreCall.append] = () => gate.future.then((_) {
+            fault.raise();
+          });
+      await receive(push);
+      time
+        ..run(session.dispose)
+        ..run(gate.complete);
+      await time.flush();
+
+      expect(errors().single, fault.isCarried);
+      expect(ended, isTrue);
+    });
+
+    const stateRequest = RelayStateRequestMessage(documentId: documentId);
+    final failures = <String, (Message, StoreCall)>{
+      'a push the store cannot append': (push, StoreCall.append),
+      'a push with no log length': (push, StoreCall.logLength),
+      'a state with no snapshot read': (stateRequest, StoreCall.getSnapshot),
+      'a state with no log read': (stateRequest, StoreCall.readLog),
+      'a hello with no log read': (
+        RelayHelloMessage(
+          documentId: documentId,
+          author: PeerId.generate(),
+        ),
+        StoreCall.readLog,
+      ),
+    };
+    for (final MapEntry(key: name, value: (message, call))
+        in failures.entries) {
+      slowTest('$name is an error at once, and closes 10 seconds later',
+          () async {
+        final fault = OriginalFault();
+        SlowStore.once(slow.before, call, fault.raise);
+
+        await receive(message);
+
+        expect(errors().single, fault.isCarried);
+        expect(errors().single.message, startsWith('Failed to handle message'));
+        expect(events.whereType<RelaySessionEventJoined>(), isEmpty);
+        expect(connection.sent, isEmpty);
+
+        await time.elapse(closeDelay - const Duration(seconds: 1));
+        expect(connection.isConnected, isTrue);
+        await receive(push);
+        expect(decodeSent().single, isA<RelayAckMessage>());
+
+        await time.elapse(const Duration(seconds: 1));
+        expect(connection.isClosed, isTrue);
+        expect(errors(), hasLength(1));
+        expect(events.last.message, contains('store'));
+      });
+    }
+
+    slowTest('a second failure does not delay the close', () async {
+      slow.before[StoreCall.append] = OriginalFault().raise;
+      await receive(push);
+      await time.elapse(closeDelay ~/ 2);
+
+      await receive(push);
+      expect(errors(), hasLength(2));
+
+      await time.elapse(closeDelay ~/ 2);
+      expect(connection.isClosed, isTrue);
+    });
+
+    slowTest('a session that ends first leaves no close behind', () async {
+      slow.before[StoreCall.append] = OriginalFault().raise;
+      await receive(push);
+      expect(time.async.pendingTimers, hasLength(2));
+
+      await time.complete(session.close);
+
+      expect(time.async.pendingTimers, isEmpty);
+    });
+
+    Future<void> saveSnapshot(int upToSeq) => slow.saveSnapshot(
+          documentId,
+          RelaySnapshotRecord(blob: 'snap$upToSeq', upToSeq: upToSeq),
+        );
+
+    final meanwhile = <String, (Future<void> Function(), StoreCall, Object)>{
+      'a snapshot of the whole log': (
+        () => saveSnapshot(3),
+        StoreCall.getSnapshot,
+        ('snap3', <String>[], 3),
+      ),
+      'a snapshot of part of the log': (
+        () => saveSnapshot(2),
+        StoreCall.getSnapshot,
+        ('snap2', ['c'], 3),
+      ),
+      'two snapshots': (
+        () async {
+          await saveSnapshot(1);
+          SlowStore.once(
+            slow.after,
+            StoreCall.readLog,
+            () => saveSnapshot(3),
+          );
+        },
+        StoreCall.getSnapshot,
+        ('snap3', <String>[], 3),
+      ),
+      'an append': (
+        () => slow.append(documentId, ['d']),
+        StoreCall.readLog,
+        (null, ['a', 'b', 'c'], 3),
+      ),
+    };
+    for (final MapEntry(key: name, value: (action, call, state))
+        in meanwhile.entries) {
+      slowTest('a state is whole when $name lands meanwhile', () async {
+        await time.complete(() => slow.append(documentId, ['a', 'b', 'c']));
+        SlowStore.once(slow.after, call, action);
+
+        await receive(stateRequest);
+
+        final welcome = decodeSent().single as RelayWelcomeMessage;
+        final (snapshot, changes, seq) = state as (String?, List<String>, int);
+        expect(welcome.snapshot, snapshot);
+        expect(welcome.changes, changes);
+        expect(welcome.seq, seq);
+        expect(welcome.logLength, changes.length);
+      });
+    }
+
+    slowTest('an upload the store discards changes nothing', () async {
+      Future<bool> crossThreshold() async {
+        await receive(
+          RelayPushMessage(
+            documentId: documentId,
+            changes: List.filled(6, 'c'),
+          ),
+        );
+        return (decodeSent().last as RelayAckMessage).compact;
+      }
+
+      expect(await crossThreshold(), isTrue);
+      SlowStore.once(
+        slow.before,
+        StoreCall.saveSnapshot,
+        () => saveSnapshot(5),
+      );
+
+      await receive(
+        const RelaySnapshotUploadMessage(
+          documentId: documentId,
+          snapshot: 'late',
+          upToSeq: 4,
+        ),
+      );
+
+      expect((await slow.getSnapshot(documentId))!.blob, 'snap5');
+      expect(events.whereType<RelaySessionEventSnapshotUploaded>(), isEmpty);
+      expect(errors(), isEmpty);
+      expect(await crossThreshold(), isFalse);
+    });
+  });
+
   group('RelayClientSession protocol guards', () {
     test('CRDT sync protocol messages are answered with an error', () async {
       connection.receive(
@@ -524,11 +798,12 @@ void main() {
 
       final error = decodeSent().whereType<ErrorMessage>().single;
       expect(error.code, Protocol.errorInvalidMessage);
+      expect(error.message, contains('Connect with a relay client'));
       // Answered *and* logged: the reply goes to the client, the event is the
       // only thing the relay's operator ever sees.
       expect(
-        events.where((e) => e.type == SessionEventType.error),
-        hasLength(1),
+        events.singleWhere((e) => e.type == SessionEventType.error).message,
+        contains('CRDT-aware'),
       );
     });
 
@@ -542,18 +817,34 @@ void main() {
         .where((e) => e.type == SessionEventType.error)
         .toList();
 
-    test('a corrupted ping is reported with its cause', () async {
-      connection.receive(corruptedPing);
+    for (final type in MessageType.values) {
+      test('a corrupted ${type.name} is one event, with its cause', () async {
+        connection.receive(utf8.encode(jsonEncode({'type': type.value})));
+        await pumpEventQueue();
+
+        expect(
+          errors().single.message,
+          startsWith('Failed to decode message'),
+        );
+        expect(errors().single.error, isA<TypeError>());
+        expect(errors().single.stackTrace, isNotNull);
+        final answer = decodeSent().single as ErrorMessage;
+        expect(answer.code, Protocol.errorInvalidMessage);
+        expect(answer.message, 'This frame could not be read.');
+      });
+    }
+
+    test('a frame below the relay range is refused, the first one is not',
+        () async {
+      for (final type in [19, 20]) {
+        connection.receive(utf8.encode(jsonEncode({'type': type})));
+      }
       await pumpEventQueue();
 
-      expect(errors().first.message, startsWith('Failed to decode message'));
-      expect(errors().first.error, isA<TypeError>());
-      expect(errors().first.stackTrace, isNotNull);
-      expect(
-        errors().map((e) => e.message),
-        everyElement(isNot(contains('not supported by any plugin'))),
-      );
-      expect(decodeSent().whereType<ErrorMessage>(), hasLength(1));
+      expect(decodeSent().cast<ErrorMessage>().map((e) => e.message), [
+        contains('Connect with a relay client'),
+        'This frame could not be read.',
+      ]);
     });
 
     test('an answer that cannot be sent leaves no unhandled error', () async {

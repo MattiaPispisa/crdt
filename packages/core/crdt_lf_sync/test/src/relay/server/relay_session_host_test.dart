@@ -1,12 +1,16 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'dart:async';
+
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/relay_server.dart';
 import 'package:test/test.dart';
 
 import '../../utils/fake_connection.dart';
+import '../../utils/original_fault.dart';
 import '../../utils/scripted_connector.dart';
+import '../../utils/slow_store.dart';
 
 /// The relay host, driven entirely through `acceptConnection`.
 ///
@@ -147,6 +151,106 @@ void main() {
         events.where((e) => e.type == ServerEventType.snapshotCreated),
         hasLength(1),
       );
+    });
+
+    group('with a store that takes time,', () {
+      const push = RelayPushMessage(documentId: roomId, changes: ['blob-a']);
+
+      late SlowStore slow;
+
+      setUp(() async {
+        slow = SlowStore();
+        host = RelaySessionHost(store: slow);
+        events = [];
+        host.serverEvents.listen(events.add);
+        await host.start();
+      });
+
+      Iterable<RelayChangesMessage> changesOf(
+        FakeTransportConnection connection,
+      ) =>
+          decodeAll(connection).whereType<RelayChangesMessage>();
+
+      test('a push saved after its client left reaches the others', () async {
+        final author = await join(roomId);
+        final listener = await join(roomId);
+        final gate = Completer<void>();
+        slow.after[StoreCall.append] = () => gate.future;
+        author.receive(wireCodec.encode(push)!);
+        await author.peerCloses();
+        await pumpEventQueue();
+        expect(changesOf(listener), isEmpty);
+
+        gate.complete();
+        await pumpEventQueue();
+
+        expect(changesOf(listener).single.changes, ['blob-a']);
+        expect(changesOf(author), isEmpty);
+        expect(
+          events.where((e) => e.type == ServerEventType.clientDisconnected),
+          hasLength(1),
+        );
+      });
+
+      test('a push whose ack fails reaches the others', () async {
+        final author = await join(roomId);
+        final listener = await join(roomId);
+        author
+          ..sendFault = OriginalFault()
+          ..receive(wireCodec.encode(push)!);
+        await pumpEventQueue();
+
+        expect(changesOf(listener).single.changes, ['blob-a']);
+      });
+
+      final pending = <StoreCall, Message>{
+        StoreCall.append: push,
+        StoreCall.getSnapshot:
+            const RelayStateRequestMessage(documentId: roomId),
+        StoreCall.lastSeq: const RelaySnapshotUploadMessage(
+          documentId: roomId,
+          snapshot: 'snap',
+          upToSeq: 0,
+        ),
+      };
+      final ends = <String, Future<void> Function()>{
+        'stop()': () => host.stop(),
+        'dispose()': () => host.dispose(),
+      };
+      for (final MapEntry(key: call, value: message) in pending.entries) {
+        for (final MapEntry(key: name, value: end) in ends.entries) {
+          test('$name ends when ${call.name} never does', () async {
+            final connection = await join(roomId);
+            var reached = false;
+            slow.before[call] = () {
+              reached = true;
+              return Completer<void>().future;
+            };
+            connection.receive(wireCodec.encode(message)!);
+            await pumpEventQueue();
+            expect(reached, isTrue);
+
+            await end();
+
+            expect(connection.isClosed, isTrue);
+          });
+        }
+      }
+
+      test('a push saved after dispose() is silent', () async {
+        final author = await join(roomId);
+        final gate = Completer<void>();
+        slow.after[StoreCall.append] = () => gate.future;
+        author.receive(wireCodec.encode(push)!);
+        await pumpEventQueue();
+        await host.dispose();
+        events.clear();
+
+        gate.complete();
+        await pumpEventQueue();
+
+        expect(events, isEmpty);
+      });
     });
 
     test('exposes its store and compaction coordinator', () {

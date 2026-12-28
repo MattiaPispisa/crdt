@@ -21,7 +21,6 @@ class _InertSession extends ClientSession {
     required super.connection,
     super.plugins,
     this.eventSource,
-    this.rewrite,
   }) : super.base();
 
   /// Takes the place of the events of the session.
@@ -29,18 +28,6 @@ class _InertSession extends ClientSession {
 
   @override
   Stream<SessionEvent> get events => eventSource ?? super.events;
-
-  /// When set, changes each message, one turn later.
-  final Message Function(Message message)? rewrite;
-
-  @override
-  Future<void> sendMessage(Message message) async {
-    if (rewrite case final rewrite?) {
-      await Future<void>.microtask(() {});
-      return super.sendMessage(rewrite(message));
-    }
-    return super.sendMessage(message);
-  }
 
   @override
   Future<void> handleTypedMessage(Message message) async {
@@ -62,9 +49,6 @@ class _EmbeddedHost extends SessionHostServer<_InertSession> {
 
   /// The events of the next sessions, instead of their own.
   Stream<SessionEvent>? eventSource;
-
-  /// What the next sessions do to each message they send.
-  Message Function(Message message)? rewrite;
 
   int get sessionCount => sessions.length;
 
@@ -106,7 +90,6 @@ class _EmbeddedHost extends SessionHostServer<_InertSession> {
       connection: connection,
       plugins: plugins,
       eventSource: eventSource,
-      rewrite: rewrite,
     );
   }
 }
@@ -604,22 +587,6 @@ void main() {
         expect(reached(), [
           ['open'],
           ['closed', 'open'],
-        ]);
-      });
-
-      test('goes through the sendMessage a session overrides', () async {
-        host.rewrite = (_) => _message('rewritten');
-        await _accept(host, 'closed');
-        final open = await _accept(host, 'open');
-
-        final sending = host.broadcastMessage(_message());
-        unawaited(host.closeSession('closed'));
-        await sending;
-        await pumpEventQueue();
-
-        expect(_textsOf(open), ['rewritten']);
-        expect(reached(), [
-          ['open'],
         ]);
       });
     });
