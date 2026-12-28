@@ -28,6 +28,16 @@ RelayWelcomeMessage _welcome(
       compact: false,
     );
 
+/// Blobs of every change of a fresh document containing [text].
+List<String> blobsOfText(String text) {
+  final peer = CRDTDocument(peerId: PeerId.generate());
+  CRDTFugueTextHandler(peer, 'content').insert(0, text);
+  return peer
+      .exportChanges()
+      .map((change) => base64Encode(change.toBytes()))
+      .toList();
+}
+
 /// A minimal relay: answers hello and state requests with a welcome, acks
 /// pushes and answers pings.
 ScriptedConnector _relay(
@@ -125,16 +135,6 @@ void main() {
       );
       addTearDown(client.dispose);
       return client;
-    }
-
-    /// Blobs of every change of a fresh document containing [text].
-    List<String> blobsOfText(String text) {
-      final peer = CRDTDocument(peerId: PeerId.generate());
-      CRDTFugueTextHandler(peer, 'content').insert(0, text);
-      return peer
-          .exportChanges()
-          .map((change) => base64Encode(change.toBytes()))
-          .toList();
     }
 
     test('refuses a maxFrameSize below the fragment minimum', () {
@@ -603,6 +603,43 @@ void main() {
             reason: 'lost after $turns turns',
           );
         });
+      }
+    });
+
+    test('what arrives as the connection is lost does not count on the next',
+        () async {
+      // Each comes before, during and after the failed send.
+      for (final last in [
+        _welcome(documentId, changes: blobsOfText('a')),
+        RelayChangesMessage(
+          documentId: documentId,
+          changes: blobsOfText('a'),
+          seq: 1,
+        ),
+      ]) {
+        for (var turns = 0; turns < 8; turns++) {
+          await withClient([good, good],
+              (client, connector, time, faults) async {
+            time.run(() {
+              final old = connector.lastOpened..sendFault = OriginalFault();
+              edit(client);
+              unawaited(() async {
+                for (var i = 0; i < turns; i++) {
+                  await Future<void>.microtask(() {});
+                }
+                old.push(last);
+              }());
+            });
+            await time.elapse(RelayProtocol.reconnectBaseDelay);
+
+            expect(connector.opened, hasLength(2));
+            expect(
+              client.lastKnownSeq,
+              0,
+              reason: '${last.type} $turns turns after the send',
+            );
+          });
+        }
       }
     });
 

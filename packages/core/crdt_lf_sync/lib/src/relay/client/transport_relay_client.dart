@@ -292,6 +292,9 @@ class TransportRelayClient extends RelayClient {
   ///
   /// [_handshakeTimeout] is the maximum time to wait for the welcome.
   Future<bool> _performJoin() {
+    // A message of the last connection can be handled after its loss.
+    _syncManager.onConnectionLost();
+
     final hello = RelayHelloMessage(
       documentId: document.documentId,
       author: author,

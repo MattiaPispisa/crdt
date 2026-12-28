@@ -23,6 +23,31 @@ class _UnencodableChange extends Fake implements Change {
   Uint8List toBytes() => throw StateError('cannot encode');
 }
 
+/// Another peer, which makes one change for each letter it writes.
+class _Author {
+  _Author() : document = CRDTDocument(peerId: PeerId.generate()) {
+    text = CRDTFugueTextHandler(document, 'content');
+  }
+
+  final CRDTDocument document;
+  late final CRDTFugueTextHandler text;
+
+  /// Appends [letters], and returns the blobs of their changes.
+  List<String> write(String letters) {
+    final before = document.getVersionVector();
+    for (final letter in letters.split('')) {
+      text.insert(text.length, letter);
+    }
+    return [
+      for (final change in document.exportChangesNewerThan(before))
+        base64Encode(change.toBytes()),
+    ];
+  }
+
+  /// A new author that has read all the changes of this one.
+  _Author read() => _Author()..document.importChanges(document.exportChanges());
+}
+
 void main() {
   group('RelaySyncManager', () {
     late CRDTDocument document;
@@ -168,6 +193,7 @@ void main() {
 
       expect(handler.value, 'hi');
       expect(manager.lastKnownSeq, remote.length);
+      expect(client.sentMessages, isEmpty);
     });
 
     test('changes it cannot read are a data fault, and stay uncovered',
@@ -279,6 +305,7 @@ void main() {
       client.clearSentMessages();
 
       await manager.onWelcome(welcome(seq: 1, compact: true));
+      await manager.requestState();
 
       expect(manager.pendingChangesCount, 1);
       expect(client.sentMessages, isEmpty);
@@ -338,6 +365,573 @@ void main() {
       });
     });
 
+    group('on a new connection', () {
+      test('the state counts from the start of the log again', () async {
+        final blobs = _Author().write('a' * 11);
+        await manager.onWelcome(welcome(seq: 50));
+        manager.onConnectionLost();
+        expect(manager.lastKnownSeq, 50);
+
+        manager.onChanges(
+          RelayChangesMessage(
+            documentId: document.documentId,
+            changes: [blobs[10]],
+            seq: 11,
+          ),
+        );
+        expect(manager.lastKnownSeq, 50);
+
+        await manager.onWelcome(
+          welcome(changes: blobs.sublist(0, 10), seq: 10),
+        );
+        expect(handler.value, 'a' * 11);
+        expect(manager.lastKnownSeq, 11);
+        expect(client.sentMessages, isEmpty);
+      });
+
+      test('what the relay lacks goes in causal order', () async {
+        handler.insert(0, 'a');
+        await pumpEventQueue();
+        await manager.onWelcome(welcome());
+        await manager.onAck(
+          RelayAckMessage(
+            documentId: document.documentId,
+            seq: 1,
+            count: 1,
+            logLength: 1,
+            compact: false,
+          ),
+        );
+        manager.onConnectionLost();
+        client.clearSentMessages();
+        handler.insert(1, 'b');
+        await pumpEventQueue();
+
+        await manager.onWelcome(welcome());
+
+        final push = client.getSentMessagesOfType<RelayPushMessage>().single;
+        expect(push.changes, [
+          for (final change in document.exportChanges())
+            base64Encode(change.toBytes()),
+        ]);
+      });
+
+      test('no snapshot covers what only the last relay had', () async {
+        await manager.onWelcome(welcome(seq: 50));
+        manager.onConnectionLost();
+        await manager.onWelcome(welcome());
+        handler.insert(0, 'a');
+        await pumpEventQueue();
+
+        // Another client wrote the entries from 1 to 9.
+        await manager.onAck(
+          RelayAckMessage(
+            documentId: document.documentId,
+            seq: 10,
+            count: 1,
+            logLength: 10,
+            compact: true,
+          ),
+        );
+
+        expect(manager.lastKnownSeq, 0);
+        expect(
+          client.getSentMessagesOfType<RelaySnapshotUploadMessage>(),
+          isEmpty,
+        );
+      });
+    });
+
+    test('a state that comes before the ack sends nothing again', () async {
+      await manager.onWelcome(welcome());
+      handler.insert(0, 'a');
+      await pumpEventQueue();
+      handler.insert(1, 'b');
+
+      await manager.onWelcome(welcome());
+      await pumpEventQueue();
+      Iterable<RelayPushMessage> pushes() =>
+          client.getSentMessagesOfType<RelayPushMessage>();
+      expect(pushes().single.changes, hasLength(1));
+
+      await manager.onAck(
+        RelayAckMessage(
+          documentId: document.documentId,
+          seq: 1,
+          count: 1,
+          logLength: 1,
+          compact: false,
+        ),
+      );
+      expect(pushes(), hasLength(2));
+      expect(pushes().last.changes, hasLength(1));
+      expect(manager.pendingChangesCount, 1);
+    });
+
+    test('a state older than an ack and a change sends neither back', () async {
+      await manager.onWelcome(welcome());
+      handler.insert(0, 'a');
+      await pumpEventQueue();
+      await manager.onAck(
+        RelayAckMessage(
+          documentId: document.documentId,
+          seq: 1,
+          count: 1,
+          logLength: 1,
+          compact: false,
+        ),
+      );
+      manager.onChanges(
+        RelayChangesMessage(
+          documentId: document.documentId,
+          changes: blobsOfText('b'),
+          seq: 2,
+        ),
+      );
+
+      await manager.onWelcome(welcome());
+
+      expect(manager.pendingChangesCount, 0);
+      expect(client.getSentMessagesOfType<RelayPushMessage>(), hasLength(1));
+    });
+
+    test('changes the relay holds twice go in once', () async {
+      final blobs = _Author().write('abcd');
+      final first = blobs.sublist(0, 2);
+      final last = blobs.sublist(2);
+
+      await manager.onWelcome(welcome(changes: [...first, ...first], seq: 4));
+      manager.onChanges(
+        RelayChangesMessage(
+          documentId: document.documentId,
+          changes: [...last, ...last],
+          seq: 8,
+        ),
+      );
+
+      expect(client.lastFault, isNull);
+      expect(handler.value, 'abcd');
+      expect(manager.lastKnownSeq, 8);
+    });
+
+    group('changes that only the snapshot of the document holds', () {
+      late _Author author;
+      late List<String> blobs;
+      late List<SyncFault> faults;
+
+      /// Gives [document] what [author] wrote, as a snapshot alone.
+      void restoreSnapshot() {
+        author = _Author();
+        blobs = author.write('abc');
+        document.importSnapshot(author.document.takeSnapshot());
+      }
+
+      setUp(() {
+        faults = [];
+        final sub = client.faults.listen(faults.add);
+        addTearDown(sub.cancel);
+      });
+
+      RelayChangesMessage changes(List<String> blobs, {required int seq}) =>
+          RelayChangesMessage(
+            documentId: document.documentId,
+            changes: blobs,
+            seq: seq,
+          );
+
+      RelayAckMessage ack({bool compact = false}) => RelayAckMessage(
+            documentId: document.documentId,
+            seq: 1,
+            count: 1,
+            logLength: 1,
+            compact: compact,
+          );
+
+      Iterable<RelayStateRequestMessage> requests() =>
+          client.getSentMessagesOfType<RelayStateRequestMessage>();
+
+      test('stop the client with one fault, until a state has them', () async {
+        restoreSnapshot();
+
+        expect(
+          await manager.onWelcome(welcome(seq: 1, compact: true)),
+          isFalse,
+        );
+        handler.insert(3, '!');
+        await pumpEventQueue();
+        expect(
+          await manager.onWelcome(
+            welcome(changes: blobs.sublist(0, 2), seq: 2, compact: true),
+          ),
+          isFalse,
+        );
+        await pumpEventQueue();
+        expect(faults.single.kind, SyncFaultKind.data);
+        expect(client.sentMessages, isEmpty);
+        expect(manager.pendingChangesCount, 1);
+
+        expect(await manager.onWelcome(welcome(changes: blobs, seq: 3)), true);
+        await pumpEventQueue();
+        expect(faults, hasLength(1));
+        expect(
+          client.getSentMessagesOfType<RelayPushMessage>().single.changes,
+          hasLength(1),
+        );
+        expect(handler.value, 'abc!');
+      });
+
+      test('are found in the first state that goes in', () async {
+        restoreSnapshot();
+        await manager.onWelcome(welcome(changes: ['bm90IGEgY2hhbmdl']));
+
+        expect(await manager.onWelcome(welcome()), isFalse);
+
+        expect(faults, hasLength(2));
+        expect(client.sentMessages, isEmpty);
+      });
+
+      test('are found again on the next connection', () async {
+        restoreSnapshot();
+        await manager.onWelcome(welcome());
+        manager.onConnectionLost();
+        expect(await manager.onWelcome(welcome()), isFalse);
+        await pumpEventQueue();
+        expect(faults, hasLength(2));
+      });
+
+      test('ask for the state when their author is heard', () async {
+        restoreSnapshot();
+        final other = blobsOfText('x').single;
+        await manager.onWelcome(welcome());
+
+        manager.onChanges(changes([other], seq: 1));
+        expect(requests(), isEmpty);
+        expect(handler.value, contains('x'));
+
+        manager.onChanges(changes([blobs[0]], seq: 2));
+        expect(requests(), hasLength(1));
+        manager
+          ..onChanges(changes([blobs[1]], seq: 3))
+          ..onChanges(changes([blobs[2]], seq: 4));
+        expect(requests(), hasLength(1));
+
+        await manager.onWelcome(
+          welcome(changes: [other, ...blobs.sublist(0, 1)], seq: 2),
+        );
+        expect(requests(), hasLength(2));
+        manager.onChanges(changes([blobs[2]], seq: 5));
+        expect(
+          await manager.onWelcome(welcome(changes: [other, ...blobs], seq: 4)),
+          isTrue,
+        );
+        expect(requests(), hasLength(2));
+      });
+
+      test('ask again after an answer that cannot be read', () async {
+        restoreSnapshot();
+        await manager.onWelcome(welcome());
+        manager
+          ..onChanges(changes([blobs[0]], seq: 1))
+          ..onChanges(changes([blobs[1]], seq: 2));
+
+        await manager.onWelcome(welcome(changes: ['bm90IGEgY2hhbmdl']));
+
+        expect(requests(), hasLength(2));
+      });
+
+      test('let in what a state can merge', () async {
+        restoreSnapshot();
+        final peer = _Author()..write('peer');
+        final snapshot = peer.document.takeSnapshot();
+
+        final imported = await manager.onWelcome(
+          welcome(
+            snapshot: base64Encode(snapshot.toBytes()),
+            changes: blobsOfText('x'),
+            seq: 5,
+          ),
+        );
+        await pumpEventQueue();
+
+        expect(imported, isFalse);
+        expect(faults, hasLength(1));
+        expect(handler.value, stringContainsInOrder(['a', 'b', 'c']));
+        expect(handler.value, contains('x'));
+      });
+
+      test('are not those the history holds too', () async {
+        author = _Author()..write('abc');
+        document
+          ..importChanges(author.document.exportChanges())
+          ..takeSnapshot(pruneHistory: false);
+
+        expect(await manager.onWelcome(welcome()), isTrue);
+
+        expect(
+          client.getSentMessagesOfType<RelayPushMessage>().single.changes,
+          hasLength(3),
+        );
+      });
+
+      test('are not those still in the queue', () async {
+        handler.insert(0, 'a');
+        await pumpEventQueue();
+        document.takeSnapshot();
+        expect(document.exportChanges(), isEmpty);
+
+        expect(await manager.onWelcome(welcome()), isTrue);
+
+        expect(
+          client.getSentMessagesOfType<RelayPushMessage>().single.changes,
+          hasLength(1),
+        );
+      });
+
+      test('are not those of a snapshot of the relay', () async {
+        author = _Author()..write('abc');
+        final state = welcome(
+          snapshot: base64Encode(author.document.takeSnapshot().toBytes()),
+          seq: 3,
+        );
+        await manager.onWelcome(state);
+        manager.onConnectionLost();
+
+        expect(await manager.onWelcome(state), isTrue);
+        expect(client.sentMessages, isEmpty);
+      });
+
+      test('are not those a later state is too old for', () async {
+        await manager.onWelcome(welcome());
+        handler.insert(0, 'a');
+        await pumpEventQueue();
+        await manager.onAck(ack());
+        document.takeSnapshot();
+
+        expect(await manager.onWelcome(welcome()), isTrue);
+        expect(client.lastFault, isNull);
+      });
+
+      test('never come from a compaction, which waits for the acks', () async {
+        handler.insert(0, 'a');
+        await pumpEventQueue();
+
+        await manager.onWelcome(welcome(seq: 1, compact: true));
+        handler.insert(1, 'b');
+        await manager.onAck(ack());
+        await pumpEventQueue();
+        Iterable<RelaySnapshotUploadMessage> uploads() =>
+            client.getSentMessagesOfType<RelaySnapshotUploadMessage>();
+        expect(uploads(), isEmpty);
+        expect(document.snapshot, isNull);
+
+        await manager.onAck(ack());
+        expect(uploads().single.upToSeq, 1);
+        await manager.onAck(ack());
+        expect(uploads(), hasLength(1));
+      });
+    });
+
+    group('a change with a missing dependency', () {
+      late _Author author;
+
+      setUp(() => author = _Author());
+
+      RelayChangesMessage changes(List<String> blobs, {required int seq}) =>
+          RelayChangesMessage(
+            documentId: document.documentId,
+            changes: blobs,
+            seq: seq,
+          );
+
+      Iterable<RelayStateRequestMessage> requests() =>
+          client.getSentMessagesOfType<RelayStateRequestMessage>();
+
+      test('asks for the state, which completes the text', () async {
+        final blobs = author.write('ab');
+        await manager.onWelcome(welcome());
+
+        manager.onChanges(changes([blobs[1]], seq: 2));
+        expect(requests(), hasLength(1));
+        expect(manager.lastKnownSeq, 0);
+
+        await manager.onWelcome(
+          welcome(changes: blobs, seq: 2, compact: true),
+        );
+        expect(handler.value, 'ab');
+        expect(manager.lastKnownSeq, 2);
+        expect(client.lastFault, isNull);
+        expect(requests(), hasLength(1));
+        expect(
+          client
+              .getSentMessagesOfType<RelaySnapshotUploadMessage>()
+              .single
+              .upToSeq,
+          2,
+        );
+      });
+
+      test('asks once and is one fault, whatever comes behind it', () async {
+        final first = author.write('a');
+        final other = author.read().write('b').single;
+        final blobs = [...first, ...author.write('a' * 21)];
+        await manager.onWelcome(welcome());
+        final faults = <SyncFault>[];
+        final sub = client.faults.listen(faults.add);
+        addTearDown(sub.cancel);
+
+        for (var i = 1; i <= 20; i++) {
+          manager.onChanges(changes([blobs[i]], seq: i));
+        }
+        expect(requests(), hasLength(1));
+
+        for (var i = 0; i < 2; i++) {
+          await manager.onWelcome(
+            welcome(changes: blobs.sublist(1, 21), seq: 20),
+          );
+        }
+        manager
+          ..onChanges(changes([blobs[21]], seq: 21))
+          ..onChanges(changes([other], seq: 22));
+        await pumpEventQueue();
+
+        expect(requests(), hasLength(1));
+        expect(faults.single.kind, SyncFaultKind.data);
+        expect(manager.lastKnownSeq, 0);
+      });
+
+      test('goes in when the dependency arrives', () async {
+        final blobs = author.write('abc');
+        final other = blobsOfText('x').single;
+        await manager.onWelcome(welcome());
+
+        manager
+          ..onChanges(changes([other, blobs[1]], seq: 2))
+          ..onChanges(changes([blobs[2], blobs[1]], seq: 4));
+        expect(manager.lastKnownSeq, 1);
+
+        manager.onChanges(changes([blobs[0]], seq: 5));
+        expect(handler.value, contains('abc'));
+        expect(manager.lastKnownSeq, 5);
+      });
+
+      test('that comes before the first state is asked for after it', () async {
+        final blobs = author.write('ab');
+        manager.onChanges(changes([blobs[1]], seq: 2));
+        expect(client.sentMessages, isEmpty);
+
+        await manager.onWelcome(welcome());
+
+        expect(requests(), hasLength(1));
+        expect(client.lastFault, isNull);
+      });
+
+      test('in the first state is one fault, and nothing after it is covered',
+          () async {
+        final blobs = author.write('abc');
+        final other = blobsOfText('x').single;
+
+        final imported = await manager.onWelcome(
+          welcome(
+            changes: [blobs[0], blobs[2], other],
+            seq: 3,
+            compact: true,
+          ),
+        );
+
+        expect(imported, isTrue);
+        expect(manager.lastKnownSeq, 1);
+        expect(client.lastFault!.kind, SyncFaultKind.data);
+        expect(client.sentMessages, isEmpty);
+
+        manager.onChanges(changes([blobs[1]], seq: 4));
+        expect(handler.value, stringContainsInOrder(['a', 'b', 'c']));
+        expect(manager.lastKnownSeq, 4);
+      });
+
+      test('in the first state names only what the relay lacks', () async {
+        final blobs = author.write('abc');
+        final ids = [
+          for (final change in author.document.exportChanges()) '${change.id}',
+        ];
+
+        await manager.onWelcome(
+          welcome(changes: [blobs[2], blobs[1]], seq: 2),
+        );
+
+        expect(requests(), isEmpty);
+        expect(
+          '${client.lastFault!.error}',
+          allOf(contains(ids[0]), isNot(contains(ids[1]))),
+        );
+      });
+
+      test('that comes during a request is asked for after the answer',
+          () async {
+        final blobs = author.write('ab');
+        final later = _Author().write('cd');
+        await manager.onWelcome(welcome());
+
+        manager
+          ..onChanges(changes([blobs[1]], seq: 2))
+          ..onChanges(changes([later[1]], seq: 4));
+        expect(requests(), hasLength(1));
+
+        await manager.onWelcome(welcome(changes: blobs, seq: 2));
+        expect(requests(), hasLength(2));
+        expect(client.lastFault, isNull);
+
+        await manager.onWelcome(
+          welcome(changes: [...blobs, ...later], seq: 4),
+        );
+        expect(requests(), hasLength(2));
+        expect(manager.lastKnownSeq, 4);
+      });
+
+      test('is not judged on a state asked for before it', () async {
+        final blobs = author.write('ab');
+        await manager.onWelcome(welcome());
+        await manager.requestState();
+        manager.onChanges(changes([blobs[1]], seq: 2));
+
+        await manager.onWelcome(welcome());
+        expect(client.lastFault, isNull);
+
+        await manager.onWelcome(welcome());
+        expect(client.lastFault, isNotNull);
+        expect(requests(), hasLength(2));
+      });
+
+      test('that the version of the document hides is one fault too', () async {
+        author.write('a');
+        final reader = author.read();
+        author.document.takeSnapshot();
+        final unlinked = author.write('b').single;
+        final linked = reader.write('x').single;
+        await manager.onWelcome(welcome(changes: [unlinked], seq: 1));
+
+        manager.onChanges(changes([linked], seq: 2));
+        await manager.onWelcome(
+          welcome(changes: [unlinked, linked], seq: 2),
+        );
+
+        expect(requests(), hasLength(1));
+        expect(client.lastFault, isNotNull);
+      });
+
+      test('is asked for again on a new connection', () async {
+        final blobs = author.write('ab');
+        await manager.onWelcome(welcome());
+        manager
+          ..onChanges(changes([blobs[1]], seq: 2))
+          ..onConnectionLost();
+
+        await manager.onWelcome(welcome());
+        manager.onChanges(changes([blobs[1]], seq: 2));
+
+        expect(requests(), hasLength(2));
+      });
+    });
+
     test('requestState sends a state request', () async {
       await manager.requestState();
       expect(
@@ -382,6 +976,35 @@ void main() {
       expect(faults.single.reason, contains('room state'));
       expect(client.sentMessages, isEmpty);
       expect(manager.pendingChangesCount, 1);
+    });
+
+    test('a snapshot it cannot merge is a data fault', () async {
+      final document = CRDTDocument(peerId: PeerId.generate());
+      final client = MockRelayClient(
+        document: document,
+        author: document.peerId,
+      );
+      final manager = RelaySyncManager(document: document, client: client);
+      addTearDown(manager.dispose);
+      CRDTFugueTextHandler(document, 'content').insert(0, 'a');
+      document.takeSnapshot(pruneHistory: false);
+
+      final other = _Author()..write('b');
+      final imported = await manager.onWelcome(
+        RelayWelcomeMessage(
+          documentId: document.documentId,
+          sessionId: 's',
+          snapshot: base64Encode(other.document.takeSnapshot().toBytes()),
+          changes: const [],
+          seq: 1,
+          logLength: 0,
+          compact: false,
+        ),
+      );
+
+      expect(imported, isFalse);
+      expect(client.lastFault!.error, isA<ConcurrentSnapshotException>());
+      expect(client.sentMessages, isEmpty);
     });
 
     test('a snapshot it cannot take is a data fault', () async {

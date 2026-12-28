@@ -50,6 +50,14 @@ class RelayPendingQueue {
     _pending.add(change);
   }
 
+  /// Appends [changes], and puts what is not in flight in causal order.
+  void addAll(Iterable<Change> changes) {
+    changes.forEach(add);
+    final waiting = _pending.sublist(_inFlight)
+      ..sort((a, b) => a.id.compareTo(b.id));
+    _pending.replaceRange(_inFlight, _pending.length, waiting);
+  }
+
   /// Marks the first [count] pending changes, all of them when `null`, as in
   /// flight and returns them.
   ///
@@ -60,7 +68,7 @@ class RelayPendingQueue {
     return List.unmodifiable(_pending.take(_inFlight));
   }
 
-  /// Drops the acknowledged head of the queue.
+  /// Drops the acknowledged head of the queue, and returns it.
   ///
   /// [count] is the number of changes the relay persisted; it is bounded by
   /// the in-flight window so a misbehaving ack cannot drop changes that were
@@ -68,13 +76,15 @@ class RelayPendingQueue {
   ///
   /// An acked change is forgotten, so pushing the same change again queues it
   /// again.
-  void ack(int count) {
+  List<Change> ack(int count) {
     final acked = min(min(count, _inFlight), _pending.length);
-    for (var i = 0; i < acked; i++) {
-      _queued.remove(_pending[i].id);
+    final dropped = _pending.sublist(0, acked);
+    for (final change in dropped) {
+      _queued.remove(change.id);
     }
     _pending.removeRange(0, acked);
     _inFlight = 0;
+    return dropped;
   }
 
   /// Returns the in-flight window to the pending state.

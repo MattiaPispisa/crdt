@@ -5,9 +5,11 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_persistence/crdt_lf_persistence.dart';
 import 'package:crdt_lf_sync/relay_client.dart';
 import 'package:crdt_lf_sync/relay_server.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
+import 'package:persistence_conformance/persistence_conformance.dart';
 import 'package:test/test.dart';
 
 import '../utils/awareness.dart';
@@ -102,7 +104,7 @@ void main() {
       bool connects = true,
     }) async {
       final connector = InMemoryConnector(
-        accept: server.acceptConnection,
+        accept: (connection) => server.acceptConnection(connection),
         onLocalSend: sent?.add,
         onRemoteSend: received?.add,
         sendDelay: sendDelay,
@@ -265,6 +267,205 @@ void main() {
       expect(handler1.value, 'aaaaaa');
     });
 
+    roomTest(
+        'an author that edits, closes, reopens and edits reaches the other',
+        () async {
+      await startServer();
+      final storage = InMemoryDocumentStorage(roomId);
+      Future<
+          (
+            TransportRelayClient,
+            CRDTFugueTextHandler,
+            CRDTDocumentPersistence
+          )> open() async {
+        final document = CRDTDocument(documentId: roomId);
+        final persistence = await time.complete(
+          () => CRDTDocumentPersistence.open(document, storage),
+        );
+        final setup = await setupClient(documentId: roomId, restored: document);
+        return (
+          setup.client,
+          CRDTFugueTextHandler(document, handlerId),
+          persistence,
+        );
+      }
+
+      final reader = await setupClient(documentId: roomId);
+      final readerText =
+          CRDTFugueTextHandler(reader.client.document, handlerId);
+
+      for (final (at, word) in [(0, 'one'), (3, ' two'), (7, ' three')]) {
+        final (client, text, persistence) = await open();
+        time
+          ..run(() => text.insert(at, word))
+          ..run(client.dispose);
+        await time.complete(persistence.dispose);
+      }
+      final (_, _, last) = await open();
+      await time.complete(last.dispose);
+
+      expect(readerText.value, 'one two three');
+      expect(reader.client.lastFault, isNull);
+    });
+
+    group('changes that only the snapshot of a client holds', () {
+      ConnectionStatus statusOf(_ClientSetup setup) =>
+          setup.client.connectionStatusValue;
+
+      CRDTFugueTextHandler textOf(_ClientSetup setup) {
+        final document = setup.client.document;
+        final known = document.registeredHandlers[handlerId];
+        return known as CRDTFugueTextHandler? ??
+            CRDTFugueTextHandler(document, handlerId);
+      }
+
+      roomTest('stop the client before it sends anything', () async {
+        await startServer();
+        final before = CRDTDocument(documentId: roomId);
+        CRDTFugueTextHandler(before, handlerId).insert(0, 'offline');
+        final restored = CRDTDocument(documentId: roomId)
+          ..importSnapshot(before.takeSnapshot());
+
+        final writer =
+            await setupClient(documentId: roomId, restored: restored);
+        final faults = <SyncFault>[];
+        writer.client.faults.listen(faults.add);
+        await time.flush();
+        time.run(() => textOf(writer).insert(7, '!'));
+        await time.elapse(const Duration(minutes: 2));
+
+        expect(statusOf(writer), ConnectionStatus.error);
+        expect(writer.client.lastFault!.kind, SyncFaultKind.data);
+        expect(faults, isEmpty);
+        expect(writer.client.pendingChangesCount, 1);
+        expect(await store.lastSeq(roomId), 0);
+      });
+
+      roomTest('are not those of an offline edit that waits to go', () async {
+        await startServer();
+        final reader = await setupClient(documentId: roomId);
+        final writer = await setupClient(documentId: roomId);
+        await goOffline(writer);
+        time.run(() => textOf(writer).insert(0, 'offline'));
+        await time.flush();
+        time.run(writer.client.document.takeSnapshot);
+
+        writer.connector.reachable = true;
+        await time.elapse(reconnectDelay * 4);
+        time.run(() => textOf(writer).insert(7, '!'));
+        await time.flush();
+
+        expect(statusOf(writer), ConnectionStatus.connected);
+        expect(writer.client.lastFault!.kind, SyncFaultKind.connection);
+        expect(textOf(reader).value, 'offline!');
+      });
+
+      roomTest('come back with a client that has the history', () async {
+        const pushLimit = 2048;
+        await startServer(
+          compaction: RelayCompactionCoordinator(logCompactThreshold: 3),
+        );
+        final writer =
+            await setupClient(documentId: roomId, maxMessageSize: pushLimit);
+        final text = textOf(writer);
+        for (var i = 0; i < 6; i++) {
+          time.run(() => text.insert(0, '$i' * 100));
+          await time.flush();
+        }
+        final late = await setupClient(documentId: roomId);
+        time.run(() => textOf(late).insert(0, 'late'));
+        await time.flush();
+        expect(late.client.document.exportChanges().length, lessThan(7));
+
+        await goOffline(writer);
+        await goOffline(late);
+        await time.complete(server.dispose);
+        final slow = store = SlowStore();
+        await startServer();
+
+        late.connector.reachable = true;
+        await time.elapse(reconnectDelay * 4);
+        time.run(() => textOf(late).insert(0, 'more'));
+        await time.flush();
+        expect(statusOf(late), ConnectionStatus.error);
+        expect(await slow.lastSeq(roomId), 0);
+        final faults = <SyncFault>[];
+        late.client.faults.listen(faults.add);
+
+        // The first state asked for is read between two pushes.
+        final secondPush = Completer<void>();
+        var pushes = 0;
+        var reads = 0;
+        slow.after[StoreCall.append] = () {
+          pushes++;
+          if (pushes == 2) {
+            secondPush.complete();
+          }
+        };
+        slow.after[StoreCall.readLog] = () {
+          reads++;
+          return reads == 2 ? secondPush.future : null;
+        };
+        writer.connector.reachable = true;
+        await time.elapse(reconnectDelay * 4);
+
+        expect(pushes, greaterThan(1));
+        expect(reads, greaterThan(1));
+        expect(statusOf(late), ConnectionStatus.connected);
+        expect(statusOf(writer), ConnectionStatus.connected);
+        expect(faults, isEmpty);
+        expect(textOf(late).value, startsWith('morelate5'));
+        expect(textOf(writer).value, textOf(late).value);
+        final joiner = await setupClient(documentId: roomId);
+        expect(textOf(joiner).value, textOf(late).value);
+      });
+
+      roomTest('never come from a compaction before the changes went',
+          () async {
+        final slow = store = SlowStore();
+        await startServer(
+          compaction: RelayCompactionCoordinator(logCompactThreshold: 1),
+        );
+        final reader = await setupClient(documentId: roomId);
+        time.run(() => textOf(reader).insert(0, 'a'));
+        await time.flush();
+        await goOffline(reader);
+        time.run(() => textOf(reader).insert(1, 'b'));
+        await time.flush();
+
+        final storage = InMemoryDocumentStorage(roomId);
+        Future<_ClientSetup> open({required String write}) async {
+          final document = CRDTDocument(documentId: roomId);
+          final persistence = await time.complete(
+            () => CRDTDocumentPersistence.open(document, storage),
+          );
+          CRDTFugueTextHandler(document, handlerId).insert(0, write);
+          final setup =
+              await setupClient(documentId: roomId, restored: document);
+          await time.flush();
+          time.run(setup.client.dispose);
+          await time.complete(persistence.dispose);
+          return setup;
+        }
+
+        await slow.append(roomId, [
+          for (final change in reader.client.document.exportChanges())
+            base64Encode(change.toBytes()),
+        ]);
+        // Nothing of the first session is saved.
+        for (final call in [StoreCall.append, StoreCall.saveSnapshot]) {
+          SlowStore.once(slow.before, call, OriginalFault().raise);
+        }
+        await open(write: 'first ');
+        await open(write: 'second ');
+
+        reader.connector.reachable = true;
+        await time.elapse(reconnectDelay * 4);
+        expect(textOf(reader).value, contains('first '));
+        expect(textOf(reader).value, contains('second '));
+      });
+    });
+
     group('with a store that takes time,', () {
       late SlowStore slow;
       late _ClientSetup writer;
@@ -331,6 +532,49 @@ void main() {
 
         expect(writer.connector.links.length, inInclusiveRange(2, 7));
         expect(writer.client.pendingChangesCount, 1);
+      });
+
+      slowTest('a state asked for before the ack sends no edit twice',
+          () async {
+        final gate = Completer<void>();
+        SlowStore.once(slow.after, StoreCall.append, () => gate.future);
+        time.run(() => text.insert(0, 'x'));
+        await time.flush();
+
+        await time.complete(writer.client.requestSync);
+        await time.flush();
+        time.run(gate.complete);
+        await time.flush();
+
+        expect(await slow.logLength(roomId), 1);
+        expect(writer.client.pendingChangesCount, 0);
+      });
+
+      slowTest('edits saved twice do not stop who joins later', () async {
+        final gate = Completer<void>();
+        await goOffline(writer);
+        time.run(() {
+          text
+            ..insert(0, 'x')
+            ..insert(1, 'y');
+        });
+        SlowStore.once(slow.after, StoreCall.append, () => gate.future);
+        writer.connector.reachable = true;
+        await time.elapse(reconnectDelay * 4);
+        await goOffline(writer);
+        writer.connector.reachable = true;
+        await time.elapse(reconnectDelay * 4);
+        time.run(gate.complete);
+        await time.flush();
+        expect(await slow.logLength(roomId), 4);
+
+        final late = await setupClient(documentId: roomId);
+
+        expect(late.client.connectionStatusValue, ConnectionStatus.connected);
+        expect(
+          CRDTFugueTextHandler(late.client.document, handlerId).value,
+          'xy',
+        );
       });
 
       slowTest('a compaction during a join leaves nothing out', () async {
