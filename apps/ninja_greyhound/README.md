@@ -185,10 +185,6 @@ cd apps/ninja_greyhound/server
 npm test
 ```
 
-## Release
-
-[RELEASE.md](RELEASE.md) explains how to set up and release the Android app.
-
 ## Packages
 
 Other bricks of the crdt "system" are:
