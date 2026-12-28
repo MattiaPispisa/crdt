@@ -16,6 +16,7 @@ import '../utils/awareness.dart';
 import '../utils/fake_time.dart';
 import '../utils/in_memory_transport.dart';
 import '../utils/original_fault.dart';
+import '../utils/slow_calls.dart';
 import '../utils/slow_store.dart';
 import '../utils/wire.dart';
 
@@ -454,7 +455,7 @@ void main() {
         ]);
         // Nothing of the first session is saved.
         for (final call in [StoreCall.append, StoreCall.saveSnapshot]) {
-          SlowStore.once(slow.before, call, OriginalFault().raise);
+          SlowCalls.once(slow.before, call, OriginalFault().raise);
         }
         await open(write: 'first ');
         await open(write: 'second ');
@@ -487,7 +488,7 @@ void main() {
       slowTest('an edit just before the connection ends reaches the other',
           () async {
         final gate = Completer<void>();
-        SlowStore.once(slow.after, StoreCall.append, () => gate.future);
+        SlowCalls.once(slow.after, StoreCall.append, () => gate.future);
         time.run(() => text.insert(0, 'hello'));
         await time.flush();
         await goOffline(writer);
@@ -507,7 +508,7 @@ void main() {
 
       slowTest('an edit the relay fails to save once arrives all the same',
           () async {
-        SlowStore.once(
+        SlowCalls.once(
           slow.before,
           StoreCall.append,
           OriginalFault().raise,
@@ -537,7 +538,7 @@ void main() {
       slowTest('a state asked for before the ack sends no edit twice',
           () async {
         final gate = Completer<void>();
-        SlowStore.once(slow.after, StoreCall.append, () => gate.future);
+        SlowCalls.once(slow.after, StoreCall.append, () => gate.future);
         time.run(() => text.insert(0, 'x'));
         await time.flush();
 
@@ -558,7 +559,7 @@ void main() {
             ..insert(0, 'x')
             ..insert(1, 'y');
         });
-        SlowStore.once(slow.after, StoreCall.append, () => gate.future);
+        SlowCalls.once(slow.after, StoreCall.append, () => gate.future);
         writer.connector.reachable = true;
         await time.elapse(reconnectDelay * 4);
         await goOffline(writer);
@@ -583,7 +584,7 @@ void main() {
         final snapshot = base64Encode(
           writer.client.document.takeSnapshot(pruneHistory: false).toBytes(),
         );
-        SlowStore.once(
+        SlowCalls.once(
           slow.after,
           StoreCall.getSnapshot,
           () => slow.saveSnapshot(

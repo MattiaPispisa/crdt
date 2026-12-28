@@ -23,6 +23,7 @@ import '../../utils/fake_time.dart';
 import '../../utils/null_codec.dart';
 import '../../utils/original_fault.dart';
 import '../../utils/scripted_connector.dart';
+import '../../utils/slow_calls.dart';
 import '../../utils/slow_store.dart';
 
 /// Records the plugin hooks fired by the session.
@@ -555,7 +556,7 @@ void main() {
     /// Holds up the answer of the next [call].
     Completer<void> holdUp(StoreCall call) {
       final gate = Completer<void>();
-      SlowStore.once(slow.after, call, () => gate.future);
+      SlowCalls.once(slow.after, call, () => gate.future);
       return gate;
     }
 
@@ -657,7 +658,7 @@ void main() {
       slowTest('$name is an error at once, and closes 10 seconds later',
           () async {
         final fault = OriginalFault();
-        SlowStore.once(slow.before, call, fault.raise);
+        SlowCalls.once(slow.before, call, fault.raise);
 
         await receive(message);
 
@@ -719,7 +720,7 @@ void main() {
       'two snapshots': (
         () async {
           await saveSnapshot(1);
-          SlowStore.once(
+          SlowCalls.once(
             slow.after,
             StoreCall.readLog,
             () => saveSnapshot(3),
@@ -738,7 +739,7 @@ void main() {
         in meanwhile.entries) {
       slowTest('a state is whole when $name lands meanwhile', () async {
         await time.complete(() => slow.append(documentId, ['a', 'b', 'c']));
-        SlowStore.once(slow.after, call, action);
+        SlowCalls.once(slow.after, call, action);
 
         await receive(stateRequest);
 
@@ -763,7 +764,7 @@ void main() {
       }
 
       expect(await crossThreshold(), isTrue);
-      SlowStore.once(
+      SlowCalls.once(
         slow.before,
         StoreCall.saveSnapshot,
         () => saveSnapshot(5),

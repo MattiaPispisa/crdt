@@ -9,6 +9,7 @@ import 'package:crdt_lf_sync/src/central/common/common.dart';
 import 'package:crdt_lf_sync/src/central/server/central_server_strings.dart';
 import 'package:crdt_lf_sync/src/central/server/registry.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
 import 'package:crdt_lf_sync/src/common/server/server_strings.dart';
@@ -35,6 +36,7 @@ class CentralClientSession extends ClientSession {
     super.maxMessageSize,
     super.plugins,
   })  : _serverRegistry = serverRegistry,
+        _lastQueued = Future<void>.value(),
         super.base(
           messageCodec: messageCodec ??
               JsonMessageCodec<Message>(
@@ -46,6 +48,8 @@ class CentralClientSession extends ClientSession {
 
   /// The server registry
   final CRDTServerRegistry _serverRegistry;
+
+  Future<void> _lastQueued;
 
   /// Client peer ID
   PeerId? _clientAuthor;
@@ -64,27 +68,29 @@ class CentralClientSession extends ClientSession {
   Future<void> handleTypedMessage(Message message) async {
     switch (message.type) {
       case CentralMessageType.handshakeRequest:
-        return _handleHandshakeRequest(
-          message as HandshakeRequestMessage,
+        return _queueRequest(
+          () => _handleHandshakeRequest(message as HandshakeRequestMessage),
         );
 
       case CentralMessageType.change:
         final changeMessage = message as ChangeMessage;
-        return _handleChangesMessage(
+        return _queueChanges(
           changes: [changeMessage.change],
           documentId: changeMessage.documentId,
         );
 
       case CentralMessageType.changes:
         final changesMessage = message as ChangesMessage;
-        return _handleChangesMessage(
+        return _queueChanges(
           changes: changesMessage.changes,
           documentId: changesMessage.documentId,
         );
 
       case CentralMessageType.documentStatusRequest:
-        return _handleDocumentStatusRequest(
-          message as DocumentStatusRequestMessage,
+        return _queueRequest(
+          () => _handleDocumentStatusRequest(
+            message as DocumentStatusRequestMessage,
+          ),
         );
 
       case MessageType.ping:
@@ -92,23 +98,62 @@ class CentralClientSession extends ClientSession {
     }
   }
 
-  /// What this document's data holds and the client cannot read.
+  Future<void> _queue(Future<void> Function() work) {
+    final done = _lastQueued.then((_) => work());
+    _lastQueued = tryCatchIgnore(() => done);
+    return done;
+  }
+
+  Future<void> _queueRequest(Future<void> Function() work) =>
+      _queue(() async => isClosed ? null : await work());
+
+  Future<void> _queueChanges({
+    required List<Change> changes,
+    required String documentId,
+  }) =>
+      outliveSession(
+        () => _queue(
+          () => _handleChangesMessage(
+            changes: changes,
+            documentId: documentId,
+          ),
+        ),
+      );
+
+  void _reply(Message message, {SessionEvent? sentEvent}) => unawaited(
+        tryCatchIgnore(() async {
+          await sendMessage(message);
+          if (sentEvent != null) {
+            addSessionEvent(sentEvent);
+          }
+        }),
+      );
+
+  void _replyNotFound(String documentId) => _reply(
+        Message.error(
+          documentId: documentId,
+          code: Protocol.errorDocumentNotFound,
+          message: CentralServerStrings.documentNotFound(documentId),
+        ),
+      );
+
+  Future<CRDTDocument?> _findDocument(String documentId) async =>
+      await _serverRegistry.hasDocument(documentId)
+          ? await _serverRegistry.getDocument(documentId)
+          : null;
+
+  /// What [document] holds and the client cannot read.
   ///
   /// Read from [CRDTDocument.describeDataRequirements], so a server that only
   /// stores and forwards a document still answers.
   ///
   /// Empty when the client declares nothing: silence is never a refusal, since
   /// the client could never recover from one.
-  Future<List<CapabilityMismatch>> _missingClientCapabilities({
-    required String documentId,
+  List<CapabilityMismatch> _missingClientCapabilities({
+    required CRDTDocument document,
     required SyncCapabilities? clientCapabilities,
-  }) async {
+  }) {
     if (clientCapabilities == null || clientCapabilities.isEmpty) {
-      return const [];
-    }
-
-    final document = await _serverRegistry.getDocument(documentId);
-    if (document == null) {
       return const [];
     }
 
@@ -127,21 +172,16 @@ class CentralClientSession extends ClientSession {
       return;
     }
 
-    final hasDocument = await _serverRegistry.hasDocument(documentId);
-
-    if (!hasDocument) {
-      // send error message if the document does not exist
-      return sendMessage(
-        Message.error(
-          documentId: documentId,
-          code: Protocol.errorDocumentNotFound,
-          message: CentralServerStrings.documentNotFound(documentId),
-        ),
-      );
+    final document = await _findDocument(documentId);
+    if (isClosed) {
+      return;
+    }
+    if (document == null) {
+      return _replyNotFound(documentId);
     }
 
-    final missing = await _missingClientCapabilities(
-      documentId: documentId,
+    final missing = _missingClientCapabilities(
+      document: document,
       clientCapabilities: message.capabilities,
     );
 
@@ -157,30 +197,21 @@ class CentralClientSession extends ClientSession {
     _lastKnownVersionVector = message.versionVector;
     registerDocument(documentId);
 
-    final document = (await _serverRegistry.getDocument(documentId))!;
     final snapshot = await _serverRegistry.getLatestSnapshot(documentId);
+    if (isClosed) {
+      return;
+    }
 
-    // Use exportChangesNewerThan to get changes newer than client's version
-    late List<Change> changes;
-    changes = document.exportChangesNewerThan(message.versionVector);
-
-    // Get the server's version vector representing the state
-    // after snapshot and changes
-    final serverVersionVector = document.getVersionVector();
-
-    final response = HandshakeResponseMessage(
-      documentId: documentId,
-      changes: changes,
-      snapshot: snapshot,
-      sessionId: id,
-      versionVector: serverVersionVector,
-      acceptsFragments: true,
-    );
-
-    await sendMessage(response);
-
-    addSessionEvent(
-      CentralSessionEventGeneric(
+    _reply(
+      HandshakeResponseMessage(
+        documentId: documentId,
+        changes: document.exportChangesNewerThan(message.versionVector),
+        snapshot: snapshot,
+        sessionId: id,
+        versionVector: document.getVersionVector(),
+        acceptsFragments: true,
+      ),
+      sentEvent: CentralSessionEventGeneric(
         sessionId: id,
         type: CentralSessionEventType.handshakeCompleted,
         message: CentralServerStrings.handshakeCompleted(documentId),
@@ -241,9 +272,9 @@ class CentralClientSession extends ClientSession {
           );
         }
       } on CausallyNotReadyException {
-        await _askResync(documentId);
+        _askResync(documentId);
       } on MissingDependencyException {
-        await _askResync(documentId);
+        _askResync(documentId);
       } catch (e, stackTrace) {
         addSessionEvent(
           SessionEventGeneric(
@@ -259,14 +290,16 @@ class CentralClientSession extends ClientSession {
   }
 
   /// Tells the client that it is out of sync
-  Future<void> _askResync(String documentId) async {
-    await sendMessage(
-      Message.error(
-        documentId: documentId,
-        code: CentralProtocol.errorOutOfSync,
-        message: CentralServerStrings.outOfSync,
-      ),
-    );
+  void _askResync(String documentId) {
+    if (!isClosed) {
+      _reply(
+        Message.error(
+          documentId: documentId,
+          code: CentralProtocol.errorOutOfSync,
+          message: CentralServerStrings.outOfSync,
+        ),
+      );
+    }
     addSessionEvent(
       CentralSessionEventGeneric(
         sessionId: id,
@@ -281,10 +314,12 @@ class CentralClientSession extends ClientSession {
     DocumentStatusRequestMessage message,
   ) async {
     final documentId = message.documentId;
-    final hasDocument = await _serverRegistry.hasDocument(documentId);
+    final document = await _findDocument(documentId);
+    if (isClosed) {
+      return;
+    }
 
-    if (!hasDocument) {
-      // send error message if the document does not exist
+    if (document == null) {
       addSessionEvent(
         SessionEventGeneric(
           sessionId: id,
@@ -292,13 +327,7 @@ class CentralClientSession extends ClientSession {
           message: CentralServerStrings.noDocumentForSnapshot(documentId),
         ),
       );
-      return sendMessage(
-        Message.error(
-          documentId: documentId,
-          code: Protocol.errorDocumentNotFound,
-          message: CentralServerStrings.documentNotFound(documentId),
-        ),
-      );
+      return _replyNotFound(documentId);
     }
 
     if (!isSubscribedTo(documentId)) {
@@ -306,30 +335,21 @@ class CentralClientSession extends ClientSession {
     }
 
     final snapshot = await _serverRegistry.getLatestSnapshot(documentId);
-
-    // Use exportChangesNewerThan to get changes newer than client's version
-    final document = (await _serverRegistry.getDocument(documentId))!;
-    late List<Change> changes;
-    if (message.versionVector != null) {
-      changes = document.exportChangesNewerThan(message.versionVector!);
-    } else {
-      changes = document.exportChanges();
+    if (isClosed) {
+      return;
     }
+    final versionVector = message.versionVector;
 
-    // Get the server's version vector representing
-    // the state after snapshot and changes
-    final serverVersionVector = document.getVersionVector();
-
-    final response = CentralMessage.documentStatus(
-      documentId: documentId,
-      snapshot: snapshot,
-      changes: changes,
-      versionVector: serverVersionVector,
-    );
-    await sendMessage(response);
-
-    addSessionEvent(
-      CentralSessionEventGeneric(
+    _reply(
+      CentralMessage.documentStatus(
+        documentId: documentId,
+        snapshot: snapshot,
+        changes: versionVector == null
+            ? document.exportChanges()
+            : document.exportChangesNewerThan(versionVector),
+        versionVector: document.getVersionVector(),
+      ),
+      sentEvent: CentralSessionEventGeneric(
         sessionId: id,
         type: CentralSessionEventType.documentStatusCreated,
         message: CentralServerStrings.snapshotRequested(documentId),

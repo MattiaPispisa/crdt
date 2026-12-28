@@ -42,6 +42,9 @@ class InMemoryCRDTServerRegistry
     String documentId, {
     PeerId? author,
   }) async {
+    if (_documents.containsKey(documentId)) {
+      return;
+    }
     final document = _documents[documentId] = CRDTDocument(
       documentId: documentId,
       peerId: author ?? PeerId.generate(),

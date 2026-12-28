@@ -326,7 +326,8 @@ class PersistentServerRegistry
     // the very document it is about to dispose, so wait and open a fresh one.
     final releasing = _releasing[documentId];
     if (releasing != null) {
-      return releasing.then((_) => _openDocument(documentId, author: author));
+      return tryCatchIgnore(() => releasing)
+          .then((_) => _openDocument(documentId, author: author));
     }
 
     _touch(documentId);

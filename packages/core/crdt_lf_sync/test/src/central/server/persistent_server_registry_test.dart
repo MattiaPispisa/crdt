@@ -611,18 +611,6 @@ void main() {
       expect(await registry.getDocument('doc'), isA<CRDTDocument>());
     });
 
-    test('addDocument twice keeps the first document', () async {
-      final registry = build();
-      addTearDown(registry.close);
-
-      await registry.addDocument('doc');
-      final first = await registry.getDocument('doc');
-      await registry.addDocument('doc');
-
-      expect(await registry.getDocument('doc'), same(first));
-      expect(await registry.documentCount, 1);
-    });
-
     test('a closed registry refuses to open anything', () async {
       final registry = build();
       await registry.addDocument('doc');
@@ -742,6 +730,30 @@ void main() {
         isFalse,
         reason: 'the reopened document must not be closed under the caller',
       );
+    });
+
+    test('a document asked for during a release that fails opens again',
+        () async {
+      final registry = build();
+      addTearDown(registry.close);
+      await registry.addDocument('doc');
+      for (final change in _authored((list) => list.insert(0, 'a'))) {
+        await registry.applyChange('doc', change);
+      }
+      final released = await registry.getDocument('doc');
+      final fault = backend.closeFaults['doc'] = OriginalFault();
+
+      final releasing = expectLater(
+        registry.releaseDocument('doc'),
+        throwsA(same(fault.error)),
+      );
+      final document = await registry.getDocument('doc');
+      await releasing;
+
+      expect(document, isNot(same(released)));
+      expect(document!.isDisposed, isFalse);
+      expect(document.exportChanges(), hasLength(1));
+      backend.closeFaults.clear();
     });
   });
 }

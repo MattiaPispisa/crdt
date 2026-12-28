@@ -172,6 +172,18 @@ void _registryContract(String name, CRDTServerRegistry Function() build) {
 
     tearDown(() => registry.close());
 
+    test('addDocument twice keeps the first document', () async {
+      await registry.addDocument('doc');
+      final first = await registry.getDocument('doc');
+      await registry.applyChange('doc', changes.first);
+      await registry.addDocument('doc', author: PeerId.generate());
+
+      final document = await registry.getDocument('doc');
+      expect(document, same(first));
+      expect(document!.exportChanges(), hasLength(1));
+      expect(await registry.documentCount, 1);
+    });
+
     test('createSnapshot throws for an unknown document', () async {
       await expectLater(
         registry.createSnapshot('missing'),

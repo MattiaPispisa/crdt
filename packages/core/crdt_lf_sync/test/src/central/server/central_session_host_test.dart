@@ -14,6 +14,7 @@ import '../../utils/in_memory_transport.dart';
 import '../../utils/original_fault.dart';
 import '../../utils/peer_ids.dart';
 import '../../utils/scripted_connector.dart';
+import '../../utils/slow_registry.dart';
 
 /// The CRDT-aware host, driven entirely through `acceptConnection`.
 ///
@@ -495,6 +496,100 @@ void main() {
         author.sent.map(wireCodec.decode).nonNulls.whereType<ChangeMessage>(),
         isEmpty,
       );
+    });
+
+    group('with a slow registry', () {
+      const documentId = 'doc';
+      late SlowRegistry slow;
+      late Change change;
+
+      setUp(() async {
+        await host.dispose();
+        registry = slow = SlowRegistry();
+        createHost();
+        await registry.addDocument(documentId);
+        await host.start();
+        final author = CRDTDocument(peerId: PeerId.generate());
+        CRDTFugueTextHandler(author, 'text').insert(0, 'x');
+        change = author.exportChanges().single;
+      });
+
+      void sendChange(FakeTransportConnection connection) => connection.receive(
+            wireCodec.encode(
+              ChangeMessage(documentId: documentId, change: change),
+            )!,
+          );
+
+      test('a change applied after its session ended reaches the others',
+          () async {
+        final author = await addClient(documentId);
+        final listener = await addClient(documentId);
+        listener.sent.clear();
+        final gate = Completer<void>();
+        slow.after[RegistryCall.applyChange] = () => gate.future;
+        sendChange(author);
+        await pumpEventQueue();
+        await author.peerCloses();
+        await pumpEventQueue();
+        expect(
+          events.map((e) => e.type),
+          contains(ServerEventType.clientDisconnected),
+        );
+
+        gate.complete();
+        await pumpEventQueue();
+
+        final message = wireCodec.decode(listener.sent.single);
+        expect((message! as ChangeMessage).change.id, change.id);
+      });
+
+      test('a change applied after dispose() is silent', () async {
+        final author = await addClient(documentId);
+        final gate = Completer<void>();
+        slow.after[RegistryCall.applyChange] = () => gate.future;
+        sendChange(author);
+        await pumpEventQueue();
+        await host.dispose();
+        events.clear();
+
+        gate.complete();
+        await pumpEventQueue();
+
+        expect(events, isEmpty);
+      });
+
+      final ends = <String, Future<void> Function()>{
+        'stop()': () => host.stop(),
+        'dispose()': () => host.dispose(),
+      };
+      for (final call in RegistryCall.values) {
+        for (final MapEntry(key: name, value: end) in ends.entries) {
+          test('$name ends when ${call.name} never does', () async {
+            var reached = false;
+            Future<void> never() {
+              reached = true;
+              return Completer<void>().future;
+            }
+
+            final FakeTransportConnection connection;
+            if (call == RegistryCall.applyChange) {
+              connection = await addClient(documentId);
+              slow.before[call] = never;
+              sendChange(connection);
+            } else {
+              slow.before[call] = never;
+              connection = await addClient(documentId);
+            }
+            sendChange(connection);
+            await pumpEventQueue();
+            expect(reached, isTrue);
+
+            await end();
+
+            expect(connection.isClosed, isTrue);
+          });
+        }
+      }
     });
 
     test('sends each snapshot a document takes to its clients', () async {

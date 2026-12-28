@@ -1,6 +1,7 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:crdt_lf/crdt_lf.dart';
@@ -15,6 +16,9 @@ import '../../utils/failing_document.dart';
 import '../../utils/fake_connection.dart';
 import '../../utils/original_fault.dart';
 import '../../utils/scripted_connector.dart';
+import '../../utils/server_plugin.dart';
+import '../../utils/slow_calls.dart';
+import '../../utils/slow_registry.dart';
 
 void main() {
   group('CentralClientSession message handling', () {
@@ -550,6 +554,275 @@ void main() {
           isNot(contains(SessionEventType.error)),
         );
       });
+    });
+
+    group('with a slow registry', () {
+      late SlowRegistry slow;
+      late TestServerPlugin plugin;
+      late List<Change> changes;
+      late bool ended;
+
+      // Three changes, each depends on the one before.
+      setUp(() async {
+        registry = slow = SlowRegistry();
+        await registry.addDocument(documentId);
+        session.dispose();
+        connection = FakeTransportConnection();
+        session = CentralClientSession(
+          id: 'session-1',
+          connection: connection,
+          serverRegistry: registry,
+          plugins: [plugin = TestServerPlugin('test')],
+        );
+        events = [];
+        ended = false;
+        session.events.listen(events.add, onDone: () => ended = true);
+        final author = CRDTDocument(peerId: PeerId.generate());
+        final list = listOf(author);
+        for (final (i, value) in ['a', 'b', 'c'].indexed) {
+          list.insert(i, value);
+        }
+        changes = author.exportChanges();
+      });
+
+      void receive(Message message) =>
+          connection.receive(wireCodec.encode(message)!);
+
+      ChangeMessage changeMessage(int index) =>
+          ChangeMessage(documentId: documentId, change: changes[index]);
+
+      Future<void> join() async {
+        await handshake();
+        await pumpEventQueue();
+        connection.sent.clear();
+        events.clear();
+      }
+
+      /// Holds up the next [call], until the completer completes.
+      Completer<void> holdUp(RegistryCall call) {
+        final gate = Completer<void>();
+        SlowCalls.once(slow.before, call, () => gate.future);
+        return gate;
+      }
+
+      Iterable<OperationId> applied() => events
+          .whereType<CentralSessionEventChangeApplied>()
+          .map((e) => e.change.id);
+
+      Iterable<OperationId> ids(Iterable<Change> changes) =>
+          changes.map((change) => change.id);
+
+      Iterable<SessionEvent> errors() =>
+          events.where((e) => e.type == SessionEventType.error);
+
+      test('applies the changes in the order they arrive', () async {
+        await join();
+
+        receive(
+          ChangesMessage(
+            documentId: documentId,
+            changes: changes.sublist(0, 2),
+          ),
+        );
+        receive(changeMessage(2));
+        await pumpEventQueue();
+
+        expect(applied(), ids(changes));
+        expect(connection.sent, isEmpty);
+      });
+
+      test('a state asked for after a change holds the change', () async {
+        await join();
+        final gate = holdUp(RegistryCall.applyChange);
+        receive(changeMessage(0));
+        receive(const DocumentStatusRequestMessage(documentId: documentId));
+        await pumpEventQueue();
+        expect(connection.sent, isEmpty);
+
+        gate.complete();
+        await pumpEventQueue();
+
+        final status = decodeSent().single as DocumentStatusMessage;
+        expect(status.changes?.map((c) => c.id), [changes.first.id]);
+      });
+
+      test('a ping and a plugin do not wait for the changes', () async {
+        await join();
+        final gate = holdUp(RegistryCall.applyChange);
+        receive(changeMessage(0));
+        await pumpEventQueue();
+        plugin.calls.clear();
+
+        receive(changeMessage(1));
+        receive(Message.ping(documentId: documentId, timestamp: 7));
+        await pumpEventQueue();
+
+        expect(decodeSent().single, isA<PongMessage>());
+        expect(plugin.calls, ['onMessage', 'onMessage']);
+        expect(applied(), isEmpty);
+
+        gate.complete();
+        await pumpEventQueue();
+        expect(applied(), ids(changes.take(2)));
+      });
+
+      test('a message that fails does not stop the next ones', () async {
+        await join();
+        final fault = OriginalFault();
+        SlowCalls.once(slow.before, RegistryCall.hasDocument, fault.raise);
+
+        receive(const DocumentStatusRequestMessage(documentId: documentId));
+        receive(changeMessage(0));
+        await pumpEventQueue();
+
+        expect(errors().single, fault.isCarried);
+        expect(applied(), [changes.first.id]);
+      });
+
+      test('a reply the client never takes does not hold up its changes',
+          () async {
+        await join();
+        connection.gate = Completer<void>();
+
+        receive(const DocumentStatusRequestMessage(documentId: documentId));
+        receive(changeMessage(0));
+        await pumpEventQueue();
+
+        expect(decodeSent().single, isA<DocumentStatusMessage>());
+        expect(applied(), [changes.first.id]);
+      });
+
+      test('a reply that cannot be sent does not stop the batch', () async {
+        await join();
+        final fault = connection.sendFault = OriginalFault();
+        final other = CRDTDocument(peerId: PeerId.generate());
+        listOf(other).insert(0, 'x');
+        final last = other.exportChanges().single;
+
+        receive(
+          ChangesMessage(documentId: documentId, changes: [changes[1], last]),
+        );
+        await pumpEventQueue();
+
+        expect(connection.isClosed, isTrue);
+        expect(applied(), [last.id]);
+        expect(errors().single, fault.isCarried);
+      });
+
+      final ends = <String, void Function()>{
+        'closed': () => session.close(),
+        'disposed': () => session.dispose(),
+      };
+      for (final MapEntry(key: name, value: end) in ends.entries) {
+        test('the changes of a session that is $name are applied, the rest not',
+            () async {
+          await join();
+          final gate = holdUp(RegistryCall.applyChange);
+          receive(changeMessage(0));
+          receive(const DocumentStatusRequestMessage(documentId: documentId));
+          receive(
+            HandshakeRequestMessage(
+              author: PeerId.generate(),
+              documentId: documentId,
+              versionVector: VersionVector({}),
+            ),
+          );
+          receive(changeMessage(1));
+          await pumpEventQueue();
+          plugin.calls.clear();
+          end();
+          await pumpEventQueue();
+          expect(ended, isFalse);
+          var lookups = 0;
+          slow.before[RegistryCall.hasDocument] = () => lookups++;
+
+          gate.complete();
+          await pumpEventQueue();
+
+          expect(applied(), ids(changes.take(2)));
+          expect(
+            events.map((e) => e.type),
+            [
+              SessionEventType.disconnected,
+              CentralSessionEventType.changeApplied,
+              CentralSessionEventType.changeApplied,
+            ],
+          );
+          // Only the last change.
+          expect(lookups, 1);
+          expect(plugin.calls, isNot(contains('onDocumentRegistered')));
+          expect(connection.sent, isEmpty);
+          expect(ended, name == 'disposed');
+        });
+      }
+
+      test('a change out of order after the end is only an event', () async {
+        await join();
+        final gate = holdUp(RegistryCall.applyChange);
+        receive(changeMessage(1));
+        await pumpEventQueue();
+        await session.close();
+        events.clear();
+
+        gate.complete();
+        await pumpEventQueue();
+
+        expect(events.single.type, CentralSessionEventType.clientOutOfSync);
+        expect(connection.sent, isEmpty);
+      });
+
+      final requests = <String, Message>{
+        'handshake': HandshakeRequestMessage(
+          author: PeerId.generate(),
+          documentId: documentId,
+          versionVector: VersionVector({}),
+        ),
+        'status request':
+            const DocumentStatusRequestMessage(documentId: documentId),
+      };
+      for (final MapEntry(key: name, value: request) in requests.entries) {
+        test('a $name gets an answer when its document goes meanwhile',
+            () async {
+          SlowCalls.once(
+            slow.after,
+            RegistryCall.hasDocument,
+            () => slow.removeDocument(documentId),
+          );
+
+          receive(request);
+          await pumpEventQueue();
+
+          final error = decodeSent().single as ErrorMessage;
+          expect(error.code, Protocol.errorDocumentNotFound);
+          expect(error.documentId, documentId);
+          expect(session.isSubscribedTo(documentId), isFalse);
+          expect(events.where((e) => e is! SessionEventGeneric), isEmpty);
+        });
+
+        for (final call in [
+          RegistryCall.getDocument,
+          RegistryCall.getLatestSnapshot,
+        ]) {
+          test('a $name stops when its session ends in ${call.name}', () async {
+            final gate = holdUp(call);
+            receive(request);
+            await pumpEventQueue();
+            await session.close();
+            events.clear();
+            plugin.calls.clear();
+
+            gate.complete();
+            await pumpEventQueue();
+
+            expect(events, isEmpty);
+            expect(plugin.calls, isEmpty);
+            expect(
+              session.isSubscribedTo(documentId),
+              call == RegistryCall.getLatestSnapshot,
+            );
+          });
+        }
+      }
     });
 
     test('serves a document status request and subscribes the client',
