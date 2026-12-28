@@ -21,6 +21,7 @@ void main() {
         document: document,
         author: document.peerId,
       );
+      addTearDown(client.dispose);
 
       await expectLater(client.connect(), completion(isFalse));
       expect(
