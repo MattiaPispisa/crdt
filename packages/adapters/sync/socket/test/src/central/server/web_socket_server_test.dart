@@ -66,6 +66,19 @@ void main() {
       expect(server.serverEvents.isBroadcast, isTrue);
     });
 
+    test('should refuse an alignedCompactAfter that is not positive', () {
+      for (final create in [WebSocketServer.new, WebSocketServer.test]) {
+        expect(
+          () => create(
+            serverFactory: () async => mockHttpServer,
+            serverRegistry: registry,
+            alignedCompactAfter: 0,
+          ),
+          throwsArgumentError,
+        );
+      }
+    });
+
     test('should return false and emit an error when start fails', () async {
       final failingServer = WebSocketServer.test(
         serverFactory: () async => throw Exception('cannot bind'),

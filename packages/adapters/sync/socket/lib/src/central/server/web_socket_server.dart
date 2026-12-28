@@ -28,6 +28,7 @@ class WebSocketServer extends CentralSessionHost
     super.maxFrameSize,
     super.maxMessageSize,
     super.plugins,
+    super.alignedCompactAfter,
   })  : _serverFactory = serverFactory,
         _serverTransformer = DefaultWebSocketServerTransformer();
 
@@ -42,6 +43,7 @@ class WebSocketServer extends CentralSessionHost
     super.maxFrameSize,
     super.maxMessageSize,
     super.plugins,
+    super.alignedCompactAfter,
   })  : _serverFactory = serverFactory,
         _serverTransformer =
             serverTransformer ?? DefaultWebSocketServerTransformer();

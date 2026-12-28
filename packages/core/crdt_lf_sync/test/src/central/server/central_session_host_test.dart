@@ -4,11 +4,15 @@
 import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_sync/central_client.dart';
 import 'package:crdt_lf_sync/central_server.dart';
 import 'package:test/test.dart';
 
 import '../../utils/fake_connection.dart';
+import '../../utils/fake_time.dart';
+import '../../utils/in_memory_transport.dart';
 import '../../utils/original_fault.dart';
+import '../../utils/peer_ids.dart';
 import '../../utils/scripted_connector.dart';
 
 /// The CRDT-aware host, driven entirely through `acceptConnection`.
@@ -22,11 +26,18 @@ void main() {
     late CentralSessionHost host;
     late List<ServerEvent> events;
 
-    setUp(() {
-      registry = InMemoryCRDTServerRegistry();
-      host = CentralSessionHost(serverRegistry: registry);
+    void createHost({int? alignedCompactAfter}) {
+      host = CentralSessionHost(
+        serverRegistry: registry,
+        alignedCompactAfter: alignedCompactAfter,
+      );
       events = [];
       host.serverEvents.listen(events.add);
+    }
+
+    setUp(() {
+      registry = InMemoryCRDTServerRegistry();
+      createHost();
     });
 
     tearDown(() async {
@@ -34,17 +45,24 @@ void main() {
       await registry.clear();
     });
 
-    /// Applies a single change so the registry document has a non-empty
-    /// state, and returns the resulting server version vector.
-    Future<VersionVector> seedServerChange(String documentId) async {
+    /// Applies [count] changes of a new author to the registry document, and
+    /// returns the resulting server version vector.
+    Future<VersionVector> seedServerChanges(
+      String documentId, {
+      int count = 1,
+    }) async {
       final authorDoc = CRDTDocument(peerId: PeerId.generate());
-      CRDTListHandler<String>(
+      final list = CRDTListHandler<String>(
         authorDoc,
         'list',
         handlerType: 'CRDTListHandler<String>',
-      ).insert(0, 'a');
-      final change = authorDoc.exportChanges().first;
-      await registry.applyChange(documentId, change);
+      );
+      for (var i = 0; i < count; i++) {
+        list.insert(i, 'a');
+      }
+      for (final change in authorDoc.exportChanges()) {
+        await registry.applyChange(documentId, change);
+      }
       return (await registry.getDocument(documentId))!.getVersionVector();
     }
 
@@ -154,9 +172,10 @@ void main() {
     });
 
     test('snapshots and prunes once every client confirms the state', () async {
+      createHost(alignedCompactAfter: 1);
       final documentId = PeerId.generate().id;
       await registry.addDocument(documentId);
-      final serverVersion = await seedServerChange(documentId);
+      final serverVersion = await seedServerChanges(documentId, count: 2);
       await host.start();
 
       final first = await addClient(documentId);
@@ -186,9 +205,10 @@ void main() {
     });
 
     test('does not snapshot while a client is behind', () async {
+      createHost(alignedCompactAfter: 1);
       final documentId = PeerId.generate().id;
       await registry.addDocument(documentId);
-      final serverVersion = await seedServerChange(documentId);
+      final serverVersion = await seedServerChanges(documentId, count: 2);
       await host.start();
 
       final aligned = await addClient(documentId);
@@ -222,9 +242,10 @@ void main() {
     });
 
     test('takes no second snapshot of a state it already covers', () async {
+      createHost(alignedCompactAfter: 1);
       final documentId = PeerId.generate().id;
       await registry.addDocument(documentId);
-      final serverVersion = await seedServerChange(documentId);
+      final serverVersion = await seedServerChanges(documentId, count: 2);
       await host.start();
       final client = await addClient(documentId, versionVector: serverVersion);
       final snapshot = await registry.getLatestSnapshot(documentId);
@@ -239,6 +260,8 @@ void main() {
           ),
         )!,
       );
+      await pumpEventQueue();
+      await host.maybeTakeAlignedSnapshot(documentId);
       await pumpEventQueue();
 
       expect(await registry.getLatestSnapshot(documentId), same(snapshot));
@@ -264,6 +287,177 @@ void main() {
       await stopping;
 
       expect(await registry.getLatestSnapshot(documentId), isNull);
+    });
+
+    Iterable<ServerEvent> snapshotsTaken() =>
+        events.where((e) => e.type == ServerEventType.snapshotCreated);
+
+    void ping(FakeTransportConnection connection, VersionVector version) =>
+        connection.receive(
+          wireCodec.encode(
+            PingMessage(
+              documentId: 'doc',
+              timestamp: 0,
+              versionVector: version,
+            ),
+          )!,
+        );
+
+    test('snapshots again when only one of two authors has written', () async {
+      await registry.addDocument('doc');
+      final document = (await registry.getDocument('doc'))!;
+      await host.start();
+      final alice = CRDTDocument(peerId: testPeerId(1));
+      final bob = CRDTDocument(peerId: testPeerId(2));
+      final text = CRDTFugueTextHandler(alice, 'text')..insert(0, 'a');
+      CRDTFugueTextHandler(bob, 'text').insert(0, 'b');
+      final client = await addClient('doc');
+
+      Future<void> align(List<Change> changes) async {
+        for (final change in changes) {
+          await registry.applyChange('doc', change);
+        }
+        ping(client, document.getVersionVector());
+        await pumpEventQueue();
+        await host.maybeTakeAlignedSnapshot('doc');
+        await pumpEventQueue();
+      }
+
+      await align([...alice.exportChanges(), ...bob.exportChanges()]);
+      final before = alice.getVersionVector();
+      text.insert(1, 'a');
+      await align(alice.exportChangesNewerThan(before));
+
+      expect(document.exportChanges(), isEmpty);
+      expect(snapshotsTaken(), hasLength(2));
+    });
+
+    test('takes no aligned snapshot on its own by default', () async {
+      await registry.addDocument('doc');
+      final version = await seedServerChanges('doc');
+      await host.start();
+
+      final client = await addClient('doc', versionVector: version);
+      ping(client, version);
+      await pumpEventQueue();
+
+      expect(await registry.getLatestSnapshot('doc'), isNull);
+      expect(snapshotsTaken(), isEmpty);
+    });
+
+    for (final (what, versionAtHandshake) in [
+      ('handshake', true),
+      ('ping', false),
+    ]) {
+      test('a $what snapshots only a log over alignedCompactAfter', () async {
+        createHost(alignedCompactAfter: 2);
+        await registry.addDocument('doc');
+        await host.start();
+        final document = (await registry.getDocument('doc'))!;
+
+        Future<void> confirm() async {
+          final version = document.getVersionVector();
+          final client = await addClient(
+            'doc',
+            versionVector: versionAtHandshake ? version : null,
+          );
+          if (!versionAtHandshake) {
+            ping(client, version);
+          }
+          await pumpEventQueue();
+          await client.close();
+          await pumpEventQueue();
+        }
+
+        await seedServerChanges('doc', count: 2);
+        await confirm();
+        expect(snapshotsTaken(), isEmpty);
+
+        await seedServerChanges('doc');
+        await confirm();
+        expect(snapshotsTaken(), hasLength(1));
+        expect(document.exportChanges(), isEmpty);
+
+        await seedServerChanges('doc', count: 2);
+        await confirm();
+        expect(snapshotsTaken(), hasLength(1));
+      });
+    }
+
+    test('a direct call ignores alignedCompactAfter', () async {
+      createHost(alignedCompactAfter: 100);
+      await registry.addDocument('doc');
+      await host.start();
+      final document = (await registry.getDocument('doc'))!;
+      final client = await addClient('doc');
+      final welcome = client.sent.map(wireCodec.decode).single;
+      final sessionId = (welcome! as HandshakeResponseMessage).sessionId;
+
+      for (final align in [
+        () => host.maybeTakeAlignedSnapshot('doc'),
+        () => host.maybeTakeAlignedSnapshotForSession(sessionId),
+      ]) {
+        ping(client, await seedServerChanges('doc'));
+        await pumpEventQueue();
+        expect(document.exportChanges(), hasLength(1));
+
+        await align();
+        expect(document.exportChanges(), isEmpty);
+      }
+    });
+
+    test('an empty document gets no snapshot', () async {
+      await registry.addDocument('doc');
+      await host.start();
+      await addClient('doc');
+
+      await host.maybeTakeAlignedSnapshot('doc');
+
+      expect(await registry.getLatestSnapshot('doc'), isNull);
+    });
+
+    test('refuses an alignedCompactAfter that is not positive', () {
+      for (final value in [0, -1]) {
+        expect(
+          () => createHost(alignedCompactAfter: value),
+          throwsA(
+            isA<ArgumentError>()
+                .having((e) => e.name, 'name', 'alignedCompactAfter')
+                .having((e) => e.invalidValue, 'invalidValue', value),
+          ),
+        );
+      }
+    });
+
+    test('a client keeps its undo across pings by default', () async {
+      await inFakeTime(() async {
+        await registry.addDocument('doc');
+        final document = CRDTDocument(documentId: 'doc');
+        final text = CRDTFugueTextHandler(document, 'text');
+        final undo = CRDTUndoManager(document)..track(text);
+        final client = TransportCentralClient(
+          document: document,
+          author: document.peerId,
+          pingInterval: const Duration(seconds: 1),
+          messageCodec: wireCodec,
+          connector: InMemoryConnector(accept: host.acceptConnection),
+        );
+        await client.connect();
+        text.insert(0, 'Hello');
+
+        await Future<void>.delayed(const Duration(seconds: 5));
+        expect(
+          events.where((e) => e.type == ServerEventType.clientPingRequest),
+          hasLength(greaterThan(2)),
+        );
+        undo.undo();
+        await Future<void>.delayed(const Duration(seconds: 1));
+
+        final served = (await registry.getDocument('doc'))!;
+        expect(CRDTFugueTextHandler(served, 'text').value, isEmpty);
+        await client.disconnect();
+        client.dispose();
+      });
     });
 
     test('rebroadcasts an applied change to the other clients', () async {
@@ -306,7 +500,7 @@ void main() {
     test('sends each snapshot a document takes to its clients', () async {
       final documentId = PeerId.generate().id;
       await registry.addDocument(documentId);
-      await seedServerChange(documentId);
+      await seedServerChanges(documentId);
       await host.start();
       final client = await addClient(documentId);
 
@@ -324,7 +518,7 @@ void main() {
     test('sends snapshots once started by its first connection', () async {
       final documentId = PeerId.generate().id;
       await registry.addDocument(documentId);
-      await seedServerChange(documentId);
+      await seedServerChanges(documentId);
       final client = await addClient(documentId);
 
       (await registry.getDocument(documentId))!.takeSnapshot();
@@ -359,7 +553,10 @@ void main() {
       fault = OriginalFault();
       registry = _FaultyRegistry();
       await registry.addDocument('doc');
-      host = CentralSessionHost(serverRegistry: registry);
+      host = CentralSessionHost(
+        serverRegistry: registry,
+        alignedCompactAfter: 1,
+      );
       events = [];
       host.serverEvents.listen(events.add);
       await host.start();
