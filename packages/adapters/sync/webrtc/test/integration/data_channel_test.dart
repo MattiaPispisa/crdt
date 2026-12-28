@@ -10,6 +10,8 @@ import 'dart:typed_data';
 import 'package:dart_webrtc/dart_webrtc.dart';
 import 'package:test/test.dart';
 
+import '../helpers/wait_for.dart';
+
 /// No ICE servers, so the test runs offline. `dart_test.yaml` turns the
 /// mDNS host candidates off: with them, ICE never connects in the test
 /// Chrome.
@@ -37,8 +39,14 @@ void main() {
       await pair.channelB.send(_binary(sizes[i], i + 100));
     }
 
-    await pair.waitFor(() => pair.inboxA.length == sizes.length);
-    await pair.waitFor(() => pair.inboxB.length == sizes.length);
+    await waitFor(
+      pair.channelA.messageStream,
+      () => pair.inboxA.length == sizes.length,
+    );
+    await waitFor(
+      pair.channelB.messageStream,
+      () => pair.inboxB.length == sizes.length,
+    );
     for (var i = 0; i < sizes.length; i++) {
       expect(pair.inboxB[i], _pattern(sizes[i], i));
       expect(pair.inboxA[i], _pattern(sizes[i], i + 100));
@@ -150,16 +158,6 @@ class _Pair {
       return Future.value();
     }
     return channel.stateChangeStream.firstWhere((s) => s == state);
-  }
-
-  Future<void> waitFor(bool Function() done) async {
-    final end = DateTime.now().add(_timeout);
-    while (!done()) {
-      if (DateTime.now().isAfter(end)) {
-        throw TimeoutException('[_Pair] waitFor', _timeout);
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 5));
-    }
   }
 
   /// Closes the channel, waits until both sides see it closed, then closes

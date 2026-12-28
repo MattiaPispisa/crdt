@@ -12,24 +12,14 @@ import 'package:crdt_webrtc_sync/crdt_webrtc_sync.dart';
 import 'package:crdt_webrtc_sync/signaling_server.dart';
 import 'package:test/fake.dart';
 import 'package:test/test.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+
+import '../helpers/wait_for.dart';
 
 const _room = 'room';
 
 PeerId _peerId(int n) =>
     PeerId.parse('00000000-0000-4000-8000-${'$n'.padLeft(12, '0')}');
-
-Future<void> _waitUntil(
-  bool Function() condition, {
-  Duration timeout = const Duration(seconds: 10),
-}) async {
-  final deadline = DateTime.now().add(timeout);
-  while (!condition()) {
-    if (DateTime.now().isAfter(deadline)) {
-      fail('Condition not met within $timeout');
-    }
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-  }
-}
 
 /// A port that was free a moment ago.
 Future<int> _freePort() async {
@@ -93,6 +83,8 @@ void main() {
     String? path,
     int maxPeers = SignalingProtocol.defaultMaxPeers,
     SignalingAuthorize? authorize,
+    int maxPayloadSize = SignalingProtocol.defaultMaxPayloadSize,
+    int? maxBufferSize,
   }) async {
     final server = WebSocketSignalingServer(
       port: port,
@@ -100,6 +92,8 @@ void main() {
       path: path,
       maxPeers: maxPeers,
       authorize: authorize,
+      maxPayloadSize: maxPayloadSize,
+      maxBufferSize: maxBufferSize,
     );
     servers.add(server);
     expect(await server.start(), isTrue);
@@ -192,6 +186,36 @@ void main() {
     expect(server.peersIn(_room), {_peerId(1)});
   });
 
+  test('a signal longer than maxPayloadSize is refused', () async {
+    final server = await start(maxPayloadSize: 10);
+    final a = client(urlOf(server));
+    final b = client(urlOf(server));
+    await a.join(room: _room, peerId: _peerId(1));
+    await b.join(room: _room, peerId: _peerId(2));
+
+    final refusal = a.errors.first;
+    final received = b.payloads.first;
+    await a.send(_peerId(2), 'x' * 11);
+    await a.send(_peerId(2), 'y' * 10);
+    expect((await received).payload, 'y' * 10);
+    expect((await refusal).code, Protocol.errorMessageTooLarge);
+  });
+
+  test('a signal that does not fit in maxBufferSize is refused', () async {
+    final server = await start(maxBufferSize: 2000);
+    final a = client(urlOf(server));
+    final b = client(urlOf(server));
+    await a.join(room: _room, peerId: _peerId(1));
+    await b.join(room: _room, peerId: _peerId(2));
+
+    final refusal = a.errors.first;
+    final received = b.payloads.first;
+    await a.send(_peerId(2), 'x' * 1000);
+    await a.send(_peerId(2), 'small');
+    expect((await received).payload, 'small');
+    expect((await refusal).code, SignalingProtocol.errorPeerBusy);
+  });
+
   test('with a path, only WebSockets on that path are accepted', () async {
     final server = await start(path: '/signal');
 
@@ -200,7 +224,7 @@ void main() {
 
     await expectLater(
       WebSocketSignalingConnector(urlOf(server, '/other')).connect(),
-      throwsA(anything),
+      throwsA(isA<WebSocketChannelException>()),
     );
     expect(
       await _httpStatus('http://127.0.0.1:${server.port}/other'),
@@ -254,12 +278,18 @@ void main() {
     expect(server.host, '');
     expect(server.rooms, isEmpty);
     await stopped;
-    await _waitUntil(() => !peer.connectionStatusValue.isConnected);
+    await waitFor(
+      peer.connectionStatus,
+      () => !peer.connectionStatusValue.isConnected,
+    );
 
     expect(await server.start(), isTrue);
     expect(server.port, port);
     // The client joins again by itself.
-    await _waitUntil(() => peer.connectionStatusValue.isConnected);
+    await waitFor(
+      peer.connectionStatus,
+      () => peer.connectionStatusValue.isConnected,
+    );
     expect(server.peersIn(_room), {_peerId(1)});
   });
 

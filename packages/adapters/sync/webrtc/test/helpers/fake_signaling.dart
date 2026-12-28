@@ -23,9 +23,6 @@ class FakeSignalingHub {
 
   /// Every payload sent, in order.
   final List<SentSignal> sent;
-
-  /// When `true`, payloads are recorded but not delivered.
-  bool drops = false;
 }
 
 /// A [SignalingChannel] on a [FakeSignalingHub].
@@ -75,6 +72,9 @@ class FakeSignalingChannel implements SignalingChannel {
   @override
   ErrorMessage? get refusal => null;
 
+  /// Whether someone listens to [payloads].
+  bool get hasPayloadListener => _payloads.hasListener;
+
   /// Loses the connection to the host, and reports [fault].
   void goDown(SyncFault fault) {
     _setStatus(ConnectionStatus.reconnecting);
@@ -110,7 +110,7 @@ class FakeSignalingChannel implements SignalingChannel {
       (from: from, to: to, payload: payload, zone: Zone.current[zoneProbe]),
     );
     final target = _hub._members[to];
-    if (target != null && !_hub.drops) {
+    if (target != null) {
       Timer.run(() {
         if (!target._payloads.isClosed) {
           target.inject(from, payload);

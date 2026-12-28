@@ -319,6 +319,9 @@ class FakePeerConnection extends Fake implements RTCPeerConnection {
     if (error != null) {
       Error.throwWithStackTrace(error, platformStack);
     }
+    if (remote != null) {
+      throw StateError('a second remote description');
+    }
     remote = description;
     _peer = _rtc._bySdp[description.sdp!];
     _maybeConnect();

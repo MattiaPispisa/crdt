@@ -100,7 +100,7 @@ void main() {
 
     await expectLater(
       WebSocketSignalingConnector('ws://127.0.0.1:$port').connect(),
-      throwsA(anything),
+      throwsA(isA<WebSocketChannelException>()),
     );
   });
 }
