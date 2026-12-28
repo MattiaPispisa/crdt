@@ -9,6 +9,7 @@ import 'package:crdt_lf_sync/relay_client.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
+import '../../utils/fake_time.dart';
 import '../../utils/null_codec.dart';
 import '../../utils/scripted_connector.dart';
 
@@ -147,26 +148,52 @@ void main() {
       );
     });
 
-    test('a hello that times out is tried again', () async {
-      var attempts = 0;
-      final retried = Completer<void>();
-      final client = TransportRelayClient(
+    test('each connect opens a new transport of the factory', () async {
+      final connector = _relay(documentId);
+      var built = 0;
+      final client = TransportRelayClient.test(
         document: document,
         author: document.peerId,
-        handshakeTimeout: const Duration(milliseconds: 50),
-        reconnectBaseDelay: const Duration(milliseconds: 10),
-        reconnectJitter: Duration.zero,
-        connector: ScriptedConnector((_, __) {})
-          ..onDial = () async {
-            if (++attempts == 2) {
-              retried.complete();
-            }
-          },
+        transportFactory: () {
+          built++;
+          return Transport.create(connector);
+        },
       );
       addTearDown(client.dispose);
 
-      expect(await client.connect(), isFalse);
-      await retried.future.timeout(const Duration(seconds: 2));
+      expect(await client.connect(), isTrue);
+      await client.disconnect();
+      expect(await client.connect(), isTrue);
+
+      expect(built, 2);
+      expect(connector.opened, hasLength(2));
+    });
+
+    test('a hello that times out is tried again', () {
+      return fakeTime((time) async {
+        const handshakeTimeout = Duration(milliseconds: 50);
+        const reconnectDelay = Duration(milliseconds: 10);
+        final connector = ScriptedConnector((_, __) {});
+        final client = time.run(
+          () => TransportRelayClient(
+            document: document,
+            author: document.peerId,
+            handshakeTimeout: handshakeTimeout,
+            reconnectBaseDelay: reconnectDelay,
+            reconnectJitter: Duration.zero,
+            connector: connector,
+          ),
+        );
+
+        time.run(() => unawaited(client.connect()));
+        await time.elapse(handshakeTimeout);
+        expect(connector.opened, hasLength(1));
+        expect(client.connectionStatusValue, ConnectionStatus.reconnecting);
+
+        await time.elapse(reconnectDelay);
+        expect(connector.opened, hasLength(2));
+        time.run(client.dispose);
+      });
     });
 
     test('connect joins the room and imports the served state', () async {
@@ -336,6 +363,75 @@ void main() {
     });
   });
 
+  group('TransportRelayClient reconnect', () {
+    const documentId = 'room-1';
+
+    Future<void> withClient(
+      Future<void> Function(
+        TransportRelayClient client,
+        ScriptedConnector connector,
+        FakeTime time,
+      ) body, {
+      int? maxReconnectAttempts,
+    }) =>
+        fakeTime((time) async {
+          final connector = _relay(documentId);
+          final client = time.run(() {
+            final document = CRDTDocument(documentId: documentId);
+            return TransportRelayClient(
+              document: document,
+              author: document.peerId,
+              connector: connector,
+              maxReconnectAttempts: maxReconnectAttempts,
+              reconnectBaseDelay: const Duration(seconds: 1),
+              reconnectMaxDelay: const Duration(seconds: 4),
+              reconnectJitter: Duration.zero,
+            );
+          });
+          expect(await time.complete(client.connect), isTrue);
+          await body(client, connector, time);
+          time.run(client.dispose);
+        });
+
+    test('retries without a limit, with backoff', () {
+      return withClient((client, connector, time) async {
+        final lostAt = time.async.elapsed;
+        final dialedAt = <int>[];
+        connector
+          ..onDial = () async {
+            dialedAt.add((time.async.elapsed - lostAt).inSeconds);
+            if (dialedAt.length < 12) {
+              throw StateError('unreachable');
+            }
+          }
+          ..lastOpened.receiveError(StateError('broken'));
+
+        await time.elapse(const Duration(minutes: 1));
+
+        expect(dialedAt, [1, 3, 7, 11, 15, 19, 23, 27, 31, 35, 39, 43]);
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+      });
+    });
+
+    test('stops after maxReconnectAttempts, in the error state', () {
+      return withClient(maxReconnectAttempts: 2,
+          (client, connector, time) async {
+        var dials = 0;
+        connector
+          ..onDial = () {
+            dials++;
+            return Future.error(StateError('unreachable'));
+          }
+          ..lastOpened.receiveError(StateError('broken'));
+
+        await time.elapse(const Duration(minutes: 1));
+
+        expect(dials, 2);
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+      });
+    });
+  });
+
   group('TransportRelayClient faults', () {
     const documentId = 'room-1';
 
@@ -390,23 +486,81 @@ void main() {
       });
     });
 
-    test('each connection that is lost is one fault', () async {
-      final connector = ScriptedConnector(accept);
-      final (:client, :faults) = build(connector);
-      addTearDown(client.dispose);
-      expect(await client.connect(), isTrue);
+    test('each connection that is lost is one fault', () {
+      return fakeTime((time) async {
+        final connector = ScriptedConnector(accept);
+        final (:client, :faults) = time.run(() => build(connector));
+        expect(await time.complete(client.connect), isTrue);
 
-      for (var losses = 1; losses <= 2; losses++) {
-        final connected = client.connectionStatus
-            .firstWhere((status) => status == ConnectionStatus.connected)
-            .timeout(const Duration(seconds: 5));
-        await connector.opened.last.peerCloses();
-        await connected;
+        for (var losses = 1; losses <= 2; losses++) {
+          await time.complete(connector.opened.last.peerCloses);
+          await time.elapse(const Duration(milliseconds: 10));
 
-        expect(faults, hasLength(losses));
-        expect(faults.last.kind, SyncFaultKind.connection);
-        expect(faults.last.error, isA<TransportClosedException>());
-      }
+          expect(connector.opened, hasLength(losses + 1));
+          expect(client.connectionStatusValue, ConnectionStatus.connected);
+          expect(faults, hasLength(losses));
+          expect(faults.last.kind, SyncFaultKind.connection);
+          expect(faults.last.error, isA<TransportClosedException>());
+        }
+        time.run(client.dispose);
+      });
+    });
+
+    test('a silent relay is one fault, then a reconnect', () {
+      return fakeTime((time) async {
+        final connector = ScriptedConnector(accept);
+        final (:client, :faults) = time.run(() => build(connector));
+        expect(await time.complete(client.connect), isTrue);
+
+        // The first ping past the timeout finds the relay silent.
+        await time.elapse(Protocol.pingTimeout + Protocol.pingInterval);
+
+        expect(
+          connector.opened.first.sentMessages.whereType<PingMessage>(),
+          hasLength(2),
+        );
+        expect(faults.single.kind, SyncFaultKind.connection);
+        expect(faults.single.error, isA<TimeoutException>());
+
+        await time.elapse(const Duration(milliseconds: 10));
+
+        expect(connector.opened, hasLength(2));
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+        time.run(client.dispose);
+      });
+    });
+
+    test('a refused build stops for good, with one dial', () {
+      return fakeTime((time) async {
+        final connector = ScriptedConnector(
+          (_, connection) => connection
+            ..push(
+              Message.error(
+                documentId: documentId,
+                code: Protocol.errorUnsupportedProtocolVersion,
+                message: 'refused',
+              ),
+            )
+            ..receiveError(StateError('closed by the relay')),
+        );
+        final (:client, :faults) = time.run(() => build(connector));
+        final statuses = <ConnectionStatus>[];
+        time.run(() => client.connectionStatus.listen(statuses.add));
+
+        expect(await time.complete(client.connect), isFalse);
+        expect(client.incompatibility!.isProtocolVersionMismatch, isTrue);
+
+        await time.elapse(const Duration(minutes: 1));
+        expect(await time.complete(client.connect), isFalse);
+
+        expect(connector.opened, hasLength(1));
+        expect(faults.single.kind, SyncFaultKind.refusal);
+        expect(
+          statuses,
+          [ConnectionStatus.connecting, ConnectionStatus.unsupported],
+        );
+        time.run(client.dispose);
+      });
     });
 
     for (final disconnects in [false, true]) {
@@ -443,7 +597,7 @@ void main() {
       expect(client.connectionStatusValue, ConnectionStatus.connected);
       await client.disconnect();
       client.dispose();
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       expect(other.calls, hasLength(3));
       expect(faults, hasLength(4));

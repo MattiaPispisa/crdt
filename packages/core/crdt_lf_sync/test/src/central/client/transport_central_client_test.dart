@@ -88,6 +88,28 @@ void main() {
       );
     });
 
+    test('each connect opens a new transport of the factory', () async {
+      final connector = ScriptedConnector(accept);
+      var built = 0;
+      final document = CRDTDocument(documentId: documentId);
+      final client = TransportCentralClient.test(
+        document: document,
+        author: document.peerId,
+        transportFactory: () {
+          built++;
+          return Transport.create(connector);
+        },
+      );
+      addTearDown(client.dispose);
+
+      expect(await client.connect(), isTrue);
+      await client.disconnect();
+      expect(await client.connect(), isTrue);
+
+      expect(built, 2);
+      expect(connector.opened, hasLength(2));
+    });
+
     test('a handshake that times out is tried again', () {
       return fakeTime((time) async {
         final connector = ScriptedConnector((_, __) {});
@@ -139,7 +161,7 @@ void main() {
           message: 'out of sync',
         ),
       );
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       expect(
         setup.connector.lastOpened.sentMessages
@@ -162,7 +184,7 @@ void main() {
           message: 'boom',
         ),
       );
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       expect(setup.client.connectionStatusValue, ConnectionStatus.error);
     });
@@ -184,7 +206,7 @@ void main() {
           message: 'This frame could not be read.',
         ),
       );
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       expect(setup.client.connectionStatusValue, ConnectionStatus.error);
     });
@@ -202,7 +224,7 @@ void main() {
       setup.connector.lastOpened.push(
         Message.ping(documentId: '', timestamp: 0),
       );
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       expect(
         setup.connector.lastOpened.sentMessages.whereType<PongMessage>(),
@@ -247,7 +269,7 @@ void main() {
         'list',
         handlerType: 'CRDTListHandler<String>',
       ).insert(0, 'y');
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       expect(
         setup.connector.lastOpened.sentMessages.whereType<ChangeMessage>(),
@@ -300,15 +322,18 @@ void main() {
 
         unawaited(client.connect());
         async.elapse(CentralProtocol.reconnectInterval * 2.5);
-
         expect(faults, hasLength(3));
+
+        async.elapse(const Duration(minutes: 1));
+        expect(faults, hasLength(1 + CentralProtocol.maxReconnectAttempts));
+        expect(client.connectionStatusValue, ConnectionStatus.error);
         for (final fault in faults) {
           expect(fault.kind, SyncFaultKind.connection);
           expect(fault.error, same(cause));
           expect('${fault.stackTrace}', isNotEmpty);
         }
         end(async, client);
-        expect(faults, hasLength(3));
+        expect(faults, hasLength(1 + CentralProtocol.maxReconnectAttempts));
       });
     });
 
@@ -334,17 +359,28 @@ void main() {
       });
     });
 
-    test('an expired ping is one fault', () {
-      fakeAsync((async) {
-        final (:client, :faults) = build(ScriptedConnector(accept));
-        unawaited(client.connect());
+    test('a silent server is one fault, then a reconnect', () {
+      return fakeTime((time) async {
+        final connector = ScriptedConnector(accept);
+        final (:client, :faults) = time.run(() => build(connector));
+        expect(await time.complete(client.connect), isTrue);
 
-        async.elapse(const Duration(seconds: 30));
+        await time.elapse(const Duration(seconds: 30));
 
+        expect(
+          connector.lastOpened.sentMessages.whereType<PingMessage>(),
+          hasLength(2),
+        );
         expect(faults.single.kind, SyncFaultKind.connection);
         expect(faults.single.error, isA<TimeoutException>());
         expect(faults.single.stackTrace, isNotNull);
-        end(async, client);
+        expect(client.connectionStatusValue, ConnectionStatus.reconnecting);
+
+        await time.elapse(CentralProtocol.reconnectInterval);
+
+        expect(connector.opened, hasLength(2));
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+        time.run(client.dispose);
       });
     });
 
@@ -402,32 +438,40 @@ void main() {
       });
     }
 
-    for (final reachable in [true, false]) {
-      test(
-          'a disconnect during a dial that then '
-          '${reachable ? 'succeeds' : 'fails'} is no fault', () {
-        fakeAsync((async) {
-          final dial = Completer<void>();
-          final connector = ScriptedConnector(accept)
-            ..onDial = () => dial.future;
-          final (:client, :faults) = build(connector);
-          unawaited(client.connect());
-          async.flushMicrotasks();
+    test('a refused build stops for good, with one dial', () {
+      return fakeTime((time) async {
+        final connector = ScriptedConnector(
+          (_, connection) => connection
+            ..push(
+              Message.error(
+                documentId: documentId,
+                code: Protocol.errorUnsupportedClient,
+                message: 'refused',
+              ),
+            )
+            ..receiveError(StateError('closed by the server')),
+        );
+        final (:client, :faults) = time.run(() => build(connector));
+        final statuses = <ConnectionStatus>[];
+        time.run(() => client.connectionStatus.listen(statuses.add));
 
-          unawaited(client.disconnect());
-          async.flushMicrotasks();
-          reachable
-              ? dial.complete()
-              : dial.completeError(StateError('unreachable'));
-          async.elapse(const Duration(minutes: 1));
+        expect(await time.complete(client.connect), isFalse);
+        expect(client.isUnsupported, isTrue);
+        expect(client.incompatibility!.code, Protocol.errorUnsupportedClient);
+        expect(client.incompatibility!.isMissingOperationKinds, isTrue);
 
-          expect(faults, isEmpty);
-          expect(client.lastFault, isNull);
-          expect(client.connectionStatusValue, ConnectionStatus.disconnected);
-          end(async, client);
-        });
+        await time.elapse(const Duration(minutes: 1));
+        expect(await time.complete(client.connect), isFalse);
+
+        expect(connector.opened, hasLength(1));
+        expect(faults.single.kind, SyncFaultKind.refusal);
+        expect(
+          statuses,
+          [ConnectionStatus.connecting, ConnectionStatus.unsupported],
+        );
+        time.run(client.dispose);
       });
-    }
+    });
 
     test('an edit made offline is no fault', () {
       fakeAsync((async) {
@@ -515,7 +559,7 @@ void main() {
       expect(client.connectionStatusValue, ConnectionStatus.connected);
       await client.disconnect();
       client.dispose();
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       expect(
         other.events,
@@ -602,6 +646,35 @@ void main() {
 
         expect(faults.single.kind, SyncFaultKind.data);
         expect(faults.single.error, same(cause));
+        end(async, client);
+      });
+    });
+
+    test('a change that arrives after the document is gone is one fault', () {
+      // `fakeAsync` fails the test on an error thrown into the zone.
+      fakeAsync((async) {
+        final connector = ScriptedConnector(accept);
+        final (:client, :faults) = build(connector);
+        unawaited(client.connect());
+        async.flushMicrotasks();
+
+        final author = CRDTDocument();
+        CRDTListHandler<String>(
+          author,
+          'list',
+          handlerType: 'CRDTListHandler<String>',
+        ).insert(0, 'x');
+        client.document.dispose();
+        connector.lastOpened.push(
+          ChangeMessage(
+            change: author.exportChanges().single,
+            documentId: documentId,
+          ),
+        );
+        async.flushMicrotasks();
+
+        expect(faults.single.kind, SyncFaultKind.data);
+        expect(faults.single.error, isA<DocumentDisposedException>());
         end(async, client);
       });
     });
