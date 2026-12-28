@@ -11,7 +11,6 @@ import 'package:crdt_lf/crdt_lf.dart' hide Handler;
 import 'package:crdt_socket_sync/server.dart';
 import 'package:crdt_socket_sync_dart_frog/sync.dart';
 import 'package:test/test.dart';
-import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../utils/serve.dart';
 
@@ -47,8 +46,7 @@ void main() {
             CentralMessage.fromJson(json) ?? Message.fromJson(json),
       );
 
-      final channel = WebSocketChannel.connect(url);
-      await channel.ready;
+      final channel = await connectClient(url);
 
       final handshake = codec.encode(
         HandshakeRequestMessage(
@@ -59,10 +57,62 @@ void main() {
       )!;
       channel.sink.add(handshake);
 
-      final reply = codec.decode(bytesOf(await channel.stream.first));
+      final reply =
+          codec.decode(bytesOf(await channel.stream.first.timeout(limit)));
       expect(reply, isA<HandshakeResponseMessage>());
+    });
 
-      await channel.sink.close();
+    test('only an allowed origin is upgraded', () async {
+      final (server, url) = await serveOnLoopback(
+        crdtSyncWebSocketHandler(
+          host,
+          allowedOrigins: ['http://app.example'],
+        ),
+      );
+      addTearDown(() => server.close(force: true));
+      await host.start();
+
+      final connected = <ServerEvent>[];
+      eventsOf(host.serverEvents, ServerEventType.clientConnected)
+          .listen(connected.add);
+
+      expect(
+        await upgradeStatus(url, origin: 'http://evil.example'),
+        HttpStatus.forbidden,
+      );
+      await expectOnlyClientTaken(
+        host.serverEvents,
+        connected,
+        url,
+        origin: 'http://app.example',
+      );
+    });
+
+    test('pingInterval makes the server ping the socket', () async {
+      final (server, url) = await serveOnLoopback(
+        crdtSyncWebSocketHandler(
+          host,
+          pingInterval: const Duration(milliseconds: 50),
+        ),
+      );
+      addTearDown(() => server.close(force: true));
+      await host.start();
+
+      await expectPing(url);
+    });
+
+    test('protocols picks the subprotocol of the socket', () async {
+      final (server, url) = await serveOnLoopback(
+        crdtSyncWebSocketHandler(host, protocols: ['crdt']),
+      );
+      addTearDown(() => server.close(force: true));
+      await host.start();
+
+      final socket =
+          await WebSocket.connect('$url', protocols: ['crdt']).timeout(limit);
+      addTearDown(socket.close);
+
+      expect(socket.protocol, 'crdt');
     });
   });
 }

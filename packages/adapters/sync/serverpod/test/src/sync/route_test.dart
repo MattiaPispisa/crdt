@@ -14,16 +14,21 @@ import 'package:crdt_socket_sync_serverpod/sync.dart';
 // response in serverpod.
 import 'package:serverpod/serverpod.dart' hide Message;
 import 'package:test/test.dart';
-import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../utils/serve.dart';
 
-class _RefusingRoute extends CrdtSyncRoute {
-  _RefusingRoute(super.sessionHost);
+const _token = 'open';
+
+/// Lets in only the requests that carry [_token].
+class _GuardedRoute extends CrdtSyncRoute {
+  _GuardedRoute(super.sessionHost);
 
   @override
   FutureOr<Result> handleCall(Session session, Request request) {
-    return Response.unauthorized();
+    if (request.url.queryParameters['token'] != _token) {
+      return Response.unauthorized();
+    }
+    return super.handleCall(session, request);
   }
 }
 
@@ -57,8 +62,7 @@ void main() {
             CentralMessage.fromJson(json) ?? Message.fromJson(json),
       );
 
-      final channel = WebSocketChannel.connect(url);
-      await channel.ready;
+      final channel = await connectClient(url);
 
       final handshake = codec.encode(
         HandshakeRequestMessage(
@@ -69,34 +73,80 @@ void main() {
       )!;
       channel.sink.add(handshake);
 
-      final reply = codec.decode(bytesOf(await channel.stream.first));
+      final reply = codec.decode(
+        bytesOf(await channel.stream.first.timeout(limit)),
+      );
       expect(reply, isA<HandshakeResponseMessage>());
+    });
 
-      await channel.sink.close();
+    test('a cross-origin upgrade gets a 403', () async {
+      (pod, url) = await serveRoute(CrdtSyncRoute(host), path: '/sync');
+      await host.start();
+
+      final connected = <ServerEvent>[];
+      eventsOf(
+        host.serverEvents,
+        ServerEventType.clientConnected,
+      ).listen(connected.add);
+
+      expect(
+        await upgradeStatus(url, origin: 'http://evil.example'),
+        HttpStatus.forbidden,
+      );
+      await expectOnlyClientTaken(
+        host.serverEvents,
+        connected,
+        url,
+        origin: 'http://127.0.0.1',
+      );
+    });
+
+    test('allowAnyOrigin lets a cross-origin upgrade in', () async {
+      (pod, url) = await serveRoute(
+        CrdtSyncRoute(host, allowAnyOrigin: true),
+        path: '/sync',
+      );
+      await host.start();
+
+      final connected = eventsOf(
+        host.serverEvents,
+        ServerEventType.clientConnected,
+      ).first;
+
+      final socket = await WebSocket.connect(
+        '$url',
+        headers: {'origin': 'http://evil.example'},
+      ).timeout(limit);
+      addTearDown(socket.close);
+
+      await expectLater(connected.timeout(limit), completes);
+    });
+
+    test('pingInterval makes the server ping the socket', () async {
+      (pod, url) = await serveRoute(
+        CrdtSyncRoute(host, pingInterval: const Duration(milliseconds: 50)),
+        path: '/sync',
+      );
+      await host.start();
+
+      await expectPing(url);
     });
 
     test('a subclass refuses before the upgrade with a status code', () async {
-      (pod, url) = await serveRoute(_RefusingRoute(host), path: '/sync');
+      (pod, url) = await serveRoute(_GuardedRoute(host), path: '/sync');
       await host.start();
 
-      final events = <ServerEvent>[];
-      host.serverEvents.listen(events.add);
+      final connected = <ServerEvent>[];
+      eventsOf(
+        host.serverEvents,
+        ServerEventType.clientConnected,
+      ).listen(connected.add);
 
-      final channel = WebSocketChannel.connect(url);
-      await expectLater(
-        channel.ready,
-        throwsA(isA<WebSocketChannelException>()),
-      );
-
-      final response = await HttpClient()
-          .getUrl(url.replace(scheme: 'http'))
-          .then((r) => r.close());
-      await settle();
-
-      expect(response.statusCode, HttpStatus.unauthorized);
-      expect(
-        events.map((e) => e.type),
-        isNot(contains(ServerEventType.clientConnected)),
+      expect(await upgradeStatus(url), HttpStatus.unauthorized);
+      await expectOnlyClientTaken(
+        host.serverEvents,
+        connected,
+        url.replace(queryParameters: {'token': _token}),
       );
     });
   });

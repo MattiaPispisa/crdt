@@ -9,7 +9,6 @@ import 'dart:async';
 import 'package:crdt_socket_sync_serverpod/src/common/relic_web_socket_connection.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
-import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../utils/serve.dart';
 
@@ -33,9 +32,8 @@ void main() {
     tearDown(() => stopPod(pod));
 
     test('text and binary frames both arrive as bytes', () async {
-      final channel = WebSocketChannel.connect(url);
-      await channel.ready;
-      final connection = await accepted.future;
+      final channel = await connectClient(url);
+      final connection = await accepted.future.timeout(limit);
 
       final received = connection.incoming.take(2).toList();
 
@@ -43,38 +41,32 @@ void main() {
         ..add('hi')
         ..add([1, 2, 3]);
 
-      expect(await received, [
+      expect(await received.timeout(limit), [
         [104, 105],
         [1, 2, 3],
       ]);
-
-      await channel.sink.close();
     });
 
     test('send reaches the peer', () async {
-      final channel = WebSocketChannel.connect(url);
-      await channel.ready;
-      final connection = await accepted.future;
+      final channel = await connectClient(url);
+      final connection = await accepted.future.timeout(limit);
 
       await connection.send([4, 5, 6]);
 
-      expect(bytesOf(await channel.stream.first), [4, 5, 6]);
-
-      await channel.sink.close();
+      expect(bytesOf(await channel.stream.first.timeout(limit)), [4, 5, 6]);
     });
 
     test('close ends the peer stream and the connection', () async {
-      final channel = WebSocketChannel.connect(url);
-      await channel.ready;
-      final connection = await accepted.future;
+      final channel = await connectClient(url);
+      final connection = await accepted.future.timeout(limit);
       final incomingDone = connection.incoming.drain<void>();
 
       expect(connection.isConnected, isTrue);
 
       await connection.close();
 
-      await expectLater(channel.stream.drain<void>(), completes);
-      await expectLater(incomingDone, completes);
+      await expectLater(channel.stream.drain<void>().timeout(limit), completes);
+      await expectLater(incomingDone.timeout(limit), completes);
       expect(connection.isConnected, isFalse);
     });
   });
