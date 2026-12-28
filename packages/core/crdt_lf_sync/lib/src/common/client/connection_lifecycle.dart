@@ -161,6 +161,9 @@ class ConnectionLifecycle {
   int _connectGeneration = 0;
   Timer? _pingTimer;
 
+  // The attempt in progress, that every [connect] meanwhile shares.
+  Future<bool>? _connecting;
+
   // The `disconnect` in progress.
   Future<void>? _disconnecting;
 
@@ -209,7 +212,8 @@ class ConnectionLifecycle {
   ///
   /// Returns `true` once connected. A failure returns `false` and starts the
   /// reconnect loop. A [disconnect] during the call also gives `false`; one
-  /// already in progress is waited for first.
+  /// already in progress is waited for first. Calls that overlap share one
+  /// attempt and its result.
   Future<bool> connect() async {
     if (_disconnecting case final disconnecting?) {
       final generation = _connectGeneration;
@@ -231,10 +235,10 @@ class ConnectionLifecycle {
       return false;
     }
 
-    if (_handshake.inProgress) {
-      return _handshake.pending!;
-    }
+    return _connecting ??= _openTransport();
+  }
 
+  Future<bool> _openTransport() async {
     final generation = _connectGeneration;
     try {
       await tryCatchIgnore(() async {
@@ -316,6 +320,11 @@ class ConnectionLifecycle {
       _updateStatus(ConnectionStatus.error);
       _retryFailedConnect();
       return false;
+    } finally {
+      // After a disconnect, the attempt in progress is a later one.
+      if (generation == _connectGeneration) {
+        _connecting = null;
+      }
     }
   }
 
@@ -330,6 +339,7 @@ class ConnectionLifecycle {
   Future<void> disconnect() {
     _wantsConnection = false;
     _connectGeneration++;
+    _connecting = null;
     _reconnectAttempts = 0;
     _stopPingTimer();
     _handshake.reset();

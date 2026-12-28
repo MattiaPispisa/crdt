@@ -747,6 +747,114 @@ void main() {
       });
     });
 
+    /// Calls connect twice in the same turn, after [before].
+    Future<List<bool>> connectTwice(
+      _Client client,
+      FakeTime time, {
+      void Function()? before,
+    }) =>
+        time.complete(() {
+          before?.call();
+          return Future.wait([
+            client.lifecycle.connect(),
+            client.lifecycle.connect(),
+          ]);
+        });
+
+    test('two connects in the same turn share one connection', () {
+      return withClient((client, time) async {
+        expect(await connectTwice(client, time), [true, true]);
+
+        expect(client.dialedAt, hasLength(1));
+        expect(
+          client.connector.lastOpened.sentMessages,
+          [isA<RelayHelloMessage>()],
+        );
+        expect(client.connects, 1);
+        expect(
+          client.statuses,
+          [ConnectionStatus.connecting, ConnectionStatus.connected],
+        );
+      });
+    });
+
+    test('two connects in the same turn share one failure', () {
+      return withClient(maxReconnectAttempts: 2, (client, time) async {
+        client.onDial = unreachable;
+
+        expect(await connectTwice(client, time), [false, false]);
+        expect(client.faults, hasLength(1));
+        await time.elapse(const Duration(minutes: 1));
+
+        expect(
+          client.dialedAt.map((at) => at.inMilliseconds),
+          [0, 100, 300],
+        );
+      });
+    });
+
+    test('two connects that wait for a disconnect share one connection', () {
+      return withClient((client, time) async {
+        expect(await client.connect(), isTrue);
+
+        final connected = await connectTwice(
+          client,
+          time,
+          before: () => unawaited(client.lifecycle.disconnect()),
+        );
+
+        expect(connected, [true, true]);
+        expect(client.dialedAt, hasLength(2));
+        expect(client.connects, 2);
+      });
+    });
+
+    test('a disconnect ends two connects, and leaves the next one alone', () {
+      return withClient(
+        answer: _acceptOnly((opening) => opening > 1),
+        (client, time) async {
+          final connecting = time.run(
+            () => Future.wait([
+              client.lifecycle.connect(),
+              client.lifecycle.connect(),
+            ]),
+          );
+          await time.flush();
+          expect(client.dialedAt, hasLength(1));
+
+          final next = await time.complete(() {
+            unawaited(client.lifecycle.disconnect());
+            return client.lifecycle.connect();
+          });
+
+          expect(next, isTrue);
+          expect(await time.complete(() => connecting), [false, false]);
+          expect(client.dialedAt, [Duration.zero, Duration.zero]);
+          expect(client.faults, isEmpty);
+        },
+      );
+    });
+
+    test('a connect during a reconnect that has not dialed shares it', () {
+      return withClient((client, time) async {
+        expect(await client.connect(), isTrue);
+        // The reconnect stops while it closes the lost connection.
+        final closing =
+            client.connector.lastOpened.firstCloseGate = Completer<void>();
+        client.connector.lastOpened.receiveError(StateError('broken'));
+        await time.elapse(_reconnectDelay(0));
+        final connecting = time.run(client.lifecycle.connect);
+        await time.flush();
+
+        closing.complete();
+
+        expect(await time.complete(() => connecting), isTrue);
+        await time.elapse(_pingInterval);
+        expect(client.dialedAt, [Duration.zero, _reconnectDelay(0)]);
+        expect(client.connects, 2);
+      });
+    });
+
     test('opens a new connection after a disconnect during a handshake', () {
       return withClient(
         answer: _acceptOnly((opening) => opening > 1),
@@ -871,8 +979,12 @@ void main() {
           await time.elapse(_reconnectDelay(1));
 
           expect(client.status, ConnectionStatus.connecting);
+          final joining = time.run(client.lifecycle.connect);
+          await time.flush();
           client.connector.lastOpened.push(_welcome);
           expect(await time.complete(() => connecting), isTrue);
+          expect(await time.complete(() => joining), isTrue);
+          expect(client.dialedAt, hasLength(2));
         },
       );
     });
