@@ -222,33 +222,48 @@ void main() {
       );
     });
 
-    test('signals a peer does not read are refused, its session stays',
+    test('signals past what a stuck peer can hold are refused, the rest arrive',
         () async {
       startHost(maxBufferSize: 8 * 1024);
       final target = PeerId.generate();
+      final gate = Completer<void>();
       final (sender, _) = await join(PeerId.generate());
-      final (stuck, _) = await join(
-        target,
-        FakeTransportConnection()..gate = Completer<void>(),
-      );
+      final (stuck, _) =
+          await join(target, FakeTransportConnection()..gate = gate);
+
+      Future<void> signal(int number) => deliver(
+            sender,
+            SignalingSignalMessage(
+              documentId: room,
+              to: target,
+              payload: '$number'.padRight(1000),
+            ),
+          );
+      List<String> arrived() => [
+            for (final message
+                in received(stuck).whereType<SignalingSignalMessage>())
+              message.payload.trim(),
+          ];
 
       for (var i = 0; i < 10; i++) {
-        await deliver(
-          sender,
-          SignalingSignalMessage(
-            documentId: room,
-            to: target,
-            payload: 'x' * 1000,
-          ),
-        );
+        await signal(i);
       }
 
       expect(stuck.isClosed, isFalse);
       expect(host.peersIn(room), contains(target));
+      // Half of the buffer holds three signals.
       expect(
         received(sender).whereType<ErrorMessage>().map((e) => e.code),
-        contains(SignalingProtocol.errorPeerBusy),
+        List.filled(7, SignalingProtocol.errorPeerBusy),
       );
+
+      gate.complete();
+      await pumpEventQueue();
+      expect(arrived(), ['0', '1', '2']);
+
+      // It reads again: there is room for the next signal.
+      await signal(10);
+      expect(arrived(), ['0', '1', '2', '10']);
     });
 
     test('a maxPayloadSize below 1 throws', () {
@@ -278,12 +293,20 @@ void main() {
       expect(host.rooms, isEmpty);
     });
 
-    test('an authorize that throws is reported with its cause', () async {
+    test('an authorize that throws refuses the join, reported with its cause',
+        () async {
       final fault = OriginalFault();
       startHost(authorize: (_, __, ___) => fault.raise());
 
-      await join(PeerId.generate());
+      final (connection, _) = await join(PeerId.generate());
       await pumpEventQueue();
+
+      expect(
+        (received(connection).single as ErrorMessage).code,
+        SignalingProtocol.errorJoinRefused,
+      );
+      expect(connection.isClosed, isTrue);
+      expect(host.rooms, isEmpty);
 
       expect(
         events.where((e) => e.error != null),

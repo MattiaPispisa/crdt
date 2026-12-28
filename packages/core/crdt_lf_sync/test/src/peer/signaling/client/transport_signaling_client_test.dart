@@ -7,8 +7,14 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/signaling.dart';
 import 'package:test/test.dart';
 
+import '../../../utils/fake_time.dart';
 import '../../../utils/in_memory_transport.dart';
 import '../../../utils/scripted_connector.dart';
+
+/// Lets pass more than a hundred times the longest reconnect delay, and many
+/// handshake timeouts.
+Future<void> _elapsePastReconnects() =>
+    Future<void>.delayed(const Duration(seconds: 5));
 
 /// The client against a scripted host: each test writes the host's frames.
 void main() {
@@ -19,21 +25,31 @@ void main() {
     late TransportSignalingClient client;
     late PeerId self;
     late List<TransportConnection> hostSides;
+    late List<SyncFault> faults;
 
-    setUp(() {
-      hostSides = [];
-      self = PeerId.generate();
-      connector = InMemoryConnector(accept: hostSides.add);
-      client = TransportSignalingClient(
-        connector: connector,
-        handshakeTimeout: const Duration(milliseconds: 200),
-        reconnectBaseDelay: const Duration(milliseconds: 10),
-        reconnectMaxDelay: const Duration(milliseconds: 10),
-        reconnectJitter: Duration.zero,
-      );
-    });
+    /// A test in fake time, on a new [client].
+    void clientTest(String description, Future<void> Function() body) {
+      test(description, () {
+        return inFakeTime(() async {
+          hostSides = [];
+          faults = [];
+          self = PeerId.generate();
+          connector = InMemoryConnector(accept: hostSides.add);
+          client = TransportSignalingClient(
+            connector: connector,
+            handshakeTimeout: const Duration(milliseconds: 200),
+            reconnectBaseDelay: const Duration(milliseconds: 10),
+            reconnectMaxDelay: const Duration(milliseconds: 10),
+            reconnectJitter: Duration.zero,
+          );
+          client.faults.listen(faults.add);
 
-    tearDown(() => client.close());
+          await body();
+
+          await client.close();
+        });
+      });
+    }
 
     /// Starts a join; the host answers the join frame with [answer].
     Future<bool> joinAnswered(Message answer) async {
@@ -49,7 +65,8 @@ void main() {
       await pumpEventQueue();
     }
 
-    test('a host of another protocol version makes it unsupported', () async {
+    clientTest('a host of another protocol version makes it unsupported',
+        () async {
       final joined = await joinAnswered(
         const SignalingJoinedMessage(
           documentId: room,
@@ -59,16 +76,20 @@ void main() {
       );
 
       expect(joined, isFalse);
-      expect(client.connectionStatusValue, ConnectionStatus.unsupported);
       expect(
         client.refusal?.code,
         Protocol.errorUnsupportedProtocolVersion,
       );
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      // Terminal: one fault, and no other connection.
+      await _elapsePastReconnects();
+      expect(client.connectionStatusValue, ConnectionStatus.unsupported);
       expect(connector.links, hasLength(1));
+      expect(faults.single.kind, SyncFaultKind.refusal);
+      expect(faults.single.error, same(client.refusal));
     });
 
-    test('frames of another room, its own id or no sender are ignored',
+    clientTest('frames of another room, its own id or no sender are ignored',
         () async {
       final events = <SignalingPeerEvent>[];
       final payloads = <SignalingPayload>[];
@@ -102,39 +123,66 @@ void main() {
       expect(client.peers, isEmpty);
     });
 
-    test('an error that refuses nothing only reaches errors', () async {
-      final errors = <ErrorMessage>[];
-      client.errors.listen(errors.add);
-      await joinAnswered(
-        const SignalingJoinedMessage(documentId: room, peers: []),
-      );
-
-      await hostSends(
-        const ErrorMessage(
-          documentId: '',
-          code: Protocol.errorInvalidMessage,
-          message: 'bad frame',
-        ),
-      );
-
-      expect(errors.single.code, Protocol.errorInvalidMessage);
-      expect(client.refusal, isNull);
-      expect(client.connectionStatusValue, ConnectionStatus.connected);
-    });
-
-    test('a join the host never answers retries on a new connection', () async {
+    clientTest('a join the host never answers retries on a new connection',
+        () async {
       final joining = client.join(room: room, peerId: self);
       expect(await joining, isFalse);
 
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      expect(connector.links.length, greaterThan(1));
+      expect(connector.links, hasLength(1));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(connector.links, hasLength(2));
       await hostSends(
         const SignalingJoinedMessage(documentId: room, peers: []),
       );
       expect(client.connectionStatusValue, ConnectionStatus.connected);
     });
 
-    test('leave while joining resolves the join at once', () async {
+    clientTest('a host that stops answering is left, and the room joined again',
+        () async {
+      final other = PeerId.generate();
+      final silent = ScriptedConnector((message, connection) {
+        if (message is SignalingJoinMessage) {
+          connection.push(
+            SignalingJoinedMessage(documentId: room, peers: [other]),
+          );
+        }
+      });
+      final client = TransportSignalingClient(
+        connector: silent,
+        token: 'secret',
+        pingInterval: const Duration(milliseconds: 100),
+        pingTimeout: const Duration(seconds: 1),
+        reconnectBaseDelay: const Duration(milliseconds: 10),
+        reconnectJitter: Duration.zero,
+      );
+      final events = <SignalingPeerEvent>[];
+      client.peerEvents.listen(events.add);
+      client.faults.listen(faults.add);
+      expect(await client.join(room: room, peerId: self), isTrue);
+
+      await Future<void>.delayed(const Duration(milliseconds: 1050));
+      expect(silent.opened, hasLength(1));
+      expect(faults, isEmpty);
+      final pings = silent.lastOpened.sentMessages.whereType<PingMessage>();
+      expect(pings.map((ping) => ping.documentId).toSet(), {room});
+
+      // The next ping finds the host silent for more than the timeout.
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(faults.single.kind, SyncFaultKind.connection);
+      expect(faults.single.error, isA<TimeoutException>());
+      expect(silent.opened, hasLength(2));
+      final rejoin =
+          silent.lastOpened.sentMessages.single as SignalingJoinMessage;
+      expect(
+        (rejoin.documentId, rejoin.peerId, rejoin.token),
+        (room, self, 'secret'),
+      );
+      expect(client.connectionStatusValue, ConnectionStatus.connected);
+      expect(events, [SignalingPeerEvent.joined(other)]);
+      await client.close();
+    });
+
+    clientTest('leave while joining resolves the join at once', () async {
       final joining = client.join(room: room, peerId: self);
       await pumpEventQueue();
       await client.leave();
@@ -144,7 +192,8 @@ void main() {
       expect(client.room, isNull);
     });
 
-    test('join during a leave waits for it and stays in the room', () async {
+    clientTest('join during a leave waits for it and stays in the room',
+        () async {
       await joinAnswered(
         const SignalingJoinedMessage(documentId: room, peers: []),
       );
@@ -163,10 +212,6 @@ void main() {
     });
 
     group('faults', () {
-      late List<SyncFault> faults;
-
-      setUp(() => faults = []);
-
       /// Joins with two retries, through a host that answers each join with
       /// [answer], then closes when [closes]; waits for every attempt.
       Future<InMemoryConnector> joinWithRetries({
@@ -192,18 +237,18 @@ void main() {
           reconnectJitter: Duration.zero,
           maxReconnectAttempts: 2,
         );
-        addTearDown(client.close);
         client.faults.listen(faults.add);
 
         expect(await client.join(room: room, peerId: self), isFalse);
-        await Future<void>.delayed(const Duration(milliseconds: 200));
+        await _elapsePastReconnects();
+        await client.close();
         return connector;
       }
 
       ErrorMessage error(String code) =>
           ErrorMessage(documentId: room, code: code, message: 'no');
 
-      test('an unreachable host is one fault per attempt', () async {
+      clientTest('an unreachable host is one fault per attempt', () async {
         await joinWithRetries(reachable: false);
 
         expect(faults, hasLength(3));
@@ -222,7 +267,7 @@ void main() {
         (Protocol.errorInvalidMessage, true, SyncFaultKind.data, 3),
         (Protocol.errorInvalidMessage, false, SyncFaultKind.data, 3),
       ]) {
-        test(
+        clientTest(
             '$code to a join is one fault per attempt, '
             '${closes ? 'then the host closes' : 'then nothing arrives'}',
             () async {
@@ -238,39 +283,40 @@ void main() {
         });
       }
 
-      test('a host of another protocol version is one refusal', () async {
-        client.faults.listen(faults.add);
-        await joinAnswered(
-          const SignalingJoinedMessage(
-            documentId: room,
-            peers: [],
-            protocolVersion: Protocol.protocolVersion + 1,
-          ),
-        );
-        await pumpEventQueue();
-
-        expect(faults.single.kind, SyncFaultKind.refusal);
-        expect(faults.single.error, same(client.refusal));
-      });
-
-      test('an error in the room is a fault of its kind, not a peer gone',
+      clientTest('an error in the room is a fault of its kind, not a peer gone',
           () async {
-        client.faults.listen(faults.add);
+        final errors = <ErrorMessage>[];
+        client.errors.listen(errors.add);
         await joinAnswered(
           const SignalingJoinedMessage(documentId: room, peers: []),
         );
 
-        for (final code in [
-          SignalingProtocol.errorPeerNotFound,
-          Protocol.errorMessageTooLarge,
-          Protocol.errorInvalidMessage,
-          SignalingProtocol.errorPeerBusy,
-          SignalingProtocol.errorPeerReplaced,
-        ]) {
-          await hostSends(error(code));
+        final sent = [
+          error(SignalingProtocol.errorPeerNotFound),
+          error(Protocol.errorMessageTooLarge),
+          // The answer to a frame the host could not read names no room.
+          const ErrorMessage(
+            documentId: '',
+            code: Protocol.errorInvalidMessage,
+            message: 'bad frame',
+          ),
+          error(SignalingProtocol.errorPeerBusy),
+        ];
+        for (final message in sent) {
+          await hostSends(message);
         }
-        await pumpEventQueue();
 
+        // None of them ends the stay in the room.
+        expect(client.refusal, isNull);
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+
+        await hostSends(error(SignalingProtocol.errorPeerReplaced));
+
+        expect(client.refusal?.code, SignalingProtocol.errorPeerReplaced);
+        expect(errors.map((error) => error.code), [
+          ...sent.map((error) => error.code),
+          SignalingProtocol.errorPeerReplaced,
+        ]);
         expect(
           faults
               .map((fault) => ((fault.error as ErrorMessage).code, fault.kind)),
@@ -283,8 +329,7 @@ void main() {
         );
       });
 
-      test('an error that arrives during leave is no fault', () async {
-        client.faults.listen(faults.add);
+      clientTest('an error that arrives during leave is no fault', () async {
         await joinAnswered(
           const SignalingJoinedMessage(documentId: room, peers: []),
         );
@@ -299,7 +344,7 @@ void main() {
         expect(faults, isEmpty);
       });
 
-      test('close ends the stream', () async {
+      clientTest('close ends the stream', () async {
         final done = expectLater(client.faults, emitsDone);
         await client.close();
         await done;

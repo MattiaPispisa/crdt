@@ -8,13 +8,23 @@ import 'package:crdt_lf_sync/signaling.dart';
 import 'package:crdt_lf_sync/signaling_server.dart';
 import 'package:test/test.dart';
 
+import '../../utils/fake_time.dart';
 import '../../utils/in_memory_transport.dart';
-import '../../utils/wait_until.dart';
+
+/// Lets [duration] of fake time pass; by default, enough for a round trip.
+Future<void> _elapse([Duration duration = const Duration(milliseconds: 5)]) =>
+    Future<void>.delayed(duration);
+
+/// Lets pass more than a hundred times the longest reconnect delay.
+Future<void> _elapsePastReconnects() => _elapse(const Duration(seconds: 5));
 
 /// A signaling client, its connector and what it observed.
 class _Peer {
   _Peer(this.client, this.connector, this.peerId) {
-    client.peerEvents.listen(events.add);
+    client.peerEvents.listen((event) {
+      events.add(event);
+      _recorded.add(event);
+    });
     client.payloads.listen(payloads.add);
     client.errors.listen(errors.add);
   }
@@ -23,8 +33,24 @@ class _Peer {
   final InMemoryConnector connector;
   final PeerId peerId;
   final List<SignalingPeerEvent> events = [];
+  final StreamController<SignalingPeerEvent> _recorded =
+      StreamController.broadcast(sync: true);
   final List<SignalingPayload> payloads = [];
   final List<ErrorMessage> errors = [];
+
+  /// Waits until [events] holds [event].
+  Future<void> sees(SignalingPeerEvent event) async {
+    if (!events.contains(event)) {
+      await _recorded.stream.firstWhere((e) => e == event);
+    }
+  }
+
+  /// Waits until the client is in [status].
+  Future<void> reaches(ConnectionStatus status) async {
+    if (client.connectionStatusValue != status) {
+      await client.connectionStatus.firstWhere((s) => s == status);
+    }
+  }
 }
 
 void main() {
@@ -34,16 +60,21 @@ void main() {
     late SignalingHost host;
     late List<_Peer> peers;
 
-    setUp(() {
-      peers = [];
-    });
+    /// A test in fake time, with no peers yet.
+    void signalingTest(String description, Future<void> Function() body) {
+      test(description, () {
+        return inFakeTime(() async {
+          peers = [];
 
-    tearDown(() async {
-      for (final peer in peers) {
-        await peer.client.close();
-      }
-      await host.dispose();
-    });
+          await body();
+
+          for (final peer in peers) {
+            await peer.client.close();
+          }
+          await host.dispose();
+        });
+      });
+    }
 
     void startHost({int? maxPeers, SignalingAuthorize? authorize}) {
       host = SignalingHost(
@@ -72,21 +103,7 @@ void main() {
       return p;
     }
 
-    /// Polls [condition], which waits for a timer, in real time.
-    Future<void> waitInRealTime(
-      bool Function() condition, {
-      Duration timeout = const Duration(seconds: 2),
-    }) async {
-      final deadline = DateTime.now().add(timeout);
-      while (!condition()) {
-        if (DateTime.now().isAfter(deadline)) {
-          fail('condition not met within $timeout');
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 5));
-      }
-    }
-
-    test('alone in the room is connected, with no peers', () async {
+    signalingTest('alone in the room is connected, with no peers', () async {
       startHost();
       final a = await joined();
 
@@ -98,7 +115,8 @@ void main() {
       expect(host.rooms, {room});
     });
 
-    test('presence: joined lists the peers, the others see join and leave',
+    signalingTest(
+        'presence: joined lists the peers, the others see join and leave',
         () async {
       startHost();
       final a = await joined();
@@ -106,34 +124,23 @@ void main() {
 
       expect(b.client.peers, {a.peerId});
       expect(b.events, [SignalingPeerEvent.joined(a.peerId)]);
-      await waitUntil(
-        () => a.client.peers.contains(b.peerId),
-        reason: 'a sees b join',
-      );
+      await a.sees(SignalingPeerEvent.joined(b.peerId));
       expect(a.events, [SignalingPeerEvent.joined(b.peerId)]);
 
       final c = await joined();
       expect(c.client.peers, {a.peerId, b.peerId});
-      await waitUntil(
-        () => a.client.peers.length == 2,
-        reason: 'a sees c join',
-      );
+      await a.sees(SignalingPeerEvent.joined(c.peerId));
 
       await b.client.leave();
       expect(b.client.peers, isEmpty);
       expect(b.client.room, isNull);
       expect(b.client.connectionStatusValue, ConnectionStatus.disconnected);
-      await waitUntil(
-        () => b.events.last.type == SignalingPeerEventType.left,
-        reason: 'b sees its own leave as events',
-      );
+      // Its own leave takes the others away.
+      await b.sees(SignalingPeerEvent.left(a.peerId));
+      await b.sees(SignalingPeerEvent.left(c.peerId));
 
-      await waitUntil(
-        () =>
-            !a.client.peers.contains(b.peerId) &&
-            !c.client.peers.contains(b.peerId),
-        reason: 'a and c see b leave',
-      );
+      await a.sees(SignalingPeerEvent.left(b.peerId));
+      await c.sees(SignalingPeerEvent.left(b.peerId));
       expect(a.events.last, SignalingPeerEvent.left(b.peerId));
       expect(c.events.last, SignalingPeerEvent.left(b.peerId));
       expect(host.peersIn(room), {a.peerId, c.peerId});
@@ -144,7 +151,8 @@ void main() {
       expect(a.client.peers, {c.peerId});
     });
 
-    test('the peer after maxPeers is refused, and joins once one leaves',
+    signalingTest(
+        'the peer after maxPeers is refused, and joins once one leaves',
         () async {
       startHost(maxPeers: 2);
       final a = await joined();
@@ -158,11 +166,11 @@ void main() {
 
       // Room full is not terminal: the reconnect loop tries again.
       await a.client.leave();
-      await waitInRealTime(() => c.client.connectionStatusValue.isConnected);
+      await c.reaches(ConnectionStatus.connected);
       expect(host.peersIn(room), contains(c.peerId));
     });
 
-    test('a join refused by authorize stops the client', () async {
+    signalingTest('a join refused by authorize stops the client', () async {
       final calls = <(String, PeerId, String?)>[];
       startHost(
         authorize: (room, peerId, token) {
@@ -185,112 +193,79 @@ void main() {
       expect(calls.first.$3, 'good');
 
       // Terminal: no reconnect opens another connection.
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await _elapsePastReconnects();
       expect(bad.connector.links, hasLength(1));
       expect(statuses, [ConnectionStatus.connecting, ConnectionStatus.error]);
       expect(host.peersIn(room), isEmpty);
     });
 
-    test('an authorize that throws refuses the join', () async {
-      startHost(authorize: (_, __, ___) => throw StateError('db down'));
-      final events = <ServerEvent>[];
-      host.serverEvents.listen(events.add);
-
-      final a = peer();
-      expect(await a.client.join(room: room, peerId: a.peerId), isFalse);
-      expect(a.client.refusal?.code, SignalingProtocol.errorJoinRefused);
-      expect(
-        events.map((e) => e.message),
-        contains(contains('authorize failed')),
-      );
-    });
-
-    test('a payload reaches only its target, with the sender as from',
+    signalingTest('a payload reaches only its target, with the sender as from',
         () async {
       startHost();
       final a = await joined();
       final b = await joined();
       final c = await joined();
-      await waitUntil(
-        () => a.client.peers.length == 2,
-        reason: 'a sees both peers',
-      );
+      await a.sees(SignalingPeerEvent.joined(b.peerId));
+      await a.sees(SignalingPeerEvent.joined(c.peerId));
 
       final received = <List<int>>[];
       c.connector.lastLink.local.incoming.listen(received.add);
 
       await a.client.send(b.peerId, 'offer');
-      await waitUntil(
-        () => b.payloads.isNotEmpty,
-        reason: 'b gets the payload',
-      );
+      await _elapse();
 
       expect(b.payloads.single.from, a.peerId);
       expect(b.payloads.single.payload, 'offer');
-      await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(a.payloads, isEmpty);
       expect(c.payloads, isEmpty);
       expect(received, isEmpty);
 
       // A peer not in the room: an error, the connection stays up.
       await a.client.send(PeerId.generate(), 'lost');
-      await waitUntil(
-        () => a.errors.isNotEmpty,
-        reason: 'a hears that the peer is missing',
-      );
+      await _elapse();
       expect(a.errors.single.code, SignalingProtocol.errorPeerNotFound);
       expect(a.client.connectionStatusValue, ConnectionStatus.connected);
       expect(a.client.refusal, isNull);
     });
 
-    test('the host stop drops every peer; they join again on restart',
+    signalingTest('the host stop drops every peer; they join again on restart',
         () async {
       startHost();
       final a = await joined();
       final b = await joined();
-      await waitUntil(
-        () => a.client.peers.isNotEmpty,
-        reason: 'a sees b join',
-      );
+      await a.sees(SignalingPeerEvent.joined(b.peerId));
 
       await host.stop();
       expect(host.rooms, isEmpty);
-      await waitUntil(
-        () =>
-            !a.client.connectionStatusValue.isConnected &&
-            !b.client.connectionStatusValue.isConnected,
-        reason: 'both clients see the host stop',
-      );
+      await a.reaches(ConnectionStatus.reconnecting);
+      await b.reaches(ConnectionStatus.reconnecting);
       // The last known peers stay while the client reconnects.
       expect(a.client.peers, {b.peerId});
 
       expect(await host.start(), isTrue);
-      await waitInRealTime(
-        () =>
-            a.client.connectionStatusValue.isConnected &&
-            b.client.connectionStatusValue.isConnected,
-      );
+      await a.reaches(ConnectionStatus.connected);
+      await b.reaches(ConnectionStatus.connected);
+      await _elapse();
       expect(host.peersIn(room), {a.peerId, b.peerId});
       expect(a.client.peers, {b.peerId});
       expect(b.client.peers, {a.peerId});
     });
 
-    test('a client that reconnects joins again; the others see leave and join',
+    signalingTest(
+        'a client that reconnects joins again; the others see leave and join',
         () async {
       startHost();
       final a = await joined();
       final b = await joined();
-      await waitUntil(
-        () => a.client.peers.isNotEmpty,
-        reason: 'a sees b join',
-      );
+      await a.sees(SignalingPeerEvent.joined(b.peerId));
       a.events.clear();
 
       await a.connector.lastLink.drop();
 
-      await waitInRealTime(() => a.connector.links.length == 2);
-      await waitInRealTime(() => a.client.connectionStatusValue.isConnected);
-      await waitInRealTime(() => b.events.length == 3);
+      await a.reaches(ConnectionStatus.reconnecting);
+      await a.reaches(ConnectionStatus.connected);
+      await _elapse();
+      expect(a.connector.links, hasLength(2));
       expect(b.events, [
         SignalingPeerEvent.joined(a.peerId),
         SignalingPeerEvent.left(a.peerId),
@@ -302,66 +277,50 @@ void main() {
       expect(a.client.peers, {b.peerId});
 
       await a.client.send(b.peerId, 'after reconnect');
-      await waitUntil(
-        () => b.payloads.isNotEmpty,
-        reason: 'b gets the payload',
-      );
+      await _elapse();
       expect(b.payloads.single.from, a.peerId);
     });
 
-    test('a peer that left during a reconnect is reported on the rejoin',
+    signalingTest(
+        'a peer that left during a reconnect is reported on the rejoin',
         () async {
       startHost();
       final a = await joined();
       final b = await joined();
       final c = await joined();
-      await waitUntil(
-        () => a.client.peers.length == 2,
-        reason: 'a sees both peers',
-      );
+      await a.sees(SignalingPeerEvent.joined(b.peerId));
+      await a.sees(SignalingPeerEvent.joined(c.peerId));
       a.events.clear();
 
       await a.connector.goOffline();
-      await waitUntil(
-        () => !a.client.connectionStatusValue.isConnected,
-        reason: 'a sees its connection drop',
-      );
+      await a.reaches(ConnectionStatus.reconnecting);
       await b.client.leave();
       expect(a.client.peers, {b.peerId, c.peerId});
 
       a.connector.reachable = true;
-      await waitInRealTime(() => a.client.connectionStatusValue.isConnected);
+      await a.reaches(ConnectionStatus.connected);
       expect(a.client.peers, {c.peerId});
       expect(a.events, [SignalingPeerEvent.left(b.peerId)]);
     });
 
-    test('the same peer id twice: the newer join wins, the older one stops',
+    signalingTest(
+        'the same peer id twice: the newer join wins, the older one stops',
         () async {
       startHost();
       final id = PeerId.generate();
       final other = await joined();
       final first = await joined(peerId: id);
-      await waitUntil(
-        () => other.client.peers.contains(id),
-        reason: 'the other peer sees the first join',
-      );
+      await other.sees(SignalingPeerEvent.joined(id));
       other.events.clear();
 
       final second = await joined(peerId: id);
       expect(second.client.peers, {other.peerId});
 
-      await waitUntil(
-        () => first.client.refusal != null,
-        reason: 'the first client is replaced',
-      );
+      await first.reaches(ConnectionStatus.error);
       expect(first.client.refusal?.code, SignalingProtocol.errorPeerReplaced);
-      expect(first.client.connectionStatusValue, ConnectionStatus.error);
       expect(first.client.peers, isEmpty);
 
-      await waitUntil(
-        () => other.events.length == 2,
-        reason: 'the other peer sees a leave and a join',
-      );
+      await other.sees(SignalingPeerEvent.joined(id));
       expect(other.events, [
         SignalingPeerEvent.left(id),
         SignalingPeerEvent.joined(id),
@@ -369,28 +328,24 @@ void main() {
       expect(host.peersIn(room), {other.peerId, id});
 
       // The older client does not fight back.
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await _elapsePastReconnects();
       expect(first.connector.links, hasLength(1));
       expect(second.client.connectionStatusValue, ConnectionStatus.connected);
 
       // A payload for the id reaches the newer connection.
       await other.client.send(id, 'hi');
-      await waitUntil(
-        () => second.payloads.isNotEmpty,
-        reason: 'the second client gets the payload',
-      );
+      await _elapse();
+      expect(second.payloads.single.payload, 'hi');
       expect(first.payloads, isEmpty);
 
       // join again clears the refusal and takes the id back.
       expect(await first.client.join(room: room, peerId: id), isTrue);
       expect(first.client.refusal, isNull);
-      await waitUntil(
-        () => second.client.refusal != null,
-        reason: 'the second client is replaced',
-      );
+      await second.reaches(ConnectionStatus.error);
+      expect(second.client.refusal?.code, SignalingProtocol.errorPeerReplaced);
     });
 
-    test('pings keep the client connected', () async {
+    signalingTest('pings keep the client connected', () async {
       startHost();
       final events = <ServerEvent>[];
       host.serverEvents.listen(events.add);
@@ -401,19 +356,21 @@ void main() {
         pingInterval: const Duration(milliseconds: 20),
         pingTimeout: const Duration(milliseconds: 200),
       );
-      addTearDown(client.close);
       expect(await client.join(room: room, peerId: PeerId.generate()), isTrue);
 
-      await Future<void>.delayed(const Duration(milliseconds: 300));
+      // Many times the timeout.
+      await _elapse(const Duration(seconds: 5));
       expect(client.connectionStatusValue, ConnectionStatus.connected);
       expect(connector.links, hasLength(1));
       expect(
         events.where((e) => e.type == ServerEventType.clientPingRequest),
         isNotEmpty,
       );
+      await client.close();
     });
 
-    test('a client starts offline and joins once the host is reachable',
+    signalingTest(
+        'a client starts offline and joins once the host is reachable',
         () async {
       startHost();
       final a = peer();
@@ -421,11 +378,11 @@ void main() {
 
       expect(await a.client.join(room: room, peerId: a.peerId), isFalse);
       a.connector.reachable = true;
-      await waitInRealTime(() => a.client.connectionStatusValue.isConnected);
+      await a.reaches(ConnectionStatus.connected);
       expect(host.peersIn(room), {a.peerId});
     });
 
-    test('join, send and close misuse throws', () async {
+    signalingTest('join, send and close misuse throws', () async {
       startHost();
       final a = peer();
 
@@ -437,6 +394,7 @@ void main() {
         isTrue,
         reason: 'the same join again is a no-op',
       );
+      expect(a.connector.links, hasLength(1));
       expect(
         () => a.client.join(room: 'room-2', peerId: a.peerId),
         throwsStateError,
@@ -454,7 +412,6 @@ void main() {
     });
 
     test('maxPeers below 1 throws', () {
-      startHost();
       expect(() => SignalingHost(maxPeers: 0), throwsArgumentError);
     });
   });
