@@ -386,7 +386,10 @@ class TransportRelayClient extends RelayClient {
     // refuses to push, and every local edit would queue for good. Rejoining
     // serves the same room state, so the status stays `error` instead of
     // starting a loop. Read `lastFault` for the reason.
-    if (!await _syncManager.onWelcome(message)) {
+    final imported = await _lifecycle.importServedState(
+      () => _syncManager.onWelcome(message),
+    );
+    if (!imported) {
       updateConnectionStatus(ConnectionStatus.error);
     }
   }

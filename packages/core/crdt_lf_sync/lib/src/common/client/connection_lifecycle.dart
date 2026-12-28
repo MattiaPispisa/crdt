@@ -151,6 +151,13 @@ class ConnectionLifecycle {
 
   // Whether a fault already told why [_transport] fails.
   bool _lossExplained = false;
+
+  // Whether the peer served a state on this connection.
+  bool _stateServed = false;
+
+  // Whether the first state served on this connection was not imported, and
+  // no later one was. The status stays on error meanwhile.
+  bool _stateNotImported = false;
   int _connectGeneration = 0;
   Timer? _pingTimer;
 
@@ -166,6 +173,34 @@ class ConnectionLifecycle {
   /// Tells that a fault already explains the failure of this transport: the
   /// close or the timeout that follows is not reported.
   void markLossExplained() => _lossExplained = true;
+
+  /// Runs [import] on a full state the peer served, and returns whether the
+  /// state went in.
+  ///
+  /// When the first one of a connection does not go in, nothing brings the
+  /// status back to [ConnectionStatus.connected] until a later one does, or
+  /// until a new connection.
+  Future<bool> importServedState(FutureOr<bool> Function() import) async {
+    final channel = _channel;
+    final isFirst = !_stateServed;
+    _stateServed = true;
+
+    final result = import();
+    // No wait for a plain result: [connect] ends in the next microtask.
+    final imported = result is bool ? result : await result;
+    // The import can end after its connection.
+    if (!identical(channel, _channel) || !_handshake.isActive) {
+      return imported;
+    }
+
+    if (imported && _stateNotImported) {
+      _stateNotImported = false;
+      _updateStatus(ConnectionStatus.connected);
+    } else if (!imported && isFirst) {
+      _stateNotImported = true;
+    }
+    return imported;
+  }
 
   /// Opens a new transport and runs the opening exchange.
   ///
@@ -198,6 +233,8 @@ class ConnectionLifecycle {
 
       _lossExplained = false;
       _hasConnected = false;
+      _stateServed = false;
+      _stateNotImported = false;
       final transport = _transportFactory();
       _transport = transport;
       _channel?.close();
@@ -238,7 +275,11 @@ class ConnectionLifecycle {
         // Seed liveness so a fresh connection is not immediately judged dead.
         channel.touch();
         _startPingTimer();
-        _updateStatus(ConnectionStatus.connected);
+        _updateStatus(
+          _stateNotImported
+              ? ConnectionStatus.error
+              : ConnectionStatus.connected,
+        );
         _onConnected();
       } else {
         if (_handshake.timedOut) {
@@ -354,7 +395,7 @@ class ConnectionLifecycle {
         urgent: message.isUrgent,
       );
 
-      if (await _handshake.completed) {
+      if (await _handshake.completed && !_stateNotImported) {
         _updateStatus(ConnectionStatus.connected);
       }
     } catch (error, stackTrace) {
@@ -554,7 +595,9 @@ class ConnectionLifecycle {
       _isReconnecting = false;
     }
 
-    if (!_status().isConnected) {
+    // An error status alone is no reason to dial again: the peer would serve
+    // the same state.
+    if (!_hasConnected || !_handshake.isActive) {
       unawaited(_attemptReconnect());
     }
   }

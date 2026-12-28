@@ -11,6 +11,7 @@ import 'package:test/test.dart';
 
 import '../../utils/fake_time.dart';
 import '../../utils/null_codec.dart';
+import '../../utils/original_fault.dart';
 import '../../utils/scripted_connector.dart';
 
 RelayWelcomeMessage _welcome(
@@ -428,6 +429,196 @@ void main() {
 
         expect(dials, 2);
         expect(client.connectionStatusValue, ConnectionStatus.error);
+      });
+    });
+  });
+
+  group('TransportRelayClient served state', () {
+    const documentId = 'room-1';
+
+    final good = _welcome(documentId);
+    final unreadable =
+        _welcome(documentId, changes: ['bm90IGEgY2hhbmdl']); // "not a change"
+
+    /// Connects to a relay that answers the nth hello with the nth of
+    /// [welcomes].
+    Future<void> withClient(
+      List<RelayWelcomeMessage> welcomes,
+      Future<void> Function(
+        TransportRelayClient client,
+        ScriptedConnector connector,
+        FakeTime time,
+        List<SyncFault> faults,
+      ) body,
+    ) =>
+        fakeTime((time) async {
+          var hellos = 0;
+          final connector = ScriptedConnector((message, connection) {
+            if (message is RelayHelloMessage) {
+              connection.push(welcomes[hellos++]);
+            } else if (message is PingMessage) {
+              connection.push(
+                Message.pong(
+                  documentId: documentId,
+                  originalTimestamp: message.timestamp,
+                  responseTimestamp: message.timestamp,
+                ),
+              );
+            }
+          });
+          final faults = <SyncFault>[];
+          final client = time.run(() {
+            final document = CRDTDocument(documentId: documentId);
+            return TransportRelayClient(
+              document: document,
+              author: document.peerId,
+              connector: connector,
+              reconnectJitter: Duration.zero,
+            )..faults.listen(faults.add);
+          });
+          expect(await time.complete(client.connect), isTrue);
+          await body(client, connector, time, faults);
+          time.run(client.dispose);
+        });
+
+    void edit(TransportRelayClient client) =>
+        CRDTFugueTextHandler(client.document, 'content').insert(0, 'a');
+
+    Iterable<RelayPushMessage> pushes(ScriptedConnector connector) =>
+        connector.lastOpened.sentMessages.whereType<RelayPushMessage>();
+
+    test('one it cannot import on connect leaves the error status', () {
+      return withClient([unreadable], (client, connector, time, faults) async {
+        time.run(() => edit(client));
+        await time.elapse(Protocol.pingInterval * 2.5);
+
+        expect(
+          connector.lastOpened.sentMessages.whereType<PingMessage>(),
+          hasLength(2),
+        );
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+        expect(faults.single.kind, SyncFaultKind.data);
+        expect(connector.opened, hasLength(1));
+        expect(pushes(connector), isEmpty);
+        expect(client.pendingChangesCount, 1);
+      });
+    });
+
+    test('one it cannot import on a reconnect does not start a loop', () {
+      return withClient([good, unreadable, unreadable, unreadable],
+          (client, connector, time, faults) async {
+        connector.lastOpened.receiveError(StateError('broken'));
+
+        await time.elapse(RelayProtocol.reconnectMaxDelay * 3);
+
+        expect(connector.opened, hasLength(2));
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+        expect(
+          faults.map((fault) => fault.kind),
+          [SyncFaultKind.connection, SyncFaultKind.data],
+        );
+      });
+    });
+
+    test('a welcome it can import brings back connected, and the pushes', () {
+      return withClient([unreadable], (client, connector, time, faults) async {
+        time.run(() => edit(client));
+
+        connector.lastOpened.push(unreadable);
+        await time.elapse(Protocol.pingInterval * 1.5);
+        expect(faults, hasLength(2));
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+
+        connector.lastOpened.push(good);
+        await time.flush();
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+        expect(pushes(connector), hasLength(1));
+      });
+    });
+
+    test('a new connection brings back connected', () {
+      return withClient([unreadable, good],
+          (client, connector, time, faults) async {
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+        final statuses = <ConnectionStatus>[];
+        time.run(() => client.connectionStatus.listen(statuses.add));
+
+        expect(await time.complete(client.connect), isTrue);
+
+        expect(connector.opened, hasLength(2));
+        expect(
+          statuses,
+          [ConnectionStatus.reconnecting, ConnectionStatus.connected],
+        );
+      });
+    });
+
+    test('a welcome of a lost connection does not bring back connected', () {
+      return withClient([unreadable, unreadable],
+          (client, connector, time, faults) async {
+        time.run(() => edit(client));
+        final lost = connector.lastOpened
+          ..gate = Completer<void>()
+          ..push(good);
+        await time.flush();
+        expect(pushes(connector), hasLength(1));
+        lost.receiveError(StateError('broken'));
+        await time.elapse(RelayProtocol.reconnectBaseDelay);
+        expect(connector.opened, hasLength(2));
+
+        lost.gate!.complete();
+        await time.flush();
+
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+      });
+    });
+
+    test('a connection lost while it answers a welcome is not connected', () {
+      return withClient([unreadable, good],
+          (client, connector, time, faults) async {
+        time.run(() => edit(client));
+        connector.lastOpened
+          ..sendFault = OriginalFault()
+          ..push(good);
+        await time.flush();
+        expect(client.connectionStatusValue, ConnectionStatus.reconnecting);
+
+        await time.elapse(RelayProtocol.reconnectBaseDelay);
+
+        expect(connector.opened, hasLength(2));
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+        expect(pushes(connector), hasLength(1));
+      });
+    });
+
+    test('the next ping clears the error status of a later one', () {
+      return withClient([good], (client, connector, time, faults) async {
+        connector.lastOpened.push(unreadable);
+        await time.flush();
+        expect(faults.single.kind, SyncFaultKind.data);
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+
+        await time.elapse(Protocol.pingInterval);
+
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+      });
+    });
+
+    test('the next ping clears the error status of an ErrorMessage', () {
+      return withClient([good], (client, connector, time, faults) async {
+        connector.lastOpened.push(
+          Message.error(
+            documentId: documentId,
+            code: Protocol.errorInternalError,
+            message: 'boom',
+          ),
+        );
+        await time.flush();
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+
+        await time.elapse(Protocol.pingInterval);
+
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
       });
     });
   });

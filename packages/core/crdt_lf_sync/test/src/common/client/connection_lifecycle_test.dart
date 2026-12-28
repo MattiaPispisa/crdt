@@ -465,6 +465,30 @@ void main() {
       });
     });
 
+    test('a reconnect that is lost at once is tried again', () {
+      var opened = 0;
+      return withClient(
+        answer: (message, connection) {
+          _acceptAndPong(message, connection);
+          if (message is RelayHelloMessage && ++opened == 2) {
+            connection.receiveError(StateError('broken'));
+          }
+        },
+        (client, time) async {
+          expect(await client.connect(), isTrue);
+          client.connector.lastOpened.receiveError(StateError('broken'));
+
+          await time.elapse(const Duration(seconds: 1));
+
+          expect(
+            client.dialedAt.map((at) => at.inMilliseconds),
+            [0, 100, 200],
+          );
+          expect(client.status, ConnectionStatus.connected);
+        },
+      );
+    });
+
     test('a refusal ends the reconnects, and the connects that follow', () {
       return withClient(
         answer: (message, connection) => connection

@@ -11,6 +11,7 @@ import 'package:test/test.dart';
 
 import '../../utils/fake_time.dart';
 import '../../utils/mock_handler.dart';
+import '../../utils/original_fault.dart';
 import '../../utils/recording_plugin.dart';
 import '../../utils/scripted_connector.dart';
 
@@ -41,6 +42,31 @@ HandshakeResponseMessage _welcome(String documentId) =>
       versionVector: VersionVector({}),
       changes: const [],
     );
+
+/// A document that cannot import a served state while [fault] is set.
+class _ImportDocument extends CRDTDocument {
+  _ImportDocument({super.documentId});
+
+  OriginalFault? fault;
+
+  @override
+  int import({
+    Snapshot? snapshot,
+    List<Change>? changes,
+    bool merge = false,
+    bool pruneHistory = true,
+    Object? origin,
+  }) {
+    fault?.raise();
+    return super.import(
+      snapshot: snapshot,
+      changes: changes,
+      merge: merge,
+      pruneHistory: pruneHistory,
+      origin: origin,
+    );
+  }
+}
 
 void main() {
   group('TransportCentralClient behavior', () {
@@ -702,6 +728,156 @@ void main() {
         expect(faults.single.error, isA<TypeError>());
         expect(client.connectionStatusValue, ConnectionStatus.connected);
         end(async, client);
+      });
+    });
+  });
+
+  group('TransportCentralClient served state', () {
+    const documentId = 'doc';
+
+    /// Answers the handshake and the pings.
+    void serve(Message message, ScriptedConnection connection) {
+      if (message is HandshakeRequestMessage) {
+        connection.push(_welcome(documentId));
+      } else if (message is PingMessage) {
+        connection.push(
+          Message.pong(
+            documentId: documentId,
+            originalTimestamp: message.timestamp,
+            responseTimestamp: message.timestamp,
+          ),
+        );
+      }
+    }
+
+    final fullState = DocumentStatusMessage(
+      documentId: documentId,
+      versionVector: VersionVector({}),
+      changes: const [],
+    );
+
+    Future<void> withClient(
+      Future<void> Function(
+        TransportCentralClient client,
+        ScriptedConnector connector,
+        FakeTime time,
+        _ImportDocument document,
+        List<SyncFault> faults,
+      ) body,
+    ) =>
+        fakeTime((time) async {
+          final connector = ScriptedConnector(serve);
+          final document =
+              time.run(() => _ImportDocument(documentId: documentId));
+          final faults = <SyncFault>[];
+          final client = time.run(
+            () => TransportCentralClient(
+              document: document,
+              author: document.peerId,
+              connector: connector,
+            )..faults.listen(faults.add),
+          );
+          await body(client, connector, time, document, faults);
+          time.run(client.dispose);
+        });
+
+    test('one it cannot import on connect leaves the error status', () {
+      return withClient((client, connector, time, document, faults) async {
+        document.fault = OriginalFault();
+        final statuses = <ConnectionStatus>[];
+        time.run(() => client.connectionStatus.listen(statuses.add));
+
+        expect(await time.complete(client.connect), isTrue);
+        await time.elapse(Protocol.pingInterval * 2.5);
+
+        expect(
+          connector.lastOpened.sentMessages.whereType<PingMessage>(),
+          hasLength(2),
+        );
+        expect(statuses, [ConnectionStatus.connecting, ConnectionStatus.error]);
+        expect(faults.single.kind, SyncFaultKind.data);
+        expect(faults.single.error, same(document.fault!.error));
+        expect(connector.opened, hasLength(1));
+      });
+    });
+
+    test('one it cannot import on a reconnect does not start a loop', () {
+      return withClient((client, connector, time, document, faults) async {
+        expect(await time.complete(client.connect), isTrue);
+        document.fault = OriginalFault();
+        connector.lastOpened.receiveError(StateError('broken'));
+
+        await time.elapse(const Duration(minutes: 1));
+
+        expect(connector.opened, hasLength(2));
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+        expect(
+          faults.map((fault) => fault.kind),
+          [SyncFaultKind.connection, SyncFaultKind.data],
+        );
+      });
+    });
+
+    test('a full state it can import brings back connected', () {
+      return withClient((client, connector, time, document, faults) async {
+        document.fault = OriginalFault();
+        expect(await time.complete(client.connect), isTrue);
+
+        connector.lastOpened.push(fullState);
+        await time.elapse(Protocol.pingInterval * 1.5);
+        expect(faults, hasLength(2));
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+
+        document.fault = null;
+        connector.lastOpened.push(fullState);
+        await time.flush();
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+      });
+    });
+
+    test('a new connection brings back connected', () {
+      return withClient((client, connector, time, document, faults) async {
+        document.fault = OriginalFault();
+        expect(await time.complete(client.connect), isTrue);
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+
+        document.fault = null;
+        expect(await time.complete(client.connect), isTrue);
+
+        expect(connector.opened, hasLength(2));
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+      });
+    });
+
+    test('a later one it cannot import leaves the client connected', () {
+      return withClient((client, connector, time, document, faults) async {
+        expect(await time.complete(client.connect), isTrue);
+
+        document.fault = OriginalFault();
+        connector.lastOpened.push(fullState);
+        await time.flush();
+
+        expect(faults.single.kind, SyncFaultKind.data);
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+      });
+    });
+
+    test('the next ping clears the error status of an ErrorMessage', () {
+      return withClient((client, connector, time, document, faults) async {
+        expect(await time.complete(client.connect), isTrue);
+        connector.lastOpened.push(
+          Message.error(
+            documentId: documentId,
+            code: Protocol.errorInternalError,
+            message: 'boom',
+          ),
+        );
+        await time.flush();
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+
+        await time.elapse(Protocol.pingInterval);
+
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
       });
     });
   });

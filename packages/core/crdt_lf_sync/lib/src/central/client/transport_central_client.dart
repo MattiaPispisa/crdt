@@ -335,13 +335,13 @@ class TransportCentralClient extends CRDTSessionClient {
 
     switch (message.type) {
       case CentralMessageType.handshakeResponse:
-        _handleHandshakeResponse(message as HandshakeResponseMessage);
+        await _handleHandshakeResponse(message as HandshakeResponseMessage);
 
       case CentralMessageType.change:
         _handleChangeMessage(message as ChangeMessage);
 
       case CentralMessageType.documentStatus:
-        _handleDocumentStatusMessage(message as DocumentStatusMessage);
+        await _handleDocumentStatusMessage(message as DocumentStatusMessage);
 
       case MessageType.ping:
         await _handlePingMessage(message as PingMessage);
@@ -360,7 +360,9 @@ class TransportCentralClient extends CRDTSessionClient {
   ///
   /// Completes the handshake and merges the changes
   /// and snapshot into the document
-  void _handleHandshakeResponse(HandshakeResponseMessage message) {
+  Future<void> _handleHandshakeResponse(
+    HandshakeResponseMessage message,
+  ) async {
     if (refuseServerProtocolMismatch(message.protocolVersion)) {
       return;
     }
@@ -370,10 +372,12 @@ class TransportCentralClient extends CRDTSessionClient {
     // Complete the handshake first so that merge can send messages
     handshake.succeed();
 
-    final imported = _syncManager.import(
-      changes: message.changes,
-      snapshot: message.snapshot,
-      serverVersionVector: message.versionVector,
+    final imported = await _lifecycle.importServedState(
+      () => _syncManager.import(
+        changes: message.changes,
+        snapshot: message.snapshot,
+        serverVersionVector: message.versionVector,
+      ),
     );
 
     // The handshake is already done, so nothing else would report this: the
@@ -389,11 +393,15 @@ class TransportCentralClient extends CRDTSessionClient {
     _syncManager.applyChange(message.change);
   }
 
-  void _handleDocumentStatusMessage(DocumentStatusMessage message) {
-    _syncManager.import(
-      changes: message.changes,
-      snapshot: message.snapshot,
-      serverVersionVector: message.versionVector,
+  Future<void> _handleDocumentStatusMessage(
+    DocumentStatusMessage message,
+  ) async {
+    await _lifecycle.importServedState(
+      () => _syncManager.import(
+        changes: message.changes,
+        snapshot: message.snapshot,
+        serverVersionVector: message.versionVector,
+      ),
     );
   }
 
