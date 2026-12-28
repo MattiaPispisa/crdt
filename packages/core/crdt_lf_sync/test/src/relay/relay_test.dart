@@ -11,6 +11,7 @@ import 'package:test/test.dart';
 
 import '../utils/awareness.dart';
 import '../utils/in_memory_transport.dart';
+import '../utils/wait_until.dart';
 import '../utils/wire.dart';
 
 /// A relay client bound to the in-memory transport, with the connector that
@@ -120,8 +121,8 @@ void main() {
       return _ClientSetup(client, connector);
     }
 
-    /// Polls [condition] until it holds or [timeout] expires.
-    Future<void> waitUntil(
+    /// Polls [condition], which waits for a timer, in real time.
+    Future<void> waitInRealTime(
       FutureOr<bool> Function() condition, {
       Duration timeout = const Duration(seconds: 2),
       String? reason,
@@ -207,7 +208,7 @@ void main() {
       // Bring the connection back through a fresh connection.
       setup1.connector.reachable = true;
 
-      await waitUntil(
+      await waitInRealTime(
         () => handler2.value == 'offline',
         reason: 'the queued change must be delivered after the reconnect',
       );
@@ -248,7 +249,10 @@ void main() {
         () => handler2.value.contains('offline'),
         reason: 'what was written offline must reach the other client',
       );
-      await waitUntil(() => setup3.client.pendingChangesCount == 0);
+      await waitUntil(
+        () => setup3.client.pendingChangesCount == 0,
+        reason: 'the relay acks what the restarted client pushed',
+      );
     });
 
     test('compaction truncates the log and late joiners still converge',
@@ -311,7 +315,7 @@ void main() {
       final client1Id = setup1.client.sessionId!;
       client1Awareness.updateLocalState({'cursor': 3});
 
-      await waitUntil(
+      await waitInRealTime(
         () =>
             client2Awareness.awareness.states[client1Id]?.metadata['cursor'] ==
             3,
@@ -368,7 +372,10 @@ void main() {
 
         final text = 'x' * 5000;
         CRDTFugueTextHandler(writer.client.document, handlerId).insert(0, text);
-        await waitUntil(() => readerText.value == text);
+        await waitUntil(
+          () => readerText.value == text,
+          reason: 'the reader gets the text',
+        );
 
         expect(sent.fragments, isNotEmpty);
         expect(received.fragments, isNotEmpty);
@@ -383,11 +390,17 @@ void main() {
           maxFrameSize: limits.frame,
         );
         final lateText = CRDTFugueTextHandler(late.client.document, handlerId);
-        await waitUntil(() => lateText.value == text);
+        await waitUntil(
+          () => lateText.value == text,
+          reason: 'the late joiner gets the text',
+        );
 
         final reply = 'y' * 5000;
         lateText.insert(0, reply);
-        await waitUntil(() => readerText.value == reply + text);
+        await waitUntil(
+          () => readerText.value == reply + text,
+          reason: 'the reader gets the reply',
+        );
 
         expect(lateSent.fragments, isNotEmpty);
         expect(
@@ -415,7 +428,10 @@ void main() {
 
         final text = 'x' * 5000;
         CRDTFugueTextHandler(writer.client.document, handlerId).insert(0, text);
-        await waitUntil(() => readerText.value == text);
+        await waitUntil(
+          () => readerText.value == text,
+          reason: 'the reader gets the text',
+        );
 
         expect(sent.fragments, isEmpty);
         expect(
@@ -440,7 +456,7 @@ void main() {
 
         final text = 'x' * 2000;
         CRDTFugueTextHandler(writer.client.document, handlerId).insert(0, text);
-        await waitUntil(() => readerText.value == text);
+        await waitInRealTime(() => readerText.value == text);
 
         expect(
           received.duringFragments.messages(codec).whereType<PongMessage>(),
@@ -464,7 +480,10 @@ void main() {
 
         CRDTFugueTextHandler(writer.client.document, handlerId)
             .insert(0, 'x' * 5000);
-        await waitUntil(() => faults.isNotEmpty);
+        await waitUntil(
+          () => faults.isNotEmpty,
+          reason: 'the writer reports the refusal',
+        );
 
         expect(
           received.messages(codec).whereType<ErrorMessage>().single.code,
@@ -492,7 +511,10 @@ void main() {
         final writer = await setupClient(documentId: roomId);
         final text = 'x' * 1000;
         CRDTFugueTextHandler(writer.client.document, handlerId).insert(0, text);
-        await waitUntil(() => writer.client.lastKnownSeq > 0);
+        await waitUntil(
+          () => writer.client.lastKnownSeq > 0,
+          reason: 'the relay acks the text',
+        );
 
         // Each fragment takes 5 ms: the welcome takes longer than 100 ms.
         final received = <List<int>>[];
@@ -517,7 +539,10 @@ void main() {
         final writer = await setupClient(documentId: roomId);
         CRDTFugueTextHandler(writer.client.document, handlerId)
             .insert(0, 'x' * 5000);
-        await waitUntil(() => writer.client.lastKnownSeq > 0);
+        await waitUntil(
+          () => writer.client.lastKnownSeq > 0,
+          reason: 'the relay acks the text',
+        );
 
         final late = await setupClient(
           documentId: roomId,
@@ -560,7 +585,10 @@ void main() {
         final readerText =
             CRDTFugueTextHandler(reader.client.document, handlerId);
 
-        await waitUntil(() => readerText.value == offlineText.value);
+        await waitUntil(
+          () => readerText.value == offlineText.value,
+          reason: 'the reader gets the pending changes',
+        );
         expect(
           sent.messages(codec).whereType<RelayPushMessage>(),
           hasLength(2),

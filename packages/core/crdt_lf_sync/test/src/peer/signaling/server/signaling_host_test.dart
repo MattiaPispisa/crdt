@@ -10,26 +10,12 @@ import 'package:test/test.dart';
 
 import '../../../utils/fake_connection.dart';
 import '../../../utils/original_fault.dart';
-
-/// A connection whose sends never complete: a peer that stopped reading.
-class _StuckConnection extends FakeTransportConnection {
-  @override
-  Future<void> send(List<int> data) {
-    sent.add(data);
-    return Completer<void>().future;
-  }
-}
+import '../../../utils/scripted_connector.dart';
 
 /// The signaling host, driven through `acceptConnection` with raw frames.
 void main() {
   group('SignalingHost', () {
     const room = 'room-1';
-
-    final codec = JsonMessageCodec<Message>(
-      toJson: (message) => message.toJson(),
-      fromJson: (json) =>
-          SignalingMessage.fromJson(json) ?? Message.fromJson(json),
-    );
 
     late SignalingHost host;
     late List<ServerEvent> events;
@@ -51,17 +37,15 @@ void main() {
     tearDown(() => host.dispose());
 
     List<Message> received(FakeTransportConnection connection) {
-      return connection.sent.map(codec.decode).nonNulls.toList();
+      return connection.sent.map(wireCodec.decode).nonNulls.toList();
     }
-
-    Future<void> settle() => Future<void>.delayed(Duration.zero);
 
     Future<(FakeTransportConnection, SignalingSession)> connect([
       FakeTransportConnection? custom,
     ]) async {
       final connection = custom ?? FakeTransportConnection();
       final session = host.acceptConnection(connection)!;
-      await settle();
+      await pumpEventQueue();
       return (connection, session);
     }
 
@@ -69,8 +53,8 @@ void main() {
       FakeTransportConnection connection,
       Message message,
     ) async {
-      connection.receive(codec.encode(message)!);
-      await settle();
+      connection.receive(wireCodec.encode(message)!);
+      await pumpEventQueue();
     }
 
     Future<(FakeTransportConnection, SignalingSession)> join(
@@ -169,20 +153,20 @@ void main() {
 
       connection
         ..receive(
-          codec.encode(
+          wireCodec.encode(
             SignalingJoinMessage(documentId: room, peerId: PeerId.generate()),
           )!,
         )
         ..receive(
-          codec.encode(
+          wireCodec.encode(
             SignalingJoinMessage(
               documentId: 'room-2',
               peerId: PeerId.generate(),
             ),
           )!,
         );
-      await settle();
-      await settle();
+      await pumpEventQueue();
+      await pumpEventQueue();
 
       expect(host.rooms, {room});
       expect(
@@ -191,7 +175,7 @@ void main() {
       );
 
       await connection.peerCloses();
-      await settle();
+      await pumpEventQueue();
       expect(host.rooms, isEmpty);
     });
 
@@ -229,7 +213,7 @@ void main() {
           FrameFragmenter(maxFrameSize: 1024).split(List.filled(4000, 0));
       for (final fragment in fragments.take(3)) {
         connection.receive(fragment);
-        await settle();
+        await pumpEventQueue();
       }
 
       expect(
@@ -243,7 +227,10 @@ void main() {
       startHost(maxBufferSize: 8 * 1024);
       final target = PeerId.generate();
       final (sender, _) = await join(PeerId.generate());
-      final (stuck, _) = await join(target, _StuckConnection());
+      final (stuck, _) = await join(
+        target,
+        FakeTransportConnection()..gate = Completer<void>(),
+      );
 
       for (var i = 0; i < 10; i++) {
         await deliver(
@@ -281,7 +268,7 @@ void main() {
           protocolVersion: Protocol.protocolVersion + 1,
         ),
       );
-      await settle();
+      await pumpEventQueue();
 
       expect(
         (received(connection).single as ErrorMessage).code,
@@ -296,7 +283,7 @@ void main() {
       startHost(authorize: (_, __, ___) => fault.raise());
 
       await join(PeerId.generate());
-      await settle();
+      await pumpEventQueue();
 
       expect(
         events.where((e) => e.error != null),
@@ -312,7 +299,7 @@ void main() {
 
       await host.dispose();
       gate.completeError(fault.error, fault.stackTrace);
-      await settle();
+      await pumpEventQueue();
 
       expect(events.where((e) => e.error != null), isEmpty);
     });
@@ -326,7 +313,7 @@ void main() {
       replaced.sendFault = fault;
 
       final (connection, _) = await join(peerId);
-      await settle();
+      await pumpEventQueue();
 
       expect(replaced.isClosed, isTrue);
       expect(received(connection).single, isA<SignalingJoinedMessage>());
@@ -342,9 +329,9 @@ void main() {
       final (connection, _) = await join(PeerId.generate());
 
       await connection.peerCloses();
-      await settle();
+      await pumpEventQueue();
       gate.complete(true);
-      await settle();
+      await pumpEventQueue();
 
       expect(host.rooms, isEmpty);
       expect(connection.sent, isEmpty);
@@ -357,7 +344,7 @@ void main() {
 
       await host.stop();
       gate.complete(true);
-      await settle();
+      await pumpEventQueue();
 
       expect(host.rooms, isEmpty);
       expect(received(connection), isEmpty);
@@ -369,7 +356,7 @@ void main() {
       expect(host.rooms, {room});
 
       await connection.peerCloses();
-      await settle();
+      await pumpEventQueue();
 
       expect(host.rooms, isEmpty);
       expect(host.peersIn(room), isEmpty);

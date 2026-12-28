@@ -6,6 +6,7 @@ import 'package:crdt_lf_sync/relay_server.dart';
 import 'package:test/test.dart';
 
 import '../../utils/fake_connection.dart';
+import '../../utils/scripted_connector.dart';
 
 /// The relay host, driven entirely through `acceptConnection`.
 ///
@@ -17,17 +18,11 @@ void main() {
 
     late InMemoryRelayStore store;
     late RelaySessionHost host;
-    late JsonMessageCodec<Message> codec;
     late List<ServerEvent> events;
 
     setUp(() {
       store = InMemoryRelayStore();
       host = RelaySessionHost(store: store);
-      codec = JsonMessageCodec<Message>(
-        toJson: (message) => message.toJson(),
-        fromJson: (json) =>
-            RelayMessage.fromJson(json) ?? Message.fromJson(json),
-      );
       events = [];
       host.serverEvents.listen(events.add);
     });
@@ -35,7 +30,7 @@ void main() {
     tearDown(() => host.dispose());
 
     List<Message> decodeAll(FakeTransportConnection connection) {
-      return connection.sent.map(codec.decode).nonNulls.toList();
+      return connection.sent.map(wireCodec.decode).nonNulls.toList();
     }
 
     Future<FakeTransportConnection> join(String documentId) async {
@@ -44,7 +39,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           RelayHelloMessage(
             documentId: documentId,
             author: PeerId.generate(),
@@ -81,7 +76,7 @@ void main() {
       final listener = await join(roomId);
 
       author.receive(
-        codec.encode(
+        wireCodec.encode(
           const RelayPushMessage(documentId: roomId, changes: ['blob-a']),
         )!,
       );
@@ -108,7 +103,7 @@ void main() {
 
       final first = await join(roomId);
       first.receive(
-        codec.encode(
+        wireCodec.encode(
           const RelayPushMessage(documentId: roomId, changes: ['blob-a']),
         )!,
       );
@@ -128,7 +123,7 @@ void main() {
       final outsider = await join('room-2');
 
       author.receive(
-        codec.encode(
+        wireCodec.encode(
           const RelayPushMessage(documentId: roomId, changes: ['blob-a']),
         )!,
       );
@@ -142,14 +137,14 @@ void main() {
 
       final connection = await join(roomId);
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           const RelayPushMessage(documentId: roomId, changes: ['blob-a']),
         )!,
       );
       await Future<void>.delayed(Duration.zero);
 
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           const RelaySnapshotUploadMessage(
             documentId: roomId,
             snapshot: 'snap',

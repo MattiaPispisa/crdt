@@ -29,10 +29,15 @@ class FakeTransportConnection implements TransportConnection {
   /// When set, every send fails with it.
   OriginalFault? sendFault;
 
-  bool _isConnected = true;
+  /// When set, every send records its data, then waits for it.
+  Completer<void>? gate;
+
+  /// A test can clear it, as a transport that ends before [incoming] does.
+  @override
+  bool isConnected = true;
 
   /// Whether this connection was closed, on either end.
-  bool get isClosed => !_isConnected;
+  bool get isClosed => !isConnected;
 
   /// Deliver [data] as an incoming frame.
   void receive(List<int> data) {
@@ -56,7 +61,7 @@ class FakeTransportConnection implements TransportConnection {
   /// clears [isConnected]: code that checks before reusing a connection has
   /// to see a dead one.
   Future<void> peerCloses() async {
-    _isConnected = false;
+    isConnected = false;
     if (_incoming.isClosed) {
       return;
     }
@@ -70,16 +75,16 @@ class FakeTransportConnection implements TransportConnection {
   Future<void> send(List<int> data) async {
     sendFault?.raise();
     sent.add(data);
-  }
-
-  @override
-  Future<void> close() async {
-    _isConnected = false;
-    if (!_incoming.isClosed) {
-      await _incoming.close();
+    if (gate case final gate?) {
+      await gate.future;
     }
   }
 
   @override
-  bool get isConnected => _isConnected;
+  Future<void> close() async {
+    isConnected = false;
+    if (!_incoming.isClosed) {
+      await _incoming.close();
+    }
+  }
 }

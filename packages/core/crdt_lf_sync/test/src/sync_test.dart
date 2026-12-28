@@ -13,6 +13,8 @@ import 'package:test/test.dart';
 
 import 'utils/awareness.dart';
 import 'utils/in_memory_transport.dart';
+import 'utils/scripted_connector.dart';
+import 'utils/wait_until.dart';
 import 'utils/wire.dart';
 
 void main() {
@@ -1104,12 +1106,6 @@ void main() {
     const documentId = 'large-messages';
     const textId = 'content';
 
-    final codec = JsonMessageCodec<Message>(
-      toJson: (message) => message.toJson(),
-      fromJson: (json) =>
-          CentralMessage.fromJson(json) ?? Message.fromJson(json),
-    );
-
     // A server from before fragments: it neither declares nor reads the field.
     final oldServerCodec = JsonMessageCodec<Message>(
       toJson: (message) => message.toJson()..remove('acceptsFragments'),
@@ -1196,7 +1192,8 @@ void main() {
     void insert(TransportCentralClient client, String text) =>
         texts[client]!.insert(0, text);
 
-    Future<void> waitUntil(bool Function() condition) async {
+    /// Polls [condition], which waits for a timer, in real time.
+    Future<void> waitInRealTime(bool Function() condition) async {
       final deadline = DateTime.now().add(const Duration(seconds: 5));
       while (!condition()) {
         if (DateTime.now().isAfter(deadline)) {
@@ -1229,7 +1226,10 @@ void main() {
 
       final text = 'x' * 5000;
       insert(writer, text);
-      await waitUntil(() => textOf(reader) == text);
+      await waitUntil(
+        () => textOf(reader) == text,
+        reason: 'the reader gets the text',
+      );
 
       expect(sent.fragments, isNotEmpty);
       expect(received.fragments, isNotEmpty);
@@ -1246,12 +1246,15 @@ void main() {
 
       final lateText = 'y' * 5000;
       insert(late, lateText);
-      await waitUntil(() => textOf(reader) == lateText + text);
+      await waitUntil(
+        () => textOf(reader) == lateText + text,
+        reason: 'the reader gets the text of the late joiner',
+      );
 
       expect(lateSent.fragments, isNotEmpty);
       // One handshake: the large change needed no reconnect.
       expect(
-        lateSent.messages(codec).whereType<HandshakeRequestMessage>(),
+        lateSent.messages(wireCodec).whereType<HandshakeRequestMessage>(),
         hasLength(1),
       );
     });
@@ -1266,10 +1269,13 @@ void main() {
 
       final text = 'x' * 5000;
       insert(writer, text);
-      await waitUntil(() => textOf(reader) == text);
+      await waitUntil(
+        () => textOf(reader) == text,
+        reason: 'the reader gets the text',
+      );
 
       expect(sent.fragments, isEmpty);
-      expect(sent.messages(codec).whereType<ChangeMessage>(), hasLength(1));
+      expect(sent.messages(wireCodec).whereType<ChangeMessage>(), hasLength(1));
       expect(received.fragments, isEmpty);
     });
 
@@ -1286,10 +1292,10 @@ void main() {
 
       final text = 'x' * 2000;
       insert(writer, text);
-      await waitUntil(() => textOf(reader) == text);
+      await waitInRealTime(() => textOf(reader) == text);
 
       expect(
-        sent.duringFragments.messages(codec).whereType<PingMessage>(),
+        sent.duringFragments.messages(wireCodec).whereType<PingMessage>(),
         isNotEmpty,
       );
       expect(writer.connectionStatusValue, ConnectionStatus.connected);
@@ -1310,7 +1316,7 @@ void main() {
 
       final text = 'x' * 10000;
       insert(writer, text);
-      await waitUntil(() => textOf(reader) == text);
+      await waitInRealTime(() => textOf(reader) == text);
 
       expect(statuses, isNot(contains(ConnectionStatus.reconnecting)));
       expect(connectors[writer]!.links, hasLength(1));
@@ -1324,7 +1330,10 @@ void main() {
       writer.faults.listen(faults.add);
 
       insert(writer, 'x' * 5000);
-      await waitUntil(() => faults.isNotEmpty);
+      await waitUntil(
+        () => faults.isNotEmpty,
+        reason: 'the writer reports the refusal',
+      );
 
       expect(
         faults.single.error,
@@ -1346,7 +1355,10 @@ void main() {
       reader.faults.listen(faults.add);
 
       insert(writer, 'x' * 5000);
-      await waitUntil(() => faults.isNotEmpty);
+      await waitUntil(
+        () => faults.isNotEmpty,
+        reason: 'the reader reports the dropped message',
+      );
 
       expect(
         faults.single.error,
@@ -1366,14 +1378,20 @@ void main() {
       final writer = await connectClient();
       final reader = await connectClient();
       insert(writer, 'x' * 5000);
-      await waitUntil(() => textOf(reader).isNotEmpty);
+      await waitUntil(
+        () => textOf(reader).isNotEmpty,
+        reason: 'the reader gets the text',
+      );
 
       final late = await connectClient(maxMessageSize: 4096, connects: false);
 
       expect(late.connectionStatusValue, ConnectionStatus.error);
       expect(late.lastFault!.reason, contains('maxMessageSize'));
       expect(late.lastFault!.error, isA<FragmentReassemblyException>());
-      await waitUntil(() => !connectors[late]!.lastLink.local.isConnected);
+      await waitUntil(
+        () => !connectors[late]!.lastLink.local.isConnected,
+        reason: 'the client closes its connection',
+      );
       expect(connectors[late]!.links, hasLength(1));
     });
   });

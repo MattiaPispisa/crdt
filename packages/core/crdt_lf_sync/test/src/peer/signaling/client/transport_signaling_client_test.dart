@@ -8,17 +8,12 @@ import 'package:crdt_lf_sync/signaling.dart';
 import 'package:test/test.dart';
 
 import '../../../utils/in_memory_transport.dart';
+import '../../../utils/scripted_connector.dart';
 
 /// The client against a scripted host: each test writes the host's frames.
 void main() {
   group('TransportSignalingClient', () {
     const room = 'room-1';
-
-    final codec = JsonMessageCodec<Message>(
-      toJson: (message) => message.toJson(),
-      fromJson: (json) =>
-          SignalingMessage.fromJson(json) ?? Message.fromJson(json),
-    );
 
     late InMemoryConnector connector;
     late TransportSignalingClient client;
@@ -40,20 +35,18 @@ void main() {
 
     tearDown(() => client.close());
 
-    Future<void> settle() => Future<void>.delayed(Duration.zero);
-
     /// Starts a join; the host answers the join frame with [answer].
     Future<bool> joinAnswered(Message answer) async {
       final joining = client.join(room: room, peerId: self);
-      await settle();
+      await pumpEventQueue();
       final hostSide = hostSides.last;
-      await hostSide.send(codec.encode(answer)!);
+      await hostSide.send(wireCodec.encode(answer)!);
       return joining;
     }
 
     Future<void> hostSends(Message message) async {
-      await hostSides.last.send(codec.encode(message)!);
-      await settle();
+      await hostSides.last.send(wireCodec.encode(message)!);
+      await pumpEventQueue();
     }
 
     test('a host of another protocol version makes it unsupported', () async {
@@ -143,7 +136,7 @@ void main() {
 
     test('leave while joining resolves the join at once', () async {
       final joining = client.join(room: room, peerId: self);
-      await settle();
+      await pumpEventQueue();
       await client.leave();
 
       expect(await joining.timeout(const Duration(milliseconds: 100)), isFalse);
@@ -159,7 +152,7 @@ void main() {
       final leaving = client.leave();
       final rejoining = client.join(room: room, peerId: self);
       await leaving;
-      await settle();
+      await pumpEventQueue();
       await hostSends(
         const SignalingJoinedMessage(documentId: room, peers: []),
       );
@@ -184,7 +177,7 @@ void main() {
         final connector = InMemoryConnector(
           accept: (hostSide) => hostSide.incoming.listen((_) async {
             if (answer != null) {
-              await hostSide.send(codec.encode(answer)!);
+              await hostSide.send(wireCodec.encode(answer)!);
             }
             if (closes) {
               await hostSide.close();
@@ -254,7 +247,7 @@ void main() {
             protocolVersion: Protocol.protocolVersion + 1,
           ),
         );
-        await settle();
+        await pumpEventQueue();
 
         expect(faults.single.kind, SyncFaultKind.refusal);
         expect(faults.single.error, same(client.refusal));
@@ -276,7 +269,7 @@ void main() {
         ]) {
           await hostSends(error(code));
         }
-        await settle();
+        await pumpEventQueue();
 
         expect(
           faults
@@ -298,11 +291,11 @@ void main() {
 
         unawaited(
           hostSides.last.send(
-            codec.encode(error(SignalingProtocol.errorPeerBusy))!,
+            wireCodec.encode(error(SignalingProtocol.errorPeerBusy))!,
           ),
         );
         await client.leave();
-        await settle();
+        await pumpEventQueue();
         expect(faults, isEmpty);
       });
 

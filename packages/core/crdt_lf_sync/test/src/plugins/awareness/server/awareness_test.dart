@@ -9,26 +9,11 @@ import 'package:test/test.dart';
 
 import '../../../utils/fake_connection.dart';
 import '../../../utils/original_fault.dart';
-
-/// A connection whose sends wait for [gate], when set.
-class _GatedConnection extends FakeTransportConnection {
-  Completer<void>? gate;
-
-  @override
-  Future<void> send(List<int> data) async {
-    await super.send(data);
-    await gate?.future;
-  }
-}
+import '../../../utils/scripted_connector.dart';
 
 void main() {
   // An unhandled error in the zone fails each of these tests.
   group('ServerAwarenessPlugin sends', () {
-    final codec = JsonMessageCodec<Message>(
-      toJson: (message) => message.toJson(),
-      fromJson: Message.fromJson,
-    );
-
     late OriginalFault fault;
     late RelaySessionHost host;
     late List<ServerEvent> errors;
@@ -48,7 +33,7 @@ void main() {
       final connection = custom ?? FakeTransportConnection();
       host.acceptConnection(connection);
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           RelayHelloMessage(documentId: 'doc', author: PeerId.generate()),
         )!,
       );
@@ -68,7 +53,7 @@ void main() {
       connection
         ..sendFault = fault
         ..receive(
-          codec.encode(const AwarenessQueryMessage(documentId: 'doc'))!,
+          wireCodec.encode(const AwarenessQueryMessage(documentId: 'doc'))!,
         );
       await pumpEventQueue();
 
@@ -78,12 +63,12 @@ void main() {
     test('an update sent until after dispose leaves no unhandled error',
         () async {
       final connection = await join();
-      final slow = _GatedConnection();
+      final slow = FakeTransportConnection();
       await join(slow);
       final gate = slow.gate = Completer<void>();
 
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           const AwarenessUpdateMessage(
             documentId: 'doc',
             state: ClientAwareness(clientId: 'client', metadata: {}),

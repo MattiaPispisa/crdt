@@ -13,73 +13,16 @@ import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
 import 'package:test/test.dart';
 
+import '../../utils/failing_document.dart';
 import '../../utils/fake_connection.dart';
 import '../../utils/original_fault.dart';
-
-/// A connection whose sends never complete, so bytes accumulate in the
-/// session's outbound queue.
-class _StallingConnection implements TransportConnection {
-  final _incoming = StreamController<List<int>>();
-
-  @override
-  Stream<List<int>> get incoming => _incoming.stream;
-
-  @override
-  Future<void> send(List<int> data) => Completer<void>().future;
-
-  @override
-  Future<void> close() async {
-    await _incoming.close();
-  }
-
-  @override
-  bool get isConnected => true;
-}
-
-/// A compressor that is not the identity, so a frame that went through it is
-/// no longer readable as JSON.
-///
-/// The bug this guards against only shows with one: with [NoCompression] the
-/// transport bytes already are the JSON, so every by-hand read of a frame
-/// works by accident.
-class _Reversing implements Compressor {
-  const _Reversing();
-
-  static const int _marker = 0x01;
-
-  @override
-  List<int> compress(List<int> data) => [_marker, ...data.reversed];
-
-  @override
-  List<int> decompress(List<int> data) {
-    if (data.isEmpty || data.first != _marker) {
-      throw const FormatException('Not compressed by this compressor');
-    }
-    return data.skip(1).toList().reversed.toList();
-  }
-}
-
-/// A document that raises [fault] on every incoming change.
-class _FailingDocument extends CRDTDocument {
-  _FailingDocument(this.fault);
-
-  final OriginalFault fault;
-
-  @override
-  bool applyChange(Change change, {Object? origin}) => fault.raise();
-}
+import '../../utils/reversing_compressor.dart';
+import '../../utils/scripted_connector.dart';
 
 void main() {
-  // Plain JSON codec matching the session's default wire format, used to
-  // encode inbound frames and decode captured outbound frames.
-  final codec = JsonMessageCodec<Message>(
-    toJson: (m) => m.toJson(),
-    fromJson: (json) => CentralMessage.fromJson(json) ?? Message.fromJson(json),
-  );
-
   group('ClientSession backpressure', () {
     test('closes the session when the outbound buffer overflows', () async {
-      final connection = _StallingConnection();
+      final connection = FakeTransportConnection()..gate = Completer<void>();
       final session = CentralClientSession(
         id: 'session-1',
         connection: connection,
@@ -132,7 +75,7 @@ void main() {
     tearDown(() => session.dispose());
 
     List<Message> decodeSent() =>
-        connection.sent.map(codec.decode).whereType<Message>().toList();
+        connection.sent.map(wireCodec.decode).whereType<Message>().toList();
 
     Future<void> handshake({
       VersionVector? versionVector,
@@ -140,7 +83,7 @@ void main() {
       SyncCapabilities? capabilities,
     }) async {
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           HandshakeRequestMessage(
             author: PeerId.generate(),
             documentId: documentId,
@@ -359,7 +302,7 @@ void main() {
       final change = authorDoc.exportChanges().first;
 
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           ChangeMessage(change: change, documentId: documentId),
         )!,
       );
@@ -392,7 +335,7 @@ void main() {
       final change = authorDoc.exportChanges().first;
 
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           ChangeMessage(change: change, documentId: documentId),
         )!,
       );
@@ -409,7 +352,7 @@ void main() {
 
       Future<void> receiveChange() async {
         connection.receive(
-          codec.encode(
+          wireCodec.encode(
             ChangeMessage(change: change, documentId: documentId),
           )!,
         );
@@ -439,7 +382,7 @@ void main() {
 
       test('the registry fails on is an event with its cause', () async {
         final fault = OriginalFault();
-        final document = _FailingDocument(fault);
+        final document = FailingDocument(fault);
         registry = InMemoryCRDTServerRegistry(
           documents: {documentId: document},
         );
@@ -463,7 +406,7 @@ void main() {
       });
 
       test('with a missing dependency asks for a re-sync', () async {
-        final document = _FailingDocument(
+        final document = FailingDocument(
           OriginalFault(const MissingDependencyException('gap')),
         );
         registry = InMemoryCRDTServerRegistry(
@@ -502,7 +445,7 @@ void main() {
       await registry.addDocument(documentId);
 
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           DocumentStatusRequestMessage(
             documentId: documentId,
             versionVector: VersionVector({}),
@@ -524,7 +467,7 @@ void main() {
     test('errors on a document status request for a missing document',
         () async {
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           const DocumentStatusRequestMessage(documentId: documentId),
         )!,
       );
@@ -546,7 +489,7 @@ void main() {
       final vv = doc.getVersionVector();
 
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           PingMessage(documentId: documentId, timestamp: 7, versionVector: vv),
         )!,
       );
@@ -671,10 +614,12 @@ void main() {
           id: 'session-compressed',
           connection: compressedConnection,
           serverRegistry: registry,
-          compressor: const _Reversing(),
+          compressor: const ReversingCompressor(),
         );
-        compressedCodec =
-            CompressedCodec<Message>(codec, compressor: const _Reversing());
+        compressedCodec = CompressedCodec<Message>(
+          wireCodec,
+          compressor: const ReversingCompressor(),
+        );
       });
 
       tearDown(() => compressedSession.dispose());
@@ -710,7 +655,7 @@ void main() {
         compressedConnection.sent.clear();
 
         compressedConnection.receive(
-          const _Reversing().compress(
+          const ReversingCompressor().compress(
             utf8.encode(
               jsonEncode({
                 'type': MessageTypeValue.firstPluginValue,

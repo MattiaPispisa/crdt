@@ -8,16 +8,8 @@ import 'package:crdt_lf_sync/src/central/server/in_memory_server_registry.dart';
 import 'package:crdt_lf_sync/src/central/server/registry.dart';
 import 'package:test/test.dart';
 
+import '../../utils/failing_document.dart';
 import '../../utils/original_fault.dart';
-
-class _FailingDocument extends CRDTDocument {
-  _FailingDocument(this.fault);
-
-  final OriginalFault fault;
-
-  @override
-  bool applyChange(Change change, {Object? origin}) => fault.raise();
-}
 
 void main() {
   group('CRDTServerRegistryDocuments', () {
@@ -26,7 +18,7 @@ void main() {
       CRDTFugueTextHandler(author, 'text').insert(0, 'x');
       final fault = OriginalFault();
       final registry = InMemoryCRDTServerRegistry(
-        documents: {'doc': _FailingDocument(fault)},
+        documents: {'doc': FailingDocument(fault)},
       );
 
       await expectLater(

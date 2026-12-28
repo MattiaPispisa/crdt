@@ -46,8 +46,6 @@ void main() {
       document.dispose();
     });
 
-    Future<void> pump() => Future<void>.delayed(Duration.zero);
-
     RelayWelcomeMessage welcome({
       String? snapshot,
       List<String> changes = const [],
@@ -77,7 +75,7 @@ void main() {
 
     test('local changes are not pushed before the welcome', () async {
       handler.insert(0, 'a');
-      await pump();
+      await pumpEventQueue();
 
       expect(client.getSentMessagesOfType<RelayPushMessage>(), isEmpty);
       expect(manager.pendingChangesCount, 1);
@@ -85,13 +83,13 @@ void main() {
 
     test('welcome imports the room state and flushes the queue', () async {
       handler.insert(0, 'a');
-      await pump();
+      await pumpEventQueue();
 
       final remote = blobsOfText('bc');
       await manager.onWelcome(
         welcome(changes: remote, seq: remote.length),
       );
-      await pump();
+      await pumpEventQueue();
 
       // Remote state merged with the local unacked insert.
       expect(handler.value, contains('bc'));
@@ -106,9 +104,9 @@ void main() {
       await manager.onWelcome(welcome());
 
       handler.insert(0, 'a');
-      await pump();
+      await pumpEventQueue();
       handler.insert(1, 'b');
-      await pump();
+      await pumpEventQueue();
 
       // The second change queued behind the in-flight push.
       var pushes = client.getSentMessagesOfType<RelayPushMessage>();
@@ -134,7 +132,7 @@ void main() {
         () async {
       await manager.onWelcome(welcome());
       handler.insert(0, 'a');
-      await pump();
+      await pumpEventQueue();
       expect(client.getSentMessagesOfType<RelayPushMessage>(), hasLength(1));
 
       // The connection drops with the push in flight: no ack will come.
@@ -196,7 +194,7 @@ void main() {
       );
 
       handler.insert(0, 'a');
-      await pump();
+      await pumpEventQueue();
 
       // The ack says the log reached seq 10: the sequences between the
       // welcome and this client's own push belong to another client and
@@ -223,7 +221,7 @@ void main() {
       client.setShouldThrowOnSendMessage = true;
 
       handler.insert(0, 'a');
-      await pump();
+      await pumpEventQueue();
       expect(manager.pendingChangesCount, 1);
 
       // Once the connection is back, the blob goes out.
@@ -248,7 +246,7 @@ void main() {
           () async {
         // Written offline in a previous session, read back from storage.
         restoreIntoDocument('offline');
-        await pump();
+        await pumpEventQueue();
         expect(
           manager.pendingChangesCount,
           0,
@@ -278,7 +276,7 @@ void main() {
         final snapshot = peer.takeSnapshot(pruneHistory: false);
         // The document holds the changes; the relay holds only the snapshot.
         document.importChanges(peer.exportChanges());
-        await pump();
+        await pumpEventQueue();
 
         await manager.onWelcome(
           welcome(snapshot: base64Encode(snapshot.toBytes()), seq: 1),
@@ -289,7 +287,7 @@ void main() {
 
       test('queues an unacked change once, not twice', () async {
         handler.insert(0, 'a');
-        await pump();
+        await pumpEventQueue();
         expect(manager.pendingChangesCount, 1);
 
         // The welcome does not carry it, so reconciliation finds it too.

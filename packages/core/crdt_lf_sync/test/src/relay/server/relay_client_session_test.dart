@@ -18,16 +18,9 @@ import 'package:crdt_lf_sync/src/relay/server/store.dart';
 import 'package:test/test.dart';
 
 import '../../utils/fake_connection.dart';
+import '../../utils/null_codec.dart';
 import '../../utils/original_fault.dart';
-
-/// A codec that never encodes nor decodes anything.
-class _NullCodec implements MessageCodec<Message> {
-  @override
-  List<int>? encode(Message message) => null;
-
-  @override
-  Message? decode(List<int> data) => null;
-}
+import '../../utils/scripted_connector.dart';
 
 /// Records the plugin hooks fired by the session.
 class _RecordingPlugin extends ServerSyncPlugin {
@@ -37,7 +30,7 @@ class _RecordingPlugin extends ServerSyncPlugin {
   String get name => 'recording';
 
   @override
-  MessageCodec<Message> get messageCodec => _NullCodec();
+  MessageCodec<Message> get messageCodec => const NullCodec();
 
   @override
   void onNewSession(ClientSession session) => calls.add('newSession');
@@ -59,11 +52,6 @@ class _RecordingPlugin extends ServerSyncPlugin {
 
 void main() {
   const documentId = 'room-1';
-
-  final codec = JsonMessageCodec<Message>(
-    toJson: (m) => m.toJson(),
-    fromJson: (json) => RelayMessage.fromJson(json) ?? Message.fromJson(json),
-  );
 
   late InMemoryRelayStore store;
   late RelayCompactionCoordinator compaction;
@@ -93,13 +81,11 @@ void main() {
   tearDown(() => session.dispose());
 
   List<Message> decodeSent() =>
-      connection.sent.map(codec.decode).whereType<Message>().toList();
-
-  Future<void> pump() => Future<void>.delayed(Duration.zero);
+      connection.sent.map(wireCodec.decode).whereType<Message>().toList();
 
   Future<void> hello({int protocolVersion = Protocol.protocolVersion}) async {
     connection.receive(
-      codec.encode(
+      wireCodec.encode(
         RelayHelloMessage(
           documentId: documentId,
           author: PeerId.generate(),
@@ -107,7 +93,7 @@ void main() {
         ),
       )!,
     );
-    await pump();
+    await pumpEventQueue();
   }
 
   group('RelayClientSession join', () {
@@ -181,11 +167,11 @@ void main() {
       await hello();
 
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           const RelayPushMessage(documentId: documentId, changes: ['a', 'b']),
         )!,
       );
-      await pump();
+      await pumpEventQueue();
 
       final ack = decodeSent().whereType<RelayAckMessage>().single;
       expect(ack.seq, 2);
@@ -205,14 +191,14 @@ void main() {
       await hello();
 
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           const RelayPushMessage(
             documentId: documentId,
             changes: ['a', 'b', 'c', 'd', 'e', 'f'],
           ),
         )!,
       );
-      await pump();
+      await pumpEventQueue();
 
       final ack = decodeSent().whereType<RelayAckMessage>().single;
       expect(ack.logLength, 6);
@@ -221,11 +207,11 @@ void main() {
 
     test('push without a join is rejected', () async {
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           const RelayPushMessage(documentId: documentId, changes: ['a']),
         )!,
       );
-      await pump();
+      await pumpEventQueue();
 
       expect(decodeSent(), isEmpty);
       expect(await store.logLength(documentId), 0);
@@ -239,11 +225,11 @@ void main() {
       await hello();
 
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           const RelayPushMessage(documentId: documentId, changes: []),
         )!,
       );
-      await pump();
+      await pumpEventQueue();
 
       expect(decodeSent().whereType<RelayAckMessage>(), isEmpty);
       expect(events.whereType<RelaySessionEventChangesPushed>(), isEmpty);
@@ -255,14 +241,14 @@ void main() {
         () async {
       await hello();
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           const RelayPushMessage(
             documentId: documentId,
             changes: ['a', 'b', 'c', 'd', 'e', 'f'],
           ),
         )!,
       );
-      await pump();
+      await pumpEventQueue();
       // The threshold crossing above consumed the rate limiter.
       expect(
         decodeSent().whereType<RelayAckMessage>().single.compact,
@@ -270,7 +256,7 @@ void main() {
       );
 
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           const RelaySnapshotUploadMessage(
             documentId: documentId,
             snapshot: 'snap',
@@ -278,7 +264,7 @@ void main() {
           ),
         )!,
       );
-      await pump();
+      await pumpEventQueue();
 
       final snapshot = await store.getSnapshot(documentId);
       expect(snapshot!.blob, 'snap');
@@ -291,14 +277,14 @@ void main() {
       // The limiter was reset: the next threshold crossing asks again
       // without waiting for the retry interval.
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           const RelayPushMessage(
             documentId: documentId,
             changes: ['g', 'h', 'i', 'j', 'k', 'l'],
           ),
         )!,
       );
-      await pump();
+      await pumpEventQueue();
       expect(
         decodeSent().whereType<RelayAckMessage>().last.compact,
         isTrue,
@@ -310,18 +296,18 @@ void main() {
     test('answers with the current room state', () async {
       await hello();
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           const RelayPushMessage(documentId: documentId, changes: ['a']),
         )!,
       );
-      await pump();
+      await pumpEventQueue();
 
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           const RelayStateRequestMessage(documentId: documentId),
         )!,
       );
-      await pump();
+      await pumpEventQueue();
 
       final welcomes = decodeSent().whereType<RelayWelcomeMessage>().toList();
       expect(welcomes, hasLength(2));
@@ -333,14 +319,14 @@ void main() {
   group('RelayClientSession protocol guards', () {
     test('CRDT sync protocol messages are answered with an error', () async {
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           CentralMessage.documentStatusRequest(
             documentId: documentId,
             versionVector: null,
           ),
         )!,
       );
-      await pump();
+      await pumpEventQueue();
 
       final error = decodeSent().whereType<ErrorMessage>().single;
       expect(error.code, Protocol.errorInvalidMessage);
@@ -364,7 +350,7 @@ void main() {
 
     test('a corrupted ping is reported with its cause', () async {
       connection.receive(corruptedPing);
-      await pump();
+      await pumpEventQueue();
 
       expect(errors().first.message, startsWith('Failed to decode message'));
       expect(errors().first.error, isA<TypeError>());
@@ -381,7 +367,7 @@ void main() {
       connection
         ..sendFault = fault
         ..receive(corruptedPing);
-      await pump();
+      await pumpEventQueue();
 
       expect(errors().last, fault.isCarried);
       expect(connection.isClosed, isTrue);
@@ -389,9 +375,9 @@ void main() {
 
     test('ping is answered with pong', () async {
       connection.receive(
-        codec.encode(Message.ping(documentId: documentId, timestamp: 7))!,
+        wireCodec.encode(Message.ping(documentId: documentId, timestamp: 7))!,
       );
-      await pump();
+      await pumpEventQueue();
 
       final pong = decodeSent().whereType<PongMessage>().single;
       expect(pong.originalTimestamp, 7);

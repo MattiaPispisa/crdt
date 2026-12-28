@@ -10,6 +10,8 @@ import 'package:crdt_lf_sync/src/common/plugin/common.dart';
 import 'package:crdt_lf_sync/src/relay/common/common.dart';
 import 'package:test/test.dart';
 
+import '../../utils/scripted_connector.dart';
+
 void main() {
   group('RelayMessage', () {
     const documentId = 'room-1';
@@ -232,13 +234,7 @@ void main() {
     });
 
     test('getTypeOrNull reads the type of an encoded relay frame', () {
-      final codec = JsonMessageCodec<Message>(
-        toJson: (message) => message.toJson(),
-        fromJson: (json) =>
-            RelayMessage.fromJson(json) ?? Message.fromJson(json),
-      );
-
-      final data = codec.encode(
+      final data = wireCodec.encode(
         const RelayStateRequestMessage(documentId: documentId),
       );
       expect(
@@ -250,11 +246,7 @@ void main() {
     test('a plugin-aware codec decodes relay and core frames', () {
       final codec = PluginAwareMessageCodec.fromPlugins(
         plugins: const [],
-        defaultCodec: JsonMessageCodec<Message>(
-          toJson: (message) => message.toJson(),
-          fromJson: (json) =>
-              RelayMessage.fromJson(json) ?? Message.fromJson(json),
-        ),
+        defaultCodec: wireCodec,
       );
 
       final relayFrame = codec.encode(

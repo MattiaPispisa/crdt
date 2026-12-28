@@ -9,77 +9,54 @@ import 'package:crdt_lf_sync/relay_client.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
+import '../../utils/null_codec.dart';
 import '../../utils/scripted_connector.dart';
 
-/// A fully controllable in-memory [Transport] acting as a minimal relay:
-/// answers hello/state requests with a welcome, acks pushes and answers
-/// pings, recording everything the client sends.
-class _FakeRelayTransport implements Transport {
-  _FakeRelayTransport({
-    required this.documentId,
-    this.initialChanges = const [],
-    this.compactOnWelcome = false,
-    this.answersHello = true,
-  });
+RelayWelcomeMessage _welcome(
+  String documentId, {
+  List<String> changes = const [],
+  bool compact = false,
+}) =>
+    RelayWelcomeMessage(
+      documentId: documentId,
+      sessionId: 'session-1',
+      changes: changes,
+      seq: changes.length,
+      logLength: changes.length,
+      compact: compact,
+    );
 
-  final String documentId;
-  final List<String> initialChanges;
-  final bool compactOnWelcome;
-
-  /// When `false`, the hello gets no welcome.
-  final bool answersHello;
-
-  final List<Message> received = [];
-
-  final _incoming = StreamController<List<int>>.broadcast();
-  final _codec = JsonMessageCodec<Message>(
-    toJson: (m) => m.toJson(),
-    fromJson: (json) => RelayMessage.fromJson(json) ?? Message.fromJson(json),
-  );
-
-  int _seq = 0;
-  bool _closed = false;
-
-  @override
-  Stream<List<int>> get incoming => _incoming.stream;
-
-  @override
-  bool get isConnected => !_closed;
-
-  @override
-  Future<void> send(List<int> data) async {
-    final message = _codec.decode(data);
-    if (message == null) return;
-    received.add(message);
-
-    if (message is RelayHelloMessage && !answersHello) {
-      return;
-    }
+/// A minimal relay: answers hello and state requests with a welcome, acks
+/// pushes and answers pings.
+ScriptedConnector _relay(
+  String documentId, {
+  List<String> initialChanges = const [],
+  bool compactOnWelcome = false,
+}) {
+  var seq = 0;
+  return ScriptedConnector((message, connection) {
     if (message is RelayHelloMessage || message is RelayStateRequestMessage) {
-      _seq = initialChanges.length;
-      push(
-        RelayWelcomeMessage(
-          documentId: documentId,
-          sessionId: 'session-1',
+      seq = initialChanges.length;
+      connection.push(
+        _welcome(
+          documentId,
           changes: initialChanges,
-          seq: _seq,
-          logLength: initialChanges.length,
           compact: compactOnWelcome,
         ),
       );
     } else if (message is RelayPushMessage) {
-      _seq += message.changes.length;
-      push(
+      seq += message.changes.length;
+      connection.push(
         RelayAckMessage(
           documentId: documentId,
-          seq: _seq,
+          seq: seq,
           count: message.changes.length,
-          logLength: _seq,
+          logLength: seq,
           compact: false,
         ),
       );
     } else if (message is PingMessage) {
-      push(
+      connection.push(
         PongMessage(
           documentId: documentId,
           originalTimestamp: message.timestamp,
@@ -87,23 +64,7 @@ class _FakeRelayTransport implements Transport {
         ),
       );
     }
-  }
-
-  void push(Message message) {
-    if (_closed || _incoming.isClosed) return;
-    final data = _codec.encode(message);
-    if (data != null) _incoming.add(data);
-  }
-
-  void pushRaw(List<int> data) {
-    if (_closed || _incoming.isClosed) return;
-    _incoming.add(data);
-  }
-
-  @override
-  Future<void> close() async {
-    _closed = true;
-  }
+  });
 }
 
 /// Records the client plugin callbacks.
@@ -114,7 +75,7 @@ class _RecordingPlugin extends ClientSyncPlugin {
   String get name => 'recording';
 
   @override
-  MessageCodec<Message> get messageCodec => _NullCodec();
+  MessageCodec<Message> get messageCodec => const NullCodec();
 
   @override
   void onConnected() => calls.add('connected:${client.sessionId}');
@@ -127,14 +88,6 @@ class _RecordingPlugin extends ClientSyncPlugin {
 
   @override
   void dispose() {}
-}
-
-class _NullCodec implements MessageCodec<Message> {
-  @override
-  List<int>? encode(Message message) => null;
-
-  @override
-  Message? decode(List<int> data) => null;
 }
 
 void main() {
@@ -153,20 +106,18 @@ void main() {
     });
 
     TransportRelayClient buildClient(
-      _FakeRelayTransport transport, {
+      TransportConnector connector, {
       List<ClientSyncPlugin>? plugins,
     }) {
-      final client = TransportRelayClient.test(
+      final client = TransportRelayClient(
         document: document,
         author: document.peerId,
-        transportFactory: () => transport,
+        connector: connector,
         plugins: plugins,
       );
       addTearDown(client.dispose);
       return client;
     }
-
-    Future<void> pump() => Future<void>.delayed(Duration.zero);
 
     /// Blobs of every change of a fresh document containing [text].
     List<String> blobsOfText(String text) {
@@ -180,10 +131,10 @@ void main() {
 
     test('refuses a maxFrameSize below the fragment minimum', () {
       expect(
-        () => TransportRelayClient.test(
+        () => TransportRelayClient(
           document: document,
           author: document.peerId,
-          transportFactory: () => _FakeRelayTransport(documentId: documentId),
+          connector: _relay(documentId),
           maxFrameSize: 1023,
         ),
         throwsA(
@@ -199,21 +150,18 @@ void main() {
     test('a hello that times out is tried again', () async {
       var attempts = 0;
       final retried = Completer<void>();
-      final client = TransportRelayClient.test(
+      final client = TransportRelayClient(
         document: document,
         author: document.peerId,
         handshakeTimeout: const Duration(milliseconds: 50),
         reconnectBaseDelay: const Duration(milliseconds: 10),
         reconnectJitter: Duration.zero,
-        transportFactory: () {
-          if (++attempts == 2) {
-            retried.complete();
-          }
-          return _FakeRelayTransport(
-            documentId: documentId,
-            answersHello: false,
-          );
-        },
+        connector: ScriptedConnector((_, __) {})
+          ..onDial = () async {
+            if (++attempts == 2) {
+              retried.complete();
+            }
+          },
       );
       addTearDown(client.dispose);
 
@@ -222,29 +170,30 @@ void main() {
     });
 
     test('connect joins the room and imports the served state', () async {
-      final transport = _FakeRelayTransport(
-        documentId: documentId,
-        initialChanges: blobsOfText('hello'),
+      final initialChanges = blobsOfText('hello');
+      final connector = _relay(
+        documentId,
+        initialChanges: initialChanges,
       );
-      final client = buildClient(transport);
+      final client = buildClient(connector);
 
       final statuses = <ConnectionStatus>[];
       client.connectionStatus.listen(statuses.add);
 
       expect(await client.connect(), isTrue);
-      await pump();
+      await pumpEventQueue();
 
       expect(client.sessionId, 'session-1');
       expect(client.connectionStatusValue, ConnectionStatus.connected);
       expect(statuses, contains(ConnectionStatus.connecting));
       expect(handler.value, 'hello');
-      expect(client.lastKnownSeq, transport.initialChanges.length);
+      expect(client.lastKnownSeq, initialChanges.length);
     });
 
     test('plugins connect after the session id is assigned', () async {
       final plugin = _RecordingPlugin();
-      final transport = _FakeRelayTransport(documentId: documentId);
-      final client = buildClient(transport, plugins: [plugin]);
+      final connector = _relay(documentId);
+      final client = buildClient(connector, plugins: [plugin]);
 
       await client.connect();
 
@@ -254,26 +203,28 @@ void main() {
     });
 
     test('local edits are pushed and acked', () async {
-      final transport = _FakeRelayTransport(documentId: documentId);
-      final client = buildClient(transport);
+      final connector = _relay(documentId);
+      final client = buildClient(connector);
       await client.connect();
 
       handler.insert(0, 'ab');
-      await pump();
-      await pump();
+      await pumpEventQueue();
 
-      expect(transport.received.whereType<RelayPushMessage>(), isNotEmpty);
+      expect(
+        connector.lastOpened.sentMessages.whereType<RelayPushMessage>(),
+        isNotEmpty,
+      );
       expect(client.pendingChangesCount, 0);
       expect(client.lastKnownSeq, greaterThan(0));
     });
 
     test('rebroadcast changes of other clients are imported', () async {
-      final transport = _FakeRelayTransport(documentId: documentId);
-      final client = buildClient(transport);
+      final connector = _relay(documentId);
+      final client = buildClient(connector);
       await client.connect();
 
       final remote = blobsOfText('hi');
-      transport.push(
+      connector.lastOpened.push(
         RelayChangesMessage(
           documentId: documentId,
           changes: remote,
@@ -281,40 +232,43 @@ void main() {
           from: 'session-2',
         ),
       );
-      await pump();
+      await pumpEventQueue();
 
       expect(handler.value, 'hi');
     });
 
     test('a compact welcome answers with a snapshot upload', () async {
-      final transport = _FakeRelayTransport(
-        documentId: documentId,
-        initialChanges: blobsOfText('hello'),
+      final initialChanges = blobsOfText('hello');
+      final connector = _relay(
+        documentId,
+        initialChanges: initialChanges,
         compactOnWelcome: true,
       );
-      final client = buildClient(transport);
+      final client = buildClient(connector);
       await client.connect();
-      await pump();
+      await pumpEventQueue();
 
-      final upload =
-          transport.received.whereType<RelaySnapshotUploadMessage>().single;
-      expect(upload.upToSeq, transport.initialChanges.length);
+      final upload = connector.lastOpened.sentMessages
+          .whereType<RelaySnapshotUploadMessage>()
+          .single;
+      expect(upload.upToSeq, initialChanges.length);
     });
 
     test('requestSync asks for the state and merges the reply', () async {
-      final transport = _FakeRelayTransport(
-        documentId: documentId,
-        initialChanges: blobsOfText('hello'),
+      final initialChanges = blobsOfText('hello');
+      final connector = _relay(
+        documentId,
+        initialChanges: initialChanges,
       );
-      final client = buildClient(transport);
+      final client = buildClient(connector);
       await client.connect();
-      await pump();
+      await pumpEventQueue();
 
       await client.requestSync();
-      await pump();
+      await pumpEventQueue();
 
       expect(
-        transport.received.whereType<RelayStateRequestMessage>(),
+        connector.lastOpened.sentMessages.whereType<RelayStateRequestMessage>(),
         hasLength(1),
       );
       // The second welcome re-imported the same state: no duplication.
@@ -322,19 +276,19 @@ void main() {
     });
 
     test('messages of other rooms are ignored', () async {
-      final transport = _FakeRelayTransport(documentId: documentId);
-      final client = buildClient(transport);
+      final connector = _relay(documentId);
+      final client = buildClient(connector);
       await client.connect();
 
       final remote = blobsOfText('hi');
-      transport.push(
+      connector.lastOpened.push(
         RelayChangesMessage(
           documentId: 'other-room',
           changes: remote,
           seq: remote.length,
         ),
       );
-      await pump();
+      await pumpEventQueue();
 
       expect(handler.value, isEmpty);
       expect(client.connectionStatusValue, ConnectionStatus.connected);
@@ -342,40 +296,42 @@ void main() {
 
     test('an undecodable frame is dropped without poisoning the stream',
         () async {
-      final transport = _FakeRelayTransport(documentId: documentId);
-      final client = buildClient(transport);
+      final connector = _relay(documentId);
+      final client = buildClient(connector);
       await client.connect();
 
-      transport.pushRaw([0, 1, 2, 3]);
-      await pump();
+      connector.lastOpened.receive([0, 1, 2, 3]);
+      await pumpEventQueue();
 
       final remote = blobsOfText('hi');
-      transport.push(
+      connector.lastOpened.push(
         RelayChangesMessage(
           documentId: documentId,
           changes: remote,
           seq: remote.length,
         ),
       );
-      await pump();
+      await pumpEventQueue();
 
       expect(handler.value, 'hi');
     });
 
     test('sendChange enqueues while disconnected and pushes after connect',
         () async {
-      final transport = _FakeRelayTransport(documentId: documentId);
-      final client = buildClient(transport);
+      final connector = _relay(documentId);
+      final client = buildClient(connector);
 
       handler.insert(0, 'a');
-      await pump();
+      await pumpEventQueue();
       expect(client.pendingChangesCount, 1);
 
       await client.connect();
-      await pump();
-      await pump();
+      await pumpEventQueue();
 
-      expect(transport.received.whereType<RelayPushMessage>(), isNotEmpty);
+      expect(
+        connector.lastOpened.sentMessages.whereType<RelayPushMessage>(),
+        isNotEmpty,
+      );
       expect(client.pendingChangesCount, 0);
     });
   });
@@ -385,16 +341,7 @@ void main() {
 
     void accept(Message message, ScriptedConnection connection) {
       if (message is RelayHelloMessage) {
-        connection.push(
-          const RelayWelcomeMessage(
-            documentId: documentId,
-            sessionId: 'session-1',
-            changes: [],
-            seq: 0,
-            logLength: 0,
-            compact: false,
-          ),
-        );
+        connection.push(_welcome(documentId));
       }
     }
 
@@ -418,17 +365,8 @@ void main() {
       return (client: client, faults: faults);
     }
 
-    void run(void Function(FakeAsync async) body) {
-      final zoneErrors = <Object>[];
-      runZonedGuarded(
-        () => fakeAsync(body),
-        (error, _) => zoneErrors.add(error),
-      );
-      expect(zoneErrors, isEmpty);
-    }
-
     test('a refused hello is one fault, whatever follows it', () {
-      run((async) {
+      fakeAsync((async) {
         final connector = ScriptedConnector((message, connection) {
           if (message is RelayHelloMessage) {
             connection.push(
@@ -516,7 +454,7 @@ void main() {
     });
 
     test('a pong it cannot send is one fault', () {
-      run((async) {
+      fakeAsync((async) {
         final cause = StateError('codec');
         final connector = ScriptedConnector(accept);
         final (:client, :faults) = build(

@@ -2,16 +2,22 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:crdt_lf_sync/central_client.dart';
+import 'package:crdt_lf_sync/peer.dart';
 import 'package:crdt_lf_sync/relay_client.dart';
+import 'package:crdt_lf_sync/signaling.dart';
 
 import 'fake_connection.dart';
+import 'null_codec.dart';
+import 'wire.dart';
 
-/// Reads and writes the messages of the server–client and relay modes.
+/// Reads and writes the messages of every sync mode.
 final wireCodec = JsonMessageCodec<Message>(
   toJson: (message) => message.toJson(),
   fromJson: (json) =>
       CentralMessage.fromJson(json) ??
       RelayMessage.fromJson(json) ??
+      PeerMessage.fromJson(json) ??
+      SignalingMessage.fromJson(json) ??
       Message.fromJson(json),
 );
 
@@ -27,6 +33,8 @@ class ScriptedConnector implements TransportConnector {
 
   final List<ScriptedConnection> opened;
 
+  ScriptedConnection get lastOpened => opened.last;
+
   @override
   Future<TransportConnection> connect() async {
     await onDial?.call();
@@ -40,6 +48,9 @@ class ScriptedConnection extends FakeTransportConnection {
   ScriptedConnection._(this._answer);
 
   final void Function(Message message, ScriptedConnection connection) _answer;
+
+  /// Every message the client sent whole, in order.
+  Iterable<Message> get sentMessages => sent.messages(wireCodec);
 
   void push(Message message) => receive(wireCodec.encode(message)!);
 
@@ -72,10 +83,7 @@ class ThrowingPlugin extends ClientSyncPlugin {
   String get name => 'throwing';
 
   @override
-  MessageCodec<Message> get messageCodec => JsonMessageCodec<Message>(
-        toJson: (_) => null,
-        fromJson: (_) => null,
-      );
+  MessageCodec<Message> get messageCodec => const NullCodec();
 
   @override
   void onMessage(Message message) => _fail();

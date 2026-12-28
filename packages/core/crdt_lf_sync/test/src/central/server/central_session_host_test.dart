@@ -9,6 +9,7 @@ import 'package:test/test.dart';
 
 import '../../utils/fake_connection.dart';
 import '../../utils/original_fault.dart';
+import '../../utils/scripted_connector.dart';
 
 /// The CRDT-aware host, driven entirely through `acceptConnection`.
 ///
@@ -19,17 +20,11 @@ void main() {
   group('CentralSessionHost', () {
     late InMemoryCRDTServerRegistry registry;
     late CentralSessionHost host;
-    late JsonMessageCodec<Message> codec;
     late List<ServerEvent> events;
 
     setUp(() {
       registry = InMemoryCRDTServerRegistry();
       host = CentralSessionHost(serverRegistry: registry);
-      codec = JsonMessageCodec<Message>(
-        toJson: (message) => message.toJson(),
-        fromJson: (json) =>
-            CentralMessage.fromJson(json) ?? Message.fromJson(json),
-      );
       events = [];
       host.serverEvents.listen(events.add);
     });
@@ -63,7 +58,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           HandshakeRequestMessage(
             author: PeerId.generate(),
             documentId: documentId,
@@ -82,7 +77,7 @@ void main() {
 
       final connection = await addClient(documentId);
 
-      final replies = connection.sent.map(codec.decode).nonNulls.toList();
+      final replies = connection.sent.map(wireCodec.decode).nonNulls.toList();
       expect(replies.single, isA<HandshakeResponseMessage>());
       expect(
         events.map((e) => e.type),
@@ -116,7 +111,7 @@ void main() {
         final connection = await addClient(documentId);
 
         connection.receive(
-          codec.encode(
+          wireCodec.encode(
             ChangeMessage(change: orphanChange, documentId: documentId),
           )!,
         );
@@ -126,7 +121,7 @@ void main() {
         // and return false, so the server never emitted OUT_OF_SYNC and the
         // client never re-synced.
         final outOfSyncErrors = connection.sent
-            .map(codec.decode)
+            .map(wireCodec.decode)
             .whereType<ErrorMessage>()
             .where((m) => m.code == CentralProtocol.errorOutOfSync)
             .toList();
@@ -153,7 +148,7 @@ void main() {
 
       for (final connection in [first, second]) {
         connection.receive(
-          codec.encode(
+          wireCodec.encode(
             PingMessage(
               documentId: documentId,
               timestamp: 0,
@@ -181,7 +176,7 @@ void main() {
       final behind = await addClient(documentId);
 
       aligned.receive(
-        codec.encode(
+        wireCodec.encode(
           PingMessage(
             documentId: documentId,
             timestamp: 0,
@@ -190,7 +185,7 @@ void main() {
         )!,
       );
       behind.receive(
-        codec.encode(
+        wireCodec.encode(
           PingMessage(
             documentId: documentId,
             timestamp: 0,
@@ -240,14 +235,14 @@ void main() {
       final change = clientDoc.exportChanges().first;
 
       author.receive(
-        codec.encode(
+        wireCodec.encode(
           ChangeMessage(change: change, documentId: documentId.id),
         )!,
       );
       await Future<void>.delayed(Duration.zero);
 
       final relayed = listener.sent
-          .map(codec.decode)
+          .map(wireCodec.decode)
           .nonNulls
           .whereType<ChangeMessage>()
           .toList();
@@ -255,7 +250,7 @@ void main() {
 
       // The author is excluded from its own broadcast.
       expect(
-        author.sent.map(codec.decode).nonNulls.whereType<ChangeMessage>(),
+        author.sent.map(wireCodec.decode).nonNulls.whereType<ChangeMessage>(),
         isEmpty,
       );
     });
@@ -299,7 +294,7 @@ void main() {
         // The two healthy clients each received the broadcast.
         for (final connection in healthy) {
           expect(
-            connection.sent.map(codec.decode).whereType<ChangeMessage>(),
+            connection.sent.map(wireCodec.decode).whereType<ChangeMessage>(),
             hasLength(1),
           );
         }
@@ -317,7 +312,7 @@ void main() {
       await pumpEventQueue();
 
       final statuses = client.sent
-          .map(codec.decode)
+          .map(wireCodec.decode)
           .nonNulls
           .whereType<DocumentStatusMessage>()
           .toList();
@@ -334,7 +329,7 @@ void main() {
       await pumpEventQueue();
 
       expect(
-        client.sent.map(codec.decode).whereType<DocumentStatusMessage>(),
+        client.sent.map(wireCodec.decode).whereType<DocumentStatusMessage>(),
         hasLength(1),
       );
     });
@@ -371,14 +366,10 @@ void main() {
     List<ServerEvent> errors() => events.where((e) => e.type.isError).toList();
 
     test('a registry that fails on a ping is an event', () async {
-      final codec = JsonMessageCodec<Message>(
-        toJson: (message) => message.toJson(),
-        fromJson: Message.fromJson,
-      );
       final connection = FakeTransportConnection();
       host.acceptConnection(connection);
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           HandshakeRequestMessage(
             author: PeerId.generate(),
             documentId: 'doc',
@@ -390,7 +381,7 @@ void main() {
 
       registry.getDocumentFault = fault;
       connection.receive(
-        codec.encode(Message.ping(documentId: 'doc', timestamp: 0))!,
+        wireCodec.encode(Message.ping(documentId: 'doc', timestamp: 0))!,
       );
       await pumpEventQueue();
 

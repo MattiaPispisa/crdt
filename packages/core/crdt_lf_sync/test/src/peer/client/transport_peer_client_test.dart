@@ -14,19 +14,17 @@ import 'package:test/test.dart';
 
 import '../../utils/in_memory_peer_network.dart';
 import '../../utils/in_memory_transport.dart';
+import '../../utils/peer_ids.dart';
 import '../../utils/recording_plugin.dart';
 
 const _room = 'doc-1';
-
-PeerId _peerId(int n) =>
-    PeerId.parse('00000000-0000-4000-8000-${'$n'.padLeft(12, '0')}');
 
 CRDTFugueTextHandler _textOf(CRDTDocument document) =>
     document.handler(CRDTFugueTextHandler.spec, 'text');
 
 /// The text of a document that holds every change of [documents].
 String _merged(List<CRDTDocument> documents) {
-  final reference = CRDTDocument(documentId: _room, peerId: _peerId(999))
+  final reference = CRDTDocument(documentId: _room, peerId: testPeerId(999))
     ..importChanges([
       for (final document in documents) ...document.exportChanges(),
     ]);
@@ -387,7 +385,7 @@ void main() {
     }
 
     CRDTDocument doc(int n) {
-      final document = CRDTDocument(documentId: _room, peerId: _peerId(n));
+      final document = CRDTDocument(documentId: _room, peerId: testPeerId(n));
       documents.add(document);
       return document;
     }
@@ -545,7 +543,7 @@ void main() {
     test(
         'a missing link (partial mesh) closes by the ping through a third '
         'peer', () async {
-      network.block(_peerId(1), _peerId(3));
+      network.block(testPeerId(1), testPeerId(3));
       final a = await joined(1);
       final b = await joined(2);
       final c = await joined(3);
@@ -712,7 +710,7 @@ void main() {
           await _waitUntil(() => network.pipes.isNotEmpty);
           // Redials would wait 10 ms, then 20, then 40.
           await _settle(200);
-          expect(network.attempts, [(_peerId(1), _peerId(2))]);
+          expect(network.attempts, [(testPeerId(1), testPeerId(2))]);
           expect(network.openBetween(large.id, small.id), isEmpty);
           for (final client in [large.client, small.client]) {
             expect(client.lastFault?.reason, contains('maxMessageSize'));
@@ -766,7 +764,7 @@ void main() {
     test('a connection from a higher peer is closed: the lower one dials',
         () async {
       final a = await joined(1);
-      final intruder = network.connectorFor(_peerId(5));
+      final intruder = network.connectorFor(testPeerId(5));
 
       final connection = await intruder.dial(a.id);
       // Closed at once, not after the 500 ms hello timeout.
@@ -783,7 +781,7 @@ void main() {
       final a = await joined(2);
       a.text.insert(0, 'private');
       final other = doc(7);
-      final connection = await network.connectorFor(_peerId(1)).dial(a.id);
+      final connection = await network.connectorFor(testPeerId(1)).dial(a.id);
       final link = PeerLink(connection: connection, document: other);
 
       unawaited(link.open());
@@ -796,7 +794,7 @@ void main() {
     });
 
     test('a dial that never completes times out and is tried again', () async {
-      network.hang(_peerId(1), _peerId(2));
+      network.hang(testPeerId(1), testPeerId(2));
       final a = node(1, dialTimeout: const Duration(milliseconds: 50));
       await a.client.connect();
       final b = await joined(2);
@@ -902,7 +900,7 @@ void main() {
 
     group('faults', () {
       test('each failed dial is one, and names the peer', () async {
-        network.block(_peerId(1), _peerId(2));
+        network.block(testPeerId(1), testPeerId(2));
         final a = await joined(1);
         final b = await joined(2);
         await _waitUntil(() => network.attemptsBetween(a.id, b.id) >= 3);
@@ -940,10 +938,10 @@ void main() {
       test('a dial that fails after the peer left is none', () async {
         final (:node, :signaling, :connector) = held();
         await node.client.connect();
-        signaling.addPeer(_peerId(2));
+        signaling.addPeer(testPeerId(2));
         await _waitUntil(() => connector.dials.isNotEmpty);
 
-        signaling.removePeer(_peerId(2));
+        signaling.removePeer(testPeerId(2));
         await pumpEventQueue();
         connector.dials.single.completeError(StateError('gone'));
         await pumpEventQueue();
@@ -1009,7 +1007,7 @@ void main() {
           await node.client.connect();
           signaling
             ..fault()
-            ..addPeer(_peerId(2));
+            ..addPeer(testPeerId(2));
           await _waitUntil(() => connector.dials.isNotEmpty);
           expect(node.faults, hasLength(1));
 
@@ -1044,7 +1042,7 @@ void main() {
           final (:node, :signaling, :connector) =
               held(authenticator: authenticator);
           await node.client.connect();
-          signaling.addPeer(_peerId(2));
+          signaling.addPeer(testPeerId(2));
           await _waitUntil(() => connector.dials.isNotEmpty);
 
           final pipe = InMemoryLink();
@@ -1107,9 +1105,9 @@ void main() {
         doc(1),
         signaling: signaling,
         connector: _LoggingConnector(
-          network.connectorFor(_peerId(1)),
+          network.connectorFor(testPeerId(1)),
           log,
-          () => network.openBetween(_peerId(1), b.id).length,
+          () => network.openBetween(testPeerId(1), b.id).length,
         ),
       );
       final done = <String>[];
@@ -1250,7 +1248,7 @@ void main() {
         );
         nodes.add(_Node(client, null));
         await client.connect();
-        signaling.addPeer(_peerId(2));
+        signaling.addPeer(testPeerId(2));
         await _waitUntil(() => connector.dials.isNotEmpty);
 
         final pipe = InMemoryLink();
@@ -1258,13 +1256,13 @@ void main() {
         for (final message in [
           PeerHelloMessage(
             documentId: _room,
-            author: _peerId(2),
+            author: testPeerId(2),
             versionVector: VersionVector({}),
           ),
           AwarenessUpdateMessage(
             documentId: _room,
             state: ClientAwareness(
-              clientId: '${_peerId(2)}',
+              clientId: '${testPeerId(2)}',
               metadata: const {'name': 'b'},
             ),
           ),
@@ -1276,7 +1274,7 @@ void main() {
         await _waitUntil(() => client.peersValue.isNotEmpty);
         await _settle(20);
         expect(_seenBy(plugin), {
-          '${_peerId(2)}': {'name': 'b'},
+          '${testPeerId(2)}': {'name': 'b'},
         });
       });
 

@@ -11,28 +11,20 @@ import 'package:crdt_lf_sync/src/common/common/protocol.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
+import '../utils/fake_connection.dart';
+
 const _timeout = Duration(seconds: 10);
 const _min = FrameFragmenter.minFrameSize;
 const _marker = [0x00, 0x43, 0x52, 0x46];
 
 List<int> _bytes(int length) => List<int>.generate(length, (i) => i % 256);
 
-/// A transport that holds each write until [release].
-class _GatedTransport {
-  final sent = <List<int>>[];
-  final _gates = <Completer<void>>[];
-
-  Future<void> send(List<int> data) {
-    sent.add(data);
-    final gate = Completer<void>();
-    _gates.add(gate);
-    return gate.future;
-  }
-
-  Future<void> release() async {
-    _gates.removeAt(0).complete();
-    await pumpEventQueue();
-  }
+/// Lets the write that waits on [connection] go, and holds the next one.
+Future<void> _release(FakeTransportConnection connection) async {
+  final gate = connection.gate!;
+  connection.gate = Completer<void>();
+  gate.complete();
+  await pumpEventQueue();
 }
 
 void main() {
@@ -116,7 +108,7 @@ void main() {
     });
 
     test('an urgent frame goes between two fragments', () async {
-      final transport = _GatedTransport();
+      final transport = FakeTransportConnection()..gate = Completer<void>();
       final sender = channel(onSend: transport.send);
       final ordered = [1];
       final urgent = [2];
@@ -129,7 +121,7 @@ void main() {
         ..add(sender.send(urgent, urgent: true))
         ..add(sender.send(urgentMarked, urgent: true));
       for (var i = 0; i < 5; i++) {
-        await transport.release();
+        await _release(transport);
       }
       await Future.wait(sends);
 
@@ -186,7 +178,7 @@ void main() {
     });
 
     test('close drops what waits and refuses the next send', () async {
-      final transport = _GatedTransport();
+      final transport = FakeTransportConnection()..gate = Completer<void>();
       final sender = channel(onSend: transport.send);
       final sends = [
         sender.send(_bytes(5000)),
@@ -195,7 +187,7 @@ void main() {
       await pumpEventQueue();
 
       sender.close();
-      await transport.release();
+      await _release(transport);
       await Future.wait(sends);
 
       expect(transport.sent, hasLength(1));
