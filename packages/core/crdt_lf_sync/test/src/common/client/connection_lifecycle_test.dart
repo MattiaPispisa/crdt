@@ -64,6 +64,7 @@ class _Client {
         dialedAt = [],
         faults = [],
         lostAt = [],
+        connectionLostAt = [],
         statuses = [] {
     connector.onDial = () async {
       dialedAt.add(time.async.elapsed);
@@ -106,6 +107,7 @@ class _Client {
         faults.add(fault);
         lostAt.add(time.async.elapsed);
       },
+      onConnectionLost: () => connectionLostAt.add(time.async.elapsed),
     );
     lifecycle.messages.listen((message) {
       if (message is RelayWelcomeMessage) {
@@ -138,6 +140,9 @@ class _Client {
 
   /// The time of each fault.
   final List<Duration> lostAt;
+
+  /// The time of each `onConnectionLost` call.
+  final List<Duration> connectionLostAt;
 
   int get pings =>
       connector.lastOpened.sentMessages.whereType<PingMessage>().length;
@@ -390,6 +395,52 @@ void main() {
       await time.elapse(const Duration(minutes: 1));
       return [for (final at in client.dialedAt) (at - lostAt).inMilliseconds];
     }
+
+    test('no ping runs between a loss and the next attempt', () {
+      return withClient((client, time) async {
+        expect(await client.connect(), isTrue);
+
+        client.connector.lastOpened.receiveError(StateError('broken'));
+        await time.flush();
+
+        expect(client.status, ConnectionStatus.reconnecting);
+        expect(time.async.periodicTimerCount, 0);
+      });
+    });
+
+    test('no timer is left once every attempt has failed', () {
+      return withClient(maxReconnectAttempts: 5, (client, time) async {
+        expect(await client.connect(), isTrue);
+
+        await loseForGood(client, time);
+
+        expect(client.status, ConnectionStatus.error);
+        // The loss, then each of the five dials.
+        expect(
+          client.connectionLostAt.map((at) => at.inMilliseconds),
+          [0, 100, 300, 600, 1000, 1500],
+        );
+        expect(time.async.pendingTimers, isEmpty);
+      });
+    });
+
+    test('a connection lost as it opens gets no ping timer', () {
+      return withClient(
+        answer: (message, connection) {
+          _accept(message, connection);
+          if (message is RelayHelloMessage) {
+            connection.receiveError(StateError('broken'));
+          }
+        },
+        (client, time) async {
+          await client.connect();
+
+          // The next attempt is still waiting.
+          expect(client.dialedAt, hasLength(1));
+          expect(time.async.periodicTimerCount, 0);
+        },
+      );
+    });
 
     test('a connect that succeeds past the limit gives back every attempt', () {
       return withClient(maxReconnectAttempts: 5, (client, time) async {

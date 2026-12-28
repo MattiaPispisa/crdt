@@ -274,7 +274,10 @@ class ConnectionLifecycle {
         _lossExplained = false;
         // Seed liveness so a fresh connection is not immediately judged dead.
         channel.touch();
-        _startPingTimer();
+        // The connection can be lost before this line runs.
+        if (_handshake.isActive) {
+          _startPingTimer();
+        }
         _updateStatus(
           _stateNotImported
               ? ConnectionStatus.error
@@ -550,6 +553,7 @@ class ConnectionLifecycle {
       _handshake.reset();
     }
 
+    _stopPingTimer();
     _onConnectionLost?.call();
     _channel?.close();
 
