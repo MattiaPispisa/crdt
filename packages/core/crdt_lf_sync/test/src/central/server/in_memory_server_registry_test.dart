@@ -87,69 +87,6 @@ void main() {
       expect(registry.snapshotsByDocument, isEmpty);
     });
 
-    test('createSnapshot throws for an unknown document', () {
-      expect(
-        () => registry.createSnapshot('missing'),
-        throwsArgumentError,
-      );
-    });
-
-    test('applyChange throws for an unknown document', () {
-      final doc = CRDTDocument(peerId: PeerId.generate());
-      CRDTListHandler<String>(
-        doc,
-        'list',
-        handlerType: 'CRDTListHandler<String>',
-      ).insert(0, 'a');
-      final change = doc.exportChanges().first;
-
-      expect(
-        () => registry.applyChange('missing', change),
-        throwsArgumentError,
-      );
-    });
-
-    test('applyChange applies a ready change and dedups duplicates', () async {
-      await registry.addDocument('doc');
-
-      final authorDoc = CRDTDocument(peerId: PeerId.generate());
-      CRDTListHandler<String>(
-        authorDoc,
-        'list',
-        handlerType: 'CRDTListHandler<String>',
-      ).insert(0, 'a');
-      final change = authorDoc.exportChanges().first;
-
-      expect(await registry.applyChange('doc', change), isTrue);
-      // Re-applying the same change is a no-op duplicate.
-      expect(await registry.applyChange('doc', change), isFalse);
-    });
-
-    test(
-      'applyChange rethrows CausallyNotReadyException for missing deps',
-      () async {
-        await registry.addDocument('doc');
-
-        // Two causally dependent changes; apply only the second.
-        final authorDoc = CRDTDocument(peerId: PeerId.generate());
-        CRDTListHandler<String>(
-          authorDoc,
-          'list',
-          handlerType: 'CRDTListHandler<String>',
-        )
-          ..insert(0, 'a')
-          ..insert(1, 'b');
-        final orphan = authorDoc.exportChanges()[1];
-
-        // Regression: this used to be swallowed and returned as `false`,
-        // which killed the server's out-of-sync recovery path.
-        await expectLater(
-          () => registry.applyChange('doc', orphan),
-          throwsA(isA<CausallyNotReadyException>()),
-        );
-      },
-    );
-
     test(
       'a change carrying an unknown operation kind is not an out-of-sync one',
       () async {

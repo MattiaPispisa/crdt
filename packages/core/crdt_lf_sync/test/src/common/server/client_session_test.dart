@@ -11,6 +11,8 @@ import 'package:test/test.dart';
 
 import '../../utils/fake_connection.dart';
 import '../../utils/original_fault.dart';
+import '../../utils/reversing_compressor.dart';
+import '../../utils/scripted_connector.dart';
 import '../../utils/server_plugin.dart';
 
 /// Registers the document of each message, then runs [onTyped].
@@ -18,15 +20,22 @@ class _TestSession extends ClientSession {
   _TestSession({
     required super.connection,
     super.plugins,
+    super.compressor,
+    super.maxBufferSize,
     this.onTyped,
     this.onUndecodable,
-  }) : super.base(id: 'session-1');
+  })  : handled = [],
+        super.base(id: 'session-1');
+
+  /// Every message [handleTypedMessage] got, in order.
+  final List<Message> handled;
 
   final void Function()? onTyped;
   final void Function()? onUndecodable;
 
   @override
   Future<void> handleTypedMessage(Message message) async {
+    handled.add(message);
     registerDocument(message.documentId);
     onTyped?.call();
   }
@@ -79,12 +88,16 @@ void main() {
 
     _TestSession open({
       List<ServerSyncPlugin> plugins = const [],
+      Compressor? compressor,
+      int maxBufferSize = Protocol.maxBufferSize,
       void Function()? onTyped,
       void Function()? onUndecodable,
     }) {
       final session = _TestSession(
         connection: connection,
         plugins: plugins,
+        compressor: compressor,
+        maxBufferSize: maxBufferSize,
         onTyped: onTyped,
         onUndecodable: onUndecodable,
       );
@@ -110,13 +123,42 @@ void main() {
       expect(errors().single.message, startsWith('Failed to send message'));
     });
 
-    test('a broken connection carries its cause', () async {
+    test('closes the session when the outbound buffer overflows', () async {
+      connection.gate = Completer<void>();
+      // Any real encoded message exceeds a 1-byte bound.
+      final session = open(maxBufferSize: 1);
+
+      await expectLater(
+        session.sendMessage(Message.ping(documentId: 'doc', timestamp: 0)),
+        throwsA(isA<OutboundBufferOverflow>()),
+      );
+      await pumpEventQueue();
+
+      expect(
+        events.where((e) => e.type == SessionEventType.disconnected),
+        hasLength(1),
+      );
+    });
+
+    test('sending on a closed session emits an error and does not throw',
+        () async {
+      final session = open();
+      await session.close();
+
+      await session.sendMessage(Message.ping(documentId: 'doc', timestamp: 0));
+      await pumpEventQueue();
+
+      expect(errors().single.message, contains('closed'));
+    });
+
+    test('a broken connection carries its cause, and is closed', () async {
       open();
 
       connection.receiveError(fault.error, fault.stackTrace);
       await pumpEventQueue();
 
       expect(errors().single, fault.isCarried);
+      expect(connection.isClosed, isTrue);
     });
 
     test('a message handler that throws carries its cause', () async {
@@ -140,6 +182,22 @@ void main() {
       expect(error.stackTrace, isNotNull);
       expect(error.data, {'stackTrace': error.stackTrace});
       expect(connection.sent, hasLength(1));
+    });
+
+    test('names no document in an error about a frame it could not read',
+        () async {
+      final session = open();
+      connection.receive(ping);
+      await pumpEventQueue();
+      expect(session.isSubscribedTo('doc'), isTrue);
+
+      connection.receive(corrupted);
+      await pumpEventQueue();
+
+      expect(
+        wireCodec.decode(connection.sent.single),
+        isA<ErrorMessage>().having((e) => e.documentId, 'documentId', isEmpty),
+      );
     });
 
     test('a frame of an unknown plugin is reported by type and size', () async {
@@ -214,6 +272,20 @@ void main() {
       expect(errors().last, fault.isCarried);
     });
 
+    test('answers a fragment out of order, and stays open', () async {
+      open();
+      final fragments =
+          FrameFragmenter(maxFrameSize: 1024).split(List.filled(3000, 0));
+
+      connection.receive(fragments.elementAt(1));
+      await pumpEventQueue();
+
+      final error = wireCodec.decode(connection.sent.single)! as ErrorMessage;
+      expect(error.code, Protocol.errorInvalidMessage);
+      expect(error.message, contains('out of order'));
+      expect(connection.isConnected, isTrue);
+    });
+
     test('a fragment out of order carries its cause, also with no answer',
         () async {
       open();
@@ -246,6 +318,43 @@ void main() {
           ),
         );
         expect(errors().single.stackTrace, isNotNull);
+      });
+    });
+
+    group('with a compressor that is not the identity', () {
+      const compressor = ReversingCompressor();
+
+      test('joins the fragments of a compressed frame', () async {
+        final session = open(compressor: compressor);
+        final frame = wireCodec.encode(
+          Message.ping(documentId: 'd' * 3000, timestamp: 7),
+        )!;
+
+        FrameFragmenter(maxFrameSize: 1024)
+            .split(compressor.compress(frame))
+            .forEach(connection.receive);
+        await pumpEventQueue();
+
+        expect(
+          session.handled.single,
+          isA<PingMessage>().having((ping) => ping.timestamp, 'timestamp', 7),
+        );
+      });
+
+      test('stays quiet about a plugin frame it cannot read', () async {
+        open(compressor: compressor);
+
+        connection.receive(
+          compressor.compress(
+            utf8.encode(
+              jsonEncode({'type': MessageTypeValue.firstPluginValue}),
+            ),
+          ),
+        );
+        await pumpEventQueue();
+
+        expect(errors().single.message, contains('type 100,'));
+        expect(connection.sent, isEmpty);
       });
     });
 

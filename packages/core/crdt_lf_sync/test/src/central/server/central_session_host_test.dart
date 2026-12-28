@@ -51,9 +51,9 @@ void main() {
     /// Accepts a connection and completes the handshake on it.
     Future<FakeTransportConnection> addClient(
       String documentId, {
-      FakeTransportConnection? connection,
+      VersionVector? versionVector,
     }) async {
-      connection ??= FakeTransportConnection();
+      final connection = FakeTransportConnection();
       host.acceptConnection(connection);
       await Future<void>.delayed(Duration.zero);
 
@@ -62,7 +62,7 @@ void main() {
           HandshakeRequestMessage(
             author: PeerId.generate(),
             documentId: documentId,
-            versionVector: VersionVector({}),
+            versionVector: versionVector ?? VersionVector({}),
           ),
         )!,
       );
@@ -202,19 +202,48 @@ void main() {
       );
     });
 
-    test('a stopped host takes no snapshot, however aligned the clients are',
-        () async {
+    test('takes no second snapshot of a state it already covers', () async {
       final documentId = PeerId.generate().id;
       await registry.addDocument(documentId);
       final serverVersion = await seedServerChange(documentId);
       await host.start();
+      final client = await addClient(documentId, versionVector: serverVersion);
+      final snapshot = await registry.getLatestSnapshot(documentId);
+      expect(snapshot, isA<Snapshot>());
 
-      await addClient(documentId);
-      await host.stop();
+      client.receive(
+        wireCodec.encode(
+          PingMessage(
+            documentId: documentId,
+            timestamp: 0,
+            versionVector: serverVersion,
+          ),
+        )!,
+      );
+      await pumpEventQueue();
 
+      expect(await registry.getLatestSnapshot(documentId), same(snapshot));
+      expect(
+        events.where((e) => e.type == ServerEventType.snapshotCreated),
+        hasLength(1),
+      );
+    });
+
+    test('a stopped host takes no snapshot, however aligned the clients are',
+        () async {
+      final documentId = PeerId.generate().id;
+      await registry.addDocument(documentId);
+      final author = CRDTDocument(peerId: PeerId.generate());
+      CRDTFugueTextHandler(author, 'text').insert(0, 'a');
+      await host.start();
+      // The client is ahead, so nothing is aligned until the change below.
+      await addClient(documentId, versionVector: author.getVersionVector());
+      await registry.applyChange(documentId, author.exportChanges().single);
+
+      final stopping = host.stop();
       await host.maybeTakeAlignedSnapshot(documentId);
+      await stopping;
 
-      expect(serverVersion.isEmpty, isFalse);
       expect(await registry.getLatestSnapshot(documentId), isNull);
     });
 
@@ -271,15 +300,14 @@ void main() {
         ).insert(0, 'Hi');
         final change = clientDoc.exportChanges().first;
 
-        final failing = _FailingConnection();
-        await addClient(documentId, connection: failing);
+        final failing = await addClient(documentId);
         final healthy = [
           await addClient(documentId),
           await addClient(documentId),
         ];
 
         // Make the first session's connection fail on every send.
-        failing.failSends = true;
+        failing.sendFault = OriginalFault();
 
         // Regression: a failing first client used to abort the whole
         // broadcast, so the healthy clients never received the message.
@@ -335,11 +363,13 @@ void main() {
     });
 
     test('dispose() closes the registry', () async {
+      await registry.addDocument('doc');
+      final document = (await registry.getDocument('doc'))!;
       await host.start();
+
       await host.dispose();
 
-      // A closed in-memory registry is empty; closing twice is harmless, so
-      // the tearDown that follows stays valid.
+      expect(document.isDisposed, isTrue);
       expect(await registry.documentCount, 0);
     });
   });
@@ -426,19 +456,6 @@ void main() {
       expect(errors().single, fault.isCarried);
     });
   });
-}
-
-/// A connection whose sends fail once [failSends] is set.
-class _FailingConnection extends FakeTransportConnection {
-  bool failSends = false;
-
-  @override
-  Future<void> send(List<int> data) async {
-    if (failSends) {
-      throw Exception('dead socket');
-    }
-    await super.send(data);
-  }
 }
 
 /// A registry that fails when told to.

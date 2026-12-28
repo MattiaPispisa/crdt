@@ -1,7 +1,6 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:crdt_lf/crdt_lf.dart';
@@ -9,51 +8,16 @@ import 'package:crdt_lf_sync/src/central/common/common.dart';
 import 'package:crdt_lf_sync/src/central/server/central_client_session.dart';
 import 'package:crdt_lf_sync/src/central/server/in_memory_server_registry.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
-import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
 import 'package:test/test.dart';
 
 import '../../utils/failing_document.dart';
 import '../../utils/fake_connection.dart';
 import '../../utils/original_fault.dart';
-import '../../utils/reversing_compressor.dart';
 import '../../utils/scripted_connector.dart';
 
 void main() {
-  group('ClientSession backpressure', () {
-    test('closes the session when the outbound buffer overflows', () async {
-      final connection = FakeTransportConnection()..gate = Completer<void>();
-      final session = CentralClientSession(
-        id: 'session-1',
-        connection: connection,
-        serverRegistry: InMemoryCRDTServerRegistry(),
-        // Any real encoded message exceeds a 1-byte bound.
-        maxBufferSize: 1,
-      );
-      addTearDown(session.dispose);
-
-      final events = <SessionEvent>[];
-      session.events.listen(events.add);
-
-      await expectLater(
-        session.sendMessage(
-          Message.ping(documentId: 'doc', timestamp: 0),
-        ),
-        throwsA(isA<OutboundBufferOverflow>()),
-      );
-
-      await Future<void>.delayed(Duration.zero);
-
-      // The session tears itself down: a client that cannot keep up is dropped
-      // and will re-sync from its version vector on the next handshake.
-      expect(
-        events.where((e) => e.type == SessionEventType.disconnected),
-        hasLength(1),
-      );
-    });
-  });
-
-  group('ClientSession message handling', () {
+  group('CentralClientSession message handling', () {
     const documentId = 'doc';
     late InMemoryCRDTServerRegistry registry;
     late FakeTransportConnection connection;
@@ -76,6 +40,13 @@ void main() {
 
     List<Message> decodeSent() =>
         connection.sent.map(wireCodec.decode).whereType<Message>().toList();
+
+    CRDTListHandler<String> listOf(CRDTDocument document) =>
+        CRDTListHandler<String>(
+          document,
+          'list',
+          handlerType: 'CRDTListHandler<String>',
+        );
 
     Future<void> handshake({
       VersionVector? versionVector,
@@ -281,10 +252,17 @@ void main() {
     });
 
     test('accepts every client while the document holds no data', () async {
-      // Nothing to be unable to read yet, so nothing to refuse.
+      // Nothing to be unable to read yet, so even a complete claim is fine.
       await registry.addDocument(documentId);
 
-      await handshake(capabilities: SyncCapabilities(DocumentCapabilities({})));
+      await handshake(
+        capabilities: SyncCapabilities(
+          DocumentCapabilities({
+            'SomeOtherHandler': const HandlerFormats(operationKinds: {0}),
+          }),
+          complete: true,
+        ),
+      );
 
       expect(decodeSent().whereType<HandshakeResponseMessage>(), hasLength(1));
       expect(decodeSent().whereType<ErrorMessage>(), isEmpty);
@@ -315,36 +293,170 @@ void main() {
       );
     });
 
-    test('applies a change from a subscribed client and broadcasts intent',
-        () async {
+    test('applies a change from a subscribed client and reports it', () async {
       await registry.addDocument(documentId);
-      final serverDoc = (await registry.getDocument(documentId))!;
-      CRDTListHandler<String>(
-        serverDoc,
-        'list',
-        handlerType: 'CRDTListHandler<String>',
-      );
+      final serverList = listOf((await registry.getDocument(documentId))!);
       await handshake();
 
-      final authorDoc = CRDTDocument(peerId: PeerId.generate());
-      CRDTListHandler<String>(
-        authorDoc,
-        'list',
-        handlerType: 'CRDTListHandler<String>',
-      ).insert(0, 'x');
-      final change = authorDoc.exportChanges().first;
-
+      final author = CRDTDocument(peerId: PeerId.generate());
+      listOf(author).insert(0, 'x');
+      final change = author.exportChanges().single;
       connection.receive(
         wireCodec.encode(
           ChangeMessage(change: change, documentId: documentId),
         )!,
       );
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
+
+      expect(serverList.value, ['x']);
+      final applied =
+          events.whereType<CentralSessionEventChangeApplied>().single;
+      expect(applied.documentId, documentId);
+      expect(applied.change.id, change.id);
+    });
+
+    test('a batch goes on past a change it cannot apply', () async {
+      await registry.addDocument(documentId);
+      final serverList = listOf((await registry.getDocument(documentId))!);
+      await handshake();
+      connection.sent.clear();
+
+      Change lastChangeOf(List<String> values) {
+        final author = CRDTDocument(peerId: PeerId.generate());
+        final list = listOf(author);
+        for (final value in values) {
+          list.insert(list.value.length, value);
+        }
+        return author.exportChanges().last;
+      }
+
+      final first = lastChangeOf(['a']);
+      // Its first change never arrives.
+      final orphan = lastChangeOf(['missing', 'orphan']);
+      final last = lastChangeOf(['b']);
+      connection.receive(
+        wireCodec.encode(
+          ChangesMessage(
+            changes: [first, orphan, last],
+            documentId: documentId,
+          ),
+        )!,
+      );
+      await pumpEventQueue();
 
       expect(
-        events.where((e) => e.type == CentralSessionEventType.changeApplied),
-        hasLength(1),
+        events
+            .whereType<CentralSessionEventChangeApplied>()
+            .map((e) => e.change.id),
+        [first.id, last.id],
       );
+      expect(serverList.value, unorderedEquals(['a', 'b']));
+      expect(
+        (decodeSent().single as ErrorMessage).code,
+        CentralProtocol.errorOutOfSync,
+      );
+    });
+
+    test('a change for a document the server lost is an error', () async {
+      await registry.addDocument(documentId);
+      await handshake();
+      connection.sent.clear();
+      events.clear();
+      await registry.removeDocument(documentId);
+
+      final author = CRDTDocument(peerId: PeerId.generate());
+      listOf(author).insert(0, 'x');
+      final change = author.exportChanges().single;
+      connection.receive(
+        wireCodec.encode(
+          ChangeMessage(change: change, documentId: documentId),
+        )!,
+      );
+      await pumpEventQueue();
+
+      final error = events.single as SessionEventGeneric;
+      expect(error.type, SessionEventType.error);
+      expect(error.message, startsWith('Document not found: $documentId'));
+      expect(error.message, contains('${change.id}'));
+      expect(error.error, isNull);
+      expect(connection.sent, isEmpty);
+    });
+
+    group('the state it serves', () {
+      late CRDTDocument serverDocument;
+      late Snapshot snapshot;
+      late Change known;
+      late Change newer;
+      late VersionVector clientVersion;
+
+      // A snapshot, then a change the client has, then one it does not.
+      setUp(() async {
+        await registry.addDocument(documentId);
+        serverDocument = (await registry.getDocument(documentId))!;
+        final author = CRDTDocument(peerId: PeerId.generate());
+        final list = listOf(author)..insert(0, 'a');
+        await registry.applyChange(documentId, author.exportChanges().last);
+        snapshot = await registry.createSnapshot(documentId);
+
+        list.insert(1, 'b');
+        known = author.exportChanges().last;
+        await registry.applyChange(documentId, known);
+        clientVersion = author.getVersionVector();
+
+        list.insert(2, 'c');
+        newer = author.exportChanges().last;
+        await registry.applyChange(documentId, newer);
+      });
+
+      Future<DocumentStatusMessage> requestStatus(
+        VersionVector? versionVector,
+      ) async {
+        connection.receive(
+          wireCodec.encode(
+            DocumentStatusRequestMessage(
+              documentId: documentId,
+              versionVector: versionVector,
+            ),
+          )!,
+        );
+        await pumpEventQueue();
+        return decodeSent().whereType<DocumentStatusMessage>().single;
+      }
+
+      test('on a handshake is the snapshot and the newer changes', () async {
+        await handshake(versionVector: clientVersion);
+
+        final response =
+            decodeSent().whereType<HandshakeResponseMessage>().single;
+        expect(response.snapshot?.id, snapshot.id);
+        expect(response.changes?.map((c) => c.id), [newer.id]);
+        expect(
+          response.versionVector.toBytes(),
+          serverDocument.getVersionVector().toBytes(),
+        );
+      });
+
+      test('on a status request is the snapshot and the newer changes',
+          () async {
+        final status = await requestStatus(clientVersion);
+
+        expect(status.snapshot?.id, snapshot.id);
+        expect(status.changes?.map((c) => c.id), [newer.id]);
+        expect(
+          status.versionVector.toBytes(),
+          serverDocument.getVersionVector().toBytes(),
+        );
+      });
+
+      test('on a status request with no version is every change', () async {
+        final status = await requestStatus(null);
+
+        expect(status.snapshot?.id, snapshot.id);
+        expect(
+          status.changes?.map((c) => c.id),
+          unorderedEquals([known.id, newer.id]),
+        );
+      });
     });
 
     group('a change', () {
@@ -532,164 +644,6 @@ void main() {
       // does not read one out of it. A client takes an error that names none.
       expect(errors.single.documentId, isEmpty);
       expect(decodeSent().whereType<HandshakeResponseMessage>(), isEmpty);
-    });
-
-    test('stays quiet about a frame belonging to a plugin it does not have',
-        () async {
-      // The peer has a plugin this build does not: a difference in setup, not
-      // a fault. Answering would turn every frame of a working connection —
-      // one per cursor move, for awareness — into an error the peer displays.
-      connection.receive(
-        utf8.encode(
-          jsonEncode({
-            'type': MessageTypeValue.firstPluginValue,
-            'documentId': documentId,
-          }),
-        ),
-      );
-      await Future<void>.delayed(Duration.zero);
-
-      expect(decodeSent().whereType<ErrorMessage>(), isEmpty);
-      // Still reported to whoever runs the server.
-      expect(events.where((e) => e.type == SessionEventType.error), isNotEmpty);
-    });
-
-    test('names no document in an error about a frame it could not read',
-        () async {
-      // Not even once the session knows which document it serves: the answer
-      // is about a frame, not about a document, and the frame that failed is
-      // the one that would have said which.
-      await registry.addDocument(documentId);
-      await handshake();
-      connection.sent.clear();
-
-      connection.receive([0xff, 0xfe, 0x00, 0x01]);
-      await Future<void>.delayed(Duration.zero);
-
-      expect(
-        decodeSent().whereType<ErrorMessage>().single.documentId,
-        isEmpty,
-      );
-    });
-
-    test('closes the socket when the session dies', () async {
-      // Only close() used to close it, so a session that ended any other way
-      // left the socket and its subscription alive for the process's life.
-      expect(connection.isConnected, isTrue);
-
-      connection.receiveError(StateError('socket broke'));
-      await Future<void>.delayed(Duration.zero);
-
-      expect(connection.isConnected, isFalse);
-    });
-
-    test('emits an error when an undecodable frame arrives', () async {
-      connection.receive([0xff, 0xfe, 0x00, 0x01]);
-      await Future<void>.delayed(Duration.zero);
-
-      expect(events.where((e) => e.type == SessionEventType.error), isNotEmpty);
-    });
-
-    test('answers a fragment out of order, and stays open', () async {
-      final fragments =
-          FrameFragmenter(maxFrameSize: 1024).split(List.filled(3000, 0));
-
-      connection.receive(fragments.elementAt(1));
-      await Future<void>.delayed(Duration.zero);
-
-      final error = decodeSent().single as ErrorMessage;
-      expect(error.code, Protocol.errorInvalidMessage);
-      expect(error.message, contains('out of order'));
-      expect(connection.isConnected, isTrue);
-    });
-
-    group('with a compressor that is not the identity', () {
-      late FakeTransportConnection compressedConnection;
-      late CentralClientSession compressedSession;
-      late CompressedCodec<Message> compressedCodec;
-
-      setUp(() {
-        compressedConnection = FakeTransportConnection();
-        compressedSession = CentralClientSession(
-          id: 'session-compressed',
-          connection: compressedConnection,
-          serverRegistry: registry,
-          compressor: const ReversingCompressor(),
-        );
-        compressedCodec = CompressedCodec<Message>(
-          wireCodec,
-          compressor: const ReversingCompressor(),
-        );
-      });
-
-      tearDown(() => compressedSession.dispose());
-
-      test('joins the fragments of a compressed frame', () async {
-        FrameFragmenter(maxFrameSize: 1024)
-            .split(
-              compressedCodec.encode(
-                Message.ping(documentId: 'd' * 3000, timestamp: 7),
-              )!,
-            )
-            .forEach(compressedConnection.receive);
-        await Future<void>.delayed(Duration.zero);
-
-        final reply = compressedCodec.decode(compressedConnection.sent.single);
-        expect(
-          reply,
-          isA<PongMessage>()
-              .having((pong) => pong.originalTimestamp, 'timestamp', 7),
-        );
-      });
-
-      test('stays quiet about a plugin frame it cannot read', () async {
-        // Reading the type out of the raw transport bytes fails here, and the
-        // session used to fall through to an error reply — one per frame, on a
-        // connection that works.
-        compressedConnection.receive(
-          compressedCodec.encode(
-            Message.ping(documentId: documentId, timestamp: 0),
-          )!,
-        );
-        await Future<void>.delayed(Duration.zero);
-        compressedConnection.sent.clear();
-
-        compressedConnection.receive(
-          const ReversingCompressor().compress(
-            utf8.encode(
-              jsonEncode({
-                'type': MessageTypeValue.firstPluginValue,
-                'documentId': documentId,
-              }),
-            ),
-          ),
-        );
-        await Future<void>.delayed(Duration.zero);
-
-        final sent = compressedConnection.sent
-            .map(compressedCodec.decode)
-            .whereType<Message>();
-        expect(sent.whereType<ErrorMessage>(), isEmpty);
-      });
-    });
-
-    test('sending on a closed session emits an error and does not throw',
-        () async {
-      await session.close();
-
-      await session.sendMessage(
-        Message.ping(documentId: documentId, timestamp: 0),
-      );
-
-      expect(
-        events.where(
-          (e) =>
-              e is SessionEventGeneric &&
-              e.type == SessionEventType.error &&
-              e.message.contains('closed'),
-        ),
-        isNotEmpty,
-      );
     });
   });
 }

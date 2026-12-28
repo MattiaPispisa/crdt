@@ -5,13 +5,24 @@ import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/central/server/in_memory_server_registry.dart';
+import 'package:crdt_lf_sync/src/central/server/persistent_server_registry.dart';
 import 'package:crdt_lf_sync/src/central/server/registry.dart';
+import 'package:persistence_conformance/persistence_conformance.dart';
 import 'package:test/test.dart';
 
 import '../../utils/failing_document.dart';
 import '../../utils/original_fault.dart';
 
 void main() {
+  _registryContract(
+    'InMemoryCRDTServerRegistry',
+    InMemoryCRDTServerRegistry.new,
+  );
+  _registryContract(
+    'PersistentServerRegistry',
+    () => PersistentServerRegistry(backend: InMemoryStorageBackend()),
+  );
+
   group('CRDTServerRegistryDocuments', () {
     test('applyChange lets the error of the document pass', () async {
       final author = CRDTDocument();
@@ -135,6 +146,61 @@ void main() {
       document.takeSnapshot();
 
       expect(await done, isEmpty);
+    });
+  });
+}
+
+/// What every [CRDTServerRegistry] of this package does.
+void _registryContract(String name, CRDTServerRegistry Function() build) {
+  group('The registry contract, on $name', () {
+    late CRDTServerRegistry registry;
+    late List<Change> changes;
+
+    // Two changes, the second depends on the first.
+    setUp(() {
+      registry = build();
+      final author = CRDTDocument(peerId: PeerId.generate());
+      CRDTListHandler<String>(
+        author,
+        'list',
+        handlerType: 'CRDTListHandler<String>',
+      )
+        ..insert(0, 'a')
+        ..insert(1, 'b');
+      changes = author.exportChanges();
+    });
+
+    tearDown(() => registry.close());
+
+    test('createSnapshot throws for an unknown document', () async {
+      await expectLater(
+        registry.createSnapshot('missing'),
+        throwsArgumentError,
+      );
+    });
+
+    test('applyChange throws for an unknown document', () async {
+      await expectLater(
+        registry.applyChange('missing', changes.first),
+        throwsArgumentError,
+      );
+    });
+
+    test('applyChange says whether the change is new', () async {
+      await registry.addDocument('doc');
+
+      expect(await registry.applyChange('doc', changes.first), isTrue);
+      expect(await registry.applyChange('doc', changes.first), isFalse);
+    });
+
+    // The server asks the client for a re-sync on this error.
+    test('applyChange throws on a missing dependency', () async {
+      await registry.addDocument('doc');
+
+      await expectLater(
+        registry.applyChange('doc', changes.last),
+        throwsA(isA<CausallyNotReadyException>()),
+      );
     });
   });
 }

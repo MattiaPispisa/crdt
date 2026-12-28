@@ -10,6 +10,9 @@ import 'package:crdt_lf_sync/src/central/server/persistent_server_registry.dart'
 import 'package:persistence_conformance/persistence_conformance.dart';
 import 'package:test/test.dart';
 
+import '../../utils/fake_time.dart';
+import '../../utils/original_fault.dart';
+
 /// No delay, so a test never waits on a timer it does not care about.
 const Duration _now = Duration.zero;
 
@@ -28,9 +31,17 @@ class _Backend implements CRDTStorageBackend {
   /// While this is on, every snapshot write fails.
   bool failSnapshots = false;
 
+  /// When set, no storage opens.
+  OriginalFault? openFault;
+
+  /// What the storage of a document raises on close, by document id.
+  final Map<String, OriginalFault> closeFaults = <String, OriginalFault>{};
+
   @override
   CRDTDocumentStorage storageForDocument(String documentId) {
-    return CRDTDocumentStorage(
+    openFault?.raise();
+    return _FailingStorage(
+      this,
       changes: changes.putIfAbsent(
         documentId,
         () => _CountingChangeStorage(InMemoryChangeStorage(documentId)),
@@ -59,6 +70,20 @@ class _Backend implements CRDTStorageBackend {
 
   @override
   void close() {}
+}
+
+/// A storage that fails to close when its backend says so.
+class _FailingStorage extends CRDTDocumentStorage {
+  _FailingStorage(
+    this._backend, {
+    required super.changes,
+    required super.snapshots,
+  });
+
+  final _Backend _backend;
+
+  @override
+  void close() => _backend.closeFaults[documentId]?.raise();
 }
 
 /// A snapshot storage that fails while its backend says so.
@@ -140,6 +165,8 @@ void main() {
     Duration writeDelay = _now,
     ServerDocumentCatalog? catalog,
     Duration? idleAfter,
+    int keepSnapshots = 1,
+    void Function(Object error, StackTrace stack)? onError,
   }) {
     return PersistentServerRegistry(
       backend: backend,
@@ -147,6 +174,8 @@ void main() {
       writeDelay: writeDelay,
       compactAfter: compactAfter,
       idleAfter: idleAfter,
+      keepSnapshots: keepSnapshots,
+      onError: onError,
     );
   }
 
@@ -190,7 +219,7 @@ void main() {
     });
 
     test('a burst of changes is one write, not one write each', () async {
-      final registry = build(writeDelay: const Duration(milliseconds: 50));
+      final registry = build(writeDelay: const Duration(hours: 1));
       addTearDown(registry.close);
       await registry.addDocument('doc');
 
@@ -211,37 +240,6 @@ void main() {
       // The three changes went down together, and the snapshot's prune wrote
       // the survivors once more.
       expect(backend.changes['doc']!.saveCalls, lessThan(3));
-    });
-
-    test('a duplicate change is reported as such', () async {
-      final registry = build();
-      addTearDown(registry.close);
-      await registry.addDocument('doc');
-
-      final change = _authored((list) => list.insert(0, 'a')).single;
-
-      expect(await registry.applyChange('doc', change), isTrue);
-      expect(await registry.applyChange('doc', change), isFalse);
-    });
-
-    test('a change with missing dependencies throws through', () async {
-      final registry = build();
-      addTearDown(registry.close);
-      await registry.addDocument('doc');
-
-      // The second of two dependent changes, applied without the first. The
-      // server needs this to reach it: it is how an out-of-sync client is
-      // found.
-      final orphan = _authored(
-        (list) => list
-          ..insert(0, 'a')
-          ..insert(1, 'b'),
-      )[1];
-
-      await expectLater(
-        () => registry.applyChange('doc', orphan),
-        throwsA(isA<CausallyNotReadyException>()),
-      );
     });
 
     test('createSnapshot stores the snapshot before it returns', () async {
@@ -280,14 +278,43 @@ void main() {
       expect(await registry.getLatestSnapshot('doc'), newest);
     });
 
-    test('compactAfter snapshots on its own', () async {
-      final registry = build(compactAfter: 2);
+    test('compactAfter snapshots and prunes on its own', () async {
+      await fakeTime((time) async {
+        const writeDelay = Duration(milliseconds: 50);
+        final registry = time.run(
+          () => build(compactAfter: 2, writeDelay: writeDelay),
+        );
+        final taken = <String>[];
+        time.run(
+          () => registry.snapshots.listen((e) => taken.add(e.documentId)),
+        );
+        await time.complete(() async {
+          await registry.addDocument('doc');
+          for (final change in _authored(
+            (list) => list
+              ..insert(0, 'a')
+              ..insert(1, 'b')
+              ..insert(2, 'c'),
+          )) {
+            await registry.applyChange('doc', change);
+          }
+        });
+        expect(taken, isEmpty);
+
+        await time.elapse(writeDelay);
+
+        expect(taken, ['doc']);
+        expect(await backend.changes['doc']!.count, 0);
+        await time.complete(registry.close);
+      });
+    });
+
+    test('keepSnapshots is how many snapshots stay on the storage', () async {
+      final registry = build(keepSnapshots: 2);
       addTearDown(registry.close);
       await registry.addDocument('doc');
 
-      final taken = <String>[];
-      registry.snapshots.listen((event) => taken.add(event.documentId));
-
+      final ids = <String>[];
       for (final change in _authored(
         (list) => list
           ..insert(0, 'a')
@@ -295,14 +322,32 @@ void main() {
           ..insert(2, 'c'),
       )) {
         await registry.applyChange('doc', change);
+        ids.add((await registry.createSnapshot('doc')).id);
       }
-      // Lets the write, the snapshot and the prune settle.
-      await registry.createSnapshot('doc');
+
+      expect(
+        backend.snapshots['doc']!.getSnapshots().map((s) => s.id),
+        ids.sublist(1),
+      );
+    });
+
+    test('onError gets a write that fails', () async {
+      final errors = <Object>[];
+      final registry = build(onError: (error, _) => errors.add(error));
+      addTearDown(() {
+        backend.failSnapshots = false;
+        return registry.close();
+      });
+      await registry.addDocument('doc');
+
+      backend.failSnapshots = true;
+      (await registry.getDocument('doc'))!.takeSnapshot();
       await pumpEventQueue();
 
-      expect(taken, contains('doc'));
-      // The prune dropped what the snapshot covers.
-      expect(await backend.changes['doc']!.count, lessThan(3));
+      expect(
+        errors.single,
+        isA<StateError>().having((e) => e.message, 'message', 'disk full'),
+      );
     });
 
     test('reports a snapshot once it is on the storage', () async {
@@ -490,39 +535,67 @@ void main() {
       await registry.releaseDocument('never-opened');
     });
 
-    test('idleAfter releases a document nothing asked for', () async {
-      final registry = build(idleAfter: const Duration(milliseconds: 100));
-      addTearDown(registry.close);
-      await registry.addDocument('doc');
-      final document = (await registry.getDocument('doc'))!;
-      CRDTFugueTextHandler(document, 'text').insert(0, 'hello');
+    group('idleAfter', () {
+      const idleAfter = Duration(milliseconds: 200);
 
-      await Future<void>.delayed(const Duration(milliseconds: 300));
-
-      expect(document.isDisposed, isTrue);
-      expect(
-        CRDTFugueTextHandler((await registry.getDocument('doc'))!, 'text')
-            .value,
-        'hello',
-      );
-    });
-
-    test('every ask restarts the idle countdown', () async {
-      final registry = build(idleAfter: const Duration(milliseconds: 200));
-      addTearDown(registry.close);
-      await registry.addDocument('doc');
-      final document = (await registry.getDocument('doc'))!;
-
-      for (var i = 0; i < 4; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 60));
-        await registry.getDocument('doc');
+      Future<(PersistentServerRegistry, CRDTDocument)> open(FakeTime time) {
+        return time.complete(() async {
+          final registry = build(idleAfter: idleAfter);
+          await registry.addDocument('doc');
+          return (registry, (await registry.getDocument('doc'))!);
+        });
       }
 
-      expect(
-        document.isDisposed,
-        isFalse,
-        reason: 'the countdown never ran out: something asked for it',
+      test('releases a document nothing asked for', () async {
+        await fakeTime((time) async {
+          final (registry, document) = await open(time);
+          time.run(
+            () => CRDTFugueTextHandler(document, 'text').insert(0, 'hello'),
+          );
+
+          await time.elapse(idleAfter ~/ 2);
+          expect(document.isDisposed, isFalse);
+
+          await time.elapse(idleAfter);
+          expect(document.isDisposed, isTrue);
+
+          final again = await time.complete(() => registry.getDocument('doc'));
+          expect(CRDTFugueTextHandler(again!, 'text').value, 'hello');
+          await time.complete(registry.close);
+        });
+      });
+
+      test('counts again from every ask', () async {
+        await fakeTime((time) async {
+          final (registry, document) = await open(time);
+
+          for (var i = 0; i < 4; i++) {
+            await time.elapse(idleAfter ~/ 2);
+            await time.complete(() => registry.getDocument('doc'));
+          }
+          expect(document.isDisposed, isFalse);
+
+          await time.elapse(idleAfter * 2);
+          expect(document.isDisposed, isTrue);
+          await time.complete(registry.close);
+        });
+      });
+    });
+
+    test('a failed open is tried again on the next ask', () async {
+      final registry = build();
+      addTearDown(registry.close);
+      await registry.addDocument('doc');
+      await registry.releaseDocument('doc');
+
+      final fault = backend.openFault = OriginalFault();
+      await expectLater(
+        registry.getDocument('doc'),
+        throwsA(same(fault.error)),
       );
+
+      backend.openFault = null;
+      expect(await registry.getDocument('doc'), isA<CRDTDocument>());
     });
 
     test('addDocument twice keeps the first document', () async {
@@ -549,7 +622,8 @@ void main() {
     // The bug this pins: `close` took one pass over what was open, so a
     // release still writing was neither waited for nor reported.
     test('close waits for a release that is still running', () async {
-      final registry = build();
+      // Only the release writes the change.
+      final registry = build(writeDelay: const Duration(hours: 1));
       await registry.addDocument('doc');
       for (final change in _authored((list) => list.insert(0, 'a'))) {
         await registry.applyChange('doc', change);
@@ -558,8 +632,30 @@ void main() {
       final releasing = registry.releaseDocument('doc');
       await registry.close();
 
+      expect(await backend.changes['doc']!.count, 1);
       await releasing;
-      expect(await backend.changes['doc']!.count, isPositive);
+    });
+
+    test('close goes on after a document that fails, and reports it', () async {
+      final errors = <Object>[];
+      final registry = build(
+        writeDelay: const Duration(hours: 1),
+        onError: (error, _) => errors.add(error),
+      );
+      for (final id in ['broken', 'healthy']) {
+        await registry.addDocument(id);
+        for (final change in _authored((list) => list.insert(0, 'a'))) {
+          await registry.applyChange(id, change);
+        }
+      }
+      final healthy = (await registry.getDocument('healthy'))!;
+      final fault = backend.closeFaults['broken'] = OriginalFault();
+
+      await registry.close();
+
+      expect(errors, [same(fault.error)]);
+      expect(await backend.changes['healthy']!.count, 1);
+      expect(healthy.isDisposed, isTrue);
     });
 
     // The bug this pins: `releaseDocument` dropped the id from the open map
