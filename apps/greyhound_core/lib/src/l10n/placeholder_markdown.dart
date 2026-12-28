@@ -20,6 +20,7 @@ import 'package:greyhound_core/src/greyhound_config.dart';
 /// one place where it is meant to be read as markdown.
 String placeholderMarkdown(Locale locale, {required GreyhoundConfig config}) {
   final body = switch (locale.languageCode) {
+    'de' => _kPlaceholderDe,
     'it' => _kPlaceholderIt,
     _ => _kPlaceholderEn,
   };
@@ -111,4 +112,45 @@ void main() {
 
 ---
 Ora tocca a te: appena inizi a scrivere, questo documento di esempio sparisce.
+''';
+
+/// The German [_kPlaceholderEn].
+const String _kPlaceholderDe = '''
+![crdt_lf](https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/logo.png)
+
+## Formatierung
+Nutze die Symbolleiste oder schreib direkt in Markdown: **fett**, *kursiv*,
+~~durchgestrichen~~ und `Inline-Code`. Für Überschriften gibt es `#` bis `###`.
+
+## Listen
+- Eine Aufzählung
+- mit einer nummerierten Liste darin
+  1. erster Punkt
+  2. zweiter Punkt
+
+> Mit CRDTs können alle gleichzeitig schreiben und haben am Ende trotzdem
+> denselben Text: kein Warten, keine Konflikte.
+
+## Code
+Codeblöcke werden je nach Sprache farbig hervorgehoben:
+
+```dart
+void main() {
+  final doc = CRDTDocument();
+  final text = CRDTFugueTextHandler(doc, 'content');
+  text.insert(0, 'Hello, collaborative world!');
+  print(text.value);
+}
+```
+
+## Tabellen
+| Funktion                      | Unterstützt |
+| ----------------------------- | :---------: |
+| Live-Cursor                   |     ja      |
+| Offline-Bearbeitung           |     ja      |
+| Zusammenführen ohne Konflikte |     ja      |
+
+---
+Jetzt bist du dran: Sobald du etwas schreibst, verschwindet dieses
+Beispieldokument.
 ''';

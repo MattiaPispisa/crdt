@@ -39,7 +39,7 @@ class AppL10nDe extends AppL10n {
   String get lineNumbers => 'Zeilennummern';
 
   @override
-  String get lineNumbersSubtitle => 'Zeigt Zeilennummern neben dem Quelltext';
+  String get lineNumbersSubtitle => 'Zeigt vor jeder Zeile die Nummer an';
 
   @override
   String get wordWrap => 'Zeilenumbruch';
@@ -49,14 +49,14 @@ class AppL10nDe extends AppL10n {
       'Bricht lange Zeilen um, statt horizontal zu scrollen';
 
   @override
-  String get markdownPreview => 'Markdown-Vorschau';
+  String get markdownPreview => 'Beispieldokument';
 
   @override
   String get markdownPreviewSubtitle =>
-      'Zeigt ein Markdown-Beispieldokument, solange der Raum leer ist';
+      'Zeigt ein Markdown-Beispieldokument an, solange der Raum leer ist';
 
   @override
-  String get viewChangelog => 'Changelog ansehen';
+  String get viewChangelog => 'Neuerungen';
 
   @override
   String get viewLicenses => 'Lizenzen ansehen';
@@ -65,7 +65,7 @@ class AppL10nDe extends AppL10n {
   String get versionUnknown => '—';
 
   @override
-  String get creditPrefix => 'Powered by crdt_lf · erstellt von ';
+  String get creditPrefix => 'Basiert auf crdt_lf · erstellt von ';
 
   @override
   String get linkRepo => 'GitHub';
@@ -161,10 +161,11 @@ class AppL10nDe extends AppL10n {
   String get viewModeView => 'Vorschau';
 
   @override
-  String get changelog => 'Changelog';
+  String get changelog => 'Neuerungen';
 
   @override
-  String get changelogLoadError => 'Changelog konnte nicht geladen werden.';
+  String get changelogLoadError =>
+      'Die Neuerungen konnten nicht geladen werden.';
 
   @override
   String get statusConnected => 'Verbunden';
@@ -173,7 +174,7 @@ class AppL10nDe extends AppL10n {
   String get statusConnecting => 'Verbinde…';
 
   @override
-  String get statusReconnecting => 'Verbinde neu…';
+  String get statusReconnecting => 'Verbinde erneut…';
 
   @override
   String get statusDisconnected => 'Getrennt';
@@ -300,7 +301,7 @@ class AppL10nDe extends AppL10n {
 
   @override
   String get deleteRoomPending =>
-      'Löschen ausstehend: Schließe den Raum in den anderen Tabs';
+      'Wird gelöscht, sobald du den Raum in den anderen Tabs schließt';
 
   @override
   String deleteRoomFailed(String roomId) {
@@ -320,47 +321,47 @@ class AppL10nDe extends AppL10n {
 
   @override
   String get passwordNote =>
-      'Wer es kennt, kann den Raum betreten. Dieses Gerät speichert es unverschlüsselt.';
+      'Wer das Passwort kennt, kann dem Raum beitreten. Es wird auf diesem Gerät unverschlüsselt gespeichert.';
 
   @override
-  String get enterPasswordTitle => 'Passwort des Raums';
+  String get enterPasswordTitle => 'Raumpasswort eingeben';
 
   @override
   String get enterPasswordNote =>
-      'Gib das Passwort ein, das du bekommen hast. Wenn gerade niemand im Raum ist, wird deines zum aktuellen Passwort.';
+      'Gib das Passwort ein, das du bekommen hast. Wenn gerade niemand im Raum ist, wird deine Eingabe zum Raumpasswort.';
 
   @override
-  String get roomIdOrInvite => 'Raum-ID oder Einladung';
+  String get roomIdOrInvite => 'Raum-ID oder Einladungslink';
 
   @override
-  String get inviteInvalid => 'Diese Adresse ist keine Einladung in einen Raum';
+  String get inviteInvalid => 'Das ist kein gültiger Einladungslink';
 
   @override
-  String get copyInvite => 'Einladung kopieren';
+  String get copyInvite => 'Einladungslink kopieren';
 
   @override
-  String get inviteCopied => 'Einladung kopiert. Sie enthält das Passwort.';
+  String get inviteCopied => 'Einladungslink kopiert. Er enthält das Passwort.';
 
   @override
-  String get otherPasswordTitle => 'Ein anderes Passwort für diesen Raum';
+  String get otherPasswordTitle => 'Welches Passwort möchtest du verwenden?';
 
   @override
   String get otherPasswordNote =>
-      'Die Einladung hat ein anderes Passwort als das auf diesem Gerät gespeicherte. Wenn das neue den Raum öffnet, ersetzt es das gespeicherte.';
+      'Der Einladungslink enthält ein anderes Passwort als das auf diesem Gerät gespeicherte. Wenn du mit dem Passwort aus dem Link in den Raum kommst, ersetzt es das gespeicherte.';
 
   @override
-  String get keepSavedPassword => 'Gespeichertes behalten';
+  String get keepSavedPassword => 'Gespeichertes Passwort verwenden';
 
   @override
-  String get useInvitePassword => 'Das der Einladung verwenden';
+  String get useInvitePassword => 'Passwort aus dem Link verwenden';
 
   @override
   String get roomPasswordRefused =>
-      'Das ist nicht das Passwort, das der Raum gerade verwendet. Vielleicht hat sich jemand vertippt, oder ein Fremder war zuerst da. Du kannst weiterschreiben: Die Änderungen bleiben auf diesem Gerät. Warte nach vielen Versuchen eine Minute.';
+      'Im Raum gilt gerade ein anderes Passwort. Vielleicht hat sich jemand vertippt – du oder eine andere Person. Oder jemand Fremdes war zuerst im Raum, mit einem anderen Passwort. Du kannst weiterschreiben: Deine Änderungen bleiben auf diesem Gerät. Nach zu vielen Versuchen musst du eine Minute warten.';
 
   @override
   String get roomFull =>
-      'Der Raum ist voll. Die App versucht weiter, ihn zu betreten, und deine Änderungen bleiben auf diesem Gerät.';
+      'Der Raum ist voll. Die App versucht es automatisch weiter. Bis dahin bleiben deine Änderungen auf diesem Gerät.';
 
   @override
   String get roomReplaced =>
@@ -370,8 +371,8 @@ class AppL10nDe extends AppL10n {
   String get tryAgain => 'Erneut versuchen';
 
   @override
-  String get changePassword => 'Passwort ändern';
+  String get changePassword => 'Anderes Passwort verwenden';
 
   @override
-  String get useHere => 'Hier verwenden';
+  String get useHere => 'Hier weiterschreiben';
 }

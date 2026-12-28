@@ -20,8 +20,8 @@ const GreyhoundConfig greyhoundConfig = GreyhoundConfig(
   tagline: LocalizedText(
     en: 'A real-time collaborative Markdown editor built on crdt_lf.',
     de:
-        'Ein kollaborativer Markdown-Editor in Echtzeit, gebaut auf '
-        'crdt_lf.',
+        'Ein Markdown-Editor für die Zusammenarbeit in Echtzeit, auf Basis '
+        'von crdt_lf.',
     es:
         'Un editor de markdown colaborativo en tiempo real, creado con '
         'crdt_lf.',
@@ -38,6 +38,11 @@ const GreyhoundConfig greyhoundConfig = GreyhoundConfig(
 **Greyhound Markdown** is a *real-time collaborative* editor built on
 [`crdt_lf`](https://mattiapispisa.it/crdt/). Copy the **room ID** from the
 top bar and share it — everyone who joins the room edits the same document live.''',
+    de: '''
+**Greyhound Markdown** ist ein Editor für die *Zusammenarbeit in Echtzeit*, auf
+Basis von [`crdt_lf`](https://mattiapispisa.it/crdt/). Kopiere oben in der
+Leiste die **Raum-ID** und teile sie: Wer dem Raum beitritt, schreibt live mit
+dir am selben Dokument.''',
     it: '''
 **Greyhound Markdown** è un editor *collaborativo in tempo reale* basato su
 [`crdt_lf`](https://mattiapispisa.it/crdt/). Copia l’**ID della stanza** dalla
@@ -49,8 +54,8 @@ stesso documento.''',
         'This deletes the copy on this device. The copy on the server is '
         'not deleted: it comes back when you open the room again.',
     de:
-        'Die Kopie auf diesem Gerät wird gelöscht. Die Kopie auf dem Relay '
-        'bleibt und kommt zurück, wenn du den Raum wieder öffnest.',
+        'Die Kopie auf diesem Gerät wird gelöscht. Die auf dem Server bleibt '
+        'erhalten: Sie ist wieder da, wenn du den Raum erneut öffnest.',
     es:
         'La copia en este dispositivo se elimina. La copia en el relay se '
         'conserva y vuelve cuando abres la sala de nuevo.',

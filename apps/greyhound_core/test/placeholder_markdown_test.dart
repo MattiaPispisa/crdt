@@ -21,6 +21,16 @@ void main() {
     );
   });
 
+  test('the welcome text is written in every one of these languages', () {
+    const languages = ['en', 'it', 'de'];
+    final texts = {
+      for (final language in languages)
+        placeholderMarkdown(Locale(language), config: testConfig),
+    };
+
+    expect(texts, hasLength(languages.length));
+  });
+
   test('a language without a welcome text reads the English one', () {
     expect(
       placeholderMarkdown(const Locale('nl'), config: otherConfig),
