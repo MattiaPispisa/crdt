@@ -112,8 +112,10 @@ class _TransportImpl implements Transport {
       );
     }
 
-    if (_connection == null || !_connection!.isConnected) {
+    if (_connection == null) {
       await _connect();
+    } else if (!_connection!.isConnected) {
+      throw StateError('The connection of this transport is no longer active.');
     }
 
     await _connection!.send(data);
@@ -132,7 +134,6 @@ class _TransportImpl implements Transport {
   bool get isConnected => _connection?.isConnected ?? false;
 
   Future<void> _connect() async {
-    await _incomingSubscription?.cancel();
     final connection = await _connector.connect();
     if (_incomingController.isClosed) {
       // [close] ran during the dial: this connection is not wanted.

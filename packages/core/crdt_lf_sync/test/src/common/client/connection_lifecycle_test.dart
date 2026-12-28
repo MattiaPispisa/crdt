@@ -120,7 +120,10 @@ class _Client {
         ),
         timeout: Protocol.handshakeTimeout,
       ),
-      reconnect: () => lifecycle.connect(),
+      reconnect: () async {
+        await onReconnect?.call();
+        return lifecycle.connect();
+      },
       ping: () => send(_ping),
       onConnected: () => connects++,
       onDisconnected: () {},
@@ -159,6 +162,9 @@ class _Client {
   /// Runs in each dial: it can wait, or throw to fail the dial.
   Future<void> Function()? onDial;
 
+  /// Runs in each reconnect, before its connect: it can wait, or throw.
+  Future<void> Function()? onReconnect;
+
   /// The number of `onConnected` calls.
   int connects = 0;
 
@@ -185,6 +191,17 @@ class _Client {
   }
 
   Future<bool> connect() => time.complete(lifecycle.connect);
+
+  /// The errors that nothing handles after a [connectGuarded].
+  final List<Object> uncaught = [];
+
+  /// Connects in a zone that keeps the errors of the reconnects that follow.
+  Future<bool> connectGuarded() => time.complete(
+        () => runZonedGuarded(
+          lifecycle.connect,
+          (error, _) => uncaught.add(error),
+        )!,
+      );
 
   Future<void> disconnect() => time.complete(lifecycle.disconnect);
 
@@ -625,6 +642,54 @@ void main() {
       );
     });
 
+    test('that throws does not stop the reconnects that follow', () {
+      return withClient((client, time) async {
+        expect(await client.connectGuarded(), isTrue);
+        final cause = StateError('reconnect');
+        client.onReconnect = () => throw cause;
+        client.connector.lastOpened.receiveError(StateError('broken'));
+        await time.elapse(_reconnectDelay(0));
+        expect(client.uncaught, [same(cause)]);
+
+        client.onReconnect = null;
+        expect(await client.connectGuarded(), isTrue);
+        client.connector.lastOpened.receiveError(StateError('broken'));
+        await time.elapse(_reconnectDelay(0));
+
+        expect(client.dialedAt, hasLength(3));
+        expect(client.status, ConnectionStatus.connected);
+      });
+    });
+
+    test('that throws after a disconnect leaves the next loop alone', () {
+      return withClient((client, time) async {
+        expect(await client.connectGuarded(), isTrue);
+        final old = Completer<void>();
+        var reconnects = 0;
+        client.onReconnect = () async {
+          if (++reconnects == 1) {
+            await old.future;
+            throw StateError('reconnect');
+          }
+        };
+        client.connector.lastOpened.receiveError(StateError('broken'));
+        await time.elapse(_reconnectDelay(0));
+        await client.disconnect();
+        expect(await client.connectGuarded(), isTrue);
+        // The next loop waits for its delay.
+        client.connector.lastOpened.receiveError(StateError('broken'));
+        await time.flush();
+
+        old.complete();
+        await time.flush();
+        client.connector.lastOpened.receiveError(StateError('broken'));
+        await time.elapse(const Duration(seconds: 1));
+
+        expect(client.uncaught, hasLength(1));
+        expect(reconnects, 2);
+      });
+    });
+
     test('an opening reply too large ends a reconnect that waits', () {
       final reply =
           FrameFragmenter(maxFrameSize: 2048).split(List.filled(4096, 0));
@@ -897,6 +962,31 @@ void main() {
         await time.complete(() => sending.sent);
 
         expect(client.status, ConnectionStatus.error);
+      });
+    });
+
+    test('on a connection that ended opens no second one', () {
+      return withClient(answer: _acceptAndPong, (client, time) async {
+        expect(await client.connect(), isTrue);
+        final ended = client.connector.lastOpened..isConnected = false;
+
+        Object? failure;
+        await time.complete(
+          () => client.send(_message(1)).then<void>(
+                (_) {},
+                onError: (Object error) => failure = error,
+              ),
+        );
+        time.run(() => unawaited(ended.peerCloses()));
+        await time.elapse(const Duration(minutes: 1));
+
+        for (final connection in client.connector.opened) {
+          expect(connection.sentMessages.first, isA<RelayHelloMessage>());
+        }
+        expect(client.faults.single.kind, SyncFaultKind.connection);
+        expect(client.dialedAt, [Duration.zero, _reconnectDelay(0)]);
+        expect(client.status, ConnectionStatus.connected);
+        expect(failure, isStateError);
       });
     });
   });

@@ -620,11 +620,17 @@ class ConnectionLifecycle {
       return;
     }
 
-    await _reconnect();
+    try {
+      await _reconnect();
+    } finally {
+      // The flag of a later generation belongs to its own loop.
+      if (generation == _connectGeneration) {
+        _isReconnecting = false;
+      }
+    }
     if (generation != _connectGeneration) {
       return;
     }
-    _isReconnecting = false;
 
     // An error status alone is no reason to dial again: the peer would serve
     // the same state.

@@ -9,8 +9,14 @@ import '../utils/fake_connection.dart';
 class _FakeConnector implements TransportConnector {
   final List<FakeTransportConnection> opened = [];
 
+  /// Whether every dial fails.
+  bool unreachable = false;
+
   @override
   Future<TransportConnection> connect() async {
+    if (unreachable) {
+      throw StateError('unreachable');
+    }
     final connection = FakeTransportConnection();
     opened.add(connection);
     return connection;
@@ -65,6 +71,34 @@ void main() {
 
       await expectLater(transport.send([2]), throwsStateError);
       expect(connector.opened, hasLength(1));
+    });
+
+    test('refuses to send on a connection that is no longer active', () async {
+      // The connection can end before its incoming stream does.
+      final connector = _FakeConnector();
+      final transport = Transport.create(connector);
+      addTearDown(transport.close);
+
+      await transport.send([1]);
+      connector.opened.single.isConnected = false;
+
+      await expectLater(transport.send([2]), throwsStateError);
+      expect(connector.opened, hasLength(1));
+      expect(connector.opened.single.sent, hasLength(1));
+    });
+
+    test('dials again after a first dial that failed', () async {
+      final connector = _FakeConnector()..unreachable = true;
+      final transport = Transport.create(connector);
+      addTearDown(transport.close);
+      await expectLater(transport.send([1]), throwsStateError);
+
+      connector.unreachable = false;
+      await transport.send([2]);
+
+      expect(connector.opened.single.sent, [
+        [2],
+      ]);
     });
 
     test('is connected from the first send until either side closes', () async {
