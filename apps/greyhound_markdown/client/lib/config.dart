@@ -30,7 +30,7 @@ const GreyhoundConfig greyhoundConfig = GreyhoundConfig(
         'Un editor Markdown collaborativo in tempo reale, basato su '
         'crdt_lf.',
     pt:
-        'Um editor de markdown colaborativo em tempo real, feito com '
+        'Um editor de Markdown colaborativo em tempo real, feito com '
         'crdt_lf.',
   ),
   welcomeIntro: LocalizedText(
@@ -58,6 +58,11 @@ l’**ID du salon** et partagez-le : toutes les personnes qui rejoignent le sal
 [`crdt_lf`](https://mattiapispisa.it/crdt/). Copia l’**ID della stanza** dalla
 barra in alto e condividilo: chi entra nella stanza scrive insieme a te sullo
 stesso documento.''',
+    pt: '''
+**Greyhound Markdown** é um editor *colaborativo em tempo real* feito com
+[`crdt_lf`](https://mattiapispisa.it/crdt/). Na barra superior, copie o
+**ID da sala** e compartilhe: quem entrar na sala vai escrever com você no mesmo
+documento.''',
   ),
   deleteRoomNotice: LocalizedText(
     en:
@@ -76,8 +81,8 @@ stesso documento.''',
         'La copia su questo dispositivo verrà eliminata. Quella sul server '
         'resta: la ritroverai quando riaprirai la stanza.',
     pt:
-        'A cópia neste dispositivo é excluída. A cópia no relay permanece e '
-        'volta quando você abre a sala de novo.',
+        'A cópia salva neste dispositivo será excluída. A do servidor será '
+        'mantida: você vai encontrá-la de novo quando reabrir a sala.',
   ),
   settingsKey: 'UserSettings',
   openRoomStorage: CRDTHive.open,

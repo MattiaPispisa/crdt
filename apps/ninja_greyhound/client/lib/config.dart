@@ -36,7 +36,7 @@ final GreyhoundConfig ninjaConfig = GreyhoundConfig(
         'Un editor Markdown peer-to-peer in tempo reale, basato su '
         'crdt_lf.',
     pt:
-        'Um editor de markdown ponto a ponto em tempo real, feito com '
+        'Um editor de Markdown peer-to-peer em tempo real, feito com '
         'crdt_lf.',
   ),
   welcomeIntro: const LocalizedText(
@@ -106,17 +106,18 @@ indirizzi IP degli altri. Il server di signaling, che mette in contatto le
 persone, vede l’ID della stanza, gli ID dei peer, gli indirizzi IP e un codice
 ricavato dalla password. Il server STUN vede il tuo indirizzo IP.''',
     pt: '''
-**Ninja Greyhound** é um editor colaborativo *ponto a ponto* feito com
-[`crdt_lf`](https://mattiapispisa.it/crdt/). Copie o **convite** na barra
-superior e envie: ele contém a senha, e quem o tem pode entrar na sala. Todos
-na sala editam o mesmo documento ao vivo.
+**Ninja Greyhound** é um editor colaborativo *peer-to-peer* feito com
+[`crdt_lf`](https://mattiapispisa.it/crdt/). Na barra superior, copie o
+**link de convite** e envie para quem quiser: ele contém a senha, então qualquer
+pessoa que tiver o link pode entrar na sala. Lá dentro, todos escrevem no mesmo
+documento, em tempo real.
 
-Sem conta e sem nenhum documento em um servidor: cada dispositivo guarda a sua
-própria cópia, e duas pessoas sincronizam apenas enquanto as duas estão online.
-As pessoas de uma sala veem o endereço IP umas das outras. O servidor de
-sinalização, que as apresenta, vê o ID da sala, os ID dos pares, os endereços
-IP e um código calculado a partir da senha. O servidor STUN vê o seu endereço
-IP.''',
+Não é preciso criar uma conta, e nenhum documento fica em um servidor: cada
+dispositivo guarda a própria cópia, e as alterações só passam de uma pessoa para
+outra enquanto as duas estão online. Quem está em uma sala pode ver o endereço
+IP dos outros. O servidor de sinalização, que põe as pessoas em contato, vê o ID
+da sala, os IDs dos peers, os endereços IP e um código calculado a partir da
+senha. O servidor STUN vê o seu endereço IP.''',
   ),
   deleteRoomNotice: const LocalizedText(
     en:
@@ -135,8 +136,8 @@ IP.''',
         'La copia su questo dispositivo, che potrebbe essere l’unica, verrà '
         'eliminata. Quelle sui dispositivi degli altri restano.',
     pt:
-        'A cópia neste dispositivo é excluída, e pode ser a única. As cópias '
-        'nos dispositivos dos outros pares permanecem.',
+        'A cópia salva neste dispositivo será excluída, e talvez ela seja a '
+        'única. As cópias nos dispositivos das outras pessoas serão mantidas.',
   ),
   settingsKey: 'NinjaUserSettings',
   openRoomStorage: _openRoomStorage,

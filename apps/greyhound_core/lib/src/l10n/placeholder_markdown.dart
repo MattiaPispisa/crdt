@@ -24,6 +24,7 @@ String placeholderMarkdown(Locale locale, {required GreyhoundConfig config}) {
     'es' => _kPlaceholderEs,
     'fr' => _kPlaceholderFr,
     'it' => _kPlaceholderIt,
+    'pt' => _kPlaceholderPt,
     _ => _kPlaceholderEn,
   };
   return '# ${config.appName}\n\n${config.welcomeIntro.of(locale)}\n\n$body';
@@ -237,4 +238,44 @@ void main() {
 ---
 À vous de jouer : dès que vous commencerez à écrire, ce document d’exemple
 disparaîtra.
+''';
+
+/// The Portuguese [_kPlaceholderEn].
+const String _kPlaceholderPt = '''
+![crdt_lf](https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/logo.png)
+
+## Formatação
+Use a barra de ferramentas ou escreva direto em Markdown: **negrito**,
+*itálico*, ~~tachado~~ e `código inline`. Para os títulos, use de `#` a `###`.
+
+## Listas
+- Uma lista com marcadores
+- com uma lista numerada dentro
+  1. primeiro item
+  2. segundo item
+
+> Com CRDTs, todo mundo pode escrever ao mesmo tempo e, no final, ter o mesmo
+> texto: sem espera e sem conflitos.
+
+## Código
+Os blocos de código são coloridos de acordo com a linguagem:
+
+```dart
+void main() {
+  final doc = CRDTDocument();
+  final text = CRDTFugueTextHandler(doc, 'content');
+  text.insert(0, 'Hello, collaborative world!');
+  print(text.value);
+}
+```
+
+## Tabelas
+| Recurso                 | Disponível |
+| ----------------------- | :--------: |
+| Cursores em tempo real  |    sim     |
+| Edição offline          |    sim     |
+| Mesclagem sem conflitos |    sim     |
+
+---
+Agora é com você: comece a escrever e este documento de exemplo desaparece.
 ''';

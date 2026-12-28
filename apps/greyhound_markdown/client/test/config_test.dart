@@ -5,7 +5,6 @@
 library;
 
 import 'dart:io';
-import 'dart:ui';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_hive/crdt_lf_hive.dart';
@@ -67,14 +66,13 @@ void main() {
     expect(texts, hasLength(AppL10n.supportedLocales.length));
   });
 
-  test('the welcome intro is written in every one of these languages', () {
-    const languages = ['en', 'it', 'de', 'es', 'fr'];
+  test('the welcome intro is written in every language of the app', () {
     final texts = {
-      for (final language in languages)
-        greyhoundConfig.welcomeIntro.of(Locale(language)),
+      for (final locale in AppL10n.supportedLocales)
+        greyhoundConfig.welcomeIntro.of(locale),
     };
 
-    expect(texts, hasLength(languages.length));
+    expect(texts, hasLength(AppL10n.supportedLocales.length));
   });
 
   test('the tagline is written in every language of the app', () {
@@ -97,7 +95,7 @@ void main() {
             'Un editor Markdown collaborativo in tempo reale, basato su '
             'crdt_lf.',
         'pt':
-            'Um editor de markdown colaborativo em tempo real, feito com '
+            'Um editor de Markdown colaborativo em tempo real, feito com '
             'crdt_lf.',
       },
     );
