@@ -55,7 +55,7 @@ jobs:
         run: |
           flutter build web --release \
             --base-href "/crdt/ninja_greyhound/" \
-            --dart-define=NINJA_SIGNALING=wss://ninja-greyhound-signaling.mattia-pispisa.workers.dev
+            --dart-define-from-file=production.json
 
       # --- Build the Docusaurus docs ---
       # docs_bs copies the shared assets into docs/static and installs node
