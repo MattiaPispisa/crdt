@@ -1,0 +1,59 @@
+name: Release Ninja Greyhound
+
+on:
+  # Manual-only: trigger from the Actions tab ("Run workflow"), on main.
+  workflow_dispatch:
+    inputs:
+      android:
+        description: 'Android: Google Play, internal testing'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# One release at a time. A release in progress is never cancelled.
+concurrency:
+  group: ninja-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+
+    outputs:
+      build_number: ${{ steps.build_number.outputs.build_number }}
+
+    steps:
+      - name: 🌿 Check the branch
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::A release starts only from main, not from $GITHUB_REF."
+            exit 1
+          fi
+
+      # Stores refuse a build number they already have. Numbers under 100 are
+      # for bundles uploaded by hand. Renaming this file restarts the run
+      # number from 1: raise the margin above the last published number.
+      - name: 🔢 Compute the build number
+        id: build_number
+        run: |
+          set -euo pipefail
+          echo "build_number=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_OUTPUT"
+
+  checks:
+    needs: prepare
+    uses: ./.github/workflows/ninja_checks.yaml
+
+  android:
+    needs: [prepare, checks]
+    if: ${{ inputs.android }}
+    # The called workflow can only reduce these permissions.
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/ninja_release_android.yaml
+    with:
+      build_number: ${{ needs.prepare.outputs.build_number }}
+    secrets: inherit

@@ -1,0 +1,173 @@
+name: Release Ninja Greyhound for Android
+
+# Builds the signed app bundle and uploads it to the internal testing track of
+# Google Play. Secrets and variables live in the `google-play` environment.
+on:
+  workflow_call:
+    inputs:
+      build_number:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Two jobs on purpose: the code of the dependencies runs in `build`, so only
+# `publish` can ask for Google credentials.
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment: google-play
+
+    permissions:
+      contents: read
+
+    env:
+      MELOS_PACKAGES: ninja_greyhound_client
+
+    steps:
+      - name: 📚 Git Checkout
+        uses: actions/checkout@v7
+
+      # GitHub gives an empty string for a missing secret, without an error.
+      - name: 🔎 Check the configuration
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ vars.ANDROID_KEY_ALIAS }}
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          missing=()
+          for name in \
+            ANDROID_KEYSTORE_BASE64 \
+            ANDROID_KEYSTORE_PASSWORD \
+            ANDROID_KEY_ALIAS \
+            GCP_WORKLOAD_IDENTITY_PROVIDER \
+            GCP_SERVICE_ACCOUNT; do
+            if [ -z "${!name:-}" ]; then
+              missing+=("$name")
+            fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing in the google-play environment: ${missing[*]}"
+            exit 1
+          fi
+
+      - name: 🧰 Setup Flutter and melos
+        uses: ./.github/actions/setup
+
+      - name: ☕ Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: 🔑 Write the upload key
+        working-directory: apps/ninja_greyhound/client/android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ vars.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keystore="$RUNNER_TEMP/upload-keystore.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          # In a properties file the backslash is an escape character.
+          password="$(printf '%s' "$ANDROID_KEYSTORE_PASSWORD" | sed 's/\\/\\\\/g')"
+          {
+            printf 'storeFile=%s\n' "$keystore"
+            printf 'storePassword=%s\n' "$password"
+            printf 'keyAlias=%s\n' "$ANDROID_KEY_ALIAS"
+            printf 'keyPassword=%s\n' "$password"
+          } > key.properties
+
+      - name: 🛠️ Build the app bundle
+        working-directory: apps/ninja_greyhound/client
+        env:
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          set -euo pipefail
+          flutter build appbundle --release \
+            --build-number="$BUILD_NUMBER" \
+            --dart-define-from-file=production.json
+
+      # Without the upload key Gradle signs with the debug key and does not
+      # fail. For an unsigned bundle keytool prints a message and exits with 0.
+      - name: 🔏 Check the signature
+        working-directory: apps/ninja_greyhound/client
+        env:
+          AAB: build/app/outputs/bundle/release/app-release.aab
+        run: |
+          set -euo pipefail
+          if ! certificate="$(keytool -J-Duser.language=en -printcert -jarfile "$AAB")"; then
+            echo "$certificate"
+            echo "::error::keytool cannot read the app bundle."
+            exit 1
+          fi
+          if ! grep -q 'SHA256:' <<< "$certificate"; then
+            echo "::error::The app bundle is not signed."
+            exit 1
+          fi
+          if grep -q 'Android Debug' <<< "$certificate"; then
+            echo "::error::The app bundle is signed with the debug key."
+            exit 1
+          fi
+
+      - name: ⬆️ Upload the app bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: ninja-greyhound-android
+          path: apps/ninja_greyhound/client/build/app/outputs/bundle/release/app-release.aab
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: 📝 Write the summary
+        working-directory: apps/ninja_greyhound/client
+        env:
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version: *//p' pubspec.yaml)"
+          {
+            echo "### Ninja Greyhound for Android"
+            echo ""
+            echo "- Version: ${version%%+*}"
+            echo "- Build number: $BUILD_NUMBER"
+            echo "- Commit: $GITHUB_SHA"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: google-play
+
+    permissions:
+      id-token: write
+
+    steps:
+      - name: ⬇️ Download the app bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: ninja-greyhound-android
+
+      - name: 🔐 Authenticate to Google
+        id: auth
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      # While the app is a draft in Play Console, Google accepts only draft
+      # releases: PLAY_RELEASE_STATUS is `draft` until then.
+      - name: 🚀 Upload to Google Play
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJson: ${{ steps.auth.outputs.credentials_file_path }}
+          packageName: it.mattiapispisa.ninjagreyhound
+          releaseFiles: app-release.aab
+          tracks: internal
+          status: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}
