@@ -11,6 +11,7 @@ import 'package:test/test.dart';
 
 import '../../utils/fake_connection.dart';
 import '../../utils/original_fault.dart';
+import '../../utils/plugin_message.dart';
 import '../../utils/reversing_compressor.dart';
 import '../../utils/scripted_connector.dart';
 import '../../utils/server_plugin.dart';
@@ -22,6 +23,7 @@ class _TestSession extends ClientSession {
     super.plugins,
     super.compressor,
     super.maxBufferSize,
+    this.notifiesPlugins = true,
     this.onTyped,
     this.onUndecodable,
   })  : handled = [],
@@ -30,13 +32,14 @@ class _TestSession extends ClientSession {
   /// Every message [handleTypedMessage] got, in order.
   final List<Message> handled;
 
+  final bool notifiesPlugins;
   final void Function()? onTyped;
   final void Function()? onUndecodable;
 
   @override
   Future<void> handleTypedMessage(Message message) async {
     handled.add(message);
-    registerDocument(message.documentId);
+    registerDocument(message.documentId, notifyPlugins: notifiesPlugins);
     onTyped?.call();
   }
 
@@ -45,24 +48,6 @@ class _TestSession extends ClientSession {
     onUndecodable?.call();
     super.handleUndecodable(data);
   }
-}
-
-/// A plugin message, for a build that has no such plugin.
-class _PluginMessage extends Message {
-  const _PluginMessage() : super(const _PluginType(), 'secret-document');
-
-  @override
-  Map<String, dynamic> toJson() => {'text': 'secret'};
-
-  @override
-  String toString() => 'secret';
-}
-
-class _PluginType implements MessageTypeValue {
-  const _PluginType();
-
-  @override
-  int get value => MessageTypeValue.firstPluginValue;
 }
 
 /// An unhandled error in the zone fails each of these tests.
@@ -90,6 +75,7 @@ void main() {
       List<ServerSyncPlugin> plugins = const [],
       Compressor? compressor,
       int maxBufferSize = Protocol.maxBufferSize,
+      bool notifiesPlugins = true,
       void Function()? onTyped,
       void Function()? onUndecodable,
     }) {
@@ -98,6 +84,7 @@ void main() {
         plugins: plugins,
         compressor: compressor,
         maxBufferSize: maxBufferSize,
+        notifiesPlugins: notifiesPlugins,
         onTyped: onTyped,
         onUndecodable: onUndecodable,
       );
@@ -149,6 +136,58 @@ void main() {
       await pumpEventQueue();
 
       expect(errors().single.message, contains('closed'));
+    });
+
+    test('what arrives while the connection closes is ignored', () async {
+      final plugin = TestServerPlugin('plugin');
+      final session = open(plugins: [plugin]);
+      final gate = connection.firstCloseGate = Completer<void>();
+      final closing = session.close();
+
+      connection
+        ..receive(ping)
+        ..receiveError(fault.error, fault.stackTrace);
+      await pumpEventQueue();
+
+      expect(events.single.type, SessionEventType.disconnected);
+      expect(session.handled, isEmpty);
+      expect(plugin.calls, ['onNewSession', 'onSessionClosed']);
+
+      gate.complete();
+      await closing;
+    });
+
+    test('a close drops the messages that wait', () async {
+      final gate = connection.gate = Completer<void>();
+      final session = open();
+      final sending = [
+        for (var i = 0; i < 2; i++)
+          session.sendMessage(Message.ping(documentId: 'doc', timestamp: i)),
+      ];
+      await pumpEventQueue();
+
+      await session.close();
+      gate.complete();
+      await Future.wait(sending);
+
+      expect(connection.sent, hasLength(1));
+    });
+
+    test('a dispose closes the connection, and leaves no timer', () {
+      fakeAsync((async) {
+        final session = open();
+        var ended = false;
+        session.events.listen((_) {}, onDone: () => ended = true);
+
+        session.dispose();
+        async.flushMicrotasks();
+
+        expect(events.single.type, SessionEventType.disconnected);
+        expect(events.single.message, 'Session disposed');
+        expect(connection.isClosed, isTrue);
+        expect(ended, isTrue);
+        expect(async.pendingTimers, isEmpty);
+      });
     });
 
     test('a broken connection carries its cause, and is closed', () async {
@@ -240,7 +279,7 @@ void main() {
     test('an unsupported outgoing message is reported by its type', () async {
       final session = open(plugins: [TestServerPlugin('other')]);
 
-      await session.sendMessage(const _PluginMessage());
+      await session.sendMessage(const PluginMessage(documentId: 'doc'));
       await pumpEventQueue();
 
       expect(
@@ -374,6 +413,17 @@ void main() {
     });
 
     group('of a plugin', () {
+      test('that is not told about a document', () async {
+        final plugin = TestServerPlugin('plugin');
+        final session = open(plugins: [plugin], notifiesPlugins: false);
+
+        connection.receive(ping);
+        await pumpEventQueue();
+
+        expect(session.isSubscribedTo('doc'), isTrue);
+        expect(plugin.calls, ['onNewSession', 'onMessage']);
+      });
+
       for (final hook in [
         'onNewSession',
         'onMessage',

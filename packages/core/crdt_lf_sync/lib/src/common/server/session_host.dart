@@ -108,7 +108,9 @@ abstract class SessionHostServer<S extends ClientSession>
   Future<bool>? _starting;
   Future<void>? _stopping;
 
-  bool _disposeCalled = false;
+  Future<void>? _disposing;
+
+  bool get _disposeCalled => _disposing != null;
 
   /// Where this host is in its lifecycle.
   SessionHostState get state => _state;
@@ -425,18 +427,18 @@ abstract class SessionHostServer<S extends ClientSession>
     }
 
     final starting = _starting;
-    if (starting == null && _state != SessionHostState.running) {
-      return Future.value();
-    }
     _starting = null;
 
-    late final Future<void> stopping;
-    stopping = _stop(starting).whenComplete(() {
-      if (identical(_stopping, stopping)) {
-        _stopping = null;
-      }
-    });
-    return _stopping = stopping;
+    final completer = Completer<void>();
+    final stopping = _stopping = completer.future;
+    completer.complete(
+      _stop(starting).whenComplete(() {
+        if (identical(_stopping, stopping)) {
+          _stopping = null;
+        }
+      }),
+    );
+    return stopping;
   }
 
   Future<void> _stop(Future<bool>? starting) async {
@@ -466,10 +468,23 @@ abstract class SessionHostServer<S extends ClientSession>
   }
 
   @override
-  Future<void> dispose() async {
-    _disposeCalled = true;
+  Future<void> dispose() {
+    if (_disposing case final disposing?) {
+      return disposing;
+    }
 
-    await stop();
+    final completer = Completer<void>();
+    final disposing = _disposing = completer.future;
+    completer.complete(_dispose());
+    return disposing;
+  }
+
+  Future<void> _dispose() async {
+    try {
+      await stop();
+    } catch (e, stackTrace) {
+      reportServerError(SessionHostStrings.stopFailed(e), e, stackTrace);
+    }
 
     for (final plugin in plugins) {
       try {
@@ -520,36 +535,18 @@ abstract class SessionHostServer<S extends ClientSession>
     List<String>? excludeClientIds,
   }) async {
     final documentId = message.documentId;
-    final sessions = List.of(_sessions.values);
+    final receivers = _sessions.values
+        .where(
+          (session) =>
+              !(excludeClientIds?.contains(session.id) ?? false) &&
+              session.isSubscribedTo(documentId),
+        )
+        .toList();
 
-    final sessionsReached = <String>[];
-
-    for (final session in sessions) {
-      final isExcluded = excludeClientIds?.contains(session.id) ?? false;
-      final isSubscribed = session.isSubscribedTo(documentId);
-
-      if (isExcluded || !isSubscribed) {
-        continue;
-      }
-
-      try {
-        await session.sendMessage(message);
-        sessionsReached.add(session.id);
-      } catch (e, stackTrace) {
-        // A failing client must not prevent the broadcast from reaching the
-        // remaining healthy clients. `sendMessage` already closed the failing
-        // session; just record the error and continue.
-        reportServerError(
-          SessionHostStrings.broadcastFailed(session.id, e),
-          e,
-          stackTrace,
-          data: {
-            'clientId': session.id,
-            'documentId': documentId,
-          },
-        );
-      }
-    }
+    final sent = await Future.wait([
+      for (final session in receivers) _sendBroadcast(session, message),
+    ]);
+    final sessionsReached = sent.nonNulls.toList();
 
     if (sessionsReached.isNotEmpty) {
       _addLateEvent(
@@ -566,6 +563,26 @@ abstract class SessionHostServer<S extends ClientSession>
     }
   }
 
+  Future<String?> _sendBroadcast(S session, Message message) async {
+    try {
+      return await session.deliver(message) ? session.id : null;
+    } catch (e, stackTrace) {
+      // A failing client must not prevent the broadcast from reaching the
+      // remaining healthy clients. `sendMessage` already closed the failing
+      // session; just record the error.
+      reportServerError(
+        SessionHostStrings.broadcastFailed(session.id, e),
+        e,
+        stackTrace,
+        data: {
+          'clientId': session.id,
+          'documentId': message.documentId,
+        },
+      );
+      return null;
+    }
+  }
+
   /// Gracefully close every session the host holds when this is called.
   ///
   /// Each close is guarded so one failing session does not prevent the others
@@ -574,10 +591,9 @@ abstract class SessionHostServer<S extends ClientSession>
   Future<void> closeAllSessions() async {
     final closing = Set.of(_sessions.values);
 
-    await Future.forEach(
-      closing,
-      (S session) => tryCatchIgnore(session.close),
-    );
+    await Future.wait([
+      for (final session in closing) tryCatchIgnore(session.close),
+    ]);
 
     // Not `clear`: an embedded host may have started again in the meantime.
     _sessions.removeWhere((_, session) => closing.contains(session));

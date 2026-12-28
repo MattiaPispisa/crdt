@@ -7,26 +7,7 @@ import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/plugin/codec.dart';
 import 'package:test/test.dart';
 
-/// A message type in the plugin range.
-enum _PluginType implements MessageTypeValue {
-  greet(MessageTypeValue.firstPluginValue);
-
-  const _PluginType(this.value);
-
-  @override
-  final int value;
-}
-
-class _PluginMessage extends Message {
-  const _PluginMessage({required String documentId})
-      : super(_PluginType.greet, documentId);
-
-  @override
-  Map<String, dynamic> toJson() => {
-        'type': _PluginType.greet.value,
-        'documentId': documentId,
-      };
-}
+import '../../utils/plugin_message.dart';
 
 /// A codec that does not produce JSON, so a test can tell whose bytes these
 /// are. A plugin with an envelope, a binary layout or encryption looks like
@@ -37,13 +18,13 @@ class _MarkedCodec implements MessageCodec<Message> {
   static const int marker = 0xAA;
 
   @override
-  List<int>? encode(Message message) => message is _PluginMessage
+  List<int>? encode(Message message) => message is PluginMessage
       ? [marker, ...utf8.encode(message.documentId)]
       : null;
 
   @override
   Message? decode(List<int> data) => data.isNotEmpty && data.first == marker
-      ? _PluginMessage(documentId: utf8.decode(data.skip(1).toList()))
+      ? PluginMessage(documentId: utf8.decode(data.skip(1).toList()))
       : null;
 }
 
@@ -80,7 +61,7 @@ void main() {
       // without routing by type it claimed every message and a plugin's
       // encoder never ran. A plugin whose bytes are not the default JSON then
       // sent the wrong ones, and the peer refused them.
-      final data = codec().encode(const _PluginMessage(documentId: 'doc'))!;
+      final data = codec().encode(const PluginMessage(documentId: 'doc'))!;
 
       expect(data.first, _MarkedCodec.marker);
     });
@@ -96,15 +77,15 @@ void main() {
     test('answers null for a plugin message no codec here handles', () {
       final bare = PluginAwareMessageCodec(defaultCodec: defaultCodec);
 
-      expect(bare.encode(const _PluginMessage(documentId: 'doc')), isNull);
+      expect(bare.encode(const PluginMessage(documentId: 'doc')), isNull);
     });
 
     test('reads back what either side wrote', () {
-      final plugin = codec().encode(const _PluginMessage(documentId: 'doc'))!;
+      final plugin = codec().encode(const PluginMessage(documentId: 'doc'))!;
       final core =
           codec().encode(Message.ping(documentId: 'doc', timestamp: 0))!;
 
-      expect(codec().decode(plugin), isA<_PluginMessage>());
+      expect(codec().decode(plugin), isA<PluginMessage>());
       expect(codec().decode(core), isA<PingMessage>());
     });
 
@@ -139,13 +120,13 @@ void main() {
 
     test('an error of one codec does not hide a codec that reads the frame',
         () {
-      final data = codec().encode(const _PluginMessage(documentId: 'doc'))!;
+      final data = codec().encode(const PluginMessage(documentId: 'doc'))!;
       final decoded = PluginAwareMessageCodec(
         defaultCodec: _FailingCodec(StateError('x'), StackTrace.empty),
         pluginCodecs: const [_MarkedCodec()],
       ).decode(data);
 
-      expect(decoded, isA<_PluginMessage>());
+      expect(decoded, isA<PluginMessage>());
     });
 
     test('a frame of a plugin no codec here knows is null, not an error', () {

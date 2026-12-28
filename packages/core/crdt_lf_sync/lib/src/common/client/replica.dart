@@ -83,11 +83,13 @@ class CRDTReplica<C extends CRDTSyncClient> {
     try {
       client = sync?.call(local.document);
     } catch (_) {
-      await _release(
-        local.document,
-        local.persistence,
-        local.backend,
-        ownsStorage: ownsStorage,
+      await tryCatchIgnore(
+        () => _release(
+          local.document,
+          local.persistence,
+          local.backend,
+          ownsStorage: ownsStorage,
+        ),
       );
       rethrow;
     }

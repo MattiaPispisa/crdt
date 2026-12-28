@@ -455,8 +455,7 @@ void main() {
       expect(log, ['storage (empty)', 'backend']);
     });
 
-    test('closes the backend when the failed open cannot close the storage',
-        () async {
+    test('keeps the error of the client when the clean up fails too', () async {
       backend.storageForDocument('doc').closeFault = StateError('locked');
 
       await expectLater(
@@ -465,8 +464,7 @@ void main() {
           storage: () => backend,
           sync: (_) => throw ArgumentError('bad url'),
         ),
-        // The error of the close takes the place of the client's.
-        throwsStateError,
+        throwsArgumentError,
       );
 
       expect(log, ['storage (empty)', 'backend']);

@@ -109,16 +109,16 @@ void main() {
         maxBufferSize: 1000,
       );
 
-      final first = queue.add([1]);
-      final second = queue.add([2]);
+      final first = queue.offer([1]);
+      final second = queue.offer([2]);
       await pumpEventQueue();
       expect(sent, [1]);
 
       queue.close();
       // The dropped message ends at once, the one in flight when it is sent.
-      await second;
+      expect(await second, isFalse);
       gate.complete();
-      await first;
+      expect(await first, isTrue);
       await pumpEventQueue();
 
       expect(sent, [1]);
@@ -245,14 +245,14 @@ void main() {
         maxBufferSize: 1000,
       );
 
-      final all = queue.addAll(
+      final all = queue.offerAll(
         [
           [1],
           [2],
         ],
         size: 2,
       );
-      final waiting = queue.addAll(
+      final waiting = queue.offerAll(
         [
           [3],
         ],
@@ -262,7 +262,7 @@ void main() {
 
       queue.close();
       gate.complete();
-      await Future.wait([all, waiting]);
+      expect(await Future.wait([all, waiting]), [false, false]);
 
       expect(sent, [1]);
       expect(queue.pendingBytes, 0);

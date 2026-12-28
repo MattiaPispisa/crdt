@@ -169,9 +169,29 @@ abstract class ClientSession {
     return true;
   }
 
+  /// Runs [sendMessage], and says whether the client got the message.
+  @internal
+  Future<bool> deliver(Message message) async {
+    var delivered = true;
+    await runZoned(
+      () => sendMessage(message),
+      zoneValues: {
+        this: () => delivered = false,
+      },
+    );
+    return delivered;
+  }
+
+  void _noteUndelivered() {
+    if (Zone.current[this] case final void Function() note) {
+      note();
+    }
+  }
+
   /// Send a message to the client
   Future<void> sendMessage(Message message) async {
     if (_isClosed) {
+      _noteUndelivered();
       return addSessionEvent(
         SessionEventGeneric(
           sessionId: id,
@@ -185,6 +205,7 @@ abstract class ClientSession {
       final data = _messageCodec.encode(message);
 
       if (data == null) {
+        _noteUndelivered();
         addSessionEvent(
           SessionEventGeneric(
             sessionId: id,
@@ -195,10 +216,13 @@ abstract class ClientSession {
         return;
       }
 
-      await _channel.send(
+      final sent = await _channel.send(
         data,
         urgent: message.isUrgent,
       );
+      if (!sent) {
+        _noteUndelivered();
+      }
     } catch (e, stackTrace) {
       addSessionEvent(
         SessionEventGeneric(
@@ -337,10 +361,6 @@ abstract class ClientSession {
 
   /// Handle connection closed
   void _handleConnectionClosed() {
-    if (_isClosed) {
-      return;
-    }
-
     unawaited(_closeSession(reason: SessionStrings.clientDisconnected));
   }
 
@@ -474,17 +494,10 @@ abstract class ClientSession {
   /// by checking if the client has sent a message
   /// in the last [Protocol.clientTimeout]
   void _startHeartbeatMonitoring() {
-    _stopHeartbeatMonitoring();
     _heartbeatTimer = Timer.periodic(
       _heartbeatInterval,
       (_) => _checkClientHeartbeat(),
     );
-  }
-
-  /// Stop heartbeat monitoring
-  void _stopHeartbeatMonitoring() {
-    _heartbeatTimer?.cancel();
-    _heartbeatTimer = null;
   }
 
   /// Check if client is still alive based on last activity
@@ -525,7 +538,7 @@ abstract class ClientSession {
     }
 
     _isClosed = true;
-    _stopHeartbeatMonitoring();
+    _heartbeatTimer?.cancel();
     _channel.close();
 
     _notifyPlugins('onSessionClosed', (plugin) => plugin.onSessionClosed(this));

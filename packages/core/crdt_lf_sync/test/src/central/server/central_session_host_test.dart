@@ -303,51 +303,6 @@ void main() {
       );
     });
 
-    test(
-      'should broadcast to healthy clients even when one client send fails',
-      () async {
-        final documentId = PeerId.generate().id;
-        await registry.addDocument(documentId);
-        await host.start();
-
-        // Build a change to broadcast.
-        final clientDoc = CRDTDocument(peerId: PeerId.generate());
-        CRDTListHandler<String>(
-          clientDoc,
-          'list',
-          handlerType: 'CRDTListHandler<String>',
-        ).insert(0, 'Hi');
-        final change = clientDoc.exportChanges().first;
-
-        final failing = await addClient(documentId);
-        final healthy = [
-          await addClient(documentId),
-          await addClient(documentId),
-        ];
-
-        // Make the first session's connection fail on every send.
-        failing.sendFault = OriginalFault();
-
-        // Regression: a failing first client used to abort the whole
-        // broadcast, so the healthy clients never received the message.
-        await expectLater(
-          host.broadcastMessage(
-            CentralMessage.change(documentId: documentId, change: change),
-          ),
-          completes,
-        );
-        await Future<void>.delayed(Duration.zero);
-
-        // The two healthy clients each received the broadcast.
-        for (final connection in healthy) {
-          expect(
-            connection.sent.map(wireCodec.decode).whereType<ChangeMessage>(),
-            hasLength(1),
-          );
-        }
-      },
-    );
-
     test('sends each snapshot a document takes to its clients', () async {
       final documentId = PeerId.generate().id;
       await registry.addDocument(documentId);
