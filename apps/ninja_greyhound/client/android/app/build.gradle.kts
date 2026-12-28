@@ -54,9 +54,7 @@ android {
 
     buildTypes {
         release {
-            // Without the upload key, `flutter run --release` must still work.
             signingConfig = signingConfigs.findByName("release")
-                ?: signingConfigs.getByName("debug")
         }
     }
 }

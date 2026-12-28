@@ -95,8 +95,7 @@ jobs:
             --build-number="$BUILD_NUMBER" \
             --dart-define-from-file=production.json
 
-      # Without the upload key Gradle signs with the debug key and does not
-      # fail. For an unsigned bundle keytool prints a message and exits with 0.
+      # For an unsigned bundle keytool prints a message and exits with 0.
       - name: 🔏 Check the signature
         working-directory: apps/ninja_greyhound/client
         env:
