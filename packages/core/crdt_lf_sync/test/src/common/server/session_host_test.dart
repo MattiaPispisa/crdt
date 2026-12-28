@@ -13,7 +13,9 @@ import 'package:test/test.dart';
 
 import '../../utils/fake_connection.dart';
 import '../../utils/original_fault.dart';
+import '../../utils/scripted_connector.dart';
 import '../../utils/server_plugin.dart';
+import '../../utils/wire.dart';
 
 /// A session that does nothing with the protocol: this suite is about the
 /// host, not about what a session makes of a message.
@@ -77,13 +79,28 @@ class _EmbeddedHost extends SessionHostServer<_InertSession> {
   }
 }
 
-/// A host that claims a transport and forgets to drive it.
+/// A host that claims a transport and forgets to drive it in [forgotten].
 class _ForgetfulHost extends _EmbeddedHost {
+  _ForgetfulHost(this.forgotten);
+
+  final String forgotten;
+
   @override
   bool get ownsTransport => true;
 
   @override
   String get debugLabel => '_ForgetfulHost';
+
+  @override
+  Future<void> onStart() async =>
+      forgotten == 'onStart' ? super.onStart() : null;
+
+  @override
+  Future<void> onStarted() async =>
+      forgotten == 'onStarted' ? super.onStarted() : null;
+
+  @override
+  Future<void> onStop() async => forgotten == 'onStop' ? super.onStop() : null;
 }
 
 /// A host that claims to own its transport, without actually opening one.
@@ -105,6 +122,9 @@ class _OwningHost extends _EmbeddedHost {
   int startedCalls = 0;
   int stopCalls = 0;
 
+  /// The hooks and the events, in the order they ran.
+  final List<String> steps = [];
+
   /// The transports that are open. As a real host, this one keeps only the
   /// last it opened.
   final Set<int> open = {};
@@ -119,6 +139,7 @@ class _OwningHost extends _EmbeddedHost {
   @override
   Future<void> onStart() async {
     final transport = ++startCalls;
+    steps.add('onStart, running: $isRunning');
     await startGate?.future;
     if (failOnStart) {
       startFault.raise();
@@ -134,11 +155,18 @@ class _OwningHost extends _EmbeddedHost {
   @override
   Future<void> onStarted() async {
     startedCalls++;
+    steps.add('onStarted, running: $isRunning');
     final error = startedError;
     if (error != null) {
       startedError = null;
       Error.throwWithStackTrace(error, StackTrace.current);
     }
+  }
+
+  @override
+  void addServerEvent(ServerEvent event) {
+    steps.add(event.type.name);
+    super.addServerEvent(event);
   }
 
   @override
@@ -268,10 +296,11 @@ void main() {
     test('a duplicate session id is refused, leaving the first session alone',
         () async {
       await host.start();
+      final events = <ServerEvent>[];
+      host.serverEvents.listen(events.add);
 
       final first = FakeTransportConnection();
-      final session = host.acceptConnection(first, sessionId: 'fixed');
-      expect(session, isNotNull);
+      expect(host.acceptConnection(first, sessionId: 'fixed'), isNotNull);
 
       final second = FakeTransportConnection();
       expect(host.acceptConnection(second, sessionId: 'fixed'), isNull);
@@ -281,6 +310,15 @@ void main() {
       // its connection.
       expect(second.isClosed, isTrue);
       expect(first.isClosed, isFalse);
+      final refusal = events.singleWhere((e) => e.type.isError);
+      expect(refusal.message, contains('fixed is already in use'));
+
+      await host.sendMessageToClient(
+        'fixed',
+        Message.ping(documentId: 'doc', timestamp: 0),
+      );
+      expect(first.sent, hasLength(1));
+      expect(second.sent, isEmpty);
     });
 
     test('stop() closes every session', () async {
@@ -328,27 +366,81 @@ void main() {
       expect(host.state, SessionHostState.disposed);
     });
 
-    test('broadcastMessage skips unsubscribed and excluded sessions', () async {
-      await host.start();
+    group('broadcastMessage', () {
+      final message = Message.error(documentId: 'doc', code: 'x', message: 'y');
 
-      final first = host.acceptConnection(FakeTransportConnection())!;
-      final second = host.acceptConnection(FakeTransportConnection())!;
+      late List<ServerEvent> events;
 
+      setUp(() {
+        events = [];
+        host.serverEvents.listen(events.add);
+      });
+
+      Iterable<ServerEvent> broadcasts() =>
+          events.where((e) => e.type == ServerEventType.messageBroadcasted);
+
+      /// Accepts a connection, subscribed to [documentId].
+      Future<FakeTransportConnection> accept(
+        String sessionId,
+        String documentId,
+      ) async {
+        final connection = FakeTransportConnection();
+        host.acceptConnection(connection, sessionId: sessionId);
+        connection.receive(
+          wireCodec.encode(Message.ping(documentId: documentId, timestamp: 0))!,
+        );
+        await pumpEventQueue();
+        return connection;
+      }
+
+      test('skips unsubscribed and excluded sessions', () async {
+        final reached = await accept('reached', 'doc');
+        final excluded = await accept('excluded', 'doc');
+        final unsubscribed = await accept('unsubscribed', 'other');
+
+        await host.broadcastMessage(message, excludeClientIds: ['excluded']);
+        await pumpEventQueue();
+
+        expect(
+          reached.sent.messages(wireCodec).single.toJson(),
+          message.toJson(),
+        );
+        expect(excluded.sent, isEmpty);
+        expect(unsubscribed.sent, isEmpty);
+        expect(broadcasts().single.data, {
+          'documentId': 'doc',
+          'sessionsReached': ['reached'],
+          'message': message.toJson(),
+        });
+      });
+
+      test('is not reported when it reaches nobody', () async {
+        await accept('unsubscribed', 'other');
+
+        await host.broadcastMessage(message);
+        await pumpEventQueue();
+
+        expect(broadcasts(), isEmpty);
+      });
+    });
+
+    test('a client that leaves is reported once, and its session dropped',
+        () async {
       final events = <ServerEvent>[];
       host.serverEvents.listen(events.add);
+      final connection = FakeTransportConnection();
+      host.acceptConnection(connection, sessionId: 'fixed');
 
-      // Nobody is subscribed yet: the broadcast reaches no one, and a
-      // broadcast that reached no one is not reported.
-      await host.broadcastMessage(
-        Message.error(documentId: 'doc', code: 'x', message: 'y'),
-      );
+      await connection.peerCloses();
       await pumpEventQueue();
 
+      final left = events.where((e) => e.type.isClientDisconnected);
+      expect(left.single.message, contains('fixed'));
+      // The id is free again.
       expect(
-        events.where((e) => e.type == ServerEventType.messageBroadcasted),
-        isEmpty,
+        host.acceptConnection(FakeTransportConnection(), sessionId: 'fixed'),
+        isNotNull,
       );
-      expect(first.id, isNot(second.id));
     });
   });
 
@@ -505,15 +597,14 @@ void main() {
   group('SessionHostServer, owning its transport', () {
     test('start() binds, then announces, then listens', () async {
       final host = _OwningHost();
-      final events = <ServerEvent>[];
-      host.serverEvents.listen(events.add);
 
       expect(await host.start(), isTrue);
-      await pumpEventQueue();
 
-      expect(host.startCalls, 1);
-      expect(host.startedCalls, 1);
-      expect(events.single.type, ServerEventType.started);
+      expect(host.steps, [
+        'onStart, running: false',
+        'started',
+        'onStarted, running: true',
+      ]);
     });
 
     test('a failed bind reports an error and does not run', () async {
@@ -540,22 +631,25 @@ void main() {
       expect(host.stopCalls, 1);
     });
 
-    test('a host that owns its transport must override the hooks', () async {
-      final host = _ForgetfulHost();
+    for (final hook in ['onStart', 'onStarted', 'onStop']) {
+      test('a host that owns its transport must override $hook', () async {
+        final host = _ForgetfulHost(hook);
 
-      // A programming error, so it is thrown rather than turned into an
-      // error event like a failed bind.
-      await expectLater(
-        host.start(),
-        throwsA(
-          isA<UnimplementedError>().having(
-            (e) => e.message,
-            'message',
-            contains('onStart()'),
+        // A programming error, so it is thrown rather than turned into an
+        // error event like a failed bind.
+        await expectLater(
+          host.start().then((_) => host.stop()),
+          throwsA(
+            isA<UnimplementedError>().having(
+              (e) => e.message,
+              'message',
+              contains('$hook() is not overridden'),
+            ),
           ),
-        ),
-      );
-    });
+        );
+        expect(host.isRunning, isFalse);
+      });
+    }
 
     test('it refuses a connection it was handed before starting', () async {
       final host = _OwningHost();

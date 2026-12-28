@@ -626,6 +626,26 @@ void main() {
     });
   });
 
+  group('ConnectionLifecycle connect', () {
+    test('a connect during another one shares it', () {
+      return withClient((client, time) async {
+        final dial = Completer<void>();
+        client.onDial = () => dial.future;
+        final first = time.run(client.lifecycle.connect);
+        await time.flush();
+        final second = time.run(client.lifecycle.connect);
+        await time.flush();
+
+        dial.complete();
+
+        expect(await time.complete(() => first), isTrue);
+        expect(await time.complete(() => second), isTrue);
+        expect(client.dialedAt, hasLength(1));
+        expect(client.connects, 1);
+      });
+    });
+  });
+
   group('ConnectionLifecycle disconnect', () {
     test('stops the retries of a failed first connect', () {
       return withClient((client, time) async {

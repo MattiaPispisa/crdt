@@ -284,5 +284,22 @@ void main() {
       );
       expect(reassembler.pendingMessages, limit);
     });
+
+    test('forgets the oldest dropped message past maxPendingMessages', () {
+      const limit = FrameReassembler.maxPendingMessages;
+      final reassembler = FrameReassembler();
+      for (var id = 0; id <= limit; id++) {
+        expect(
+          () => reassembler.add(_fragment(id, 1, 4)),
+          _throwsReassembly('out of order', messageId: id),
+        );
+      }
+
+      expect(reassembler.add(_fragment(1, 2, 4)), isNull);
+      expect(
+        () => reassembler.add(_fragment(0, 2, 4)),
+        _throwsReassembly('out of order', messageId: 0),
+      );
+    });
   });
 }

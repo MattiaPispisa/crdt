@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_persistence/crdt_lf_persistence.dart';
 import 'package:crdt_lf_sync/central_client.dart';
 import 'package:crdt_lf_sync/replica.dart';
 import 'package:persistence_conformance/persistence_conformance.dart';
@@ -40,12 +41,26 @@ class _Storage extends InMemoryDocumentStorage {
 
   final List<String> log;
 
+  /// Fails every write of a change.
+  bool isFull = false;
+
+  @override
+  CRDTChangeStorage get changes =>
+      isFull ? _FullChangeStorage(super.changes.documentId) : super.changes;
+
   // `this.` on purpose: without it `isNotEmpty` is the matcher of
   // package:test, which wins over an inherited getter.
   @override
   void close() {
     log.add(this.isNotEmpty ? 'storage (written)' : 'storage (empty)');
   }
+}
+
+class _FullChangeStorage extends InMemoryChangeStorage {
+  _FullChangeStorage(super.documentId);
+
+  @override
+  void saveChanges(List<Change> changes) => throw StateError('disk full');
 }
 
 class _Client extends MockCRDTSessionClient {
@@ -201,6 +216,38 @@ void main() {
       expect(replica.document.isDisposed, isTrue);
       expect(replica.isClosed, isTrue);
     });
+
+    for (final (outcome, onStorageError, closed)
+        in <(String, void Function(Object), Matcher)>[
+      ('is reported', (_) {}, completes),
+      (
+        'that onStorageError throws is rethrown',
+        (error) => throw StateError('$error'),
+        throwsStateError
+      ),
+    ]) {
+      test('a last write that fails $outcome, and everything is closed',
+          () async {
+        final errors = <Object>[];
+        final replica = await CRDTReplica.open(
+          documentId: 'doc',
+          storage: () => backend,
+          sync: (document) => _Client(document, log),
+          onStorageError: (error, _) {
+            errors.add(error);
+            onStorageError(error);
+          },
+        );
+        backend.storageForDocument('doc').isFull = true;
+        _textOf(replica.document).insert(0, 'last words');
+
+        await expectLater(replica.close(), closed);
+
+        expect(errors, [isA<StateError>()]);
+        expect(log, ['client', 'storage (empty)', 'backend']);
+        expect(replica.document.isDisposed, isTrue);
+      });
+    }
 
     test('goes on in memory when the storage fails and onStorageError is set',
         () async {

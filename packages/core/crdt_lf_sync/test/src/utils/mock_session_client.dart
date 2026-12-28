@@ -97,6 +97,11 @@ class MockCRDTSessionClient extends CRDTSessionClient {
 
   void receiveError(ErrorMessage message) => handleErrorMessage(message);
 
+  Future<bool> performHandshake() => handshake.perform(
+        send: () async {},
+        timeout: Protocol.handshakeTimeout,
+      );
+
   // Test helper methods
   set setShouldThrowOnSendMessage(bool shouldThrow) {
     _shouldThrowOnSendMessage = shouldThrow;

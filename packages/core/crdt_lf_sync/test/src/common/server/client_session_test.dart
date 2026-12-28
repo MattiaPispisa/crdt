@@ -321,6 +321,21 @@ void main() {
       });
     });
 
+    test('a client that keeps sending is not timed out', () {
+      fakeAsync((async) {
+        connection = FakeTransportConnection(sync: true);
+        open();
+
+        for (var i = 0; i < 6; i++) {
+          async.elapse(Protocol.clientTimeout ~/ 2);
+          connection.receive(ping);
+        }
+
+        expect(events, isEmpty);
+        expect(connection.isConnected, isTrue);
+      });
+    });
+
     group('with a compressor that is not the identity', () {
       const compressor = ReversingCompressor();
 

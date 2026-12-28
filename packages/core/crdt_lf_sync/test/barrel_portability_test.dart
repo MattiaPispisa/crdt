@@ -13,28 +13,23 @@ import 'src/utils/directives.dart';
 
 void main() {
   group('transport-free barrels', () {
-    for (final barrel in [
-      'lib/central_client.dart',
-      'lib/central_server.dart',
-      'lib/peer.dart',
-      'lib/plugins.dart',
-      'lib/relay_client.dart',
-      'lib/relay_server.dart',
-      'lib/replica.dart',
-      'lib/session_host.dart',
-      'lib/signaling.dart',
-      'lib/signaling_server.dart',
-      'lib/transport.dart',
-    ]) {
-      test('$barrel does not reach dart:io or web_socket_channel', () {
-        expect(File(barrel).existsSync(), isTrue);
-        final offenders = _filesImportingTransport(barrel, libRoot: 'lib');
+    final barrels = [
+      for (final entity in Directory('lib').listSync())
+        if (entity is File && p.extension(entity.path) == '.dart')
+          p.posix.joinAll(p.split(entity.path)),
+    ]..sort();
+
+    test('the libraries are found', () => expect(barrels, isNotEmpty));
+
+    for (final barrel in barrels) {
+      test('$barrel reaches no platform library', () {
+        final offenders = _filesImportingPlatform(barrel, libRoot: 'lib');
 
         expect(
           offenders,
           isEmpty,
-          reason: '$barrel transitively imports a concrete transport '
-              'through:\n${offenders.join('\n')}',
+          reason: '$barrel transitively imports a platform library '
+              'in:\n${offenders.join('\n')}',
         );
       });
     }
@@ -49,27 +44,36 @@ void main() {
           ..writeAsStringSync(content);
       }
 
+      const platform = {
+        'io': 'dart:io',
+        'html': 'dart:html',
+        'ui': 'dart:ui',
+        'flutter': 'package:flutter/widgets.dart',
+        'web': 'package:web/web.dart',
+        'channel': 'package:web_socket_channel/web_socket_channel.dart',
+      };
       final lib = p.join(root.path, 'lib');
       write('lib/entry.dart', "export 'src/relative.dart';\n");
       write(
         'lib/src/relative.dart',
         "import 'package:crdt_lf_sync/src/io.dart';\n"
+            "import 'html.dart';\n"
+            "import 'ui.dart';\n"
+            "import 'flutter.dart';\n"
+            "import 'stub.dart' if (dart.library.js_interop) 'web.dart';\n"
             "import 'package:crdt_lf_sync/src/channel.dart';\n"
             "export 'package:crdt_lf_sync/src/'\n"
             "    'split.dart';\n",
       );
-      write('lib/src/io.dart', "import 'dart:io';\n");
       write('lib/src/split.dart', "import 'dart:io';\n");
-      write(
-        'lib/src/channel.dart',
-        "import 'package:web_socket_channel/web_socket_channel.dart';\n",
+      platform.forEach(
+        (name, uri) => write('lib/src/$name.dart', "import '$uri';\n"),
       );
 
       expect(
-        _filesImportingTransport(p.join(lib, 'entry.dart'), libRoot: lib),
+        _filesImportingPlatform(p.join(lib, 'entry.dart'), libRoot: lib),
         unorderedEquals([
-          p.join(lib, 'src', 'io.dart'),
-          p.join(lib, 'src', 'channel.dart'),
+          for (final name in platform.keys) p.join(lib, 'src', '$name.dart'),
           p.join(lib, 'src', 'split.dart'),
         ]),
       );
@@ -77,11 +81,17 @@ void main() {
   });
 }
 
-bool _isTransport(String uri) {
-  return uri == 'dart:io' || uri.startsWith('package:web_socket_channel/');
+bool _isPlatform(String uri) {
+  const libraries = {'dart:io', 'dart:html', 'dart:ui'};
+  const packages = {
+    'package:flutter/',
+    'package:web/',
+    'package:web_socket_channel/',
+  };
+  return libraries.contains(uri) || packages.any(uri.startsWith);
 }
 
-List<String> _filesImportingTransport(
+List<String> _filesImportingPlatform(
   String entry, {
   required String libRoot,
 }) {
@@ -100,10 +110,8 @@ List<String> _filesImportingTransport(
       continue;
     }
 
-    for (final uris in directiveUris(file.readAsStringSync())) {
-      final uri = uris.first;
-
-      if (_isTransport(uri)) {
+    for (final uri in directiveUris(file.readAsStringSync()).expand((u) => u)) {
+      if (_isPlatform(uri)) {
         offenders.add(path);
         continue;
       }

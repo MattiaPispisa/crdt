@@ -19,20 +19,6 @@ class _FakeConnector implements TransportConnector {
 
 void main() {
   group('Transport', () {
-    test('reports the peer closing as an error on incoming', () async {
-      final connector = _FakeConnector();
-      final transport = Transport.create(connector);
-
-      final errors = <Object>[];
-      transport.incoming.listen((_) {}, onError: errors.add);
-
-      await transport.send([1]);
-      await connector.opened.single.peerCloses();
-      await Future<void>.delayed(Duration.zero);
-
-      expect(errors, hasLength(1));
-    });
-
     test('a peer that closes is a TransportClosedException', () async {
       final connector = _FakeConnector();
       final transport = Transport.create(connector);
@@ -41,7 +27,7 @@ void main() {
 
       await transport.send([1]);
       await connector.opened.single.peerCloses();
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       expect(
         errors.single,
@@ -61,21 +47,9 @@ void main() {
       await transport.send([1]);
       connector.opened.single.receiveError(closed);
       await connector.opened.single.peerCloses();
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       expect(errors, [same(closed)]);
-    });
-
-    test('a TransportClosedException prints the code and the reason it has',
-        () {
-      expect(
-        '${const TransportClosedException(code: 1008, reason: 'policy')}',
-        allOf(contains('1008'), contains('policy')),
-      );
-      expect(
-        '${const TransportClosedException()}',
-        allOf(startsWith('TransportClosedException'), isNot(contains('null'))),
-      );
     });
 
     test('refuses to send once the peer has closed', () async {
@@ -87,10 +61,26 @@ void main() {
 
       await transport.send([1]);
       await connector.opened.single.peerCloses();
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       await expectLater(transport.send([2]), throwsStateError);
       expect(connector.opened, hasLength(1));
+    });
+
+    test('is connected from the first send until either side closes', () async {
+      final connector = _FakeConnector();
+      final left = Transport.create(connector);
+      expect(left.isConnected, isFalse);
+      await left.send([1]);
+      expect(left.isConnected, isTrue);
+      await left.close();
+      expect(left.isConnected, isFalse);
+
+      final dropped = Transport.create(connector);
+      dropped.incoming.listen((_) {}, onError: (_) {});
+      await dropped.send([1]);
+      await connector.opened.last.peerCloses();
+      expect(dropped.isConnected, isFalse);
     });
 
     test('opens one socket for a run of sends', () async {

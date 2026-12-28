@@ -1,6 +1,8 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'dart:async';
+
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/central_client.dart';
 import 'package:test/test.dart';
@@ -18,17 +20,23 @@ void main() {
       final client = _client();
       final seen = <ConnectionStatus>[];
       client.connectionStatus.listen(seen.add);
+      await client.connect();
 
       client.refuse(
         code: Protocol.errorUnsupportedClient,
         reason: 'nope',
       );
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       expect(client.isUnsupported, isTrue);
       expect(client.incompatibility?.code, Protocol.errorUnsupportedClient);
       expect(client.incompatibility?.isMissingOperationKinds, isTrue);
-      expect(seen, contains(ConnectionStatus.unsupported));
+      // The disconnect that follows is not reported.
+      expect(client.isConnected, isFalse);
+      expect(
+        seen,
+        [ConnectionStatus.connected, ConnectionStatus.unsupported],
+      );
     });
 
     test('keeps the first reason, and the status stays terminal', () {
@@ -49,16 +57,6 @@ void main() {
   });
 
   group('CRDTSessionClient.refuseServerProtocolMismatch', () {
-    test('refuses a server that speaks another version', () {
-      final client = _client();
-
-      expect(
-        client.refuseProtocolMismatch(Protocol.protocolVersion + 1),
-        isTrue,
-      );
-      expect(client.incompatibility?.isProtocolVersionMismatch, isTrue);
-    });
-
     test('lets a matching server through', () {
       final client = _client();
 
@@ -71,40 +69,83 @@ void main() {
   });
 
   group('CRDTSessionClient refusal faults', () {
-    for (final (code, kind) in [
-      (Protocol.errorUnsupportedClient, SyncFaultKind.refusal),
-      (Protocol.errorDocumentNotFound, SyncFaultKind.refusal),
-      (Protocol.errorHandshakeFailed, SyncFaultKind.refusal),
-      (Protocol.errorInvalidMessage, SyncFaultKind.data),
-      (Protocol.errorMessageTooLarge, SyncFaultKind.data),
+    for (final (code, kind, status) in [
+      (
+        Protocol.errorUnsupportedClient,
+        SyncFaultKind.refusal,
+        ConnectionStatus.unsupported,
+      ),
+      (
+        Protocol.errorDocumentNotFound,
+        SyncFaultKind.refusal,
+        ConnectionStatus.error,
+      ),
+      (
+        Protocol.errorHandshakeFailed,
+        SyncFaultKind.refusal,
+        ConnectionStatus.error,
+      ),
+      (
+        Protocol.errorInvalidMessage,
+        SyncFaultKind.data,
+        ConnectionStatus.error,
+      ),
+      (
+        Protocol.errorMessageTooLarge,
+        SyncFaultKind.data,
+        ConnectionStatus.connected,
+      ),
     ]) {
-      test('$code is one ${kind.name} fault, with the message as error',
+      test('$code is one ${kind.name} fault, and leaves it ${status.name}',
           () async {
         final client = _client();
+        await client.connect();
         final faults = <SyncFault>[];
         client.faults.listen(faults.add);
         final message =
             ErrorMessage(code: code, message: 'no', documentId: 'doc');
 
         client.receiveError(message);
-        await Future<void>.delayed(Duration.zero);
+        await pumpEventQueue();
 
         expect(faults.single.kind, kind);
         expect(faults.single.error, same(message));
         expect(faults.single.stackTrace, isNull);
+        expect(client.connectionStatusValue, status);
       });
     }
+
+    test('a failed handshake frees whoever waits on it', () async {
+      final client = _client();
+      bool? handshake;
+      unawaited(client.performHandshake().then((done) => handshake = done));
+
+      client.receiveError(
+        const ErrorMessage(
+          code: Protocol.errorHandshakeFailed,
+          message: 'no',
+          documentId: 'doc',
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(handshake, isFalse);
+    });
 
     test('a server of another protocol version is one refusal fault', () async {
       final client = _client();
       final faults = <SyncFault>[];
       client.faults.listen(faults.add);
 
-      client.refuseProtocolMismatch(Protocol.protocolVersion + 1);
-      await Future<void>.delayed(Duration.zero);
+      expect(
+        client.refuseProtocolMismatch(Protocol.protocolVersion + 1),
+        isTrue,
+      );
+      await pumpEventQueue();
 
       expect(faults.single.kind, SyncFaultKind.refusal);
       expect(faults.single.error, same(client.incompatibility));
+      expect(client.incompatibility?.isProtocolVersionMismatch, isTrue);
     });
   });
 

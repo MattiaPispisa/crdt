@@ -212,6 +212,29 @@ void main() {
         ]);
       });
 
+      test('refuses a build against data holding a version it dropped', () {
+        final readsV2 = _reads({
+          'MockHandler': const HandlerFormats(
+            operationKinds: {0},
+            blobVersions: BlobVersionRange.single(2),
+          ),
+        });
+        final holdsBoth = _holds({
+          'MockHandler': const HandlerFormats(
+            operationKinds: {0},
+            blobVersions: BlobVersionRange(1, 2),
+          ),
+        });
+
+        expect(readsV2.missingFrom(holdsBoth), [
+          const SnapshotBlobTooOld(
+            handlerType: 'MockHandler',
+            reads: BlobVersionRange.single(2),
+            holds: 1,
+          ),
+        ]);
+      });
+
       test('a blob version only one side knows is not a disagreement', () {
         final client = _reads({
           'MockHandler': const HandlerFormats(

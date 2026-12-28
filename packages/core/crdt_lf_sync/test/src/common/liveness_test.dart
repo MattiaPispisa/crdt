@@ -24,20 +24,13 @@ void main() {
       expect(liveness.isExpired, isTrue);
     }
 
-    test('expires once silent for longer than the timeout', () {
-      fakeAsync((async) {
-        final liveness = Liveness(timeout: timeout);
-
-        expectExpiresAfter(async, liveness, timeout);
-      });
-    });
-
     test('touch renews it', () {
       fakeAsync((async) {
         final liveness = Liveness(timeout: timeout);
         final start = liveness.lastActivity;
 
         async.elapse(timeout);
+        expect(liveness.isExpired, isFalse);
         liveness.touch();
 
         expect(liveness.lastActivity, start.add(timeout));

@@ -103,22 +103,26 @@ void main() {
       final sent = <int>[];
       final queue = OutboundQueue(
         onSend: (data) async {
-          await gate.future;
           sent.add(data.first);
+          await gate.future;
         },
         maxBufferSize: 1000,
       );
 
-      final first = queue.add([1]); // in-flight, waiting on gate
-      final second = queue.add([2]); // queued behind first
+      final first = queue.add([1]);
+      final second = queue.add([2]);
+      await pumpEventQueue();
+      expect(sent, [1]);
 
       queue.close();
+      // The dropped message ends at once, the one in flight when it is sent.
+      await second;
       gate.complete();
+      await first;
+      await pumpEventQueue();
 
-      await Future.wait([first, second]);
-
-      // Nothing was sent after close.
-      expect(sent, isEmpty);
+      expect(sent, [1]);
+      expect(queue.pendingBytes, 0);
       expect(() => queue.add([3]), throwsStateError);
     });
 
@@ -169,13 +173,13 @@ void main() {
         size: 2,
       );
       final ordered = queue.add([10]);
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
       expect(sent, [1]);
 
       final urgent = queue.add([20], urgent: true);
       for (var i = 0; i < 4; i++) {
         gates.last.complete();
-        await Future<void>.delayed(Duration.zero);
+        await pumpEventQueue();
       }
 
       await Future.wait([all, ordered, urgent]);
@@ -210,6 +214,26 @@ void main() {
       expect(sent, [1, 4]);
     });
 
+    test('frames that throw end their message, the next ones still go',
+        () async {
+      final sent = <int>[];
+      final queue = OutboundQueue(
+        onSend: (data) async => sent.add(data.first),
+        maxBufferSize: 1000,
+      );
+      Iterable<List<int>> frames() sync* {
+        yield [1];
+        throw const FormatException('broken');
+      }
+
+      final all = queue.addAll(frames(), size: 2);
+      final next = queue.add([2]);
+
+      await expectLater(all, throwsFormatException);
+      await next;
+      expect(sent, [1, 2]);
+    });
+
     test('close() drops the rest of a message in flight', () async {
       final gate = Completer<void>();
       final sent = <int>[];
@@ -234,7 +258,7 @@ void main() {
         ],
         size: 1,
       );
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       queue.close();
       gate.complete();
@@ -294,7 +318,7 @@ void main() {
         size: 100,
       );
       final small = queue.add([3]);
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
       expect(queue.pendingBytes, 2);
 
       gate.complete();
@@ -322,12 +346,12 @@ void main() {
       queue
         ..addAll(frames, size: 1000).ignore()
         ..addAll(frames, size: 60).ignore();
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
       expect(queue.pendingBytes, 1 + 60);
 
       gates.single.complete();
       await first;
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
       expect(queue.pendingBytes, 1);
       queue.close();
     });
