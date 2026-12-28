@@ -41,7 +41,7 @@
   "@lineNumbers": {
     "description": "Editor option: draw a numbered gutter."
   },
-  "lineNumbersSubtitle": "Show a numbered gutter next to the source",
+  "lineNumbersSubtitle": "Show a number next to each line",
   "@lineNumbersSubtitle": {
     "description": "Subtitle of the line numbers option."
   },
@@ -53,17 +53,17 @@
   "@wordWrapSubtitle": {
     "description": "Subtitle of the word wrap option."
   },
-  "markdownPreview": "Markdown preview",
+  "markdownPreview": "Sample document",
   "@markdownPreview": {
     "description": "Editor option: show the sample document in an empty room."
   },
-  "markdownPreviewSubtitle": "Show a sample markdown document while the room is empty",
+  "markdownPreviewSubtitle": "Show a sample Markdown document while the room is empty",
   "@markdownPreviewSubtitle": {
-    "description": "Subtitle of the markdown preview option."
+    "description": "Subtitle of the sample document option."
   },
-  "viewChangelog": "View changelog",
+  "viewChangelog": "What’s new",
   "@viewChangelog": {
-    "description": "Button opening the changelog page."
+    "description": "Button opening the page titled `changelog`."
   },
   "viewLicenses": "View licenses",
   "@viewLicenses": {
@@ -92,7 +92,7 @@
 
   "yourName": "Your name",
   "@yourName": {
-    "description": "Home screen field for the name shown to the other peers."
+    "description": "Home screen field for the name shown to the other people in a room."
   },
   "createRoom": "Create a new room",
   "@createRoom": {
@@ -100,9 +100,9 @@
   },
   "join": "Join",
   "@join": {
-    "description": "Home screen button entering the room whose id is typed."
+    "description": "Home screen button entering the room whose id is typed. It also confirms the password, in the page asking for it and in the dialog of `changePassword`."
   },
-  "roomId": "Room id",
+  "roomId": "Room ID",
   "@roomId": {
     "description": "Home screen field for the id of the room to join."
   },
@@ -164,11 +164,11 @@
       "roomId": { "type": "String" }
     }
   },
-  "copyRoomId": "Copy room id",
+  "copyRoomId": "Copy room ID",
   "@copyRoomId": {
     "description": "Tooltip of the editor button copying the room id."
   },
-  "roomIdCopied": "Room id copied",
+  "roomIdCopied": "Room ID copied",
   "@roomIdCopied": {
     "description": "Confirmation shown after the room id was copied."
   },
@@ -180,18 +180,18 @@
   "@viewModeSplit": {
     "description": "Editor layout: source and preview side by side."
   },
-  "viewModeView": "View",
+  "viewModeView": "Preview",
   "@viewModeView": {
     "description": "Editor layout: the preview only."
   },
 
-  "changelog": "Changelog",
+  "changelog": "What’s new",
   "@changelog": {
-    "description": "Title of the changelog page."
+    "description": "Title of the page listing the changes in each version of the app."
   },
-  "changelogLoadError": "Could not load the changelog.",
+  "changelogLoadError": "Could not load the list of changes.",
   "@changelogLoadError": {
-    "description": "Shown when the bundled changelog cannot be read."
+    "description": "Shown on that page when the bundled list of changes cannot be read."
   },
 
   "statusConnected": "Connected",
@@ -381,7 +381,7 @@
   "@delete": {
     "description": "Confirms a deletion."
   },
-  "deleteRoomPending": "Deletion pending: close the room in the other tabs",
+  "deleteRoomPending": "Deletion pending: close this room in your other tabs",
   "@deleteRoomPending": {
     "description": "A room whose deletion waits for other tabs to close it."
   },
@@ -407,59 +407,59 @@
       "count": { "type": "int" }
     }
   },
-  "passwordNote": "Whoever knows it can enter the room. This device saves it without encryption.",
+  "passwordNote": "Anyone who knows it can join the room. It is saved on this device without encryption.",
   "@passwordNote": {
     "description": "Below the password proposed for a new room."
   },
-  "enterPasswordTitle": "Password of the room",
+  "enterPasswordTitle": "Enter the room password",
   "@enterPasswordTitle": {
     "description": "Title of the page asking the password of a room."
   },
-  "enterPasswordNote": "Write the password you received. If nobody is in the room now, the one you write becomes the password in use.",
+  "enterPasswordNote": "Enter the password you were given. If nobody is in the room now, the password you enter becomes the room password.",
   "@enterPasswordNote": {
-    "description": "Below the title of the page asking the password of a room."
+    "description": "Above the password field, in the page asking the password of a room and in the dialog of `changePassword`."
   },
-  "roomIdOrInvite": "Room id or invite",
+  "roomIdOrInvite": "Room ID or invite link",
   "@roomIdOrInvite": {
-    "description": "Label of the field joining a room, in an app with invites."
+    "description": "Label of the field joining a room, in an app with invite links."
   },
-  "inviteInvalid": "This address is not an invite to a room",
+  "inviteInvalid": "This is not a valid invite link",
   "@inviteInvalid": {
-    "description": "Error of the field joining a room, for an address that is no invite."
+    "description": "Error of the field joining a room, for an address that is no invite link."
   },
-  "copyInvite": "Copy the invite",
+  "copyInvite": "Copy invite link",
   "@copyInvite": {
-    "description": "Tooltip of the button copying the invite to the room."
+    "description": "Tooltip of the button copying the invite link of the room."
   },
-  "inviteCopied": "Invite copied. It contains the password.",
+  "inviteCopied": "Invite link copied. It contains the password.",
   "@inviteCopied": {
-    "description": "Shown after the invite is copied."
+    "description": "Shown after the invite link is copied."
   },
-  "otherPasswordTitle": "Another password for this room",
+  "otherPasswordTitle": "Which password do you want to use?",
   "@otherPasswordTitle": {
-    "description": "Title of the question asked when an invite has another password than the saved one."
+    "description": "Title of the question asked when an invite link has another password than the saved one."
   },
-  "otherPasswordNote": "The invite has a different password from the one saved on this device. If the new one opens the room, it replaces the saved one.",
+  "otherPasswordNote": "The invite link has a different password from the one saved on this device. If you use it and it works, it replaces the saved one.",
   "@otherPasswordNote": {
     "description": "Text of that question."
   },
-  "keepSavedPassword": "Keep the saved one",
+  "keepSavedPassword": "Keep the saved password",
   "@keepSavedPassword": {
-    "description": "Answer: ignore the password of the invite."
+    "description": "Answer: ignore the password of the invite link."
   },
-  "useInvitePassword": "Use the one of the invite",
+  "useInvitePassword": "Use the one in the link",
   "@useInvitePassword": {
-    "description": "Answer: enter with the password of the invite."
+    "description": "Answer: enter with the password of the invite link."
   },
-  "roomPasswordRefused": "This is not the password in use now in the room. Somebody may have written it wrong, or a stranger may have entered first. You can keep writing: the changes stay on this device. After many attempts, wait a minute.",
+  "roomPasswordRefused": "This is not the password the room is using now. You or someone else may have mistyped it, or a stranger may have joined first with a different one. You can keep writing: your changes stay on this device. After too many attempts, you have to wait a minute.",
   "@roomPasswordRefused": {
     "description": "Shown in a room whose server refused the password."
   },
-  "roomFull": "The room is full. The app keeps trying to enter, and your changes stay on this device.",
+  "roomFull": "The room is full. The app keeps trying to join, and your changes stay on this device.",
   "@roomFull": {
     "description": "Shown in a room with no place left, while the app keeps trying."
   },
-  "roomReplaced": "This room is now open in another tab of this browser. Here you can only read.",
+  "roomReplaced": "This room is now open in another tab of this browser. This tab is read-only.",
   "@roomReplaced": {
     "description": "Shown in a room opened again in another tab, now read-only here."
   },
@@ -467,9 +467,9 @@
   "@tryAgain": {
     "description": "Enters the room again with the same password."
   },
-  "changePassword": "Change password",
+  "changePassword": "Use another password",
   "@changePassword": {
-    "description": "Enters the room with another password."
+    "description": "Button entering the room with another password, and title of the dialog it opens. It does not change the password for the people already in the room."
   },
   "useHere": "Use here",
   "@useHere": {

@@ -18,7 +18,7 @@ const GreyhoundConfig greyhoundConfig = GreyhoundConfig(
   exportLinkColor: Color(0xFF00695C),
   exportDarkLinkColor: Color(0xFF4DB6AC),
   tagline: LocalizedText(
-    en: 'A real-time collaborative markdown editor built on crdt_lf.',
+    en: 'A real-time collaborative Markdown editor built on crdt_lf.',
     de:
         'Ein kollaborativer Markdown-Editor in Echtzeit, gebaut auf '
         'crdt_lf.',
@@ -36,8 +36,8 @@ const GreyhoundConfig greyhoundConfig = GreyhoundConfig(
   welcomeIntro: LocalizedText(
     en: '''
 **Greyhound Markdown** is a *real-time collaborative* editor built on
-[`crdt_lf`](https://mattiapispisa.it/crdt/). Copy the **room link** from the
-top bar and share it — everyone edits the same document live.''',
+[`crdt_lf`](https://mattiapispisa.it/crdt/). Copy the **room ID** from the
+top bar and share it — everyone who joins the room edits the same document live.''',
     it: '''
 **Greyhound Markdown** è un editor *collaborativo in tempo reale* costruito su
 [`crdt_lf`](https://mattiapispisa.it/crdt/). Copia il **link della stanza**
@@ -46,8 +46,8 @@ vivo.''',
   ),
   deleteRoomNotice: LocalizedText(
     en:
-        'The copy on this device is deleted. The copy on the relay stays and '
-        'comes back when you open the room again.',
+        'This deletes the copy on this device. The copy on the server is '
+        'not deleted: it comes back when you open the room again.',
     de:
         'Die Kopie auf diesem Gerät wird gelöscht. Die Kopie auf dem Relay '
         'bleibt und kommt zurück, wenn du den Raum wieder öffnest.',

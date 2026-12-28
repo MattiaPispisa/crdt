@@ -18,7 +18,7 @@ Finder _field(String label) =>
     find.ancestor(of: find.text(label), matching: find.byType(TextField));
 
 final _nameField = _field('Your name');
-final _roomField = _field('Room id');
+final _roomField = _field('Room ID');
 
 /// Whether the field labelled [label] currently holds the caret.
 bool _isFocused(WidgetTester tester, String label) {
@@ -78,7 +78,7 @@ void main() {
       await pumpRouterApp(tester);
 
       expect(_isFocused(tester, 'Your name'), isTrue);
-      expect(_isFocused(tester, 'Room id'), isFalse);
+      expect(_isFocused(tester, 'Room ID'), isFalse);
     });
 
     testWidgets('leaves the focus alone when the name is already known', (
@@ -90,7 +90,7 @@ void main() {
       // Nothing left to fill in, so nothing grabs the caret — no keyboard
       // pops up on a returning visitor.
       expect(_isFocused(tester, 'Your name'), isFalse);
-      expect(_isFocused(tester, 'Room id'), isFalse);
+      expect(_isFocused(tester, 'Room ID'), isFalse);
     });
 
     testWidgets('typing a room id moves the emphasis onto Join', (
@@ -169,7 +169,7 @@ void main() {
   });
 
   group('HomeScreen of an app with passwords', () {
-    final joinField = _field('Room id or invite');
+    final joinField = _field('Room ID or invite link');
 
     /// The password waiting for the room [router] shows.
     String? offeredTo(GoRouter router) => contextOf(
@@ -264,7 +264,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.text('This address is not an invite to a room'),
+          find.text('This is not a valid invite link'),
           findsOneWidget,
           reason: text,
         );

@@ -60,7 +60,7 @@ void main() {
 
     await toggle('Line numbers');
     await toggle('Word wrap');
-    await toggle('Markdown preview');
+    await toggle('Sample document');
 
     expect(cubit.state.showLineNumbers, isTrue);
     expect(cubit.state.wordWrap, isFalse);

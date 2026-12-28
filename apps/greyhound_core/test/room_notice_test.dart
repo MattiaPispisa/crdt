@@ -41,7 +41,7 @@ void main() {
   ) async {
     final access = await _open(tester, roomPassword: 'right-word');
     expect(
-      find.textContaining('This is not the password in use now'),
+      find.textContaining('This is not the password the room is using now'),
       findsOneWidget,
     );
 
@@ -53,7 +53,7 @@ void main() {
     expect(access.clients.last.token, 'token of saved-word');
     expect(_textOf(access), 'my words');
 
-    await tester.tap(find.text('Change password'));
+    await tester.tap(find.text('Use another password'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextField, 'Password'),
@@ -78,7 +78,7 @@ void main() {
     tester,
   ) async {
     final access = await _open(tester, roomPassword: 'right-word');
-    await tester.tap(find.text('Change password'));
+    await tester.tap(find.text('Use another password'));
     await tester.pumpAndSettle();
 
     // To another app, to copy the password: the room reopens below.
@@ -209,12 +209,12 @@ void main() {
     );
     await _open(tester);
 
-    await tester.tap(find.byTooltip('Copy the invite'));
+    await tester.tap(find.byTooltip('Copy invite link'));
     await tester.pump();
 
     expect(copied, 'https://example.com/#/room/abc123?key=saved-word');
     expect(
-      find.text('Invite copied. It contains the password.'),
+      find.text('Invite link copied. It contains the password.'),
       findsOneWidget,
     );
     await tester.pump(const Duration(seconds: 5));

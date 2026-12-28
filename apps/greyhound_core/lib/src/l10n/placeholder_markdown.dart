@@ -36,19 +36,20 @@ const String _kPlaceholderEn = '''
 ![crdt_lf](https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/logo.png)
 
 ## Formatting
-Toolbar or plain Markdown: **bold**, *italic*, ~~strikethrough~~ and
-`inline code`. Headings run from `#` to `###`.
+Use the toolbar or type Markdown: **bold**, *italic*, ~~strikethrough~~ and
+`inline code`. Use `#` to `###` for headings.
 
 ## Lists
 - Bullet points
-- with items
-  1. and nested
-  2. ordered steps
+- with nested steps
+  1. first
+  2. second
 
-> CRDTs let everyone type at once and still converge — no locks, no conflicts.
+> With CRDTs, everyone can type at once and still end up with the same text — no
+> locks, no conflicts.
 
 ## Code
-Fenced blocks are highlighted per language:
+Code blocks have syntax highlighting:
 
 ```dart
 void main() {
@@ -67,8 +68,8 @@ void main() {
 | Conflict-free |    yes    |
 
 ---
-Start typing to make it yours — this welcome text disappears as soon as the
-document has any content.
+Start typing to make it yours — this sample document disappears as soon as the
+room has any content.
 ''';
 
 /// The Italian [_kPlaceholderEn]. The code sample, the links and the `crdt_lf`

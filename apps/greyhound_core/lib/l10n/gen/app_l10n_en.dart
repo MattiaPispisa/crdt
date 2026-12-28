@@ -39,7 +39,7 @@ class AppL10nEn extends AppL10n {
   String get lineNumbers => 'Line numbers';
 
   @override
-  String get lineNumbersSubtitle => 'Show a numbered gutter next to the source';
+  String get lineNumbersSubtitle => 'Show a number next to each line';
 
   @override
   String get wordWrap => 'Word wrap';
@@ -49,14 +49,14 @@ class AppL10nEn extends AppL10n {
       'Wrap long lines instead of scrolling sideways';
 
   @override
-  String get markdownPreview => 'Markdown preview';
+  String get markdownPreview => 'Sample document';
 
   @override
   String get markdownPreviewSubtitle =>
-      'Show a sample markdown document while the room is empty';
+      'Show a sample Markdown document while the room is empty';
 
   @override
-  String get viewChangelog => 'View changelog';
+  String get viewChangelog => 'What’s new';
 
   @override
   String get viewLicenses => 'View licenses';
@@ -86,7 +86,7 @@ class AppL10nEn extends AppL10n {
   String get join => 'Join';
 
   @override
-  String get roomId => 'Room id';
+  String get roomId => 'Room ID';
 
   @override
   String get recentlyOpened => 'Recently opened';
@@ -146,10 +146,10 @@ class AppL10nEn extends AppL10n {
   }
 
   @override
-  String get copyRoomId => 'Copy room id';
+  String get copyRoomId => 'Copy room ID';
 
   @override
-  String get roomIdCopied => 'Room id copied';
+  String get roomIdCopied => 'Room ID copied';
 
   @override
   String get viewModeEdit => 'Edit';
@@ -158,13 +158,13 @@ class AppL10nEn extends AppL10n {
   String get viewModeSplit => 'Split';
 
   @override
-  String get viewModeView => 'View';
+  String get viewModeView => 'Preview';
 
   @override
-  String get changelog => 'Changelog';
+  String get changelog => 'What’s new';
 
   @override
-  String get changelogLoadError => 'Could not load the changelog.';
+  String get changelogLoadError => 'Could not load the list of changes.';
 
   @override
   String get statusConnected => 'Connected';
@@ -300,7 +300,7 @@ class AppL10nEn extends AppL10n {
 
   @override
   String get deleteRoomPending =>
-      'Deletion pending: close the room in the other tabs';
+      'Deletion pending: close this room in your other tabs';
 
   @override
   String deleteRoomFailed(String roomId) {
@@ -320,57 +320,57 @@ class AppL10nEn extends AppL10n {
 
   @override
   String get passwordNote =>
-      'Whoever knows it can enter the room. This device saves it without encryption.';
+      'Anyone who knows it can join the room. It is saved on this device without encryption.';
 
   @override
-  String get enterPasswordTitle => 'Password of the room';
+  String get enterPasswordTitle => 'Enter the room password';
 
   @override
   String get enterPasswordNote =>
-      'Write the password you received. If nobody is in the room now, the one you write becomes the password in use.';
+      'Enter the password you were given. If nobody is in the room now, the password you enter becomes the room password.';
 
   @override
-  String get roomIdOrInvite => 'Room id or invite';
+  String get roomIdOrInvite => 'Room ID or invite link';
 
   @override
-  String get inviteInvalid => 'This address is not an invite to a room';
+  String get inviteInvalid => 'This is not a valid invite link';
 
   @override
-  String get copyInvite => 'Copy the invite';
+  String get copyInvite => 'Copy invite link';
 
   @override
-  String get inviteCopied => 'Invite copied. It contains the password.';
+  String get inviteCopied => 'Invite link copied. It contains the password.';
 
   @override
-  String get otherPasswordTitle => 'Another password for this room';
+  String get otherPasswordTitle => 'Which password do you want to use?';
 
   @override
   String get otherPasswordNote =>
-      'The invite has a different password from the one saved on this device. If the new one opens the room, it replaces the saved one.';
+      'The invite link has a different password from the one saved on this device. If you use it and it works, it replaces the saved one.';
 
   @override
-  String get keepSavedPassword => 'Keep the saved one';
+  String get keepSavedPassword => 'Keep the saved password';
 
   @override
-  String get useInvitePassword => 'Use the one of the invite';
+  String get useInvitePassword => 'Use the one in the link';
 
   @override
   String get roomPasswordRefused =>
-      'This is not the password in use now in the room. Somebody may have written it wrong, or a stranger may have entered first. You can keep writing: the changes stay on this device. After many attempts, wait a minute.';
+      'This is not the password the room is using now. You or someone else may have mistyped it, or a stranger may have joined first with a different one. You can keep writing: your changes stay on this device. After too many attempts, you have to wait a minute.';
 
   @override
   String get roomFull =>
-      'The room is full. The app keeps trying to enter, and your changes stay on this device.';
+      'The room is full. The app keeps trying to join, and your changes stay on this device.';
 
   @override
   String get roomReplaced =>
-      'This room is now open in another tab of this browser. Here you can only read.';
+      'This room is now open in another tab of this browser. This tab is read-only.';
 
   @override
   String get tryAgain => 'Try again';
 
   @override
-  String get changePassword => 'Change password';
+  String get changePassword => 'Use another password';
 
   @override
   String get useHere => 'Use here';

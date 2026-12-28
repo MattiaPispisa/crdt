@@ -24,7 +24,7 @@ final GreyhoundConfig ninjaConfig = GreyhoundConfig(
   exportLinkColor: const Color(0xFF485D92),
   exportDarkLinkColor: const Color(0xFFB2C5FF),
   tagline: const LocalizedText(
-    en: 'A real-time peer-to-peer markdown editor built on crdt_lf.',
+    en: 'A real-time peer-to-peer Markdown editor built on crdt_lf.',
     de:
         'Ein Peer-to-Peer-Markdown-Editor in Echtzeit, gebaut auf '
         'crdt_lf.',
@@ -42,15 +42,15 @@ final GreyhoundConfig ninjaConfig = GreyhoundConfig(
   welcomeIntro: const LocalizedText(
     en: '''
 **Ninja Greyhound** is a *peer-to-peer* collaborative editor built on
-[`crdt_lf`](https://mattiapispisa.it/crdt/). Copy the **invite** from the top
-bar and send it: it contains the password, and whoever has it can enter the
-room. Everyone in the room edits the same document live.
+[`crdt_lf`](https://mattiapispisa.it/crdt/). Copy the **invite link** from the
+top bar and send it: it contains the password, so anyone who has it can join
+the room. Everyone in the room edits the same document live.
 
-No account, and no document on a server: each device keeps its own copy, and
-two people sync only while both are online. The people in a room see each
-other's IP address. The signaling server, which introduces them, sees the room
-id, the peer ids, the IP addresses and a code made from the password. The STUN
-server sees your IP address.''',
+There are no accounts, and no documents on a server: each device keeps its own
+copy, and two people sync only while both are online. The people in a room can
+see each other’s IP addresses. The signaling server, which puts them in touch,
+sees the room ID, the peer IDs, the IP addresses and a code made from the
+password. The STUN server sees your IP address.''',
     de: '''
 **Ninja Greyhound** ist ein kollaborativer *Peer-to-Peer*-Editor, gebaut auf
 [`crdt_lf`](https://mattiapispisa.it/crdt/). Kopiere die **Einladung** aus der
@@ -114,8 +114,8 @@ IP.''',
   ),
   deleteRoomNotice: const LocalizedText(
     en:
-        'The copy on this device is deleted, and it may be the only one. The '
-        'copies on the devices of the other peers stay.',
+        'This deletes the copy on this device, which may be the only one. '
+        'Copies on other people’s devices are not deleted.',
     de:
         'Die Kopie auf diesem Gerät wird gelöscht, und sie ist vielleicht die '
         'einzige. Die Kopien auf den Geräten der anderen Peers bleiben.',

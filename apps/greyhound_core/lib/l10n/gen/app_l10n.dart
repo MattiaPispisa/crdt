@@ -168,7 +168,7 @@ abstract class AppL10n {
   /// Subtitle of the line numbers option.
   ///
   /// In en, this message translates to:
-  /// **'Show a numbered gutter next to the source'**
+  /// **'Show a number next to each line'**
   String get lineNumbersSubtitle;
 
   /// Editor option: wrap long lines.
@@ -186,19 +186,19 @@ abstract class AppL10n {
   /// Editor option: show the sample document in an empty room.
   ///
   /// In en, this message translates to:
-  /// **'Markdown preview'**
+  /// **'Sample document'**
   String get markdownPreview;
 
-  /// Subtitle of the markdown preview option.
+  /// Subtitle of the sample document option.
   ///
   /// In en, this message translates to:
-  /// **'Show a sample markdown document while the room is empty'**
+  /// **'Show a sample Markdown document while the room is empty'**
   String get markdownPreviewSubtitle;
 
-  /// Button opening the changelog page.
+  /// Button opening the page titled `changelog`.
   ///
   /// In en, this message translates to:
-  /// **'View changelog'**
+  /// **'What’s new'**
   String get viewChangelog;
 
   /// Button opening the open-source licenses page.
@@ -237,7 +237,7 @@ abstract class AppL10n {
   /// **'crdt_lf docs'**
   String get linkDocs;
 
-  /// Home screen field for the name shown to the other peers.
+  /// Home screen field for the name shown to the other people in a room.
   ///
   /// In en, this message translates to:
   /// **'Your name'**
@@ -249,7 +249,7 @@ abstract class AppL10n {
   /// **'Create a new room'**
   String get createRoom;
 
-  /// Home screen button entering the room whose id is typed.
+  /// Home screen button entering the room whose id is typed. It also confirms the password, in the page asking for it and in the dialog of `changePassword`.
   ///
   /// In en, this message translates to:
   /// **'Join'**
@@ -258,7 +258,7 @@ abstract class AppL10n {
   /// Home screen field for the id of the room to join.
   ///
   /// In en, this message translates to:
-  /// **'Room id'**
+  /// **'Room ID'**
   String get roomId;
 
   /// Header of the recently opened rooms list.
@@ -324,13 +324,13 @@ abstract class AppL10n {
   /// Tooltip of the editor button copying the room id.
   ///
   /// In en, this message translates to:
-  /// **'Copy room id'**
+  /// **'Copy room ID'**
   String get copyRoomId;
 
   /// Confirmation shown after the room id was copied.
   ///
   /// In en, this message translates to:
-  /// **'Room id copied'**
+  /// **'Room ID copied'**
   String get roomIdCopied;
 
   /// Editor layout: the source only.
@@ -348,19 +348,19 @@ abstract class AppL10n {
   /// Editor layout: the preview only.
   ///
   /// In en, this message translates to:
-  /// **'View'**
+  /// **'Preview'**
   String get viewModeView;
 
-  /// Title of the changelog page.
+  /// Title of the page listing the changes in each version of the app.
   ///
   /// In en, this message translates to:
-  /// **'Changelog'**
+  /// **'What’s new'**
   String get changelog;
 
-  /// Shown when the bundled changelog cannot be read.
+  /// Shown on that page when the bundled list of changes cannot be read.
   ///
   /// In en, this message translates to:
-  /// **'Could not load the changelog.'**
+  /// **'Could not load the list of changes.'**
   String get changelogLoadError;
 
   /// The room is connected and in sync.
@@ -606,7 +606,7 @@ abstract class AppL10n {
   /// A room whose deletion waits for other tabs to close it.
   ///
   /// In en, this message translates to:
-  /// **'Deletion pending: close the room in the other tabs'**
+  /// **'Deletion pending: close this room in your other tabs'**
   String get deleteRoomPending;
 
   /// Shown when a room could not be deleted.
@@ -636,85 +636,85 @@ abstract class AppL10n {
   /// Below the password proposed for a new room.
   ///
   /// In en, this message translates to:
-  /// **'Whoever knows it can enter the room. This device saves it without encryption.'**
+  /// **'Anyone who knows it can join the room. It is saved on this device without encryption.'**
   String get passwordNote;
 
   /// Title of the page asking the password of a room.
   ///
   /// In en, this message translates to:
-  /// **'Password of the room'**
+  /// **'Enter the room password'**
   String get enterPasswordTitle;
 
-  /// Below the title of the page asking the password of a room.
+  /// Above the password field, in the page asking the password of a room and in the dialog of `changePassword`.
   ///
   /// In en, this message translates to:
-  /// **'Write the password you received. If nobody is in the room now, the one you write becomes the password in use.'**
+  /// **'Enter the password you were given. If nobody is in the room now, the password you enter becomes the room password.'**
   String get enterPasswordNote;
 
-  /// Label of the field joining a room, in an app with invites.
+  /// Label of the field joining a room, in an app with invite links.
   ///
   /// In en, this message translates to:
-  /// **'Room id or invite'**
+  /// **'Room ID or invite link'**
   String get roomIdOrInvite;
 
-  /// Error of the field joining a room, for an address that is no invite.
+  /// Error of the field joining a room, for an address that is no invite link.
   ///
   /// In en, this message translates to:
-  /// **'This address is not an invite to a room'**
+  /// **'This is not a valid invite link'**
   String get inviteInvalid;
 
-  /// Tooltip of the button copying the invite to the room.
+  /// Tooltip of the button copying the invite link of the room.
   ///
   /// In en, this message translates to:
-  /// **'Copy the invite'**
+  /// **'Copy invite link'**
   String get copyInvite;
 
-  /// Shown after the invite is copied.
+  /// Shown after the invite link is copied.
   ///
   /// In en, this message translates to:
-  /// **'Invite copied. It contains the password.'**
+  /// **'Invite link copied. It contains the password.'**
   String get inviteCopied;
 
-  /// Title of the question asked when an invite has another password than the saved one.
+  /// Title of the question asked when an invite link has another password than the saved one.
   ///
   /// In en, this message translates to:
-  /// **'Another password for this room'**
+  /// **'Which password do you want to use?'**
   String get otherPasswordTitle;
 
   /// Text of that question.
   ///
   /// In en, this message translates to:
-  /// **'The invite has a different password from the one saved on this device. If the new one opens the room, it replaces the saved one.'**
+  /// **'The invite link has a different password from the one saved on this device. If you use it and it works, it replaces the saved one.'**
   String get otherPasswordNote;
 
-  /// Answer: ignore the password of the invite.
+  /// Answer: ignore the password of the invite link.
   ///
   /// In en, this message translates to:
-  /// **'Keep the saved one'**
+  /// **'Keep the saved password'**
   String get keepSavedPassword;
 
-  /// Answer: enter with the password of the invite.
+  /// Answer: enter with the password of the invite link.
   ///
   /// In en, this message translates to:
-  /// **'Use the one of the invite'**
+  /// **'Use the one in the link'**
   String get useInvitePassword;
 
   /// Shown in a room whose server refused the password.
   ///
   /// In en, this message translates to:
-  /// **'This is not the password in use now in the room. Somebody may have written it wrong, or a stranger may have entered first. You can keep writing: the changes stay on this device. After many attempts, wait a minute.'**
+  /// **'This is not the password the room is using now. You or someone else may have mistyped it, or a stranger may have joined first with a different one. You can keep writing: your changes stay on this device. After too many attempts, you have to wait a minute.'**
   String get roomPasswordRefused;
 
   /// Shown in a room with no place left, while the app keeps trying.
   ///
   /// In en, this message translates to:
-  /// **'The room is full. The app keeps trying to enter, and your changes stay on this device.'**
+  /// **'The room is full. The app keeps trying to join, and your changes stay on this device.'**
   String get roomFull;
 
   /// Shown in a room opened again in another tab, now read-only here.
   ///
   /// In en, this message translates to:
-  /// **'This room is now open in another tab of this browser. Here you can only read.'**
+  /// **'This room is now open in another tab of this browser. This tab is read-only.'**
   String get roomReplaced;
 
   /// Enters the room again with the same password.
@@ -723,10 +723,10 @@ abstract class AppL10n {
   /// **'Try again'**
   String get tryAgain;
 
-  /// Enters the room with another password.
+  /// Button entering the room with another password, and title of the dialog it opens. It does not change the password for the people already in the room.
   ///
   /// In en, this message translates to:
-  /// **'Change password'**
+  /// **'Use another password'**
   String get changePassword;
 
   /// Takes the room back from the other tab.

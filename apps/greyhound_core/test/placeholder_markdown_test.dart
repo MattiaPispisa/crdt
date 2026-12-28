@@ -23,7 +23,7 @@ void main() {
 
   test('a language without a welcome text reads the English one', () {
     expect(
-      placeholderMarkdown(const Locale('fr'), config: otherConfig),
+      placeholderMarkdown(const Locale('nl'), config: otherConfig),
       placeholderMarkdown(const Locale('en'), config: otherConfig),
     );
   });

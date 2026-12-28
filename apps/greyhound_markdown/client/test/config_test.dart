@@ -76,7 +76,7 @@ void main() {
         'de':
             'Ein kollaborativer Markdown-Editor in Echtzeit, gebaut auf '
             'crdt_lf.',
-        'en': 'A real-time collaborative markdown editor built on crdt_lf.',
+        'en': 'A real-time collaborative Markdown editor built on crdt_lf.',
         'es':
             'Un editor de markdown colaborativo en tiempo real, creado con '
             'crdt_lf.',

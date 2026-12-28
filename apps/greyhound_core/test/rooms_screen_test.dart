@@ -11,7 +11,7 @@ import 'package:greyhound_core/src/application/application.dart';
 import 'helpers/fake_rooms.dart';
 import 'helpers/router_app.dart';
 
-const _pending = 'Deletion pending: close the room in the other tabs';
+const _pending = 'Deletion pending: close this room in your other tabs';
 
 List<String> _rememberedBy(GoRouter router) => [
   for (final room in contextOf(router).read<RoomsCubit>().state.recent) room.id,
