@@ -141,6 +141,9 @@ You can also open `http://localhost:5002/#/room/<id>?key=<password>`.
 
 For another signaling server, add
 `--dart-define=NINJA_SIGNALING=wss://<host>`.
+The released apps read the address of the public server from
+[`client/production.json`](client/production.json). To use it in your build, add
+`--dart-define-from-file=production.json`.
 
 On an Android emulator or phone, forward the port of the signaling server
 first. `adb` is in the `platform-tools` folder of the Android SDK.

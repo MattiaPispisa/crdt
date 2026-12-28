@@ -1,0 +1,28 @@
+name: Setup Flutter and melos
+description: Installs the Flutter SDK named in `.fvmrc` and melos.
+
+inputs:
+  bootstrap:
+    description: Whether melos installs the dependencies of the packages.
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    # melos.yaml points at `.fvm/flutter_sdk`, which only fvm creates: use the
+    # Flutter SDK on the PATH, the version `.fvmrc` names.
+    - name: 🧭 Point melos at the Flutter SDK on the PATH
+      shell: bash
+      run: echo "MELOS_SDK_PATH=auto" >> "$GITHUB_ENV"
+
+    - name: 🐦 Setup Flutter
+      uses: kuhnroyal/flutter-fvm-config-action@c378498f1d1962d33039c3989411093ef8a17b2c # v3.3
+      with:
+        setup: true
+        cache: true
+
+    - name: 📦 Setup melos
+      uses: bluefireteam/melos-action@97234e288bb35920b8bf031e34f3abd345634ec2 # v3.11.1
+      with:
+        run-bootstrap: ${{ inputs.bootstrap }}

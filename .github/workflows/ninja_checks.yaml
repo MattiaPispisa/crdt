@@ -1,0 +1,31 @@
+name: Ninja Greyhound Checks
+
+# The checks the app has to pass, in pull requests and before a release.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+
+    env:
+      MELOS_PACKAGES: greyhound_core,ninja_greyhound_client
+
+    steps:
+      - name: 📚 Git Checkout
+        uses: actions/checkout@v7
+
+      - name: 🧰 Setup Flutter and melos
+        uses: ./.github/actions/setup
+
+      - name: ✨ Check Formatting
+        run: melos run format
+
+      - name: 🕵️ Analyze
+        run: melos run analyze
+
+      - name: 🧪 Run Tests
+        run: melos run test_flutter --no-select
