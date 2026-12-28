@@ -22,7 +22,7 @@ void main() {
   });
 
   test('the welcome text is written in every one of these languages', () {
-    const languages = ['en', 'it', 'de'];
+    const languages = ['en', 'it', 'de', 'es'];
     final texts = {
       for (final language in languages)
         placeholderMarkdown(Locale(language), config: testConfig),

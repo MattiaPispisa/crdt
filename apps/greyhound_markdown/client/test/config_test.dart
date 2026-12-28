@@ -68,7 +68,7 @@ void main() {
   });
 
   test('the welcome intro is written in every one of these languages', () {
-    const languages = ['en', 'it', 'de'];
+    const languages = ['en', 'it', 'de', 'es'];
     final texts = {
       for (final language in languages)
         greyhoundConfig.welcomeIntro.of(Locale(language)),
@@ -89,7 +89,7 @@ void main() {
             'von crdt_lf.',
         'en': 'A real-time collaborative Markdown editor built on crdt_lf.',
         'es':
-            'Un editor de markdown colaborativo en tiempo real, creado con '
+            'Un editor de Markdown colaborativo en tiempo real, creado con '
             'crdt_lf.',
         'fr':
             'Un éditeur markdown collaboratif en temps réel, basé sur crdt_lf.',
