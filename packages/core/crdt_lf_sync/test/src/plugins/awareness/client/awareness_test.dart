@@ -110,8 +110,23 @@ void main() {
         ..onPeerDisconnected(peer)
         ..onPeerDisconnected(peer);
       expect(plugin.awareness.states, isEmpty);
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
       expect(published, [1, 0]);
+    });
+
+    test('a query is not answered, and changes nothing', () async {
+      plugin.updateLocalState({'cursor': 5});
+      client.clearSentMessages();
+      final published = <DocumentAwareness>[];
+      plugin.awarenessStream.listen(published.add);
+      await pumpEventQueue();
+      published.clear();
+
+      plugin.onMessage(const AwarenessQueryMessage(documentId: 'doc'));
+      await pumpEventQueue();
+
+      expect(client.sentMessages, isEmpty);
+      expect(published, isEmpty);
     });
 
     test('sends the whole local state to each peer that connects', () {
@@ -137,11 +152,12 @@ void main() {
             ..updateLocalState({'cursor': 5})
             ..onPeerConnected(PeerId.generate())
             ..requestState('doc');
-          await Future<void>.delayed(Duration.zero);
+          await pumpEventQueue();
         },
         (error, _) => zoneErrors.add(error),
       );
 
+      expect(client.sendAttempts, 3);
       expect(zoneErrors, isEmpty);
       expect(plugin.awareness.states[sessionId]?.metadata['cursor'], 5);
     });

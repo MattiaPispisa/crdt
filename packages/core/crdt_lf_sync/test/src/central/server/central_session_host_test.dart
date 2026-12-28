@@ -134,6 +134,25 @@ void main() {
       },
     );
 
+    test('a document status request is reported', () async {
+      final documentId = PeerId.generate().id;
+      await registry.addDocument(documentId);
+      final connection = await addClient(documentId);
+      events.clear();
+
+      connection.receive(
+        wireCodec.encode(
+          DocumentStatusRequestMessage(documentId: documentId),
+        )!,
+      );
+      await pumpEventQueue();
+
+      expect(
+        events.map((event) => event.type),
+        [CentralServerEventType.clientDocumentStatusCreated],
+      );
+    });
+
     test('snapshots and prunes once every client confirms the state', () async {
       final documentId = PeerId.generate().id;
       await registry.addDocument(documentId);

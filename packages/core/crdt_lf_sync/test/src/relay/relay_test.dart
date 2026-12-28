@@ -289,8 +289,8 @@ void main() {
 
       expect(
         client2Awareness.awareness.states[client1Id],
-        ClientAwarenessMatcher(
-          clientAwareness: ClientAwareness(
+        isClientAwareness(
+          ClientAwareness(
             clientId: client1Id,
             metadata: {'cursor': 3},
           ),

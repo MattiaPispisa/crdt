@@ -57,6 +57,27 @@ void main() {
       });
     });
 
+    test('the trailing call opens a new window', () {
+      fakeAsync((async) {
+        const tick = Duration(milliseconds: 1);
+        final throttler = Throttler(window);
+        final calls = <int>[];
+
+        throttler(() => calls.add(1)); // leading
+        throttler(() => calls.add(2));
+        async.elapse(window);
+        expect(calls, [1, 2]);
+
+        throttler(() => calls.add(3));
+        async.elapse(window - tick);
+        expect(calls, [1, 2]);
+
+        async.elapse(tick);
+        expect(calls, [1, 2, 3]);
+        throttler.dispose();
+      });
+    });
+
     test('dispose cancels a pending trailing call', () {
       fakeAsync((async) {
         final throttler = Throttler(window);

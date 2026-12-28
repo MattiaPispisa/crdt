@@ -781,21 +781,21 @@ void main() {
         );
         expect(
           client1AwarenessPlugin.awareness.states[client1Id],
-          ClientAwarenessMatcher(clientAwareness: client1Awareness),
+          isClientAwareness(client1Awareness),
         );
         expect(
           client2AwarenessPlugin.awareness.states[client1Id],
-          ClientAwarenessMatcher(clientAwareness: client1Awareness),
+          isClientAwareness(client1Awareness),
         );
 
         expect(
           client1AwarenessPlugin.myState,
-          ClientAwarenessMatcher(clientAwareness: client1Awareness),
+          isClientAwareness(client1Awareness),
         );
         expect(
           client2AwarenessPlugin.myState,
-          ClientAwarenessMatcher(
-            clientAwareness: ClientAwareness(
+          isClientAwareness(
+            ClientAwareness(
               clientId: client2Id,
               metadata: {},
             ),
@@ -842,21 +842,21 @@ void main() {
 
         expect(
           client1AwarenessPlugin.myState,
-          ClientAwarenessMatcher(
-            clientAwareness: client1Awareness,
+          isClientAwareness(
+            client1Awareness,
           ),
         );
         expect(
           client2AwarenessPlugin.myState,
-          ClientAwarenessMatcher(clientAwareness: client2Awareness),
+          isClientAwareness(client2Awareness),
         );
 
         await time.flush();
 
         expect(
           client1AwarenessPlugin.awareness,
-          DocumentAwarenessMatcher(
-            documentAwareness: DocumentAwareness(
+          isDocumentAwareness(
+            DocumentAwareness(
               documentId: documentId,
               states: {
                 client1Id: client1Awareness,
@@ -868,8 +868,8 @@ void main() {
 
         expect(
           client2AwarenessPlugin.awareness,
-          DocumentAwarenessMatcher(
-            documentAwareness: DocumentAwareness(
+          isDocumentAwareness(
+            DocumentAwareness(
               documentId: documentId,
               states: {
                 client1Id: client1Awareness,

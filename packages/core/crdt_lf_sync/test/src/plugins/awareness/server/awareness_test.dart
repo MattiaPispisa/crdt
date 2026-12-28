@@ -10,72 +10,200 @@ import 'package:test/test.dart';
 import '../../../utils/fake_connection.dart';
 import '../../../utils/original_fault.dart';
 import '../../../utils/scripted_connector.dart';
+import '../../../utils/wire.dart';
 
 void main() {
   // An unhandled error in the zone fails each of these tests.
-  group('ServerAwarenessPlugin sends', () {
+  group('ServerAwarenessPlugin', () {
     late OriginalFault fault;
+    late ServerAwarenessPlugin plugin;
     late RelaySessionHost host;
     late List<ServerEvent> errors;
 
     setUp(() {
       fault = OriginalFault();
-      host = RelaySessionHost(plugins: [ServerAwarenessPlugin()]);
+      plugin = ServerAwarenessPlugin();
+      host = RelaySessionHost(plugins: [plugin]);
       errors = [];
       host.serverEvents.where((e) => e.error != null).listen(errors.add);
     });
 
     tearDown(() => host.dispose());
 
-    Future<FakeTransportConnection> join([
-      FakeTransportConnection? custom,
-    ]) async {
-      final connection = custom ?? FakeTransportConnection();
-      host.acceptConnection(connection);
-      connection.receive(
-        wireCodec.encode(
-          RelayHelloMessage(documentId: 'doc', author: PeerId.generate()),
-        )!,
-      );
+    Future<void> say(
+      FakeTransportConnection connection,
+      Message message,
+    ) async {
+      connection.receive(wireCodec.encode(message)!);
       await pumpEventQueue();
+    }
+
+    Future<FakeTransportConnection> join(
+      String sessionId, {
+      String documentId = 'doc',
+      FakeTransportConnection? custom,
+    }) async {
+      final connection = custom ?? FakeTransportConnection();
+      host.acceptConnection(connection, sessionId: sessionId);
+      await say(
+        connection,
+        RelayHelloMessage(documentId: documentId, author: PeerId.generate()),
+      );
       return connection;
     }
 
+    /// The awareness messages sent to [connection] since the last call.
+    List<Map<String, dynamic>> takeSent(FakeTransportConnection connection) {
+      final sent = [
+        for (final message in connection.sent.messages(plugin.messageCodec))
+          message.toJson(),
+      ];
+      connection.sent.clear();
+      return sent;
+    }
+
+    AwarenessUpdateMessage update(
+      String clientId, [
+      Map<String, dynamic> metadata = const {},
+    ]) =>
+        AwarenessUpdateMessage(
+          documentId: 'doc',
+          state: ClientAwareness(clientId: clientId, metadata: metadata),
+        );
+
+    AwarenessStateMessage state(Map<String, Map<String, dynamic>> clients) =>
+        AwarenessStateMessage(
+          documentId: 'doc',
+          awareness: DocumentAwareness(
+            documentId: 'doc',
+            states: {
+              for (final MapEntry(:key, :value) in clients.entries)
+                key: ClientAwareness(clientId: key, metadata: value),
+            },
+          ),
+        );
+
+    test('a client that joins gets the whole state, the others its entry',
+        () async {
+      final a = await join('a');
+      await say(a, update('a', {'name': 'Ada'}));
+      final other = await join('c', documentId: 'other');
+      takeSent(a);
+      takeSent(other);
+
+      final b = await join('b');
+
+      expect(takeSent(b), [
+        state({
+          'a': {'name': 'Ada'},
+          'b': {},
+        }).toJson(),
+      ]);
+      expect(takeSent(a), [update('b').toJson()]);
+      expect(takeSent(other), isEmpty);
+    });
+
+    test('an update reaches the others in the document, not its sender',
+        () async {
+      final a = await join('a');
+      final b = await join('b');
+      final c = await join('c');
+      final other = await join('d', documentId: 'other');
+      final all = [a, b, c, other]..forEach(takeSent);
+
+      final moved = update('a', {'cursor': 1});
+      await say(a, moved);
+
+      expect(all.map(takeSent), [
+        isEmpty,
+        [moved.toJson()],
+        [moved.toJson()],
+        isEmpty,
+      ]);
+    });
+
+    test('a client that leaves goes out of the state of the others', () async {
+      final a = await join('a');
+      final b = await join('b');
+      final other = await join('c', documentId: 'other');
+      final all = [a, b, other]..forEach(takeSent);
+
+      await b.peerCloses();
+      await pumpEventQueue();
+
+      expect(all.map(takeSent), [
+        [
+          state({'a': {}}).toJson(),
+        ],
+        isEmpty,
+        isEmpty,
+      ]);
+      expect(errors, isEmpty);
+    });
+
+    test('a query is answered to its sender alone', () async {
+      final a = await join('a');
+      final b = await join('b');
+      await say(a, update('a', {'cursor': 1}));
+      final all = [a, b]..forEach(takeSent);
+
+      await say(a, const AwarenessQueryMessage(documentId: 'doc'));
+
+      expect(all.map(takeSent), [
+        [
+          state({
+            'a': {'cursor': 1},
+            'b': {},
+          }).toJson(),
+        ],
+        isEmpty,
+      ]);
+    });
+
+    test('a state from a client is ignored', () async {
+      final a = await join('a');
+      final b = await join('b');
+      final all = [a, b]..forEach(takeSent);
+
+      await say(
+        a,
+        state({
+          'b': {'name': 'forged'},
+        }),
+      );
+      expect(all.map(takeSent), everyElement(isEmpty));
+
+      await say(a, const AwarenessQueryMessage(documentId: 'doc'));
+      expect(takeSent(a), [
+        state({'a': {}, 'b': {}}).toJson(),
+      ]);
+    });
+
     test('the state sent on a join leaves no unhandled error', () async {
-      await join(FakeTransportConnection()..sendFault = fault);
+      await join('a', custom: FakeTransportConnection()..sendFault = fault);
 
       expect(errors, isNotEmpty);
       expect(errors, everyElement(fault.isCarried));
     });
 
     test('the answer to a query leaves no unhandled error', () async {
-      final connection = await join();
-      connection
-        ..sendFault = fault
-        ..receive(
-          wireCodec.encode(const AwarenessQueryMessage(documentId: 'doc'))!,
-        );
-      await pumpEventQueue();
+      final connection = await join('a');
+      connection.sendFault = fault;
+      await say(connection, const AwarenessQueryMessage(documentId: 'doc'));
 
       expect(errors.single, fault.isCarried);
     });
 
     test('an update sent until after dispose leaves no unhandled error',
         () async {
-      final connection = await join();
-      final slow = FakeTransportConnection();
-      await join(slow);
+      final connection = await join('a');
+      final slow = await join('b');
+      takeSent(slow);
       final gate = slow.gate = Completer<void>();
 
-      connection.receive(
-        wireCodec.encode(
-          const AwarenessUpdateMessage(
-            documentId: 'doc',
-            state: ClientAwareness(clientId: 'client', metadata: {}),
-          ),
-        )!,
-      );
-      await pumpEventQueue();
+      await say(connection, update('a'));
+      expect(takeSent(slow), [update('a').toJson()]);
+
       await host.dispose();
       gate.complete();
       await pumpEventQueue();

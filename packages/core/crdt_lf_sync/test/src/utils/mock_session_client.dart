@@ -32,6 +32,9 @@ class MockCRDTSessionClient extends CRDTSessionClient {
   final StreamController<Message> _messagesController =
       StreamController<Message>.broadcast();
 
+  /// How many sends were asked, the failed ones included.
+  int sendAttempts = 0;
+
   bool _isConnected = false;
   bool _shouldThrowOnSendMessage = false;
 
@@ -53,6 +56,7 @@ class MockCRDTSessionClient extends CRDTSessionClient {
 
   @override
   Future<void> sendMessage(Message message) async {
+    sendAttempts++;
     if (_shouldThrowOnSendMessage) {
       throw Exception('Mock error when sending message');
     }
