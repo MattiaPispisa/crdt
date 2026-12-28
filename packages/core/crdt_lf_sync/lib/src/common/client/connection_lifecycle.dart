@@ -43,7 +43,8 @@ class ConnectionLifecycle {
   /// Reconnect:
   /// - [reconnect]: called by each attempt.
   /// - [reconnectDelay]: the wait before each attempt.
-  /// - [maxReconnectAttempts]: `null` for no limit.
+  /// - [maxReconnectAttempts]: `null` for no limit. The count starts again when
+  ///   a [connect] succeeds, and on [disconnect].
   ///
   /// Ping:
   /// - [ping]: sends one ping.
@@ -232,6 +233,7 @@ class ConnectionLifecycle {
       }
       if (connected) {
         _hasConnected = true;
+        _reconnectAttempts = 0;
         _lossExplained = false;
         // Seed liveness so a fresh connection is not immediately judged dead.
         channel.touch();
@@ -271,6 +273,7 @@ class ConnectionLifecycle {
   Future<void> disconnect() async {
     _wantsConnection = false;
     _connectGeneration++;
+    _reconnectAttempts = 0;
     _stopPingTimer();
 
     if (_transport == null) {
@@ -546,10 +549,7 @@ class ConnectionLifecycle {
     }
 
     try {
-      final success = await _reconnect();
-      if (success) {
-        _reconnectAttempts = 0;
-      }
+      await _reconnect();
     } finally {
       _isReconnecting = false;
     }

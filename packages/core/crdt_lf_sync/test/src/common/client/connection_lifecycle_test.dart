@@ -378,6 +378,65 @@ void main() {
       });
     });
 
+    /// Loses the connection to a peer that stays unreachable, for a minute.
+    ///
+    /// Returns when each dial that follows ran, in milliseconds from the loss.
+    Future<List<int>> loseForGood(_Client client, FakeTime time) async {
+      client
+        ..onDial = unreachable
+        ..dialedAt.clear();
+      final lostAt = time.async.elapsed;
+      client.connector.lastOpened.receiveError(StateError('broken'));
+      await time.elapse(const Duration(minutes: 1));
+      return [for (final at in client.dialedAt) (at - lostAt).inMilliseconds];
+    }
+
+    test('a connect that succeeds past the limit gives back every attempt', () {
+      return withClient(maxReconnectAttempts: 5, (client, time) async {
+        expect(await client.connect(), isTrue);
+        expect(await loseForGood(client, time), [100, 300, 600, 1000, 1500]);
+        expect(client.status, ConnectionStatus.error);
+
+        client.onDial = null;
+        expect(await client.connect(), isTrue);
+
+        expect(await loseForGood(client, time), [100, 300, 600, 1000, 1500]);
+        expect(client.status, ConnectionStatus.error);
+      });
+    });
+
+    test('a connect that fails past the limit dials only once', () {
+      return withClient(maxReconnectAttempts: 5, (client, time) async {
+        expect(await client.connect(), isTrue);
+        await loseForGood(client, time);
+        client.dialedAt.clear();
+
+        expect(await client.connect(), isFalse);
+        await time.elapse(const Duration(minutes: 1));
+
+        expect(client.dialedAt, hasLength(1));
+        expect(client.status, ConnectionStatus.error);
+      });
+    });
+
+    test('a disconnect gives back every attempt', () {
+      return withClient(maxReconnectAttempts: 5, (client, time) async {
+        expect(await client.connect(), isTrue);
+        await loseForGood(client, time);
+        await client.disconnect();
+        client.dialedAt.clear();
+        final connectedAt = time.async.elapsed;
+
+        expect(await client.connect(), isFalse);
+        await time.elapse(const Duration(minutes: 1));
+
+        expect(
+          client.dialedAt.map((at) => (at - connectedAt).inMilliseconds),
+          [0, 100, 300, 600, 1000, 1500],
+        );
+      });
+    });
+
     test('messages queued on a broken transport never reach the next one', () {
       return withClient((client, time) async {
         expect(await client.connect(), isTrue);
