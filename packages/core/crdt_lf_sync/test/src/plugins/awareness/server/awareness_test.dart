@@ -160,6 +160,47 @@ void main() {
       ]);
     });
 
+    for (final (:name, :documentId) in [
+      (name: 'in another document', documentId: 'other'),
+      (name: 'that has not joined', documentId: null),
+    ]) {
+      Future<FakeTransportConnection> stranger() async {
+        if (documentId != null) {
+          return join('s', documentId: documentId);
+        }
+        final connection = FakeTransportConnection();
+        host.acceptConnection(connection, sessionId: 's');
+        return connection;
+      }
+
+      test('a query from a session $name is not answered', () async {
+        await join('a');
+        final s = await stranger();
+        takeSent(s);
+
+        await say(s, const AwarenessQueryMessage(documentId: 'doc'));
+
+        expect(takeSent(s), isEmpty);
+      });
+
+      test('an update from a session $name is ignored', () async {
+        final a = await join('a');
+        await say(a, update('a', {'name': 'Ada'}));
+        final s = await stranger();
+        takeSent(a);
+
+        await say(s, update('a', {'name': 'forged'}));
+        expect(takeSent(a), isEmpty);
+
+        await say(a, const AwarenessQueryMessage(documentId: 'doc'));
+        expect(takeSent(a), [
+          state({
+            'a': {'name': 'Ada'},
+          }).toJson(),
+        ]);
+      });
+    }
+
     test('a state from a client is ignored', () async {
       final a = await join('a');
       final b = await join('b');

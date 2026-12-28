@@ -1,6 +1,8 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'dart:convert';
+
 import 'package:crdt_lf_sync/central_client.dart';
 import 'package:test/test.dart';
 
@@ -11,13 +13,22 @@ void main() {
   const bob = ClientAwareness(clientId: 'b', metadata: {'name': 'Bob'});
 
   group('ClientAwareness', () {
-    test('is equal to one with the same id and metadata map', () {
-      ClientAwareness of(String id) =>
-          ClientAwareness(clientId: id, metadata: ada.metadata);
+    ClientAwareness read([String id = 'a', String line = '2']) =>
+        ClientAwareness.fromJson(
+          jsonDecode(
+            '{"clientId": "$id",'
+            ' "metadata": {"cursor": {"lines": [1, $line]}}}',
+          ) as Map<String, dynamic>,
+        );
 
-      expect(of('a'), ada);
-      expect(of('a').hashCode, ada.hashCode);
-      expect(of('b'), isNot(ada));
+    test('two reads of the same JSON are equal, with the same hash', () {
+      expect(read(), read());
+      expect(read().hashCode, read().hashCode);
+    });
+
+    test('differs by its id or a nested value', () {
+      expect(read('b'), isNot(read()));
+      expect(read('a', '3'), isNot(read()));
     });
 
     test('copyWith replaces only what it is given', () {
@@ -62,6 +73,18 @@ void main() {
       expect(both, isNot(of('doc', [ada])));
       expect(of('doc', [ada, bob.copyWith(clientId: 'c')]), isNot(both));
       expect(of('doc', [ada, renamed]), isNot(both));
+    });
+
+    test('two reads of the same JSON are equal, with the same hash', () {
+      DocumentAwareness read() => DocumentAwareness.fromJson(
+            jsonDecode(
+              '{"documentId": "doc", "states": {"a":'
+              ' {"clientId": "a", "metadata": {"tags": ["x"]}}}}',
+            ) as Map<String, dynamic>,
+          );
+
+      expect(read(), read());
+      expect(read().hashCode, read().hashCode);
     });
 
     test('an updated or removed client leaves the original as it was', () {

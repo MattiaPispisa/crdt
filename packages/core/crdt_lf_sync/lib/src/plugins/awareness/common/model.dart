@@ -1,6 +1,8 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'package:crdt_lf_sync/src/plugins/awareness/common/json_equality.dart';
+
 /// Client awareness state
 class ClientAwareness {
   /// Constructor
@@ -50,10 +52,10 @@ class ClientAwareness {
       other is ClientAwareness &&
           runtimeType == other.runtimeType &&
           clientId == other.clientId &&
-          metadata == other.metadata;
+          jsonEquals(metadata, other.metadata);
 
   @override
-  int get hashCode => Object.hash(clientId, metadata);
+  int get hashCode => Object.hash(clientId, jsonHash(metadata));
 }
 
 /// Document awareness state
@@ -121,21 +123,8 @@ class DocumentAwareness {
       other is DocumentAwareness &&
           runtimeType == other.runtimeType &&
           documentId == other.documentId &&
-          _mapEquals(states, other.states);
+          jsonEquals(states, other.states);
 
   @override
-  int get hashCode => Object.hash(documentId, states);
-}
-
-bool _mapEquals(Map<String, dynamic> a, Map<String, dynamic> b) {
-  if (a.length != b.length) {
-    return false;
-  }
-  for (final entry in a.entries) {
-    if (b[entry.key] != entry.value) {
-      return false;
-    }
-  }
-
-  return true;
+  int get hashCode => Object.hash(documentId, jsonHash(states));
 }

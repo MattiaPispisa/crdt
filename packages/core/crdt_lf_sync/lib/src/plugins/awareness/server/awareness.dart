@@ -15,6 +15,8 @@ import 'package:crdt_lf_sync/src/plugins/awareness/server/event.dart';
 ///
 /// This plugin is used to manage the awareness of the clients
 /// connected to the same document.
+///
+/// A query or an update for a document the session has not joined is ignored.
 /// {@endtemplate}
 class ServerAwarenessPlugin extends ServerSyncPlugin {
   /// {@macro server_awareness_plugin}
@@ -43,7 +45,8 @@ class ServerAwarenessPlugin extends ServerSyncPlugin {
 
   @override
   void onMessage(ClientSession session, Message message) {
-    if (message is! AwarenessMessage) {
+    if (message is! AwarenessMessage ||
+        !session.isSubscribedTo(message.documentId)) {
       return;
     }
 
