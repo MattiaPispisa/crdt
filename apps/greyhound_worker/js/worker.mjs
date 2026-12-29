@@ -68,7 +68,11 @@ export class RoomDO extends DurableObject {
       try {
         room.closed(socket);
       } finally {
-        socket.close(1000);
+        try {
+          socket.close(1000);
+        } catch {
+          // Already closed.
+        }
       }
     });
   }
