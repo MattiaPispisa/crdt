@@ -118,6 +118,7 @@ void main() {
     ) async {
       for (final location in [
         '/rooms',
+        '/about',
         '/settings',
         '/settings/changelog',
         '/room/abc123/history',

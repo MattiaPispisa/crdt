@@ -134,7 +134,17 @@ class _HomeScreenState extends State<HomeScreen> {
                             style: Theme.of(context).textTheme.headlineMedium,
                             textAlign: TextAlign.center,
                           ),
-                          const SizedBox(height: 32),
+                          const SizedBox(height: 8),
+                          Center(
+                            child: TextButton(
+                              onPressed: context.goAbout,
+                              child: Text(
+                                context.l10n.aboutApp(_config.appName),
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
                           TextField(
                             controller: _nameController,
                             // The only field the page focuses on its own, and

@@ -5,6 +5,7 @@ import 'package:crdt_lf_hive/crdt_lf_hive.dart';
 import 'package:flutter/material.dart';
 import 'package:greyhound_core/greyhound_core.dart';
 
+import 'package:ninja_greyhound_client/about/about.dart';
 import 'package:ninja_greyhound_client/room_access.dart';
 
 export 'package:ninja_greyhound_client/room_access.dart';
@@ -41,6 +42,7 @@ final GreyhoundConfig ninjaConfig = GreyhoundConfig(
         'Escreva documentos com outras pessoas, de dispositivo para '
         'dispositivo. Feito com crdt_lf.',
   ),
+  about: ninjaAbout,
   welcomeIntro: const LocalizedText(
     en: '''
 **Ninja Greyhound** is a *peer-to-peer* collaborative editor built on

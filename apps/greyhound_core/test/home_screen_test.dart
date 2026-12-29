@@ -55,6 +55,8 @@ void main() {
       final router = await pumpRouterApp(tester);
       Color color() => contextOf(router).read<UserSettingsCubit>().state.color;
 
+      await tester.ensureVisible(find.byTooltip('Color 2 of 9'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Color 2 of 9'));
       await tester.pumpAndSettle();
       expect(color(), kAvatarPalette[1]);
@@ -95,6 +97,8 @@ void main() {
 
     testWidgets('a tap on nothing takes the focus away', (tester) async {
       await pumpRouterApp(tester);
+      // The page scrolls to the focused field, and takes no tap meanwhile.
+      await tester.pumpAndSettle();
       expect(_isFocused(tester, 'Your name'), isTrue);
 
       await tester.tap(find.text(testConfig.appName));
@@ -107,6 +111,8 @@ void main() {
       final router = await pumpRouterApp(tester);
       expect(_isFocused(tester, 'Your name'), isTrue);
 
+      await tester.ensureVisible(find.byTooltip('Color 2 of 9'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Color 2 of 9'));
       await tester.pumpAndSettle();
 

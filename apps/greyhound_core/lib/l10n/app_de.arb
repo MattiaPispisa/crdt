@@ -110,5 +110,6 @@
   "roomReplaced": "Dieser Raum ist jetzt in einem anderen Tab dieses Browsers offen. Hier kannst du nur lesen.",
   "tryAgain": "Erneut versuchen",
   "changePassword": "Anderes Passwort verwenden",
-  "useHere": "Hier weiterschreiben"
+  "useHere": "Hier weiterschreiben",
+  "aboutApp": "Was ist {appName}?"
 }

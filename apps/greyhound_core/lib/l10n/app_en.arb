@@ -486,5 +486,12 @@
   "useHere": "Use here",
   "@useHere": {
     "description": "Takes the room back from the other tab."
+  },
+  "aboutApp": "What is {appName}?",
+  "@aboutApp": {
+    "description": "Button of the home screen, opening the page on what the app is.",
+    "placeholders": {
+      "appName": { "type": "String" }
+    }
   }
 }

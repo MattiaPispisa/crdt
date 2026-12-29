@@ -386,4 +386,9 @@ class AppL10nFr extends AppL10n {
 
   @override
   String get useHere => 'Reprendre ici';
+
+  @override
+  String aboutApp(String appName) {
+    return 'Qu’est-ce que $appName ?';
+  }
 }

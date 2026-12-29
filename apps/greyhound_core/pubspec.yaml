@@ -30,6 +30,7 @@ dependencies:
   package_info_plus: ^10.2.2
   path_provider: ^2.1.5
   pdf: ^3.11.0
+  rich_i18n: ^0.1.4
   url_launcher: ^6.3.0
   web: ^1.1.0
 

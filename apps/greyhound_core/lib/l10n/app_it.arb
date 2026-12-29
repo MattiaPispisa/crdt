@@ -117,5 +117,6 @@
   "roomReplaced": "Questa stanza ora è aperta in un’altra scheda di questo browser. Qui puoi solo leggere.",
   "tryAgain": "Riprova",
   "changePassword": "Usa un’altra password",
-  "useHere": "Usa qui"
+  "useHere": "Usa qui",
+  "aboutApp": "Che cos’è {appName}?"
 }

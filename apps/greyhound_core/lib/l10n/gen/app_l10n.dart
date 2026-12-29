@@ -752,6 +752,12 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'Use here'**
   String get useHere;
+
+  /// Button of the home screen, opening the page on what the app is.
+  ///
+  /// In en, this message translates to:
+  /// **'What is {appName}?'**
+  String aboutApp(String appName);
 }
 
 class _AppL10nDelegate extends LocalizationsDelegate<AppL10n> {

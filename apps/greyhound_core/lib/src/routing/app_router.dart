@@ -11,6 +11,7 @@ import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/logging/app_logger.dart';
 import 'package:greyhound_core/src/routing/app_routes.dart';
+import 'package:greyhound_core/src/screens/about_screen.dart';
 import 'package:greyhound_core/src/screens/changelog_screen.dart';
 import 'package:greyhound_core/src/screens/editor_screen.dart';
 import 'package:greyhound_core/src/screens/history_screen.dart';
@@ -62,6 +63,11 @@ GoRouter createAppRouter({
         name: AppRoute.home,
         builder: (_, _) => const HomeScreen(),
         routes: [
+          GoRoute(
+            path: 'about',
+            name: AppRoute.about,
+            builder: (_, _) => const AboutScreen(),
+          ),
           GoRoute(
             path: 'rooms',
             name: AppRoute.rooms,
