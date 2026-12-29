@@ -11,9 +11,9 @@ import 'package:crdt_lf_sync/replica.dart';
 import 'package:crdt_lf_sync/signaling.dart';
 import 'package:crdt_lf_sync/signaling_server.dart';
 import 'package:persistence_conformance/persistence_conformance.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
-import '../../utils/fake_time.dart';
 import '../../utils/in_memory_peer_network.dart';
 import '../../utils/in_memory_transport.dart';
 import '../../utils/peer_ids.dart';

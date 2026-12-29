@@ -16,10 +16,10 @@ import 'package:crdt_lf_sync/src/relay/server/in_memory_relay_store.dart';
 import 'package:crdt_lf_sync/src/relay/server/relay_client_session.dart';
 import 'package:crdt_lf_sync/src/relay/server/relay_session_event.dart';
 import 'package:crdt_lf_sync/src/relay/server/store.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
 import '../../utils/fake_connection.dart';
-import '../../utils/fake_time.dart';
 import '../../utils/null_codec.dart';
 import '../../utils/original_fault.dart';
 import '../../utils/scripted_connector.dart';

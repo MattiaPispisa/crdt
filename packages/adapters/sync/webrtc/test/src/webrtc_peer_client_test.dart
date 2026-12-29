@@ -11,10 +11,10 @@ import 'dart:io';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_webrtc_sync/crdt_webrtc_sync.dart';
 import 'package:crdt_webrtc_sync/signaling_server.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
 import '../helpers/fake_webrtc.dart';
-import '../helpers/wait_for.dart';
 
 const _room = 'doc';
 
@@ -51,16 +51,6 @@ class _KeyAuthenticator implements PeerAuthenticator {
     received.add(credentials);
     return true;
   }
-}
-
-class _ReversingCompressor implements Compressor {
-  const _ReversingCompressor();
-
-  @override
-  List<int> compress(List<int> data) => [...data.reversed];
-
-  @override
-  List<int> decompress(List<int> data) => [...data.reversed];
 }
 
 void main() {
@@ -210,7 +200,7 @@ void main() {
             url: url,
             document: document,
             createPeerConnection: rtc.create,
-            compressor: const _ReversingCompressor(),
+            compressor: const ReversingCompressor(),
           ),
         ),
     ];
@@ -221,7 +211,7 @@ void main() {
     await _linkedTo(clients.first, {_peerId(2)});
     final hello = rtc.created.first.channels.single.sent.first;
     expect(
-      jsonDecode(utf8.decode([...hello.reversed])),
+      jsonDecode(utf8.decode(const ReversingCompressor().decompress(hello))),
       containsPair('documentId', _room),
     );
   });

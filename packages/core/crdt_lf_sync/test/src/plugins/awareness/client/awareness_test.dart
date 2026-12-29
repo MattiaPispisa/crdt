@@ -12,10 +12,10 @@ import 'package:crdt_lf_sync/src/plugins/awareness/client/awareness.dart';
 import 'package:crdt_lf_sync/src/plugins/awareness/common/message.dart';
 import 'package:crdt_lf_sync/src/plugins/awareness/common/model.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
 import '../../../utils/awareness.dart';
-import '../../../utils/fake_time.dart';
 import '../../../utils/in_memory_transport.dart';
 import '../../../utils/mock_session_client.dart';
 

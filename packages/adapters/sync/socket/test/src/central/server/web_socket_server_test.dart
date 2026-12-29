@@ -9,9 +9,9 @@ import 'dart:io';
 
 import 'package:crdt_socket_sync/web_socket_server.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:sync_test_infrastructure/io.dart';
 import 'package:test/test.dart';
 
-import '../../utils/real_socket.dart';
 import '../../utils/stub.dart';
 
 void main() {

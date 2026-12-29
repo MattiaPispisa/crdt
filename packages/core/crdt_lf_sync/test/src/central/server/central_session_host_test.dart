@@ -6,10 +6,10 @@ import 'dart:async';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/central_client.dart';
 import 'package:crdt_lf_sync/central_server.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
 import '../../utils/fake_connection.dart';
-import '../../utils/fake_time.dart';
 import '../../utils/in_memory_transport.dart';
 import '../../utils/original_fault.dart';
 import '../../utils/peer_ids.dart';

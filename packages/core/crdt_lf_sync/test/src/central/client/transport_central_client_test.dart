@@ -7,9 +7,9 @@ import 'dart:convert';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/central_client.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
-import '../../utils/fake_time.dart';
 import '../../utils/mock_handler.dart';
 import '../../utils/original_fault.dart';
 import '../../utils/recording_plugin.dart';

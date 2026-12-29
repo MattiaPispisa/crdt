@@ -10,10 +10,10 @@ import 'dart:typed_data';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_webrtc_sync/crdt_webrtc_sync.dart';
 import 'package:dart_webrtc/dart_webrtc.dart' as webrtc;
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
 import '../helpers/fake_signaling.dart';
-import '../helpers/wait_for.dart';
 
 /// No ICE servers, so the test runs offline (see `dart_test.yaml`).
 const _offline = <String, dynamic>{'iceServers': <Object>[]};

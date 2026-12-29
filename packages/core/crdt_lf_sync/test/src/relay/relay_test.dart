@@ -10,10 +10,10 @@ import 'package:crdt_lf_sync/relay_client.dart';
 import 'package:crdt_lf_sync/relay_server.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 import 'package:persistence_conformance/persistence_conformance.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
 import '../utils/awareness.dart';
-import '../utils/fake_time.dart';
 import '../utils/in_memory_transport.dart';
 import '../utils/original_fault.dart';
 import '../utils/slow_calls.dart';

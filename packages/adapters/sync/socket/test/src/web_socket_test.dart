@@ -9,6 +9,8 @@ import 'dart:io';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_socket_sync/web_socket_client.dart';
 import 'package:crdt_socket_sync/web_socket_server.dart';
+import 'package:sync_test_infrastructure/io.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
 import 'utils/real_socket.dart';
@@ -67,7 +69,7 @@ void main() {
         handlerType: listId,
       );
 
-      await waitFor(client2.document, () => received.value.isNotEmpty);
+      await waitFor(client2.document.updates, () => received.value.isNotEmpty);
 
       expect(received.value, [item]);
       expect(
@@ -128,7 +130,7 @@ void main() {
             CRDTListHandler<String>(served, 'list', handlerType: 'list');
         CRDTListHandler<String>(document, 'list', handlerType: 'list')
             .insert(0, 'after');
-        await waitFor(served, () => servedList.value.isNotEmpty);
+        await waitFor(served.updates, () => servedList.value.isNotEmpty);
         expect(servedList.value, ['after']);
       });
     }

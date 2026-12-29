@@ -8,9 +8,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:crdt_socket_sync/src/common/server/web_socket/io_connection.dart';
+import 'package:sync_test_infrastructure/io.dart';
 import 'package:test/test.dart';
-
-import '../../../utils/real_socket.dart';
 
 void main() {
   group('IoWebSocketConnection on a real socket', () {

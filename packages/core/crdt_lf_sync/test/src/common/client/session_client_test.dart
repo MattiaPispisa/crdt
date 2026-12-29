@@ -3,9 +3,9 @@
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/central_client.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
-import '../../utils/fake_time.dart';
 import '../../utils/mock_session_client.dart';
 
 MockCRDTSessionClient _client() {

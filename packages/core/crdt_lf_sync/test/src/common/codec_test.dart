@@ -5,9 +5,8 @@ import 'dart:convert';
 
 import 'package:crdt_lf_sync/src/common/common/codec.dart';
 import 'package:crdt_lf_sync/src/common/common/compressor.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
-
-import '../utils/reversing_compressor.dart';
 
 /// Simple value type for exercising the generic codecs.
 class _Payload {

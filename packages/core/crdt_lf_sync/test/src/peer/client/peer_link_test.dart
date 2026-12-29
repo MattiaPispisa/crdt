@@ -14,10 +14,10 @@ import 'package:crdt_lf_sync/src/peer/client/peer_authenticator.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_link.dart';
 import 'package:crdt_lf_sync/src/peer/common/common.dart';
 import 'package:crdt_lf_sync/src/plugins/awareness/common/common.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
 import '../../utils/fake_connection.dart';
-import '../../utils/fake_time.dart';
 import '../../utils/in_memory_transport.dart';
 import '../../utils/original_fault.dart';
 import '../../utils/peer_ids.dart';

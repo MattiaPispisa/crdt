@@ -7,9 +7,8 @@ library;
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:sync_test_infrastructure/imports.dart';
 import 'package:test/test.dart';
-
-import 'src/utils/directives.dart';
 
 /// Each folder of `lib/src` is a module, mapped to the modules it may import.
 ///

@@ -16,6 +16,8 @@ dependencies:
 
 dev_dependencies:
   crdt_lf: ^5.0.0
+  sync_test_infrastructure:
+    path: ../../../_internal/sync_test_infrastructure
   test: ^1.24.0
   web_socket_channel: ^3.0.0
   ws_lint:

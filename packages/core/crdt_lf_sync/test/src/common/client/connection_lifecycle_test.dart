@@ -12,9 +12,9 @@ import 'package:crdt_lf_sync/src/common/client/handshake_gate.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 import 'package:crdt_lf_sync/src/common/common/liveness.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
-import '../../utils/fake_time.dart';
 import '../../utils/scripted_connector.dart';
 
 const _documentId = 'doc';

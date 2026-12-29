@@ -7,12 +7,12 @@ import 'dart:convert';
 import 'package:crdt_lf_sync/session_host.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
 import '../../utils/fake_connection.dart';
 import '../../utils/original_fault.dart';
 import '../../utils/plugin_message.dart';
-import '../../utils/reversing_compressor.dart';
 import '../../utils/scripted_connector.dart';
 import '../../utils/server_plugin.dart';
 

@@ -7,10 +7,11 @@ library;
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:sync_test_infrastructure/imports.dart';
 import 'package:test/test.dart';
 
-/// `server.dart` and `relay_server.dart` are the entry points an embedder
-/// imports to host the protocol on a transport of its own.
+/// The libraries without `dart:io`: the clients, which also run on the web,
+/// and the servers an embedder hosts on a transport of its own.
 ///
 /// The moment one of them pulls in `dart:io`, that stops
 /// working, and it stops working at compile time in someone else's package,
@@ -20,7 +21,21 @@ import 'package:test/test.dart';
 /// Other packages are out of scope — this is the invariant we control.
 void main() {
   group('transport-free barrels', () {
-    for (final barrel in ['lib/server.dart', 'lib/relay_server.dart']) {
+    const ioBarrels = [
+      'lib/web_socket_relay_server.dart',
+      'lib/web_socket_server.dart',
+    ];
+    final barrels = [
+      for (final entity in Directory('lib').listSync())
+        if (entity is File && p.extension(entity.path) == '.dart')
+          p.posix.joinAll(p.split(entity.path)),
+    ]
+      ..removeWhere(ioBarrels.contains)
+      ..sort();
+
+    test('the libraries are found', () => expect(barrels, isNotEmpty));
+
+    for (final barrel in barrels) {
       test('$barrel does not reach dart:io', () {
         final offenders = _filesImportingDartIo(barrel);
 
@@ -38,67 +53,23 @@ void main() {
       // A guard on the guard: if the walker silently stopped resolving
       // imports, every barrel would look clean and the tests above would
       // pass for the wrong reason.
-      expect(_filesImportingDartIo('lib/web_socket_server.dart'), isNotEmpty);
-      expect(
-        _filesImportingDartIo('lib/web_socket_relay_server.dart'),
-        isNotEmpty,
-      );
+      for (final barrel in ioBarrels) {
+        expect(_filesImportingDartIo(barrel), isNotEmpty);
+      }
     });
   });
 }
 
-final _directive = RegExp(
-  r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]''',
-  multiLine: true,
-);
-
-/// Files reachable from [entry] (within this package) that import `dart:io`.
-List<String> _filesImportingDartIo(String entry) {
-  final offenders = <String>[];
-  final seen = <String>{};
-  final queue = <String>[p.normalize(entry)];
-
-  while (queue.isNotEmpty) {
-    final path = queue.removeLast();
-    if (!seen.add(path)) {
-      continue;
-    }
-
-    final file = File(path);
-    if (!file.existsSync()) {
-      continue;
-    }
-
-    for (final match in _directive.allMatches(file.readAsStringSync())) {
-      final uri = match.group(1)!;
-
-      if (uri == 'dart:io') {
-        offenders.add(path);
-        continue;
-      }
-
-      final resolved = _resolve(uri, from: path);
-      if (resolved != null) {
-        queue.add(resolved);
-      }
-    }
-  }
-
-  return offenders;
-}
-
-/// Maps a directive [uri] to a path in this package, or `null` when it points
-/// somewhere we do not walk (another package, or the SDK).
-String? _resolve(String uri, {required String from}) {
-  const selfPrefix = 'package:crdt_socket_sync/';
-
-  if (uri.startsWith(selfPrefix)) {
-    return p.normalize(p.join('lib', uri.substring(selfPrefix.length)));
-  }
-
-  if (uri.startsWith('dart:') || uri.startsWith('package:')) {
-    return null;
-  }
-
-  return p.normalize(p.join(p.dirname(from), uri));
-}
+/// Files reachable from [entry] (within this package) that import `dart:io`,
+/// or another library that is not there on every platform.
+List<String> _filesImportingDartIo(String entry) => forbiddenImports(
+      entry,
+      package: 'crdt_socket_sync',
+      forbidden: {
+        'dart:ffi',
+        'dart:io',
+        'dart:isolate',
+        'package:web_socket_channel/html.dart',
+        'package:web_socket_channel/io.dart',
+      },
+    );

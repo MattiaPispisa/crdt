@@ -44,6 +44,9 @@ flags:
   persistence_conformance:
     paths: [packages/_internal/persistence_conformance]
     carryforward: true
+  sync_test_infrastructure:
+    paths: [packages/_internal/sync_test_infrastructure]
+    carryforward: true
   editor_conformance:
     paths: [packages/_internal/editor_conformance]
     carryforward: true

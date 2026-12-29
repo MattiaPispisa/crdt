@@ -1,7 +1,7 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
-import 'package:crdt_lf_sync/src/common/common/compressor.dart';
+import 'package:crdt_lf_sync/session_host.dart';
 
 /// A compressor that is not the identity, so a test can tell a frame that went
 /// through it from one that did not.
@@ -9,6 +9,7 @@ import 'package:crdt_lf_sync/src/common/common/compressor.dart';
 /// Reverses the bytes behind a marker. [decompress] throws on anything without
 /// the marker, the way a real one throws on bytes it did not write.
 class ReversingCompressor implements Compressor {
+  /// Creates the compressor.
   const ReversingCompressor();
 
   static const int _marker = 0x01;

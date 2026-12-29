@@ -8,9 +8,8 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:dart_webrtc/dart_webrtc.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
-
-import '../helpers/wait_for.dart';
 
 /// No ICE servers, so the test runs offline. `dart_test.yaml` turns the
 /// mDNS host candidates off: with them, ICE never connects in the test

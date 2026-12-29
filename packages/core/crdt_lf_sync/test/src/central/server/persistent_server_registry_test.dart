@@ -8,9 +8,9 @@ import 'package:crdt_lf_persistence/crdt_lf_persistence.dart';
 import 'package:crdt_lf_sync/src/central/server/document_catalog.dart';
 import 'package:crdt_lf_sync/src/central/server/persistent_server_registry.dart';
 import 'package:persistence_conformance/persistence_conformance.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
-import '../../utils/fake_time.dart';
 import '../../utils/original_fault.dart';
 
 /// No delay, so a test never waits on a timer it does not care about.

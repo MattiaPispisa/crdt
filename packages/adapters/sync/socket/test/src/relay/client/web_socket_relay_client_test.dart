@@ -10,9 +10,8 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_socket_sync/src/common/client/web_socket/channel_connector.dart';
 import 'package:crdt_socket_sync/web_socket_relay_client.dart';
 import 'package:crdt_socket_sync/web_socket_relay_server.dart';
+import 'package:sync_test_infrastructure/io.dart';
 import 'package:test/test.dart';
-
-import '../../utils/real_socket.dart';
 
 void main() {
   group('WebSocketRelayClient.test', () {

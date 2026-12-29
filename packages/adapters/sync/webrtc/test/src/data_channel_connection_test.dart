@@ -6,10 +6,11 @@ import 'dart:convert';
 
 import 'package:clock/clock.dart';
 import 'package:crdt_webrtc_sync/crdt_webrtc_sync.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 import 'package:webrtc_interface/webrtc_interface.dart';
 
-import '../helpers/fake_time.dart';
+import '../helpers/elapse.dart';
 import '../helpers/fake_webrtc.dart';
 
 const _closeTimeout = Duration(milliseconds: 100);
