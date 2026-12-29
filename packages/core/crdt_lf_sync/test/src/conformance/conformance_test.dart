@@ -1,0 +1,225 @@
+// Copyright 2025 Mattia Pispisa
+// SPDX-License-Identifier: MIT
+
+@TestOn('vm')
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:test/test.dart';
+
+import 'broken_systems.dart';
+import 'sync_conformance.dart';
+import 'sync_conformance_test.dart' show syncModes;
+
+const _sameTime = 'edits made at the same time reach everyone';
+const _offline = 'edits made offline reach everyone on the return';
+const _closing = 'an edit made just before the client closes is not lost';
+const _cut = 'a connection cut during an exchange loses nothing';
+const _late = 'a client that joins late gets everything';
+const _comesBack = 'a client that leaves and comes back catches up';
+const _deletion = 'a deletion holds against edits made at the same time';
+const _large = 'a message larger than a frame arrives';
+const _repeated = 'repeated disconnects and connects leave one connection';
+const _transaction = 'a transaction arrives whole';
+const _presence = 'the presence of a client reaches the others';
+const _snapshot =
+    'a server snapshot loses nothing of who is online, offline or late';
+const _stops =
+    'a client stops when only its snapshot holds what the server lacks';
+const _goesOn = 'a stopped client goes on once another brings the changes back';
+const _wholeFrames = 'a server that does not join fragments gets whole frames';
+const _ping = 'a ping goes between the fragments of a large message';
+const _serverLimit =
+    'a message over the limit of the server is refused with a fault';
+const _clientLimit = 'a first state over the limit of the client stops it';
+const _aligned = 'nothing is lost when the server takes an aligned snapshot';
+const _restart = 'nothing is lost when the server restarts on what it stored';
+const _release =
+    'nothing is lost when the server releases the document from memory';
+
+/// The scenarios each system of `broken_systems.dart` makes fail, with a part
+/// of the failure. The other scenarios pass on it.
+const _failures = <String, Map<String, String>>{
+  'loses a change that crosses another': {
+    _sameTime: FinalChecks.edits,
+    _aligned: FinalChecks.edits,
+  },
+  'loses the edits of an offline client': {
+    _offline: FinalChecks.edits,
+    _deletion: FinalChecks.edits,
+    _snapshot: FinalChecks.edits,
+    _goesOn: FinalChecks.connected,
+    _aligned: FinalChecks.edits,
+  },
+  'loses the edits of a cut connection': {_cut: FinalChecks.edits},
+  'loses the edits of a client that left': {
+    _comesBack: FinalChecks.edits,
+    _repeated: FinalChecks.edits,
+    _goesOn: FinalChecks.edits,
+  },
+  'loses the edits a client opens with': {_closing: FinalChecks.edits},
+  'serves no history to a new client': {_late: FinalChecks.edits},
+  'loses the deletions': {_deletion: FinalChecks.edits},
+  'forgets a deletion it made itself': {_deletion: FinalChecks.version},
+  'loses a fragment': {
+    _large: 'the reader gets the message',
+    _ping: 'fragment 2 of 16 out of order',
+    _clientLimit: 'the state is too large',
+  },
+  'keeps the session of a client that left often': {
+    _repeated: 'the server has one session per client',
+  },
+  'loses the title': {_transaction: "Expected: 'title'"},
+  'keeps no title on the server': {
+    _transaction: '${FinalChecks.server}: version',
+  },
+  'loses the presence': {_presence: "Expected: ['first']"},
+  'reports a fault for nothing': {_presence: FinalChecks.faults},
+  'swaps two characters': {_sameTime: FinalChecks.order},
+  'shows a character twice': {
+    _sameTime: '${FinalChecks.edits}: client 000000000003, twice',
+  },
+  'keeps a character twice on the server': {
+    _sameTime: '${FinalChecks.server}, twice',
+  },
+  'keeps two characters swapped on the server': {
+    _sameTime: '${FinalChecks.server}, in order',
+  },
+  'loses the snapshots': {
+    _snapshot: FinalChecks.edits,
+    _aligned: FinalChecks.edits,
+  },
+  'claims to hold every change': {
+    _stops: '<ConnectionStatus.error>',
+    _goesOn: '<ConnectionStatus.error>',
+  },
+  'leaves a stopped client without a state': {
+    _goesOn: FinalChecks.connected,
+  },
+  'joins fragments but says it does not': {_wholeFrames: 'Expected: empty'},
+  'sends no ping': {_ping: 'WhereTypeIterable<PingMessage>:[]'},
+  'has no limit on the server': {_serverLimit: 'MESSAGE_TOO_LARGE'},
+  'has no limit on the client': {_clientLimit: 'the state is too large'},
+  'stays down after a restart': {_restart: FinalChecks.connected},
+  'deletes a document it releases': {_release: FinalChecks.edits},
+  'has no server': {},
+};
+
+void main() {
+  test('every broken system has the failures it causes', () {
+    expect(_failures.keys, unorderedEquals(brokenSystems.keys));
+  });
+
+  test('every scenario of every mode has a broken system', () {
+    final covered = {for (final broken in _failures.values) ...broken.keys};
+    for (final MapEntry(key: mode, value: create) in syncModes.entries) {
+      expect(scenariosOf(create()).difference(covered), isEmpty, reason: mode);
+    }
+  });
+
+  test('every check after a scenario has a broken system', () {
+    final covered = {for (final broken in _failures.values) ...broken.values};
+    final checks = {
+      ...FinalChecks.all,
+      for (final create in syncModes.values) ...create().extraChecks.keys,
+    };
+    for (final check in checks) {
+      expect(covered, contains(startsWith(check)));
+    }
+  });
+
+  group(
+    'the suite fails for its reason on a system that',
+    () {
+      late Map<String, _Result> results;
+
+      setUpAll(() async => results = await _runBrokenSystems());
+
+      _failures.forEach((system, failures) {
+        test(system, () {
+          final prefix = '$system ';
+          expect(
+            {
+              for (final MapEntry(key: name, value: result) in results.entries)
+                if (name.startsWith(prefix) && result.errors.isNotEmpty)
+                  name.substring(prefix.length): result.errors.join('\n'),
+            },
+            {
+              for (final MapEntry(key: scenario, value: reason)
+                  in failures.entries)
+                scenario: contains(reason),
+            },
+          );
+        });
+      });
+
+      test('has no server, which skips the scenarios that need one', () {
+        final skipped = {
+          for (final MapEntry(key: name, value: result) in results.entries)
+            if (result.skipReason != null) name: result.skipReason,
+        };
+        expect(skipped, {
+          for (final scenario in [
+            _snapshot,
+            _stops,
+            _goesOn,
+            _wholeFrames,
+            _serverLimit,
+            _clientLimit,
+          ])
+            'has no server $scenario': 'it has no server',
+        });
+      });
+    },
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+}
+
+/// What one test of `broken_systems.dart` reported.
+class _Result {
+  _Result(this.skipReason) : errors = [];
+
+  final String? skipReason;
+  final List<String> errors;
+}
+
+/// Runs the broken systems once, and gives the results by test name.
+Future<Map<String, _Result>> _runBrokenSystems() async {
+  final process = await Process.run(
+    Platform.resolvedExecutable,
+    [
+      'test',
+      '--reporter=json',
+      'test/src/conformance/broken_systems.dart',
+    ],
+  );
+
+  final names = <int, String>{};
+  final results = <String, _Result>{};
+  for (final line in const LineSplitter().convert(process.stdout as String)) {
+    if (!line.startsWith('{')) {
+      continue;
+    }
+    switch (jsonDecode(line)) {
+      case {
+          'type': 'testStart',
+          'test': {
+            'id': final int id,
+            'name': final String name,
+            'metadata': {'skipReason': final String? skipReason},
+          },
+        }:
+        names[id] = name;
+        results[name] = _Result(skipReason);
+      case {
+          'type': 'error',
+          'testID': final int id,
+          'error': final String error,
+        }:
+        results[names[id]]!.errors.add(error);
+    }
+  }
+  return results;
+}
