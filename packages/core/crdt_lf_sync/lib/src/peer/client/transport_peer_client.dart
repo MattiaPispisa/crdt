@@ -3,6 +3,7 @@
 
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/client/incompatibility.dart';
 import 'package:crdt_lf_sync/src/common/client/plugin_client.dart';
@@ -470,6 +471,7 @@ class TransportPeerClient implements PluginClient {
 
   Future<void> _run(PeerId peer, _PeerSlot slot, PeerLink link) async {
     final opened = await link.open();
+    final openedAt = opened ? clock.now() : null;
     if (opened && (slot.link == link || slot.incoming == link)) {
       if (slot.incoming == link) {
         final old = slot.link;
@@ -480,7 +482,6 @@ class TransportPeerClient implements PluginClient {
           unawaited(old.close());
         }
       }
-      slot.attempts = 0;
       _emitPeers();
     }
 
@@ -496,6 +497,10 @@ class TransportPeerClient implements PluginClient {
     }
     slot.link = null;
     _emitPeers();
+    if (openedAt != null &&
+        clock.now().difference(openedAt) >= _reconnectMaxDelay) {
+      slot.attempts = 0;
+    }
 
     // The same peer would refuse again: wait for it to join again.
     if (link.refusal == null && link.incompatibility == null && _dials(peer)) {

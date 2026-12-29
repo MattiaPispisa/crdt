@@ -521,7 +521,7 @@ class PeerLink {
       );
       return _close();
     }
-    if (_state != PeerLinkState.opening) {
+    if (_state != PeerLinkState.opening || _refusal != null) {
       return;
     }
     if (!accepted) {

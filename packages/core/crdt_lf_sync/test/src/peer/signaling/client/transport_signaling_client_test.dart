@@ -211,6 +211,28 @@ void main() {
       expect(client.connectionStatusValue, ConnectionStatus.connected);
     });
 
+    for (final (name, lastCall) in [
+      ('leave', () => client.leave()),
+      ('close', () => client.close()),
+    ]) {
+      clientTest('a $name after a join that waits for a leave wins', () async {
+        await joinAnswered(
+          const SignalingJoinedMessage(documentId: room, peers: []),
+        );
+
+        final leaving = client.leave();
+        final rejoining = client.join(room: room, peerId: self);
+        final last = lastCall();
+        await Future.wait([leaving, last]);
+        await Future<void>.delayed(const Duration(seconds: 20));
+
+        expect(hostSides, hasLength(1));
+        expect(await rejoining, isFalse);
+        expect(client.room, isNull);
+        expect(client.connectionStatusValue, ConnectionStatus.disconnected);
+      });
+    }
+
     group('faults', () {
       /// Joins with two retries, through a host that answers each join with
       /// [answer], then closes when [closes]; waits for every attempt.

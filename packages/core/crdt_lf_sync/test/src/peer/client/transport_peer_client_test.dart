@@ -256,6 +256,20 @@ class _FlakyAuthenticator implements PeerAuthenticator {
   }
 }
 
+/// Never answers whether it accepts a peer.
+class _SilentAuthenticator implements PeerAuthenticator {
+  @override
+  Future<Map<String, dynamic>?> credentials(PeerAuthContext context) async =>
+      null;
+
+  @override
+  Future<bool> accept(
+    PeerAuthContext context,
+    Map<String, dynamic>? credentials,
+  ) =>
+      Completer<bool>().future;
+}
+
 /// Sends a hello of more than 8000 bytes, and accepts a peer once [answer]
 /// completes.
 class _LargeHelloAuthenticator implements PeerAuthenticator {
@@ -369,6 +383,7 @@ void main() {
       PeerConnector? connector,
       PeerAuthenticator? authenticator,
       DocumentCapabilities? capabilities,
+      Duration? handshakeTimeout,
       Duration? dialTimeout,
       Duration? reconnectBaseDelay,
       int? maxFrameSize,
@@ -381,7 +396,7 @@ void main() {
         connector: connector ?? network.connectorFor(document.peerId),
         authenticator: authenticator,
         capabilities: capabilities,
-        handshakeTimeout: const Duration(milliseconds: 500),
+        handshakeTimeout: handshakeTimeout ?? const Duration(milliseconds: 500),
         pingInterval: const Duration(milliseconds: 30),
         pingTimeout: const Duration(seconds: 1),
         dialTimeout: dialTimeout,
@@ -406,6 +421,7 @@ void main() {
       CRDTDocument? document,
       PeerAuthenticator? authenticator,
       DocumentCapabilities? capabilities,
+      Duration? handshakeTimeout,
       Duration? dialTimeout,
       Duration? reconnectBaseDelay,
       int? maxFrameSize,
@@ -418,6 +434,7 @@ void main() {
         signaling: signaling,
         authenticator: authenticator,
         capabilities: capabilities,
+        handshakeTimeout: handshakeTimeout,
         dialTimeout: dialTimeout,
         reconnectBaseDelay: reconnectBaseDelay,
         maxFrameSize: maxFrameSize,
@@ -901,6 +918,15 @@ void main() {
       expect(a.faults.single.error, isA<TimeoutException>());
     });
 
+    /// The milliseconds between each dial and the next one, from the dial
+    /// number [from].
+    List<int> waits([int from = 0]) => [
+          for (var i = from + 1; i < network.attemptTimes.length; i++)
+            network.attemptTimes[i]
+                .difference(network.attemptTimes[i - 1])
+                .inMilliseconds,
+        ];
+
     peerTest('redials wait longer each time, up to the maximum', () async {
       final a = node(1);
       final b = node(2);
@@ -908,30 +934,67 @@ void main() {
       await a.client.connect();
       await b.client.connect();
 
-      List<int> waits(int from) => [
-            for (var i = from + 1; i < network.attemptTimes.length; i++)
-              network.attemptTimes[i]
-                  .difference(network.attemptTimes[i - 1])
-                  .inMilliseconds,
-          ];
       await _elapse(const Duration(milliseconds: 1500));
-      expect(waits(0), [10, 20, 40, 80, 160, 320, 400, 400]);
-
-      network.unblock(a.id, b.id);
-      await _linked(a, b);
-
-      // A link that opens starts again from the shortest wait.
-      network.block(a.id, b.id);
-      final before = network.attempts.length;
-      final cutAt = clock.now();
-      await network.cut(a.id, b.id);
-      await _elapse(const Duration(milliseconds: 100));
-      expect(
-        network.attemptTimes[before].difference(cutAt),
-        lessThan(const Duration(milliseconds: 20)),
-      );
-      expect(waits(before), [20, 40]);
+      expect(waits(), [10, 20, 40, 80, 160, 320, 400, 400]);
     });
+
+    for (final (name, openFor, expected) in [
+      // The longest wait is 400 ms.
+      ('shorter than the longest wait goes on with the', 350, [40, 80, 160]),
+      ('as long as the longest wait starts again from the', 400, [10, 20, 40]),
+    ]) {
+      peerTest('a link $name backoff', () async {
+        final a = node(1);
+        final b = node(2);
+        network.block(a.id, b.id);
+        await a.client.connect();
+        await b.client.connect();
+        await _elapse();
+        network.unblock(a.id, b.id);
+        await _linked(a, b);
+        expect(waits(), [10, 20]);
+
+        await _elapse(Duration(milliseconds: openFor));
+        network.block(a.id, b.id);
+        final dials = network.attempts.length;
+        final cutAt = clock.now();
+        await network.cut(a.id, b.id);
+        await _elapse(const Duration(milliseconds: 300));
+
+        final firstWait = network.attemptTimes[dials].difference(cutAt);
+        expect(
+          [firstWait.inMilliseconds, ...waits(dials)].take(3),
+          expected,
+        );
+      });
+    }
+
+    for (final (side, n) in [('dials', 1), ('is dialed', 2)]) {
+      for (final (name, wait, authenticator) in [
+        ('throws on accept', 0, () => _FlakyAuthenticator(failures: 1000000)),
+        ('times out the handshake', 100, _SilentAuthenticator.new),
+      ]) {
+        peerTest('redials wait longer when the peer that $side $name',
+            () async {
+          _Node peer(int id) => node(
+                id,
+                authenticator: id == n ? authenticator() : null,
+                handshakeTimeout: Duration(milliseconds: id == n ? 100 : 500),
+              );
+          final a = peer(1);
+          final b = peer(2);
+          await a.client.connect();
+          await b.client.connect();
+
+          await _elapse(const Duration(seconds: 20));
+          expect(
+            waits().take(8),
+            [10, 20, 40, 80, 160, 320, 400, 400].map((ms) => ms + wait),
+          );
+          expect(network.attempts, hasLength(lessThan(60)));
+        });
+      }
+    }
 
     peerTest('a dial that completes after disconnect is closed', () async {
       final connector = _HeldConnector();

@@ -682,6 +682,42 @@ void main() {
       });
     }
 
+    linkTest('a refusal during a slow accept keeps the link closed', () async {
+      final authenticator = _SlowAuthenticator();
+      final pipe = InMemoryLink();
+      final raw = _RawPeer(pipe.remote);
+      final openedWith = <PeerId>[];
+      final peer = track(
+        PeerLink(
+          connection: pipe.local,
+          document: doc(1),
+          authenticator: authenticator,
+          onOpen: openedWith.add,
+        ),
+      );
+
+      final opened = peer.open();
+      await raw.hello();
+      await waitUntil(
+        () => authenticator.asked,
+        reason: 'the authenticator is asked',
+      );
+      await raw.send(
+        const ErrorMessage(
+          documentId: _documentId,
+          code: PeerProtocol.errorPeerRefused,
+          message: 'no',
+        ),
+      );
+      await pumpEventQueue();
+      authenticator.answer.complete(true);
+
+      await peer.done;
+      expect(openedWith, isEmpty);
+      expect(await opened, isFalse);
+      expect((await onlyFault(peer)).kind, SyncFaultKind.refusal);
+    });
+
     linkTest(
         'a state over the receiver maxMessageSize goes in several messages',
         () async {
