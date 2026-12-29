@@ -11,6 +11,7 @@ import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/logging/app_logger.dart';
 import 'package:greyhound_core/src/routing/app_routes.dart';
+import 'package:greyhound_core/src/screens/about_screen.dart';
 import 'package:greyhound_core/src/screens/changelog_screen.dart';
 import 'package:greyhound_core/src/screens/editor_screen.dart';
 import 'package:greyhound_core/src/screens/history_screen.dart';
@@ -27,7 +28,11 @@ import 'package:greyhound_core/src/widgets/room_shell.dart';
 /// link goes through [parseRoomId]: `/room/AbC123` becomes `/room/abc123`,
 /// and an id that names no room leads Home. So does any unknown path. A link
 /// to a room under deletion, see [RoomsCubit], leads to `/rooms`. The old
-/// `/changelog` link leads to `/settings/changelog`.
+/// `/changelog` link leads to `/settings/changelog`. `/about` is the page on
+/// what the app is.
+///
+/// A link opened by the system is a full address, with a host. It leads to the
+/// location after its `#`, or Home without one.
 ///
 /// In an app whose rooms have a password, an invite gives it to
 /// [OfferedPasswordCubit] and its address is replaced by the one of the room.
@@ -49,6 +54,7 @@ GoRouter createAppRouter({
   final logger = loggerFor(LogScope.router);
   final router = GoRouter(
     initialLocation: initialLocation,
+    redirect: _redirectSystemLink,
     onException: (_, state, router) {
       logger.warning(
         'Unknown location ${_loggable('${state.uri}')}, going home',
@@ -61,6 +67,11 @@ GoRouter createAppRouter({
         name: AppRoute.home,
         builder: (_, _) => const HomeScreen(),
         routes: [
+          GoRoute(
+            path: 'about',
+            name: AppRoute.about,
+            builder: (_, _) => const AboutScreen(),
+          ),
           GoRoute(
             path: 'rooms',
             name: AppRoute.rooms,
@@ -144,6 +155,14 @@ Widget _roomShell(String roomId, Widget child) =>
 Widget _editorScreen(String roomId) => EditorScreen(roomId: roomId);
 
 Widget _historyScreen(String roomId) => const HistoryScreen();
+
+String? _redirectSystemLink(BuildContext context, GoRouterState state) {
+  final uri = state.uri;
+  if (uri.host.isEmpty) {
+    return null;
+  }
+  return uri.fragment.isEmpty ? '/' : uri.fragment;
+}
 
 String? _redirectRoom(
   BuildContext context,

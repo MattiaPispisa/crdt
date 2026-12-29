@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Privacy policy of Ninja Greyhound, an app to write documents together.">
+  <meta name="color-scheme" content="light dark">
+  <title>Ninja Greyhound — Privacy policy</title>
+  <link rel="canonical" href="https://mattiapispisa.it/crdt/ninja_greyhound/privacy.html">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <style>
+    :root {
+      --surface: #FAF8FF;
+      --text: #1A1B21;
+      --muted: #45464F;
+      --primary: #485D92;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --surface: #121318;
+        --text: #E3E2E9;
+        --muted: #C5C6D0;
+        --primary: #B2C5FF;
+      }
+    }
+
+    body {
+      max-width: 44rem;
+      margin: 0 auto;
+      padding: 2rem 1.25rem 4rem;
+      background: var(--surface);
+      color: var(--text);
+      font: 1rem/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      overflow-wrap: break-word;
+    }
+
+    h1, h2 { line-height: 1.25; }
+    h2 { margin-top: 2.25rem; font-size: 1.25rem; }
+    li { margin: 0.4rem 0; }
+    a { color: var(--primary); }
+    .muted { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <h1>Ninja Greyhound — Privacy policy</h1>
+  <p class="muted">Last updated: 29 December 2026</p>
+
+  <p>
+    This policy covers Ninja Greyhound, an app to write documents together, on
+    phones and on the web. Its developer, Mattia Pispisa, is responsible for the
+    data described here.
+  </p>
+
+  <h2>In short</h2>
+  <ul>
+    <li>There is no account, no advertising, no analytics and no tracking.</li>
+    <li>Your documents are on your device and on the devices of the people who
+      share a room with you. No server stores them.</li>
+    <li>To connect the devices of a room, some technical data, such as your IP
+      address, reaches a server of the app and a server of Google.</li>
+    <li>Your data is never sold.</li>
+  </ul>
+
+  <h2>What stays on your device</h2>
+  <p>The app saves this data on your device:</p>
+  <ul>
+    <li>your documents, with the history of their changes;</li>
+    <li>the list of your rooms, with their passwords;</li>
+    <li>your settings, such as the name and the color you chose.</li>
+  </ul>
+  <p>
+    The app does not encrypt this data. Other people who can use your device
+    may be able to read it.
+  </p>
+
+  <h2>What the people in your room receive</h2>
+  <p>When you open a room, your device connects to the others in it. They
+    receive:</p>
+  <ul>
+    <li>the document with its whole history, including deleted text and the
+      time of each change;</li>
+    <li>your name, your color and the position of your cursor;</li>
+    <li>your IP address, which a direct connection needs.</li>
+  </ul>
+  <p>
+    The connection between the devices is encrypted. Anyone who has the invite
+    or the password of a room can enter it, so share them only with people you
+    trust.
+  </p>
+
+  <h2>What servers receive</h2>
+  <ul>
+    <li>
+      <strong>The signaling server of the app</strong> helps the devices of a
+      room find each other. It receives the room ID, a random ID of your device
+      in that room, your IP address, a code computed from the password, and the
+      connection data that the devices exchange. It never receives the password
+      or your document. It uses this data only to connect you and to slow down
+      attempts to guess a password. It writes none of it to storage or to logs.
+      The server runs on
+      <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a>.
+    </li>
+    <li>
+      <strong>A STUN server of
+      <a href="https://policies.google.com/privacy">Google</a></strong> tells
+      your device its public IP address, so it sees that address.
+    </li>
+    <li>
+      <strong>The servers of images.</strong> The preview loads each image of a
+      document from its own address, and that server sees your IP address. The
+      sample text of an empty room has an image on
+      <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub</a>.
+      To avoid it, turn off “Sample document” in the settings.
+    </li>
+    <li>
+      <strong>On the web only</strong>, GitHub hosts the app, and Google serves
+      some of its files. Both see your IP address.
+    </li>
+  </ul>
+  <p>
+    These companies handle the data under their own policies, and may do so
+    outside your country.
+  </p>
+
+  <h2>Permissions</h2>
+  <p>
+    On Android, the app uses only the network permissions. It does not ask for
+    your location, contacts, camera or microphone.
+  </p>
+
+  <h2>How long data is kept, and how to delete it</h2>
+  <ul>
+    <li>Data on your device stays until you delete it. Deleting a room in the
+      app deletes its document and its password from your device. Uninstalling
+      the app, or clearing its data, deletes everything. On the web, clear the
+      data of the site in your browser.</li>
+    <li>The people who shared a room with you keep their own copies. The app
+      cannot delete them: ask those people.</li>
+    <li>The signaling server holds your connection data only while it handles
+      the connection. There is nothing to delete later.</li>
+  </ul>
+
+  <h2>Your rights</h2>
+  <p>
+    The connection data is processed to give you the service you ask for: the
+    sync with the people in your room. Under laws such as the GDPR, you can ask
+    for access to your personal data, its correction or its deletion, and you
+    can complain to your data protection authority. The developer has no copy
+    of your documents, so you manage most of your data in the app.
+  </p>
+
+  <h2>Changes to this policy</h2>
+  <p>
+    When the policy changes, this page is updated, with a new date at the top.
+    The earlier versions are in the
+    <a href="https://github.com/MattiaPispisa/crdt/commits/main/apps/ninja_greyhound/client/web/privacy.html">public source code</a>.
+  </p>
+
+  <h2>Contact</h2>
+  <p>
+    For any question about privacy, write to the developer’s email address on
+    the store page of the app, or open an
+    <a href="https://github.com/MattiaPispisa/crdt/issues">issue on GitHub</a>.
+    Issues are public: leave personal data out of them.
+  </p>
+</body>
+</html>

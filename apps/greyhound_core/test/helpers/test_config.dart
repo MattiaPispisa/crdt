@@ -20,6 +20,15 @@ final GreyhoundConfig testConfig = GreyhoundConfig(
   exportLinkColor: const Color(0xFF00695C),
   exportDarkLinkColor: const Color(0xFF4DB6AC),
   tagline: const LocalizedText(en: 'A test app.'),
+  about: const Localized(
+    en: AboutText(
+      intro: ['About the tests.'],
+      sections: [
+        AboutSection(title: 'Tests', points: ['They run']),
+      ],
+      closing: 'That is all.',
+    ),
+  ),
   welcomeIntro: const LocalizedText(en: 'Welcome to the tests.'),
   deleteRoomNotice: const LocalizedText(en: 'The server keeps its copy.'),
   settingsKey: 'UserSettings',
@@ -47,6 +56,28 @@ GreyhoundConfig _otherConfig(
   exportLinkColor: const Color(0xFF010203),
   exportDarkLinkColor: const Color(0xFF0A0B0C),
   tagline: const LocalizedText(en: 'Another app.', it: "Un'altra app."),
+  about: const Localized(
+    en: AboutText(
+      intro: ['First paragraph.', 'Second paragraph.'],
+      sections: [
+        AboutSection(
+          title: 'Privacy',
+          points: [
+            'No <b>account</b>',
+            "No <a href='https://example.com/privacy'>tracking</a>",
+          ],
+        ),
+      ],
+      closing: 'Last line.',
+    ),
+    it: AboutText(
+      intro: ['Primo paragrafo.'],
+      sections: [
+        AboutSection(title: 'Riservatezza', points: ['Nessun account']),
+      ],
+      closing: 'Ultima riga.',
+    ),
+  ),
   welcomeIntro: const LocalizedText(
     en: 'Peers talk to each other.',
     it: 'I peer si parlano.',
@@ -57,6 +88,7 @@ GreyhoundConfig _otherConfig(
   createClient: testConfig.createClient,
   onRoomDeleted: testConfig.onRoomDeleted,
   serverDescription: 'other server',
+  privacyUrl: 'https://example.com/privacy',
 );
 
 /// Registers [otherConfig] until the end of the current test, with its storage

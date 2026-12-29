@@ -33,8 +33,8 @@ const String _kPlaceholderEn = '''
 ![crdt_lf](https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/logo.png)
 
 ## Formatting
-Use the toolbar or type Markdown: **bold**, *italic*, ~~strikethrough~~ and
-`inline code`. Use `#` to `###` for headings.
+Use the toolbar or type the symbols yourself: **bold**, *italic*,
+~~strikethrough~~ and `inline code`. Use `#` to `###` for headings.
 
 ## Lists
 - Bullet points
@@ -74,7 +74,7 @@ const String _kPlaceholderIt = '''
 ![crdt_lf](https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/logo.png)
 
 ## Formattazione
-Usa la barra degli strumenti o scrivi direttamente in Markdown: **grassetto**,
+Usa la barra degli strumenti o scrivi tu i simboli: **grassetto**,
 *corsivo*, ~~barrato~~ e `codice inline`. Per i titoli usa da `#` a `###`.
 
 ## Elenchi
@@ -114,7 +114,7 @@ const String _kPlaceholderDe = '''
 ![crdt_lf](https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/logo.png)
 
 ## Formatierung
-Nutze die Symbolleiste oder schreib direkt in Markdown: **fett**, *kursiv*,
+Nutze die Symbolleiste oder tippe die Zeichen selbst: **fett**, *kursiv*,
 ~~durchgestrichen~~ und `Inline-Code`. Für Überschriften gibt es `#` bis `###`.
 
 ## Listen
@@ -155,7 +155,7 @@ const String _kPlaceholderEs = '''
 ![crdt_lf](https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/logo.png)
 
 ## Formato
-Usa la barra de herramientas o escribe directamente en Markdown: **negrita**,
+Usa la barra de herramientas o escribe tú los símbolos: **negrita**,
 *cursiva*, ~~tachado~~ y `código en línea`. Para los títulos, usa de `#` a `###`.
 
 ## Listas
@@ -196,7 +196,7 @@ const String _kPlaceholderFr = '''
 ![crdt_lf](https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/logo.png)
 
 ## Mise en forme
-Utilisez la barre d’outils ou écrivez directement en Markdown : **gras**,
+Utilisez la barre d’outils ou tapez vous-même les symboles : **gras**,
 *italique*, ~~barré~~ et `code`. Pour les titres, tapez `#`, `##` ou `###`.
 
 ## Listes
@@ -237,7 +237,7 @@ const String _kPlaceholderPt = '''
 ![crdt_lf](https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/logo.png)
 
 ## Formatação
-Use a barra de ferramentas ou escreva direto em Markdown: **negrito**,
+Use a barra de ferramentas ou digite você mesmo os símbolos: **negrito**,
 *itálico*, ~~tachado~~ e `código inline`. Para os títulos, use de `#` a `###`.
 
 ## Listas

@@ -12,6 +12,18 @@ if (keyPropertiesFile.exists()) {
     keyPropertiesFile.inputStream().use { keyProperties.load(it) }
 }
 
+// macOS asks to confirm each read of the keychain: only a release build needs it.
+val isReleaseBuild = gradle.startParameter.taskNames.any { it.contains("Release") }
+
+val keychainPassword: String by lazy {
+    providers.exec {
+        commandLine("/usr/bin/security", "find-generic-password", "-s", "ninja-greyhound-upload", "-w")
+    }.standardOutput.asText.get().trim()
+}
+
+fun signingPassword(name: String): String =
+    keyProperties.getProperty(name)?.takeIf { it.isNotBlank() } ?: keychainPassword
+
 android {
     namespace = "it.mattiapispisa.ninjagreyhound"
     compileSdk = flutter.compileSdkVersion
@@ -37,21 +49,22 @@ android {
     }
 
     signingConfigs {
-        if (keyPropertiesFile.exists()) {
+        if (isReleaseBuild) {
+            if (!keyPropertiesFile.exists()) {
+                throw GradleException("A release must be signed, and android/key.properties is missing. Use --profile instead.")
+            }
             create("release") {
                 storeFile = file(keyProperties.getProperty("storeFile"))
-                storePassword = keyProperties.getProperty("storePassword")
+                storePassword = signingPassword("storePassword")
                 keyAlias = keyProperties.getProperty("keyAlias")
-                keyPassword = keyProperties.getProperty("keyPassword")
+                keyPassword = signingPassword("keyPassword")
             }
         }
     }
 
     buildTypes {
         release {
-            // Without the upload key, `flutter run --release` must still work.
             signingConfig = signingConfigs.findByName("release")
-                ?: signingConfigs.getByName("debug")
         }
     }
 }

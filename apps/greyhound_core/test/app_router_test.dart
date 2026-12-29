@@ -118,6 +118,7 @@ void main() {
     ) async {
       for (final location in [
         '/rooms',
+        '/about',
         '/settings',
         '/settings/changelog',
         '/room/abc123/history',
@@ -232,6 +233,62 @@ void main() {
         expect(logs.join(), isNot(contains('secret')));
       });
     }
+  });
+
+  group('a link opened by the system', () {
+    const app = 'https://example.com/app/';
+
+    for (final initial in [null, '/', '/rooms', '/room/other1']) {
+      testWidgets('opens the invite it carries, from $initial', (tester) async {
+        await useAccess(FakeAccess());
+        final logs = await recordLogs();
+        const invite = '$app#/room/AbC123?key=secret-word';
+        final router = await pumpRouterApp(
+          tester,
+          initialLocation: initial ?? invite,
+        );
+        await tester.pumpAndSettle();
+        if (initial != null) {
+          await _openInBrowser(tester, invite);
+        }
+
+        expect(locationOf(router), '/room/abc123');
+        expect(
+          contextOf(router).read<OfferedPasswordCubit>().take('abc123'),
+          'secret-word',
+        );
+        await tester.runAsync(pumpEventQueue);
+        expect(logs.join(), isNot(contains('secret')));
+      });
+    }
+
+    for (final link in [
+      app,
+      '$app#',
+      '$app#/nope?key=secret-word',
+      '$app#/room/a!?key=secret-word',
+    ]) {
+      testWidgets('that carries no invite goes Home: $link', (tester) async {
+        await useAccess(FakeAccess());
+        final logs = await recordLogs();
+        final router = await pumpRouterApp(tester, initialLocation: '/rooms');
+        await tester.pumpAndSettle();
+        await _openInBrowser(tester, link);
+
+        expect(locationOf(router), '/');
+        await tester.runAsync(pumpEventQueue);
+        expect(logs.join(), isNot(contains('secret')));
+      });
+    }
+
+    testWidgets('opens a room in an app without passwords', (tester) async {
+      final router = await pumpRouterApp(
+        tester,
+        initialLocation: '$app#/room/abc123',
+      );
+
+      expect(locationOf(router), '/room/abc123');
+    });
   });
 }
 

@@ -1,0 +1,34 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "ninja_greyhound: build Android app bundle",
+      "type": "shell",
+      "command": "fvm",
+      "args": [
+        "flutter",
+        "build",
+        "appbundle",
+        "--release",
+        "--build-number=${input:ninjaBuildNumber}",
+        "--dart-define-from-file=production.json"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/apps/ninja_greyhound/client"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      },
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "ninjaBuildNumber",
+      "type": "promptString",
+      "description": "Build number: Google Play accepts each one only once",
+      "default": "1"
+    }
+  ]
+}

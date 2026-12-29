@@ -14,8 +14,10 @@
   "lineNumbersSubtitle": "Mostra o número ao lado de cada linha",
   "wordWrap": "Quebra automática de linha",
   "wordWrapSubtitle": "Ajusta as linhas longas à largura do editor, sem rolagem horizontal",
+  "othersCursors": "Cursores dos outros",
+  "othersCursorsSubtitle": "Mostra em que ponto do documento os outros estão",
   "markdownPreview": "Documento de exemplo",
-  "markdownPreviewSubtitle": "Mostra um documento Markdown de exemplo enquanto a sala está vazia",
+  "markdownPreviewSubtitle": "Mostra um documento de exemplo enquanto a sala está vazia",
   "viewChangelog": "Novidades",
   "viewLicenses": "Ver licenças",
   "versionUnknown": "—",
@@ -23,6 +25,7 @@
   "linkRepo": "GitHub",
   "linkAppSource": "Código-fonte do app",
   "linkDocs": "Documentação do crdt_lf",
+  "linkPrivacy": "Política de privacidade",
   "yourName": "Seu nome",
   "createRoom": "Criar nova sala",
   "join": "Entrar",
@@ -107,5 +110,6 @@
   "roomReplaced": "Esta sala agora está aberta em outra aba deste navegador. Aqui você só pode ler.",
   "tryAgain": "Tentar de novo",
   "changePassword": "Usar outra senha",
-  "useHere": "Usar aqui"
+  "useHere": "Usar aqui",
+  "aboutApp": "O que é o {appName}?"
 }

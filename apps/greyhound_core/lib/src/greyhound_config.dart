@@ -6,6 +6,7 @@ import 'package:crdt_lf_hive/crdt_lf_hive.dart';
 import 'package:crdt_lf_sync/plugins.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:greyhound_core/src/l10n/about_text.dart';
 import 'package:greyhound_core/src/l10n/localized_text.dart';
 import 'package:greyhound_core/src/services/room/room_access.dart';
 
@@ -26,6 +27,7 @@ class GreyhoundConfig {
     required this.exportLinkColor,
     required this.exportDarkLinkColor,
     required this.tagline,
+    required this.about,
     required this.welcomeIntro,
     required this.deleteRoomNotice,
     required this.settingsKey,
@@ -38,6 +40,7 @@ class GreyhoundConfig {
     )?
     createClient,
     this.access,
+    this.privacyUrl,
   }) : assert(
          (createClient == null) != (access == null),
          'give either createClient or access',
@@ -67,6 +70,9 @@ class GreyhoundConfig {
 
   /// One sentence on what the app is.
   final LocalizedText tagline;
+
+  /// The page on what the app is.
+  final Localized<AboutText> about;
 
   /// The markdown opening the welcome text of an empty room.
   final LocalizedText welcomeIntro;
@@ -105,6 +111,9 @@ class GreyhoundConfig {
 
   /// How a password opens the rooms; `null` when the room id is enough.
   final RoomAccess? access;
+
+  /// The page with the privacy policy; `null` when the app has none.
+  final String? privacyUrl;
 
   static CRDTSyncClient _needsKey(
     CRDTDocument document,

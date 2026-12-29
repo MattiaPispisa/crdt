@@ -183,6 +183,18 @@ abstract class AppL10n {
   /// **'Wrap long lines instead of scrolling sideways'**
   String get wordWrapSubtitle;
 
+  /// Editor option: show the cursors of the other people.
+  ///
+  /// In en, this message translates to:
+  /// **'Other people’s cursors'**
+  String get othersCursors;
+
+  /// Subtitle of the other people’s cursors option.
+  ///
+  /// In en, this message translates to:
+  /// **'Show where the others are in the document'**
+  String get othersCursorsSubtitle;
+
   /// Editor option: show the sample document in an empty room.
   ///
   /// In en, this message translates to:
@@ -192,7 +204,7 @@ abstract class AppL10n {
   /// Subtitle of the sample document option.
   ///
   /// In en, this message translates to:
-  /// **'Show a sample Markdown document while the room is empty'**
+  /// **'Show a sample document while the room is empty'**
   String get markdownPreviewSubtitle;
 
   /// Button opening the page titled `changelog`.
@@ -236,6 +248,12 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'crdt_lf docs'**
   String get linkDocs;
+
+  /// Link to the privacy policy of the app.
+  ///
+  /// In en, this message translates to:
+  /// **'Privacy policy'**
+  String get linkPrivacy;
 
   /// Home screen field for the name shown to the other people in a room.
   ///
@@ -734,6 +752,12 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'Use here'**
   String get useHere;
+
+  /// Button of the home screen, opening the page on what the app is.
+  ///
+  /// In en, this message translates to:
+  /// **'What is {appName}?'**
+  String aboutApp(String appName);
 }
 
 class _AppL10nDelegate extends LocalizationsDelegate<AppL10n> {

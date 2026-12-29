@@ -10,6 +10,9 @@ extension AppNavigation on BuildContext {
   /// Goes to Home.
   void goHome() => goNamed(AppRoute.home);
 
+  /// Goes to the page on what the app is.
+  void goAbout() => goNamed(AppRoute.about);
+
   /// Goes to the list of the rooms.
   void goRooms() => goNamed(AppRoute.rooms);
 

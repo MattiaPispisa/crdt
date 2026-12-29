@@ -18,7 +18,8 @@ class SavedUserSettings {
       _language = state.language,
       _showLineNumbers = state.showLineNumbers,
       _wordWrap = state.wordWrap,
-      _showPlaceholder = state.showPlaceholder;
+      _showPlaceholder = state.showPlaceholder,
+      _showOthersCursors = state.showOthersCursors;
 
   /// Reads what [toJson] wrote. A field it cannot read is left out.
   SavedUserSettings.fromJson(Map<String, dynamic> json)
@@ -31,7 +32,8 @@ class SavedUserSettings {
       _language = AppLanguage.values.asNameMap()[json[_languageKey]],
       _showLineNumbers = _as(json[_showLineNumbersKey]),
       _wordWrap = _as(json[_wordWrapKey]),
-      _showPlaceholder = _as(json[_showPlaceholderKey]);
+      _showPlaceholder = _as(json[_showPlaceholderKey]),
+      _showOthersCursors = _as(json[_showOthersCursorsKey]);
 
   static const _nameKey = 'name';
   static const _colorKey = 'color';
@@ -40,6 +42,7 @@ class SavedUserSettings {
   static const _showLineNumbersKey = 'showLineNumbers';
   static const _wordWrapKey = 'wordWrap';
   static const _showPlaceholderKey = 'showPlaceholder';
+  static const _showOthersCursorsKey = 'showOthersCursors';
 
   final String? _name;
   final Color? _color;
@@ -48,6 +51,7 @@ class SavedUserSettings {
   final bool? _showLineNumbers;
   final bool? _wordWrap;
   final bool? _showPlaceholder;
+  final bool? _showOthersCursors;
 
   /// These settings, with the fields left out taken from [fallback].
   UserSettingsState toState(UserSettingsState fallback) => fallback.copyWith(
@@ -58,6 +62,7 @@ class SavedUserSettings {
     showLineNumbers: _showLineNumbers,
     wordWrap: _wordWrap,
     showPlaceholder: _showPlaceholder,
+    showOthersCursors: _showOthersCursors,
   );
 
   /// What [SavedUserSettings.fromJson] reads.
@@ -69,6 +74,7 @@ class SavedUserSettings {
     _showLineNumbersKey: _showLineNumbers,
     _wordWrapKey: _wordWrap,
     _showPlaceholderKey: _showPlaceholder,
+    _showOthersCursorsKey: _showOthersCursors,
   };
 
   static T? _as<T>(Object? value) => value is T ? value : null;

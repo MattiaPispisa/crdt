@@ -49,11 +49,18 @@ class AppL10nEs extends AppL10n {
       'Ajusta las líneas largas al ancho del editor, sin desplazamiento horizontal';
 
   @override
+  String get othersCursors => 'Cursores de los demás';
+
+  @override
+  String get othersCursorsSubtitle =>
+      'Muestra en qué punto del documento están los demás';
+
+  @override
   String get markdownPreview => 'Documento de ejemplo';
 
   @override
   String get markdownPreviewSubtitle =>
-      'Muestra un documento Markdown de ejemplo mientras la sala está vacía';
+      'Muestra un documento de ejemplo mientras la sala está vacía';
 
   @override
   String get viewChangelog => 'Novedades';
@@ -75,6 +82,9 @@ class AppL10nEs extends AppL10n {
 
   @override
   String get linkDocs => 'Documentación de crdt_lf';
+
+  @override
+  String get linkPrivacy => 'Política de privacidad';
 
   @override
   String get yourName => 'Tu nombre';
@@ -375,4 +385,9 @@ class AppL10nEs extends AppL10n {
 
   @override
   String get useHere => 'Escribir aquí';
+
+  @override
+  String aboutApp(String appName) {
+    return '¿Qué es $appName?';
+  }
 }

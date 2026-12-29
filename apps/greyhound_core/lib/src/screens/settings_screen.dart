@@ -68,7 +68,8 @@ class SettingsScreen extends StatelessWidget {
             const SizedBox(height: 32),
             Text(l10n.links, style: theme.textTheme.titleSmall),
             for (final link in ProjectLink.values)
-              _LinkTile(link: link, url: link.urlIn(config)),
+              if (link.urlIn(config) case final url?)
+                _LinkTile(link: link, url: url),
             const Divider(height: 40),
             const CreditLine(alignment: WrapAlignment.center),
             const SizedBox(height: 4),
@@ -192,9 +193,10 @@ class _LanguageSelector extends StatelessWidget {
   }
 }
 
-/// How the source editor looks: line-number gutter and word wrap.
+/// How the editor looks: line-number gutter, word wrap, the cursors of the
+/// others and the welcome placeholder.
 ///
-/// Both are local view preferences — they never touch the shared document, so
+/// All are local view preferences — they never touch the shared document, so
 /// two peers of the same room can read it differently.
 class _EditorOptions extends StatelessWidget {
   const _EditorOptions();
@@ -220,6 +222,15 @@ class _EditorOptions extends StatelessWidget {
             value: settings.wordWrap,
             onChanged: (value) =>
                 context.read<UserSettingsCubit>().setWordWrap(value: value),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(context.l10n.othersCursors),
+            subtitle: Text(context.l10n.othersCursorsSubtitle),
+            value: settings.showOthersCursors,
+            onChanged: (value) => context
+                .read<UserSettingsCubit>()
+                .setShowOthersCursors(value: value),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -270,6 +281,7 @@ class _LinkTile extends StatelessWidget {
     ProjectLink.repo => Icons.code,
     ProjectLink.appSource => Icons.folder_open,
     ProjectLink.docs => Icons.menu_book,
+    ProjectLink.privacy => Icons.privacy_tip_outlined,
   };
 
   @override

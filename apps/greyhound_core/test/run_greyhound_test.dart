@@ -44,6 +44,8 @@ void main() {
     });
 
     await tester.pumpWidget(const GreyhoundApp());
+    // Else this router, too, receives the link of the next test.
+    addTearDown(getIt<GoRouter>().dispose);
     await tester.pump();
 
     expect(find.text('Ada'), findsOneWidget);
@@ -56,9 +58,22 @@ void main() {
     addTearDown(() => support.deleteSync(recursive: true));
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('plugins.flutter.io/path_provider'),
-      (call) async => call.method == 'getApplicationSupportDirectory'
-          ? support.path
-          : throw PlatformException(code: call.method),
+      (call) async {
+        if (call.method != 'getApplicationSupportDirectory') {
+          throw PlatformException(code: call.method);
+        }
+        // A link that arrives while the app is starting.
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'flutter/navigation',
+          const JSONMethodCodec().encodeMethodCall(
+            const MethodCall('pushRouteInformation', {
+              'location': 'https://example.com/app/#/rooms',
+            }),
+          ),
+          (_) {},
+        );
+        return support.path;
+      },
     );
     // `runGreyhound` registers the services itself.
     await getIt.reset();
@@ -66,6 +81,9 @@ void main() {
     await tester.runAsync(() => runGreyhound(otherConfig));
     await tester.pump();
 
+    expect(getIt<GoRouter>().state.uri.toString(), '/rooms');
+    getIt<GoRouter>().go('/');
+    await _pumpUntil(tester, () => tester.any(find.byType(HomeScreen)));
     expect(find.byType(HomeScreen), findsOneWidget);
     final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
     expect(app.title, 'Other App');

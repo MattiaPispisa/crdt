@@ -14,8 +14,10 @@
   "lineNumbersSubtitle": "Zeigt vor jeder Zeile die Nummer an",
   "wordWrap": "Zeilenumbruch",
   "wordWrapSubtitle": "Bricht lange Zeilen um, statt horizontal zu scrollen",
+  "othersCursors": "Cursor der anderen",
+  "othersCursorsSubtitle": "Zeigt an, wo sich die anderen im Dokument befinden",
   "markdownPreview": "Beispieldokument",
-  "markdownPreviewSubtitle": "Zeigt ein Markdown-Beispieldokument an, solange der Raum leer ist",
+  "markdownPreviewSubtitle": "Zeigt ein Beispieldokument an, solange der Raum leer ist",
   "viewChangelog": "Neuerungen",
   "viewLicenses": "Lizenzen ansehen",
   "versionUnknown": "—",
@@ -23,6 +25,7 @@
   "linkRepo": "GitHub",
   "linkAppSource": "Quellcode der App",
   "linkDocs": "crdt_lf-Dokumentation",
+  "linkPrivacy": "Datenschutzerklärung",
   "yourName": "Dein Name",
   "createRoom": "Neuen Raum erstellen",
   "join": "Beitreten",
@@ -107,5 +110,6 @@
   "roomReplaced": "Dieser Raum ist jetzt in einem anderen Tab dieses Browsers offen. Hier kannst du nur lesen.",
   "tryAgain": "Erneut versuchen",
   "changePassword": "Anderes Passwort verwenden",
-  "useHere": "Hier weiterschreiben"
+  "useHere": "Hier weiterschreiben",
+  "aboutApp": "Was ist {appName}?"
 }

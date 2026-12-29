@@ -30,8 +30,8 @@ Its peer-to-peer sibling, with no document on a server, is
   **undo/redo** (`crdt_lf`'s `CRDTUndoManager`, so an undo takes back only what
   this peer wrote); the room toolbar exports the document as `.md`, `.html` or
   `.pdf`; Settings holds the local editor options (line numbers, word wrap,
-  markdown preview). Pages are `go_router` routes (`/room/<id>`, `/rooms`,
-  `/settings`).
+  the cursors of the others, markdown preview). Pages are `go_router` routes
+  (`/room/<id>`, `/rooms`, `/settings`, `/about`).
   The home shows the last three rooms. `/rooms` lists all the rooms kept on the
   device. Both can delete a room from the device; the relay keeps its copy.
 - `server/` — Cloudflare Worker + Durable Object acting as a relay server:

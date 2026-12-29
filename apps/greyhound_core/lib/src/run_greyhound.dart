@@ -24,6 +24,8 @@ import 'package:path_provider/path_provider.dart';
 Future<void> runGreyhound(GreyhoundConfig config) async {
   WidgetsFlutterBinding.ensureInitialized();
   setupServiceLocator(config);
+  // Now, so a link that arrives while the storage opens is not lost.
+  getIt<GoRouter>();
   final logger = loggerFor(LogScope.app);
 
   final dataPath = kIsWeb

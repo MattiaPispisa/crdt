@@ -49,11 +49,18 @@ class AppL10nEn extends AppL10n {
       'Wrap long lines instead of scrolling sideways';
 
   @override
+  String get othersCursors => 'Other people’s cursors';
+
+  @override
+  String get othersCursorsSubtitle =>
+      'Show where the others are in the document';
+
+  @override
   String get markdownPreview => 'Sample document';
 
   @override
   String get markdownPreviewSubtitle =>
-      'Show a sample Markdown document while the room is empty';
+      'Show a sample document while the room is empty';
 
   @override
   String get viewChangelog => 'What’s new';
@@ -75,6 +82,9 @@ class AppL10nEn extends AppL10n {
 
   @override
   String get linkDocs => 'crdt_lf docs';
+
+  @override
+  String get linkPrivacy => 'Privacy policy';
 
   @override
   String get yourName => 'Your name';
@@ -374,4 +384,9 @@ class AppL10nEn extends AppL10n {
 
   @override
   String get useHere => 'Use here';
+
+  @override
+  String aboutApp(String appName) {
+    return 'What is $appName?';
+  }
 }
