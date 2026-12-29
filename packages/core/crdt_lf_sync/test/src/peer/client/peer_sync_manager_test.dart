@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crdt_lf/crdt_lf.dart';
@@ -110,6 +111,20 @@ void main() {
       expect(sent, isEmpty);
     });
 
+    test('a state it cannot prepare again, after one it could, is a new fault',
+        () async {
+      final upToDate =
+          VersionVector({PeerId.generate(): HybridLogicalClock.initialize()});
+      await guarded(() {
+        open(VersionVector({}));
+        manager
+          ..onPing(upToDate)
+          ..onPing(VersionVector({}));
+      });
+
+      expect(faults, hasLength(2));
+    });
+
     test('a local change it cannot encode is one fault', () async {
       await guarded(() {
         manager.start();
@@ -125,10 +140,16 @@ void main() {
     });
 
     group('over a real document', () {
-      PeerSyncManager managerOf(CRDTDocument document) {
+      PeerSyncManager managerOf(
+        CRDTDocument document, {
+        Future<void> Function()? sending,
+      }) {
         final manager = PeerSyncManager(
           document: document,
-          send: (message) async => sent.add(message),
+          send: (message) async {
+            sent.add(message);
+            await sending?.call();
+          },
           reportFault: (reason, error, [stackTrace]) {
             faults.add((reason, error, '$stackTrace'));
           },
@@ -157,6 +178,169 @@ void main() {
             '${cause.stackTrace}',
           ),
         ]);
+      });
+
+      /// A document with one change for each of [texts].
+      (CRDTDocument, CRDTFugueTextHandler) documentWith(List<String> texts) {
+        final document = CRDTDocument(documentId: 'doc');
+        final text = CRDTFugueTextHandler(document, 'text');
+        for (final value in texts) {
+          text.insert(0, value);
+        }
+        return (document, text);
+      }
+
+      void openWith(PeerSyncManager manager, {int? maxMessageSize}) =>
+          manager.onOpen(
+            remotePeer: PeerId.generate(),
+            versionVector: VersionVector({}),
+            maxMessageSize: maxMessageSize,
+          );
+
+      List<OperationId> idsOf(Iterable<Change> changes) =>
+          [for (final change in changes) change.id];
+
+      List<OperationId> sentIn(Message message) =>
+          idsOf((message as PeerStateMessage).changes);
+
+      test('a local change made before the link opens goes in the state alone',
+          () async {
+        final (document, text) = documentWith([]);
+        final manager = managerOf(document)..start();
+        text.insert(0, 'a');
+        await pumpEventQueue();
+        expect(sent, isEmpty);
+
+        openWith(manager);
+        await pumpEventQueue();
+        expect(sentIn(sent.single), idsOf(document.exportChanges()));
+      });
+
+      test('a ping while a state is on its way gets no second one', () async {
+        final (document, _) = documentWith(['a']);
+        final gate = Completer<void>();
+        final manager = managerOf(document, sending: () => gate.future);
+
+        openWith(manager);
+        manager.onPing(VersionVector({}));
+        expect(sent, hasLength(1));
+
+        gate.complete();
+        await pumpEventQueue();
+        manager.onPing(VersionVector({}));
+        expect(sent, hasLength(2));
+      });
+
+      test('a snapshot goes once, the changes and a new snapshot still go',
+          () async {
+        final (document, text) = documentWith(['a']);
+        final first = document.takeSnapshot();
+        final manager = managerOf(document);
+        Future<List<PeerStateMessage>> atPing() async {
+          sent.clear();
+          manager.onPing(VersionVector({}));
+          await pumpEventQueue();
+          return sent.cast<PeerStateMessage>().toList();
+        }
+
+        openWith(manager);
+        await pumpEventQueue();
+        expect((sent.single as PeerStateMessage).snapshot!.id, first.id);
+        expect(await atPing(), isEmpty);
+
+        text.insert(1, 'b');
+        final withChange = (await atPing()).single;
+        expect(withChange.snapshot, isNull);
+        expect(withChange.changes, hasLength(1));
+
+        final second = document.takeSnapshot();
+        expect((await atPing()).single.snapshot!.id, second.id);
+      });
+
+      group('under maxMessageSize', () {
+        // What a message keeps for its fields: a fixed reserve and the id of
+        // the document.
+        const reserve = 1024 + 'doc'.length;
+
+        int base64Size(List<int> bytes) => base64Encode(bytes).length;
+
+        /// The bytes [change] takes in a state, with its quotes and comma.
+        int sizeInState(Change change) => base64Size(change.toBytes()) + 3;
+
+        test('a state fills each message to the last byte, in order', () async {
+          // From five peers: no change depends on another, so none is larger.
+          final document = CRDTDocument(documentId: 'doc')
+            ..importChanges([for (var i = 0; i < 5; i++) _remoteChange()]);
+          final changes = document.exportChanges();
+          final size = sizeInState(changes.first);
+          expect(changes.map(sizeInState), everyElement(size));
+
+          openWith(
+            managerOf(document),
+            maxMessageSize: reserve + size * 2,
+          );
+          await pumpEventQueue();
+
+          final ids = idsOf(changes);
+          expect(
+            sent.map(sentIn),
+            [ids.sublist(0, 2), ids.sublist(2, 4), ids.sublist(4)],
+          );
+          expect(faults, isEmpty);
+        });
+
+        test('a snapshot goes in the first message alone', () async {
+          final (document, text) = documentWith(['a' * 500]);
+          final snapshot = document.takeSnapshot();
+          text
+            ..insert(0, 'b')
+            ..insert(0, 'c');
+
+          openWith(
+            managerOf(document),
+            maxMessageSize: reserve + base64Size(snapshot.toBytes()),
+          );
+          await pumpEventQueue();
+
+          final states = sent.cast<PeerStateMessage>();
+          expect(states.first.snapshot!.id, snapshot.id);
+          expect(states.first.changes, isEmpty);
+          expect(states.skip(1).map((state) => state.snapshot), [null]);
+          expect(states.last.changes, hasLength(2));
+          expect(faults, isEmpty);
+        });
+
+        test('a change that fits to the last byte goes', () async {
+          final (document, text) = documentWith(['a']);
+          final size = sizeInState(document.exportChanges().single);
+          openWith(managerOf(document), maxMessageSize: reserve + size);
+          await pumpEventQueue();
+          expect(sentIn(sent.single), hasLength(1));
+
+          sent.clear();
+          final (other, otherText) = documentWith([]);
+          final manager = managerOf(other)..start();
+          openWith(manager, maxMessageSize: reserve + size - 3);
+          otherText.insert(0, 'a');
+          await pumpEventQueue();
+          final live = sent.single as PeerChangeMessage;
+          expect(sizeInState(live.change), size);
+          expect(text.value, otherText.value);
+          expect(faults, isEmpty);
+        });
+
+        test('a state stops at the first change too large', () async {
+          final (document, _) = documentWith(['a', 'b' * 2000, 'c']);
+          final ids = idsOf(document.exportChanges());
+
+          openWith(managerOf(document), maxMessageSize: reserve + 500);
+          await pumpEventQueue();
+
+          expect(sentIn(sent.single), [ids.first]);
+          final (reason, error, _) = faults.single as (String, Object, String);
+          expect(reason, contains('maxMessageSize'));
+          expect('$error', contains('${ids[1]}'));
+        });
       });
 
       test('a peer that states no maxMessageSize gets everything in one state',

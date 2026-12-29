@@ -124,8 +124,6 @@ class PeerSyncManager {
       document.applyChange(change);
     } on CausallyNotReadyException {
       // A gap: the next ping shows it and the peer sends what is missing.
-    } on MissingDependencyException {
-      // Same as above.
     } catch (error, stackTrace) {
       _reportFault(
         PeerStrings.applyChange(change.id),
@@ -136,10 +134,7 @@ class PeerSyncManager {
   }
 
   /// Stops sending the local changes.
-  Future<void> dispose() {
-    _isOpen = false;
-    return _localChanges?.cancel() ?? Future<void>.value();
-  }
+  Future<void> dispose() => _localChanges?.cancel() ?? Future<void>.value();
 
   void _sendLocalChange(Change change) {
     if (!_isOpen) {
