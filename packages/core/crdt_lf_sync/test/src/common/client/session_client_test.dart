@@ -156,6 +156,24 @@ void main() {
     SyncFault fault(String reason) =>
         SyncFault(reason: reason, error: StateError(reason));
 
+    test('a dispose ends the streams, and a later fault or status is kept',
+        () async {
+      final client = _client();
+      final ended = <String>[];
+      client.faults.listen(null, onDone: () => ended.add('faults'));
+      client.connectionStatus.listen(null, onDone: () => ended.add('status'));
+
+      client.dispose();
+      await pumpEventQueue();
+      expect(ended, unorderedEquals(['faults', 'status']));
+
+      client
+        ..reportSyncFault(fault('late'))
+        ..setConnectionStatus(ConnectionStatus.error);
+      expect(client.lastFault?.reason, 'late');
+      expect(client.connectionStatusValue, ConnectionStatus.error);
+    });
+
     test('is null until something fails', () {
       expect(_client().lastFault, isNull);
     });

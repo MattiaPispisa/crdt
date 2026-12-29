@@ -179,6 +179,24 @@ void main() {
         ]);
       });
 
+      test('a blob it cannot read equals only one with the same fields', () {
+        SnapshotBlobTooNew tooNew({
+          String handlerType = 'A',
+          int reads = 1,
+          int holds = 3,
+        }) =>
+            SnapshotBlobTooNew(
+              handlerType: handlerType,
+              reads: BlobVersionRange.single(reads),
+              holds: holds,
+            );
+
+        expect(tooNew(), tooNew());
+        expect(tooNew(handlerType: 'B'), isNot(tooNew()));
+        expect(tooNew(reads: 2), isNot(tooNew()));
+        expect(tooNew(holds: 4), isNot(tooNew()));
+      });
+
       test('refuses a build against data holding a version it dropped', () {
         final readsV2 = _reads({
           'MockHandler': const HandlerFormats(

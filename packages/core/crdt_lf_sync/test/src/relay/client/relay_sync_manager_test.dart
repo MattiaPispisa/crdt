@@ -13,7 +13,9 @@ import 'package:mocktail/mocktail.dart' show Fake;
 import 'package:test/test.dart';
 
 import '../../utils/blobs.dart';
+import '../../utils/failing_document.dart';
 import '../../utils/mock_relay_client.dart';
+import '../../utils/original_fault.dart';
 
 class _UnencodableChange extends Fake implements Change {
   @override
@@ -999,6 +1001,35 @@ void main() {
       expect(faults.single.reason, contains('room state'));
       expect(client.sentMessages, isEmpty);
       expect(manager.pendingChangesCount, 1);
+    });
+
+    test('a room state the document throws on is one data fault', () async {
+      final cause = OriginalFault();
+      final document = FailingDocument(cause);
+      final client = MockRelayClient(
+        document: document,
+        author: document.peerId,
+      );
+      final manager = RelaySyncManager(document: document, client: client);
+      addTearDown(manager.dispose);
+      final faults = <SyncFault>[];
+      client.faults.listen(faults.add);
+
+      final imported = await manager.onWelcome(
+        RelayWelcomeMessage(
+          documentId: document.documentId,
+          sessionId: 's',
+          changes: _Author().write('a'),
+          seq: 1,
+          logLength: 1,
+          compact: false,
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(imported, isFalse);
+      expect(faults.single.error, same(cause.error));
+      expect(client.sentMessages, isEmpty);
     });
 
     test('a snapshot it cannot merge is a data fault', () async {

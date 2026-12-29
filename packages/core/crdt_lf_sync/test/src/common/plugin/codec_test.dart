@@ -80,6 +80,18 @@ void main() {
       expect(bare.encode(const PluginMessage(documentId: 'doc')), isNull);
     });
 
+    test('asks the codec of each plugin until one writes the message', () {
+      final data = PluginAwareMessageCodec(
+        defaultCodec: defaultCodec,
+        pluginCodecs: [
+          _FailingCodec(StateError('x'), StackTrace.empty),
+          const _MarkedCodec(),
+        ],
+      ).encode(const PluginMessage(documentId: 'doc'));
+
+      expect(data?.first, _MarkedCodec.marker);
+    });
+
     test('reads back what either side wrote', () {
       final plugin = codec().encode(const PluginMessage(documentId: 'doc'))!;
       final core =

@@ -238,6 +238,21 @@ void main() {
       });
     });
 
+    test('an update held back does not go under the id of an old session', () {
+      fakeAsync((async) {
+        plugin
+          ..updateLocalState({'cursor': 1})
+          ..updateLocalState({'cursor': 2});
+        client.sessionId = 'new-session-id';
+
+        async.elapse(window);
+
+        expect(sentMetadata(), [
+          {'cursor': 1},
+        ]);
+      });
+    });
+
     test('dispose ends the stream and drops the update held back', () {
       fakeAsync((async) {
         var done = false;
@@ -320,25 +335,6 @@ void main() {
     });
 
     const longWindow = Duration(seconds: 3);
-
-    test('an update held back does not go under the id of an old session', () {
-      return inFakeTime(() async {
-        final room = await _Room.open();
-        final a = await room.join(throttle: longWindow);
-        final b = await room.join();
-        final oldId = a.id;
-
-        a.plugin
-          ..updateLocalState({'cursor': 1})
-          ..updateLocalState({'cursor': 2});
-        await a.reconnect();
-        await Future<void>.delayed(longWindow);
-
-        expect(a.id, isNot(oldId));
-        expect(b.plugin.awareness.states.keys, unorderedEquals([a.id, b.id]));
-        await room.close();
-      });
-    });
 
     test('an update of the new session goes when the old window ends', () {
       return inFakeTime(() async {

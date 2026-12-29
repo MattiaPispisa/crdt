@@ -139,7 +139,7 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
     final room = message.documentId;
     final peerId = message.peerId;
 
-    if (session._joining || session._room != null) {
+    if (session._hasAskedToJoin) {
       return session._reject(
         room,
         Protocol.errorInvalidMessage,
@@ -149,19 +149,14 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
 
     // Set before the first await: a second join frame may already be
     // waiting.
-    session._joining = true;
-    final bool allowed;
-    try {
-      if (await session._refuseProtocolMismatch(
-        room,
-        message.protocolVersion,
-      )) {
-        return;
-      }
-      allowed = await _isAuthorized(room, peerId, message.token);
-    } finally {
-      session._joining = false;
+    session._hasAskedToJoin = true;
+    if (await session._refuseProtocolMismatch(
+      room,
+      message.protocolVersion,
+    )) {
+      return;
     }
+    final allowed = await _isAuthorized(room, peerId, message.token);
 
     // Stopped, or the session closed, while authorize ran.
     if (!isRunning || !identical(sessionById(session.id), session)) {
@@ -364,7 +359,7 @@ class SignalingSession extends ClientSession {
   int _forwardedBytes = 0;
   String? _room;
   PeerId? _peerId;
-  bool _joining = false;
+  bool _hasAskedToJoin = false;
 
   /// The room this connection joined, `null` while none.
   String? get room => _room;

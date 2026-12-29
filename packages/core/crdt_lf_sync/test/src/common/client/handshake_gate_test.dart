@@ -14,7 +14,6 @@ void main() {
 
       expect(gate.isActive, isFalse);
       expect(gate.inProgress, isFalse);
-      expect(gate.pending, isNull);
       expect(gate.completed, completion(isFalse));
     });
 
@@ -34,7 +33,6 @@ void main() {
       // A resolved handshake stays active until reset.
       expect(gate.isActive, isTrue);
       expect(gate.inProgress, isFalse);
-      expect(gate.pending, isNull);
     });
 
     test('timedOut tells a timeout from a failed send', () async {
@@ -59,7 +57,6 @@ void main() {
         isFalse,
       );
       expect(gate.inProgress, isFalse);
-      expect(gate.pending, isNull);
 
       // A late reply to the timed out attempt changes nothing.
       gate.succeed();
@@ -157,24 +154,6 @@ void main() {
       });
     });
 
-    test('pending exposes the in-flight future while in progress', () async {
-      final gate = HandshakeGate();
-
-      final result = gate.perform(
-        send: () async {},
-        timeout: const Duration(seconds: 10),
-      );
-
-      expect(gate.inProgress, isTrue);
-      final pending = gate.pending;
-      expect(pending, isNotNull);
-
-      gate.succeed();
-
-      expect(await pending!, isTrue);
-      expect(await result, isTrue);
-    });
-
     test('reset fails an in-flight handshake and clears the gate', () async {
       final gate = HandshakeGate();
 
@@ -188,7 +167,6 @@ void main() {
       expect(await result, isFalse);
       expect(gate.isActive, isFalse);
       expect(gate.inProgress, isFalse);
-      expect(gate.pending, isNull);
     });
 
     test('succeed is a no-op when no handshake is in flight', () {

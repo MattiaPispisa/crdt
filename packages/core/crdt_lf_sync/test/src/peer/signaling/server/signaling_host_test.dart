@@ -350,8 +350,15 @@ void main() {
       expect(events.where((e) => e.type == ServerEventType.error), isEmpty);
     });
 
-    test('another protocol version is refused and closed', () async {
-      startHost();
+    test('another protocol version is refused and closed, not authorized',
+        () async {
+      var authorized = 0;
+      startHost(
+        authorize: (_, __, ___) {
+          authorized++;
+          return true;
+        },
+      );
       final (connection, _) = await connect();
 
       await deliver(
@@ -368,6 +375,7 @@ void main() {
         (received(connection).single as ErrorMessage).code,
         Protocol.errorUnsupportedProtocolVersion,
       );
+      expect(authorized, 0);
       expect(connection.isClosed, isTrue);
       expect(host.rooms, isEmpty);
     });
@@ -410,6 +418,27 @@ void main() {
         events.where((e) => e.type == ServerEventType.error),
         [fault.isCarried],
       );
+    });
+
+    test('a replaced session that has not read it yet does not join again',
+        () async {
+      startHost();
+      final peerId = PeerId.generate();
+      final gate = Completer<void>();
+      final (stuck, _) = await join(peerId);
+      stuck.gate = gate;
+      final (_, newer) = await join(peerId);
+
+      await deliver(
+        stuck,
+        SignalingJoinMessage(documentId: room, peerId: peerId),
+      );
+
+      expect(newer.room, room);
+      gate.complete();
+      await pumpEventQueue();
+      expect(stuck.isClosed, isTrue);
+      expect(host.rooms, {room});
     });
 
     test('a session that closes while authorize runs never joins', () async {

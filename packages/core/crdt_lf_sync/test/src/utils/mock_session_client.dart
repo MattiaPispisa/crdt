@@ -20,7 +20,7 @@ class MockCRDTSessionClient extends CRDTSessionClient {
   final CRDTDocument document;
 
   @override
-  String? get sessionId => 'test-session-id';
+  String? sessionId = 'test-session-id';
 
   @override
   final PeerId author;
