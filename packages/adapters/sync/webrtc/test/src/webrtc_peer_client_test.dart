@@ -413,15 +413,12 @@ void main() {
     expect(periodic, contains(const Duration(milliseconds: 23)));
 
     // Peer 2 is heard no more: only a short timeout ends the link in time.
-    final silentSince = DateTime.now();
+    final silence = Stopwatch()..start();
     rtc.accepted.single.remote = null;
     await waitFor(a.faults, () => faults.isNotEmpty);
 
     expect(faults.first.error, isA<TimeoutException>());
-    expect(
-      DateTime.now().difference(silentSince),
-      lessThan(const Duration(seconds: 10)),
-    );
+    expect(silence.elapsed, lessThan(const Duration(seconds: 10)));
   });
 
   test('maxFrameSize goes up to the 256 KiB data channel limit', () {
