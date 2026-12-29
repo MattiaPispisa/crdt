@@ -562,6 +562,30 @@ void main() {
       expect(manager.lastKnownSeq, 2);
     });
 
+    test('a snapshot it cannot merge goes in when it holds nothing new',
+        () async {
+      handler.insert(0, 'a');
+      final own = [
+        for (final change in document.exportChanges())
+          base64Encode(change.toBytes()),
+      ];
+      document.takeSnapshot();
+      final other = _Author()..write('b');
+      document.importChanges(other.document.exportChanges());
+
+      final imported = await manager.onWelcome(
+        welcome(
+          snapshot: base64Encode(other.document.takeSnapshot().toBytes()),
+          changes: own,
+          seq: 2,
+        ),
+      );
+
+      expect(client.lastFault, isNull);
+      expect(imported, isTrue);
+      expect(handler.value.split(''), unorderedEquals(['a', 'b']));
+    });
+
     group('changes that only the snapshot of the document holds', () {
       late _Author author;
       late List<String> blobs;

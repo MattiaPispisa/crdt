@@ -206,7 +206,8 @@ class RelaySyncManager {
     );
   }
 
-  /// Merges a state; [canSkipSnapshot] when only its changes may go in.
+  /// Merges a state. A snapshot that does not merge is skipped when
+  /// [canSkipSnapshot], or when [document] already holds all it covers.
   void _import(
     Snapshot? snapshot,
     List<Change> changes, {
@@ -216,7 +217,9 @@ class RelaySyncManager {
       try {
         document.mergeSnapshot(snapshot, pruneHistory: false);
       } on ConcurrentSnapshotException {
-        if (!canSkipSnapshot) {
+        final held = document.getVersionVector();
+        if (!canSkipSnapshot &&
+            !held.isStrictlyNewerOrEqualThan(snapshot.versionVector)) {
           rethrow;
         }
       }
