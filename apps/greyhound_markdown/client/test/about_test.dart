@@ -37,7 +37,13 @@ void main() {
       for (final section in text.sections) section.points.length,
     ];
 
-    for (final (language, text) in [('it', about.it)]) {
+    for (final (language, text) in [
+      ('de', about.de),
+      ('es', about.es),
+      ('fr', about.fr),
+      ('it', about.it),
+      ('pt', about.pt),
+    ]) {
       expect(text, isNotNull, reason: language);
       expect(shape(text!), shape(about.en), reason: language);
     }
