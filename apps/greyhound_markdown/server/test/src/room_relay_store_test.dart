@@ -17,7 +17,7 @@ const _chunk = 100000;
 /// A snapshot whose chunks all differ.
 final _longBlob = ['a' * _chunk, 'b' * _chunk, 'c'].join();
 
-// Rooms as `src/room.ts` leaves them.
+// Rooms as the TypeScript Worker left them.
 
 Map<String, Object> _logOnly() => {
       'meta': {'seq': 3, 'snapChunks': 0},

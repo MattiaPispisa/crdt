@@ -1,6 +1,6 @@
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { MessageType } from "./messages";
 import { Peer } from "./peer";
 
@@ -10,10 +10,6 @@ let rooms = 0;
 beforeEach(() => {
   rooms += 1;
   room = `room-${rooms}`;
-});
-
-afterEach(() => {
-  vi.restoreAllMocks();
 });
 
 const stub = () => env.ROOM.get(env.ROOM.idFromName(room));
@@ -85,17 +81,6 @@ describe("relay", () => {
     expect(await alice.unread()).toEqual([]);
   });
 
-  it("ignores a frame that comes before the hello", async () => {
-    const stranger = await Peer.connect(room);
-    const { peer } = await Peer.joined(room);
-
-    stranger.send(MessageType.relayPush, { changes: ["c1"] });
-
-    expect(await stranger.unread()).toEqual([]);
-    expect(await peer.unread()).toEqual([]);
-    expect(await peer.state()).toMatchObject({ changes: [], seq: 0 });
-  });
-
   it("ignores a change for another document", async () => {
     const { peer: alice } = await Peer.joined(room);
     const { peer: bob } = await Peer.joined(room);
@@ -112,64 +97,7 @@ describe("relay", () => {
   });
 });
 
-describe("presence", () => {
-  it("reaches the peers, and leaves with its peer", async () => {
-    const { peer: alice, welcome } = await Peer.joined(room);
-    const { peer: bob, welcome: bobWelcome } = await Peer.joined(room);
-    await alice.next(MessageType.awarenessUpdate);
-    const id = welcome.sessionId as string;
-    const state = { clientId: id, metadata: { name: "Ann" } };
-    const other = bobWelcome.sessionId as string;
-    const bobState = { clientId: other, metadata: {} };
-
-    alice.send(MessageType.awarenessUpdate, { state });
-
-    expect(await bob.next(MessageType.awarenessUpdate)).toMatchObject({
-      state,
-    });
-    expect(await alice.unread()).toEqual([]);
-    const { peer: carol, presence } = await Peer.joined(room);
-    expect(presence).toMatchObject({
-      awareness: { states: { [id]: state, [other]: bobState } },
-    });
-    await bob.next(MessageType.awarenessUpdate);
-
-    alice.close();
-
-    const left = await bob.next(MessageType.awarenessState);
-    const states = (left.awareness as { states: object }).states;
-    expect(Object.keys(states)).toHaveLength(2);
-    expect(states).not.toHaveProperty(id);
-    expect(states).toHaveProperty(other);
-    await carol.next(MessageType.awarenessState);
-  });
-});
-
 describe("snapshot upload", () => {
-  it("replaces the log entries it covers", async () => {
-    const { peer } = await Peer.joined(room);
-    await peer.push(changes(1, 3));
-
-    peer.upload("up-to-2", 2);
-
-    expect(await peer.state()).toMatchObject({
-      snapshot: "up-to-2",
-      changes: ["c3"],
-      seq: 3,
-      logLength: 1,
-    });
-  });
-
-  it("replaces a snapshot with the same end", async () => {
-    const { peer } = await Peer.joined(room);
-    await peer.push(changes(1, 2));
-
-    peer.upload("first", 2);
-    peer.upload("second", 2);
-
-    expect(await peer.state()).toMatchObject({ snapshot: "second" });
-  });
-
   it("is ignored when it is older than the stored one", async () => {
     const { peer } = await Peer.joined(room);
     await peer.push(changes(1, 5));
@@ -186,47 +114,6 @@ describe("snapshot upload", () => {
       seq: 5,
     });
   });
-
-  it("is ignored when it ends after the last entry", async () => {
-    const { peer } = await Peer.joined(room);
-    await peer.push(changes(1, 2));
-
-    peer.upload("up-to-3", 3);
-
-    expect(await peer.state()).toMatchObject({
-      snapshot: null,
-      changes: changes(1, 2),
-    });
-    // The next good snapshot is accepted.
-    peer.upload("up-to-2", 2);
-    expect(await peer.state()).toMatchObject({
-      snapshot: "up-to-2",
-      changes: [],
-    });
-  });
-
-  it.each([
-    ["older than the stored one", 1],
-    ["ending after the last entry", 500],
-  ])(
-    "when ignored (%s), keeps the wait before the next request",
-    async (_, upToSeq) => {
-      const { peer } = await Peer.joined(room);
-      await peer.push(changes(1, 2));
-      peer.upload("up-to-2", 2);
-      // The room asks for a snapshot when the log is longer than 200.
-      expect(await peer.push(changes(3, 203))).toMatchObject({
-        compact: true,
-      });
-
-      peer.upload("ignored", upToSeq);
-
-      expect(await peer.push(["c204"])).toMatchObject({
-        logLength: 202,
-        compact: false,
-      });
-    },
-  );
 });
 
 describe("a room loaded from the storage", () => {
@@ -349,17 +236,5 @@ describe("a room that hibernates", () => {
       changes: ["c4"],
       seq: 4,
     });
-  });
-});
-
-describe("the log", () => {
-  it("tells a broken frame without its text", async () => {
-    const error = vi.spyOn(console, "error");
-    const { peer } = await Peer.joined(room);
-
-    peer.sendText('{"type": hippopotamus');
-    await peer.unread();
-
-    expect(error.mock.calls).toEqual([["Relay error: data"]]);
   });
 });

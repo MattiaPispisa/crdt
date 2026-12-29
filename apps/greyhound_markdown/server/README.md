@@ -48,43 +48,6 @@ Each client keeps a copy of its rooms. So, to test what the server stored:
   rooms).
 - **Read it again:** open `http://localhost:5001/#/room/<id>`.
 
-#### Data and rollback
-
-Do this check first. It needs the TypeScript server in `src/`. Use only the
-first client, so that no other copy of the room exists.
-
-**Forget the room before each publish or rollback.** A client with the room open
-reconnects, and sends back what the server lost. The check would pass by
-mistake.
-
-1. Publish the TypeScript server:
-
-       npx wrangler deploy src/index.ts --env staging
-
-2. Create a room and note its id. Write `start`. Hold the `.` key until you have
-   at least 300 characters, then write `end`. Each keystroke is one change. After
-   200 changes, the client also uploads a snapshot.
-3. Check the snapshot: open the Network tab of the browser, filter by WS and
-   reload the page. The message with `"type":21` has a `snapshot` that is not
-   `null`.
-4. Forget the room. Publish the Dart server:
-
-       npx wrangler deploy --env staging
-
-   Read the room again. All the text is there. Write `dart`.
-5. Forget the room. Go back to TypeScript:
-
-       npx wrangler rollback --env staging
-
-   Read the room again. All the text is there, `dart` included. Write `back`.
-6. Forget the room. Publish Dart again:
-
-       npx wrangler deploy --env staging
-
-   Read the room again. All the text is there, `back` included.
-
-#### The other checks
-
 1. **Sync.** Open one room in both clients. Both see each other, and each one
    reads what the other writes.
 2. **Sleep.** Wait more than one minute without writing. Then write in one

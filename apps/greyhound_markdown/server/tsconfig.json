@@ -14,5 +14,5 @@
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*.ts", "test_worker/**/*.ts", "vitest.config.mts"]
+  "include": ["test_worker/**/*.ts", "vitest.config.mts"]
 }

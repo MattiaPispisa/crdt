@@ -533,20 +533,30 @@ jobs:
        || needs.changes.outputs.ninja_greyhound == 'true' }}
     uses: ./.github/workflows/ninja_checks.yaml
 
-  # The Cloudflare Workers of the two apps. Their tests run on Node, and
-  # `npm test` can compile Dart first.
+  # The Cloudflare Workers of the two apps. Their Dart code is tested by melos,
+  # then `npm test` compiles it and tests the Worker on Node.
   greyhound_workers:
     needs: changes
     if: >-
       ${{ needs.changes.outputs.global == 'true'
+       || needs.changes.outputs.hlc == 'true'
+       || needs.changes.outputs.crdt_lf == 'true'
+       || needs.changes.outputs.crdt_lf_persistence == 'true'
+       || needs.changes.outputs.crdt_lf_sync == 'true'
+       || needs.changes.outputs.sync_test_infrastructure == 'true'
        || needs.changes.outputs.greyhound_workers == 'true' }}
     strategy:
       fail-fast: false
       matrix:
-        app:
-          - greyhound_markdown
-          - ninja_greyhound
+        # `greyhound_worker` is used by both apps: it is checked with one only.
+        include:
+          - app: greyhound_markdown
+            packages: greyhound_worker,greyhound_markdown_server
+          - app: ninja_greyhound
+            packages: ninja_greyhound_server
     runs-on: ubuntu-latest
+    env:
+      MELOS_PACKAGES: ${{ matrix.packages }}
     defaults:
       run:
         working-directory: apps/${{ matrix.app }}/server
@@ -555,6 +565,18 @@ jobs:
         uses: actions/checkout@v7
       - name: 🐦 Setup Flutter and melos
         uses: ./.github/actions/setup
+      - name: ✨ Check Formatting
+        working-directory: .
+        run: melos run format --no-select
+      - name: 🕵️ Analyze
+        working-directory: .
+        run: melos run analyze --no-select
+      - name: 🧪 Run Dart Tests
+        working-directory: .
+        run: melos run test --no-select
+      - name: 🌐 Run Dart Tests (Chrome)
+        working-directory: .
+        run: melos run test_chrome --no-select
       - name: ⚙️ Setup Node.js
         uses: actions/setup-node@v7
         with:
@@ -565,7 +587,7 @@ jobs:
         run: npm ci
       - name: 🕵️ Typecheck
         run: npm run typecheck
-      - name: 🧪 Run Tests
+      - name: 🧪 Run Worker Tests
         run: npm test
 
   # The README quick starts, the package examples and the snippets of the

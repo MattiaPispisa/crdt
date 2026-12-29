@@ -27,7 +27,7 @@ const _oneChange = {
   'changes': ['c1'],
 };
 
-/// A room as `src/room.ts` leaves it, with [entries] in the log.
+/// A room as the TypeScript Worker left it, with [entries] in the log.
 Map<String, Object> _stored({int entries = 3, String snapshot = 'snap'}) => {
       'meta': {'seq': entries + 1, 'snapChunks': 1},
       'snap:0': snapshot,

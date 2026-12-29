@@ -120,29 +120,10 @@ describe("join", () => {
     await alice.untilClosed();
   });
 
-  it("another protocol version is refused, before the code", async () => {
-    const alice = await Peer.connect(room);
-    alice.join(ALICE, undefined, { protocolVersion: 2 });
-    expect(await alice.next()).toEqual(error("UNSUPPORTED_PROTOCOL_VERSION"));
-    await alice.untilClosed();
-  });
-
   it("a join without a version speaks version 1", async () => {
     const alice = await Peer.connect(room);
     alice.join(ALICE, CODE, { protocolVersion: undefined });
     expect(await alice.next()).toEqual(joined());
-  });
-
-  it("a second join is answered, the first holds", async () => {
-    const alice = await Peer.connect(room);
-    alice.join(ALICE, CODE);
-    // Sent before the first one is answered.
-    alice.join(BOB, CODE);
-    expect(await alice.next()).toEqual(joined());
-    expect(await alice.next()).toEqual(error("INVALID_MESSAGE"));
-    alice.join(BOB, CODE);
-    expect(await alice.next()).toEqual(error("INVALID_MESSAGE"));
-    expect(await alice.unread()).toEqual([]);
   });
 
   it("a socket closed right after its join does not stay", async () => {
@@ -251,18 +232,6 @@ describe("signal", () => {
     });
     expect(await alice.unread()).toEqual([]);
     expect(await carol.unread()).toEqual([]);
-  });
-
-  it("needs a join, the same room and a present target", async () => {
-    const alice = await Peer.connect(room);
-    alice.signal(BOB, "offer");
-    expect(await alice.next()).toEqual(error("INVALID_MESSAGE"));
-    alice.join(ALICE, CODE);
-    await alice.next();
-    alice.signal(ALICE, "offer", { documentId: "elsewhere" });
-    expect(await alice.next()).toEqual(error("INVALID_MESSAGE", "elsewhere"));
-    alice.signal(BOB, "offer");
-    expect(await alice.next()).toEqual(error("PEER_NOT_FOUND"));
   });
 
   it("carries 64 Ki characters, not one more", async () => {
@@ -422,16 +391,6 @@ describe("log", () => {
     (["error", "log", "warn"] as const).map((level) =>
       vi.spyOn(console, level),
     );
-
-  it("a broken frame writes nothing", async () => {
-    const console = spies();
-    const alice = await Peer.joined(room, ALICE, CODE);
-
-    alice.sendRaw(`{"token": ${CODE}`);
-
-    expect(await alice.next()).toEqual(error("INVALID_MESSAGE", ""));
-    for (const spy of console) expect(spy).not.toHaveBeenCalled();
-  });
 
   it("a room that cannot be restored writes nothing", async () => {
     const console = spies();

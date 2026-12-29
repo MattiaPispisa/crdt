@@ -37,9 +37,9 @@ Its peer-to-peer sibling, with no document on a server, is
 - `server/` — Cloudflare Worker + Durable Object acting as a relay server:
   it rebroadcasts opaque CRDT blobs to the other clients of a room and
   persists them (change log + compacted snapshots) in Durable Object
-  storage. All CRDT merge happens client-side. It is a **TypeScript
-  reference implementation of the `crdt_socket_sync` relay protocol** — the
-  same contract `WebSocketRelayServer` implements in Dart.
+  storage. All CRDT merge happens client-side. It is written in Dart and
+  compiled to JavaScript: it runs the package's `RelaySessionHost`, as
+  `WebSocketRelayServer` does.
 - `server_dart_frog/` and `server_serverpod/` — the same relay in Dart, for
   local testing: the package's `RelaySessionHost` served from
   [Dart Frog](../../packages/adapters/sync/dart_frog) or
@@ -55,7 +55,7 @@ Client B ──ws──┘                            DO storage: change log + s
 ```
 
 Wire protocol: the `crdt_socket_sync` relay protocol (JSON envelopes typed by
-integer codes, CRDT binary blobs as base64). The server (`server/src/`)
+integer codes, CRDT binary blobs as base64). The server (`server/`)
 speaks hello/welcome, push/ack, changes, snapshotUpload/compaction, ping/pong
 and awareness (100–102) — see
 [Relay protocol](https://mattiapispisa.it/crdt/docs/connectors/sync/relay-protocol)
