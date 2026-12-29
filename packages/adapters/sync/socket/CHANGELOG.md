@@ -79,6 +79,7 @@
 - A change that reaches a relay client while it joins no longer hides older changes of the same author.
 - A relay client no longer stops on a snapshot it cannot merge when it already holds all the changes in it.
   When it does stop, the changes that come after the snapshot wait: they no longer hide the ones in it.
+  Each one asks for the room state again, so the client goes on as soon as it can.
 - A relay server no longer answers a corrupt ping, pong or error as a message of the wrong protocol.
 - A connection lost while it opens is a failed connect: `connect()` returns `false` and it is retried.
 - `disconnect()` cancels the pending handshake, so the next `connect()` opens a new connection.

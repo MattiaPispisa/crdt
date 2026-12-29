@@ -125,11 +125,15 @@ class RelaySystem extends ServerSystem<RelayTestHost> {
 
   @override
   Snapshot? finalSnapshotFor(SystemClient client) {
+    // A client that cannot merge a state asks for another at the next change.
     final last = client.received
         .messages(_codec)
-        .whereType<RelayWelcomeMessage>()
+        .where(
+          (message) =>
+              message is RelayWelcomeMessage || message is RelayChangesMessage,
+        )
         .lastOrNull;
-    return _snapshotOf(last?.snapshot);
+    return last is RelayWelcomeMessage ? _snapshotOf(last.snapshot) : null;
   }
 
   @override

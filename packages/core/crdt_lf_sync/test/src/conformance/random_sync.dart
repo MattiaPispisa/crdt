@@ -447,8 +447,8 @@ class _RandomRun {
 
   /// What keeps [client] and [served] apart for good, or `null` when an
   /// exchange of messages can bring them together. A client sends its changes,
-  /// never its snapshot. [finalSnapshot] is what [client] got last, if it
-  /// never asks again.
+  /// never its snapshot. [finalSnapshot] is what [client] got last, if nothing
+  /// made it ask again.
   String? _excuseOf(
     CRDTDocument client,
     CRDTDocument served, {

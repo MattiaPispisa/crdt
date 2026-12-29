@@ -168,9 +168,11 @@ class RelaySyncManager {
           // The next state has them too.
           ..withheld.removeWhere((changes) => changes.seq <= message.seq);
       }
-      if (error is ConcurrentSnapshotException && lostAuthors.isNotEmpty) {
+      final isConflict = error is ConcurrentSnapshotException;
+      if (isConflict && lostAuthors.isNotEmpty) {
         _noteLostAuthors(room, lostAuthors);
-      } else {
+      } else if (!isConflict || !room.hasReportedConflict) {
+        room.hasReportedConflict |= isConflict;
         client.reportSyncFault(
           SyncFault(
             reason: RelayClientStrings.importRoomState,
@@ -189,8 +191,13 @@ class RelaySyncManager {
     );
 
     _noteLostAuthors(room, lostAuthors);
+    if (room.withholds) {
+      // What waits asked for this state.
+      room.wantsRecheck = false;
+    }
     room
       ..hasState = true
+      ..hasReportedConflict = false
       ..withholds = false
       ..withheld.forEach((message) => _importRebroadcast(room, message))
       ..withheld.clear();
@@ -350,7 +357,7 @@ class RelaySyncManager {
 
   /// Asks for the state when it can close a gap, one request at a time.
   void _askForState(_Room room) {
-    if (!room.hasState || room.isAsking) {
+    if (room.states == 0 || room.isAsking) {
       return;
     }
     if (!room.wantsRecheck && room.askedGaps.containsAll(room.gaps.keys)) {
@@ -401,7 +408,8 @@ class RelaySyncManager {
   /// [CRDTDocument.importChanges] de-duplicates, so re-delivered blobs are
   /// harmless. A change that lacks a dependency makes it ask for the state of
   /// the room. Before the first state that goes in, and after one that a
-  /// stopped client cannot merge, a change waits for the next one that does.
+  /// stopped client cannot merge, a change waits for the next one that does,
+  /// and asks for it, one request at a time.
   ///
   /// A blob this client cannot read becomes a [SyncFault].
   /// {@macro sync_fault_not_thrown}
@@ -412,7 +420,10 @@ class RelaySyncManager {
     // It can come after others that only the state holds. Once it is in, the
     // version of the document hides them.
     if (room.withholds) {
-      room.withheld.add(message);
+      room
+        ..withheld.add(message)
+        ..wantsRecheck = true;
+      _askForState(room);
       return;
     }
 
@@ -602,6 +613,9 @@ class _Room {
   final Set<OperationId> askedGaps;
   final Set<OperationId> reportedGaps;
 
+  // Whether the last states, which could not merge, have their fault.
+  bool hasReportedConflict = false;
+
   // Whether a state must go in before the changes do, and those that wait.
   bool withholds = true;
   final List<RelayChangesMessage> withheld;
@@ -609,7 +623,7 @@ class _Room {
   // The authors of the changes that only the snapshot of the document holds.
   Set<PeerId> lostAuthors;
 
-  // Whether a change of [lostAuthors] came after the last request.
+  // Whether a change that calls for another state came after the last request.
   bool wantsRecheck = false;
 
   // The states received, the one of the join included, and those asked for.

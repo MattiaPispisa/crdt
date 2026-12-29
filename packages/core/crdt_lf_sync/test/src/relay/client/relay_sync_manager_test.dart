@@ -763,6 +763,54 @@ void main() {
         expect(manager.lastKnownSeq, 3);
       });
 
+      test('ask for a state that merges when any change comes, one at a time',
+          () async {
+        restoreSnapshot();
+        final peer = _Author()..write('x');
+        final snapshot = base64Encode(peer.document.takeSnapshot().toBytes());
+        final live = peer.write('y' * 20);
+        RelayWelcomeMessage unmergeable(int seq) => welcome(
+              snapshot: snapshot,
+              changes: live.sublist(0, seq - 1),
+              seq: seq,
+            );
+        await manager.onWelcome(unmergeable(1));
+        expect(requests(), isEmpty);
+
+        for (var i = 0; i < 20; i++) {
+          manager.onChanges(changes([live[i]], seq: i + 2));
+        }
+        expect(requests(), hasLength(1));
+        // The changes that came after the request ask once more.
+        await manager.onWelcome(unmergeable(2));
+        expect(requests(), hasLength(2));
+        for (var i = 0; i < 5; i++) {
+          await manager.onWelcome(unmergeable(21));
+        }
+        await pumpEventQueue();
+        expect(requests(), hasLength(2));
+        expect(faults, hasLength(1));
+
+        manager.onChanges(changes([blobs[0]], seq: 22));
+        expect(requests(), hasLength(3));
+      });
+
+      test('are one fault, however many states cannot merge', () async {
+        handler.insert(0, 'a');
+        document.takeSnapshot(pruneHistory: false);
+        final peer = _Author()..write('x');
+        final snapshot = base64Encode(peer.document.takeSnapshot().toBytes());
+
+        for (var seq = 1; seq < 5; seq++) {
+          await manager.onWelcome(welcome(snapshot: snapshot, seq: seq));
+          manager.onChanges(changes(peer.write('y'), seq: seq + 1));
+        }
+        await pumpEventQueue();
+
+        expect(requests(), hasLength(4));
+        expect(faults.single.error, isA<ConcurrentSnapshotException>());
+      });
+
       test('are those a relay snapshot brought, once a newer one hides them',
           () async {
         author = _Author()..write('abc');

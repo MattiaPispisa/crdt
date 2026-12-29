@@ -68,8 +68,8 @@ abstract class SyncSystem {
   /// not support it. `null` when it does.
   String? whyNoSnapshotOf(SystemClient client);
 
-  /// The snapshot in the last state that the server sent to [client], when a
-  /// client that cannot merge it never asks for another.
+  /// The snapshot in the last state that the server sent to [client], when
+  /// nothing came after it that makes the client ask for another.
   Snapshot? finalSnapshotFor(SystemClient client);
 
   /// Ends what the [randomActions] made slow or made fail, and waits until the

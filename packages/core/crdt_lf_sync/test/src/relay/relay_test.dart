@@ -472,6 +472,43 @@ void main() {
       });
     });
 
+    roomTest('a stopped client goes on when a snapshot merges again', () async {
+      await startServer(
+        compaction: RelayCompactionCoordinator(logCompactThreshold: 0),
+      );
+      final restored = CRDTDocument(documentId: roomId);
+      final restoredText = CRDTFugueTextHandler(restored, handlerId)
+        ..insert(0, 'abc');
+      final history = restored.exportChanges();
+      restored.takeSnapshot();
+      final other = await setupClient(documentId: roomId);
+      final text = CRDTFugueTextHandler(other.client.document, handlerId)
+        ..insert(0, 'x');
+      await time.flush();
+      expect(await store.getSnapshot(roomId), isNotNull);
+
+      final sent = <List<int>>[];
+      final stopped =
+          await setupClient(documentId: roomId, restored: restored, sent: sent);
+      expect(stopped.client.connectionStatusValue, ConnectionStatus.error);
+
+      final keeper = CRDTDocument(documentId: roomId)..importChanges(history);
+      await setupClient(documentId: roomId, restored: keeper);
+      await time.flush();
+      text.insert(0, 'y');
+      await time.flush();
+
+      expect(stopped.client.connectionStatusValue, ConnectionStatus.connected);
+      expect(
+        restoredText.value.split(''),
+        unorderedEquals(['a', 'b', 'c', 'x', 'y']),
+      );
+      expect(
+        sent.messages(codec).whereType<RelayStateRequestMessage>(),
+        hasLength(lessThanOrEqualTo(2)),
+      );
+    });
+
     group('large messages', () {
       roomTest('a pong goes between the fragments of a large message',
           () async {
