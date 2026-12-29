@@ -8,6 +8,8 @@ This guide explains the flow, from "I have an idea" to "my pull request is
 merged". Please read it before you open an issue or write code: it will save
 time for you and for the maintainer (me 🙏).
 
+Everyone who takes part follows the [Code of Conduct](./CODE_OF_CONDUCT.md).
+
 None of the rules below exist to make your life harder. They exist so that your
 work does not end up in a drawer.
 
@@ -46,6 +48,9 @@ And if you are not sure whether it is the same problem? Open the issue anyway.
 Closing a duplicate takes one click, a lost bug report takes months.
 
 ## 3. Open an issue (not a pull request)
+
+> Found a security problem? Keep it private: follow the
+> [security policy](./SECURITY.md) instead of opening an issue.
 
 **Every change starts with an issue.** Please do not send a pull request
 directly: we first want to discuss the problem and agree on a solution. Talking
@@ -106,8 +111,9 @@ issue, one branch, one pull request.
 
 When the solution is agreed in the issue, you can open the pull request:
 
-- **Link the issue** in the description with `#issue_num`, so the discussion and
-  the code stay connected.
+- **Link the issue** in the description with `Closes #issue_num`, so the
+  discussion and the code stay connected. It is the only required field of the
+  pull request template.
 - **Follow the workspace conventions.** The [README][readme] explains the
   workspace, the organization of the repository, and the melos setup.
 - **Update the documentation.** The full documentation lives in the
