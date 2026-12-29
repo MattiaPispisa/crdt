@@ -145,29 +145,40 @@ class RelaySyncManager {
   Future<bool> onWelcome(RelayWelcomeMessage message) async {
     final room = _room..states += 1;
 
-    final Set<PeerId> lostAuthors;
+    var lostAuthors = const <PeerId>{};
     try {
       final snapshot = message.snapshot != null
           ? Snapshot.fromBytes(base64Decode(message.snapshot!))
           : null;
       final changes = _decode(message.changes);
 
-      lostAuthors =
-          room.isReady ? const {} : _findLostAuthors(snapshot, changes);
-      _import(snapshot, changes, canSkipSnapshot: lostAuthors.isNotEmpty);
+      if (!room.isReady) {
+        lostAuthors = _findLostAuthors(snapshot, changes);
+      }
+      _import(snapshot, changes);
 
       if (snapshot != null) {
         room.version = room.version.merged(snapshot.versionVector).mutable();
       }
       _note(room, changes, lastSeq: message.seq);
     } catch (error, stackTrace) {
-      client.reportSyncFault(
-        SyncFault(
-          reason: RelayClientStrings.importRoomState,
-          error: error,
-          stackTrace: stackTrace,
-        ),
-      );
+      if (!room.isReady) {
+        room
+          ..withholds = true
+          // The next state has them too.
+          ..withheld.removeWhere((changes) => changes.seq <= message.seq);
+      }
+      if (error is ConcurrentSnapshotException && lostAuthors.isNotEmpty) {
+        _noteLostAuthors(room, lostAuthors);
+      } else {
+        client.reportSyncFault(
+          SyncFault(
+            reason: RelayClientStrings.importRoomState,
+            error: error,
+            stackTrace: stackTrace,
+          ),
+        );
+      }
       _askForState(room);
       return false;
     }
@@ -177,23 +188,13 @@ class RelaySyncManager {
       min(message.seq, (room.skipped.firstKey() ?? message.seq + 1) - 1),
     );
 
-    final isFirstLoss = room.lostAuthors.isEmpty;
+    _noteLostAuthors(room, lostAuthors);
     room
       ..hasState = true
-      ..lostAuthors = lostAuthors;
-    room.early
-      ..forEach((message) => _importRebroadcast(room, message))
-      ..clear();
+      ..withholds = false
+      ..withheld.forEach((message) => _importRebroadcast(room, message))
+      ..withheld.clear();
     if (lostAuthors.isNotEmpty) {
-      if (isFirstLoss) {
-        client.reportSyncFault(
-          SyncFault(
-            reason: RelayClientStrings.changesOnlyInSnapshot,
-            error: StateError(RelayClientStrings.missingAuthors(lostAuthors)),
-            stackTrace: StackTrace.current,
-          ),
-        );
-      }
       _askForState(room);
       return false;
     }
@@ -211,6 +212,22 @@ class RelaySyncManager {
     await flush();
     await _compact(room);
     return true;
+  }
+
+  /// Notes [lostAuthors], with one fault for as long as there are some.
+  void _noteLostAuthors(_Room room, Set<PeerId> lostAuthors) {
+    final isFirstLoss = room.lostAuthors.isEmpty;
+    room.lostAuthors = lostAuthors;
+    if (lostAuthors.isEmpty || !isFirstLoss) {
+      return;
+    }
+    client.reportSyncFault(
+      SyncFault(
+        reason: RelayClientStrings.changesOnlyInSnapshot,
+        error: StateError(RelayClientStrings.missingAuthors(lostAuthors)),
+        stackTrace: StackTrace.current,
+      ),
+    );
   }
 
   Set<PeerId> _findLostAuthors(Snapshot? snapshot, List<Change> changes) {
@@ -250,20 +267,15 @@ class RelaySyncManager {
     }
   }
 
-  /// Merges a state. A snapshot that does not merge is skipped when
-  /// [canSkipSnapshot], or when [document] already holds all it covers.
-  void _import(
-    Snapshot? snapshot,
-    List<Change> changes, {
-    required bool canSkipSnapshot,
-  }) {
+  /// Merges a state. A snapshot that does not merge is skipped when [document]
+  /// already holds all it covers.
+  void _import(Snapshot? snapshot, List<Change> changes) {
     if (snapshot != null) {
       try {
         document.mergeSnapshot(snapshot, pruneHistory: false);
       } on ConcurrentSnapshotException {
         final held = document.getVersionVector();
-        if (!canSkipSnapshot &&
-            !held.isStrictlyNewerOrEqualThan(snapshot.versionVector)) {
+        if (!held.isStrictlyNewerOrEqualThan(snapshot.versionVector)) {
           rethrow;
         }
       }
@@ -388,8 +400,8 @@ class RelaySyncManager {
   ///
   /// [CRDTDocument.importChanges] de-duplicates, so re-delivered blobs are
   /// harmless. A change that lacks a dependency makes it ask for the state of
-  /// the room. A change that comes before the first state of a connection waits
-  /// for it.
+  /// the room. Before the first state that goes in, and after one that a
+  /// stopped client cannot merge, a change waits for the next one that does.
   ///
   /// A blob this client cannot read becomes a [SyncFault].
   /// {@macro sync_fault_not_thrown}
@@ -399,8 +411,8 @@ class RelaySyncManager {
     final room = _room;
     // It can come after others that only the state holds. Once it is in, the
     // version of the document hides them.
-    if (!room.hasState) {
-      room.early.add(message);
+    if (room.withholds) {
+      room.withheld.add(message);
       return;
     }
 
@@ -567,7 +579,7 @@ class _Room {
         gaps = {},
         askedGaps = {},
         reportedGaps = {},
-        early = [],
+        withheld = [],
         lostAuthors = const {};
 
   /// Which prefix of the room log the document holds.
@@ -590,8 +602,9 @@ class _Room {
   final Set<OperationId> askedGaps;
   final Set<OperationId> reportedGaps;
 
-  // What came before the first state.
-  final List<RelayChangesMessage> early;
+  // Whether a state must go in before the changes do, and those that wait.
+  bool withholds = true;
+  final List<RelayChangesMessage> withheld;
 
   // The authors of the changes that only the snapshot of the document holds.
   Set<PeerId> lostAuthors;

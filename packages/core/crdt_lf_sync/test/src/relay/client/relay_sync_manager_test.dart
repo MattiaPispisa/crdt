@@ -713,12 +713,12 @@ void main() {
 
       test('let in what a state can merge', () async {
         restoreSnapshot();
-        final peer = _Author()..write('peer');
-        final snapshot = peer.document.takeSnapshot();
+        final peer = CRDTDocument(peerId: PeerId.generate());
+        CRDTFugueTextHandler(peer, 'title').insert(0, 'title');
 
         final imported = await manager.onWelcome(
           welcome(
-            snapshot: base64Encode(snapshot.toBytes()),
+            snapshot: base64Encode(peer.takeSnapshot().toBytes()),
             changes: blobsOfText('x'),
             seq: 5,
           ),
@@ -727,8 +727,40 @@ void main() {
 
         expect(imported, isFalse);
         expect(faults, hasLength(1));
+        expect(CRDTFugueTextHandler(document, 'title').value, 'title');
         expect(handler.value, stringContainsInOrder(['a', 'b', 'c']));
         expect(handler.value, contains('x'));
+      });
+
+      test('keep out a snapshot that cannot merge, and what follows it',
+          () async {
+        restoreSnapshot();
+        final peer = _Author()..write('x');
+        final snapshot = base64Encode(peer.document.takeSnapshot().toBytes());
+        // They do not name the change they follow: that one is pruned.
+        final (logged, live) = (peer.write('y'), peer.write('z'));
+
+        expect(
+          await manager.onWelcome(
+            welcome(snapshot: snapshot, changes: logged, seq: 2),
+          ),
+          isFalse,
+        );
+        manager.onChanges(changes([...logged, ...live], seq: 3));
+        await pumpEventQueue();
+        expect(handler.value, 'abc');
+        expect(faults, hasLength(1));
+
+        peer.document.importChanges([
+          for (final blob in blobs) Change.fromBytes(base64Decode(blob)),
+        ]);
+        final merged = base64Encode(peer.document.takeSnapshot().toBytes());
+        expect(
+          await manager.onWelcome(welcome(snapshot: merged, seq: 2)),
+          isTrue,
+        );
+        expect(handler.value, peer.text.value);
+        expect(manager.lastKnownSeq, 3);
       });
 
       test('are those a relay snapshot brought, once a newer one hides them',
