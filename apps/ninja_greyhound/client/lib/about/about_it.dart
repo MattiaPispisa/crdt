@@ -26,7 +26,7 @@ const AboutText aboutIt = AboutText(
       ],
     ),
     AboutSection(
-      title: 'Scrivete insieme, dal vivo',
+      title: 'Scrivete insieme, in tempo reale',
       points: [
         'Vedi subito quello che scrivono gli altri, e in che punto si trovano',
         'Potete scrivere tutti <b>nello stesso momento</b>: le modifiche '
