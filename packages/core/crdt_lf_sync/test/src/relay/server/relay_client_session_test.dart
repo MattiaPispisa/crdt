@@ -7,7 +7,6 @@ import 'dart:convert';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/central/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
-import 'package:crdt_lf_sync/src/common/server/client_session.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
 import 'package:crdt_lf_sync/src/plugins/server.dart';
 import 'package:crdt_lf_sync/src/relay/common/common.dart';
@@ -20,39 +19,11 @@ import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
 import '../../utils/fake_connection.dart';
-import '../../utils/null_codec.dart';
 import '../../utils/original_fault.dart';
 import '../../utils/scripted_connector.dart';
+import '../../utils/server_plugin.dart';
 import '../../utils/slow_calls.dart';
 import '../../utils/slow_store.dart';
-
-/// Records the plugin hooks fired by the session.
-class _RecordingPlugin extends ServerSyncPlugin {
-  final List<String> calls = [];
-
-  @override
-  String get name => 'recording';
-
-  @override
-  MessageCodec<Message> get messageCodec => const NullCodec();
-
-  @override
-  void onNewSession(ClientSession session) => calls.add('newSession');
-
-  @override
-  void onMessage(ClientSession session, Message message) =>
-      calls.add('message:${message.type.value}');
-
-  @override
-  void onDocumentRegistered(ClientSession session, String documentId) =>
-      calls.add('registered:$documentId');
-
-  @override
-  void onSessionClosed(ClientSession session) => calls.add('closed');
-
-  @override
-  void dispose() {}
-}
 
 /// A store that saves every snapshot it gets, as a user's own store may do.
 class _TestStore implements RelayStore {
@@ -130,7 +101,27 @@ void main() {
   List<Message> decodeSent() =>
       connection.sent.map(wireCodec.decode).whereType<Message>().toList();
 
+  void deliver(Message message) =>
+      connection.receive(wireCodec.encode(message)!);
+
+  /// Delivers [message], and waits for the frame that answers it.
+  Future<void> answered(Message message) {
+    final answer = connection.sends.first;
+    deliver(message);
+    return answer;
+  }
+
+  /// The next event of type [E].
+  Future<SessionEvent> next<E extends SessionEvent>() =>
+      session.events.firstWhere((event) => event is E);
+
+  /// Joins the room, or gets refused.
   Future<void> hello({int protocolVersion = Protocol.protocolVersion}) async {
+    final done = session.events.firstWhere(
+      (event) =>
+          event is RelaySessionEventJoined ||
+          event.type == SessionEventType.disconnected,
+    );
     connection.receive(
       wireCodec.encode(
         RelayHelloMessage(
@@ -140,7 +131,7 @@ void main() {
         ),
       )!,
     );
-    await pumpEventQueue();
+    await done;
   }
 
   group('RelayClientSession join', () {
@@ -230,7 +221,7 @@ void main() {
     }
 
     test('hello fires plugin hooks in order', () async {
-      final plugin = _RecordingPlugin();
+      final plugin = TestServerPlugin('log');
       session.dispose();
       connection = FakeTransportConnection();
       session = createSession(plugins: [plugin]);
@@ -239,25 +230,39 @@ void main() {
 
       expect(
         plugin.calls,
-        [
-          'newSession',
-          'message:${RelayMessageType.relayHello.value}',
-          'registered:$documentId',
-        ],
+        ['onNewSession', 'onMessage', 'onDocumentRegistered'],
       );
     });
+  });
+
+  test('a session that ends as a hello arrives does not join', () async {
+    final plugin = TestServerPlugin('log');
+    session.dispose();
+    connection = FakeTransportConnection(sync: true);
+    session = createSession(plugins: [plugin]);
+    session.events.listen(events.add);
+
+    connection.receive(
+      wireCodec.encode(
+        RelayHelloMessage(documentId: documentId, author: PeerId.generate()),
+      )!,
+    );
+    await session.close();
+    await pumpEventQueue();
+
+    expect(plugin.calls, ['onNewSession', 'onMessage', 'onSessionClosed']);
+    expect(session.isSubscribedTo(documentId), isFalse);
+    expect(events.whereType<RelaySessionEventJoined>(), isEmpty);
+    expect(connection.sent, isEmpty);
   });
 
   group('RelayClientSession push', () {
     test('persists blobs, acks and emits the pushed event', () async {
       await hello();
 
-      connection.receive(
-        wireCodec.encode(
-          const RelayPushMessage(documentId: documentId, changes: ['a', 'b']),
-        )!,
+      await answered(
+        const RelayPushMessage(documentId: documentId, changes: ['a', 'b']),
       );
-      await pumpEventQueue();
 
       final ack = decodeSent().whereType<RelayAckMessage>().single;
       expect(ack.seq, 2);
@@ -276,15 +281,12 @@ void main() {
     test('asks for compaction past the log threshold', () async {
       await hello();
 
-      connection.receive(
-        wireCodec.encode(
-          const RelayPushMessage(
-            documentId: documentId,
-            changes: ['a', 'b', 'c', 'd', 'e', 'f'],
-          ),
-        )!,
+      await answered(
+        const RelayPushMessage(
+          documentId: documentId,
+          changes: ['a', 'b', 'c', 'd', 'e', 'f'],
+        ),
       );
-      await pumpEventQueue();
 
       final ack = decodeSent().whereType<RelayAckMessage>().single;
       expect(ack.logLength, 6);
@@ -303,17 +305,15 @@ void main() {
       session.events.listen(events.add);
       await hello();
 
-      Future<void> push() async {
-        connection.receive(
-          wireCodec.encode(
-            const RelayPushMessage(documentId: documentId, changes: ['a']),
-          )!,
-        );
-        await pumpEventQueue();
-      }
+      const push = RelayPushMessage(documentId: documentId, changes: ['a']);
 
       failing.fault = fault;
-      await push();
+      final failed = session.events.firstWhere(
+        (event) => event.type == SessionEventType.error,
+      );
+      deliver(push);
+      await failed;
+      await pumpEventQueue();
 
       expect(events.last, fault.isCarried);
       expect(events.whereType<RelaySessionEventChangesPushed>(), isEmpty);
@@ -321,24 +321,17 @@ void main() {
       expect(connection.isConnected, isTrue);
 
       failing.fault = null;
-      await push();
+      await answered(push);
       expect(decodeSent().last, isA<RelayAckMessage>());
     });
 
     test('an empty push is ignored, the next one is not', () async {
       await hello();
 
-      for (final changes in [
-        <String>[],
-        ['a'],
-      ]) {
-        connection.receive(
-          wireCodec.encode(
-            RelayPushMessage(documentId: documentId, changes: changes),
-          )!,
-        );
-        await pumpEventQueue();
-      }
+      deliver(const RelayPushMessage(documentId: documentId, changes: []));
+      await answered(
+        const RelayPushMessage(documentId: documentId, changes: ['a']),
+      );
 
       final ack = decodeSent().whereType<RelayAckMessage>().single;
       expect(ack.seq, 1);
@@ -351,34 +344,28 @@ void main() {
   });
 
   group('RelayClientSession snapshot upload', () {
-    test('persists the snapshot, truncates the log and resets the limiter',
-        () async {
-      await hello();
-      connection.receive(
-        wireCodec.encode(
-          const RelayPushMessage(
-            documentId: documentId,
-            changes: ['a', 'b', 'c', 'd', 'e', 'f'],
-          ),
-        )!,
-      );
-      await pumpEventQueue();
-      // The threshold crossing above consumed the rate limiter.
-      expect(
-        decodeSent().whereType<RelayAckMessage>().single.compact,
-        isTrue,
-      );
+    const sixChanges = RelayPushMessage(
+      documentId: documentId,
+      changes: ['a', 'b', 'c', 'd', 'e', 'f'],
+    );
 
-      connection.receive(
-        wireCodec.encode(
-          const RelaySnapshotUploadMessage(
-            documentId: documentId,
-            snapshot: 'snap',
-            upToSeq: 6,
-          ),
-        )!,
+    /// Joins, pushes six changes, and uploads a snapshot that covers them.
+    Future<void> compact() async {
+      await hello();
+      await answered(sixChanges);
+      final uploaded = next<RelaySessionEventSnapshotUploaded>();
+      deliver(
+        const RelaySnapshotUploadMessage(
+          documentId: documentId,
+          snapshot: 'snap',
+          upToSeq: 6,
+        ),
       );
-      await pumpEventQueue();
+      await uploaded;
+    }
+
+    test('persists the snapshot and truncates the log', () async {
+      await compact();
 
       final snapshot = await store.getSnapshot(documentId);
       expect(snapshot!.blob, 'snap');
@@ -387,21 +374,16 @@ void main() {
         events.whereType<RelaySessionEventSnapshotUploaded>().single.upToSeq,
         6,
       );
+    });
 
-      // The limiter was reset: the next threshold crossing asks again
-      // without waiting for the retry interval.
-      connection.receive(
-        wireCodec.encode(
-          const RelayPushMessage(
-            documentId: documentId,
-            changes: ['g', 'h', 'i', 'j', 'k', 'l'],
-          ),
-        )!,
-      );
-      await pumpEventQueue();
+    test('lets the room be asked to compact again at once', () async {
+      await compact();
+
+      await answered(sixChanges);
+
       expect(
-        decodeSent().whereType<RelayAckMessage>().last.compact,
-        isTrue,
+        decodeSent().whereType<RelayAckMessage>().map((ack) => ack.compact),
+        [true, true],
       );
     });
   });
@@ -420,14 +402,9 @@ void main() {
       await hello();
     });
 
-    Future<void> receive(Message message) async {
-      connection.receive(wireCodec.encode(message)!);
-      await pumpEventQueue();
-    }
-
     /// Pushes [count] changes; whether the ack asks for a compaction.
     Future<bool> push(int count) async {
-      await receive(
+      await answered(
         RelayPushMessage(
           documentId: documentId,
           changes: List.filled(count, 'c'),
@@ -436,13 +413,26 @@ void main() {
       return decodeSent().whereType<RelayAckMessage>().last.compact;
     }
 
-    Future<void> upload(int upToSeq, {String snapshot = 'snap'}) => receive(
-          RelaySnapshotUploadMessage(
-            documentId: documentId,
-            snapshot: snapshot,
-            upToSeq: upToSeq,
-          ),
+    RelaySnapshotUploadMessage snapshotUpTo(
+      int upToSeq, {
+      String snapshot = 'snap',
+    }) =>
+        RelaySnapshotUploadMessage(
+          documentId: documentId,
+          snapshot: snapshot,
+          upToSeq: upToSeq,
         );
+
+    Future<void> upload(int upToSeq, {String snapshot = 'snap'}) {
+      final uploaded = next<RelaySessionEventSnapshotUploaded>();
+      deliver(snapshotUpTo(upToSeq, snapshot: snapshot));
+      return uploaded;
+    }
+
+    Future<void> discardedUpload(int upToSeq) {
+      deliver(snapshotUpTo(upToSeq));
+      return pumpEventQueue();
+    }
 
     Iterable<int> uploadedEvents() => events
         .whereType<RelaySessionEventSnapshotUploaded>()
@@ -459,7 +449,7 @@ void main() {
       // Asks again: the wait between two requests starts here.
       expect(await push(1), isTrue);
 
-      await upload(5);
+      await discardedUpload(5);
 
       expect(unfiltered.saved.map((s) => s.upToSeq), [8]);
       expect(uploadedEvents(), [8]);
@@ -470,7 +460,7 @@ void main() {
     test('a snapshot past the last entry changes nothing', () async {
       expect(await push(10), isTrue);
 
-      await upload(11);
+      await discardedUpload(11);
 
       expect(unfiltered.saved, isEmpty);
       expect(uploadedEvents(), isEmpty);
@@ -492,19 +482,11 @@ void main() {
   group('RelayClientSession state request', () {
     test('answers with the current room state', () async {
       await hello();
-      connection.receive(
-        wireCodec.encode(
-          const RelayPushMessage(documentId: documentId, changes: ['a']),
-        )!,
+      await answered(
+        const RelayPushMessage(documentId: documentId, changes: ['a']),
       );
-      await pumpEventQueue();
 
-      connection.receive(
-        wireCodec.encode(
-          const RelayStateRequestMessage(documentId: documentId),
-        )!,
-      );
-      await pumpEventQueue();
+      await answered(const RelayStateRequestMessage(documentId: documentId));
 
       final welcomes = decodeSent().whereType<RelayWelcomeMessage>().toList();
       expect(welcomes, hasLength(2));
@@ -752,6 +734,31 @@ void main() {
       });
     }
 
+    for (final MapEntry(key: name, value: request) in <String, Message>{
+      'a hello': RelayHelloMessage(
+        documentId: documentId,
+        author: PeerId.generate(),
+      ),
+      'a state request': stateRequest,
+    }.entries) {
+      slowTest('$name stops when its session ends in the log read', () async {
+        await time.complete(
+          () => slow.append(documentId, List.filled(6, 'c')),
+        );
+        final gate = holdUp(StoreCall.readLog);
+        await receive(request);
+        await time.complete(session.close);
+        events.clear();
+
+        time.run(gate.complete);
+        await time.flush();
+
+        expect(events, isEmpty);
+        expect(connection.sent, isEmpty);
+        expect(compaction.shouldCompact(documentId, 6), isTrue);
+      });
+    }
+
     slowTest('an upload the store discards changes nothing', () async {
       Future<bool> crossThreshold() async {
         await receive(
@@ -787,13 +794,11 @@ void main() {
 
   group('RelayClientSession protocol guards', () {
     test('CRDT sync protocol messages are answered with an error', () async {
-      connection.receive(
-        wireCodec.encode(
-          CentralMessage.documentStatusRequest(
-            documentId: documentId,
-            versionVector: null,
-          ),
-        )!,
+      await answered(
+        CentralMessage.documentStatusRequest(
+          documentId: documentId,
+          versionVector: null,
+        ),
       );
       await pumpEventQueue();
 
@@ -820,7 +825,10 @@ void main() {
 
     for (final type in MessageType.values) {
       test('a corrupted ${type.name} is one event, with its cause', () async {
+        final answered = connection.sends.first;
         connection.receive(utf8.encode(jsonEncode({'type': type.value})));
+        await answered;
+        // Nothing else follows.
         await pumpEventQueue();
 
         expect(
@@ -837,10 +845,11 @@ void main() {
 
     test('a frame below the relay range is refused, the first one is not',
         () async {
+      final answers = connection.sends.take(2).drain<void>();
       for (final type in [19, 20]) {
         connection.receive(utf8.encode(jsonEncode({'type': type})));
       }
-      await pumpEventQueue();
+      await answers;
 
       expect(decodeSent().cast<ErrorMessage>().map((e) => e.message), [
         contains('Connect with a relay client'),
@@ -850,9 +859,13 @@ void main() {
 
     test('an answer that cannot be sent leaves no unhandled error', () async {
       final fault = OriginalFault();
+      final ended = session.events.firstWhere(
+        (event) => event.type == SessionEventType.disconnected,
+      );
       connection
         ..sendFault = fault
         ..receive(corruptedPing);
+      await ended;
       await pumpEventQueue();
 
       expect(errors().last, fault.isCarried);
@@ -860,10 +873,7 @@ void main() {
     });
 
     test('ping is answered with pong', () async {
-      connection.receive(
-        wireCodec.encode(Message.ping(documentId: documentId, timestamp: 7))!,
-      );
-      await pumpEventQueue();
+      await answered(Message.ping(documentId: documentId, timestamp: 7));
 
       final pong = decodeSent().whereType<PongMessage>().single;
       expect(pong.originalTimestamp, 7);

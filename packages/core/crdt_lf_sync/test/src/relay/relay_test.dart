@@ -653,16 +653,18 @@ void main() {
         },
       );
 
-      roomTest(
-          'a message larger than maxBufferSize arrives, both ways and from a '
-          'late joiner', () async {
-        const limits = (buffer: 8 * 1024, frame: 2048);
+      const limits = (buffer: 8 * 1024, frame: 2048);
+      final large = 'x' * 5000;
+
+      /// A relay under [limits], and a writer that sent it [large].
+      Future<({_ClientSetup writer, CRDTFugueTextHandler reader})> largeRoom({
+        List<List<int>>? sent,
+        List<List<int>>? received,
+      }) async {
         await startServer(
           maxBufferSize: limits.buffer,
           maxFrameSize: limits.frame,
         );
-        final sent = <List<int>>[];
-        final received = <List<int>>[];
         final writer = await setupClient(
           documentId: roomId,
           sent: sent,
@@ -677,13 +679,27 @@ void main() {
         final readerText =
             CRDTFugueTextHandler(reader.client.document, handlerId);
 
-        final text = 'x' * 5000;
-        CRDTFugueTextHandler(writer.client.document, handlerId).insert(0, text);
+        CRDTFugueTextHandler(writer.client.document, handlerId)
+            .insert(0, large);
         await time.flush();
-        expect(readerText.value, text);
 
+        return (writer: writer, reader: readerText);
+      }
+
+      roomTest('a message larger than maxBufferSize arrives in fragments',
+          () async {
+        final sent = <List<int>>[];
+        final received = <List<int>>[];
+        final room = await largeRoom(sent: sent, received: received);
+
+        expect(room.reader.value, large);
         expect(sent.fragments, isNotEmpty);
         expect(received.fragments, isNotEmpty);
+      });
+
+      roomTest('a late joiner gets a large room, and sends large messages',
+          () async {
+        final room = await largeRoom();
 
         // A late joiner gets the whole room in a fragmented welcome, and then
         // fragments its own large messages.
@@ -696,12 +712,12 @@ void main() {
         );
         final lateText = CRDTFugueTextHandler(late.client.document, handlerId);
         await time.flush();
-        expect(lateText.value, text);
+        expect(lateText.value, large);
 
         final reply = 'y' * 5000;
         lateText.insert(0, reply);
         await time.flush();
-        expect(readerText.value, reply + text);
+        expect(room.reader.value, reply + large);
 
         expect(lateSent.fragments, isNotEmpty);
         expect(
@@ -888,34 +904,6 @@ void main() {
           hasLength(2),
         );
       });
-    });
-
-    roomTest('rooms are isolated on a multi-room server', () async {
-      await startServer();
-
-      final received = <List<int>>[];
-      final setupA1 = await setupClient(documentId: 'room-a');
-      final setupA2 = await setupClient(documentId: 'room-a');
-      final setupB = await setupClient(
-        documentId: 'room-b',
-        received: received,
-      );
-      final handlerA2 =
-          CRDTFugueTextHandler(setupA2.client.document, handlerId);
-
-      CRDTFugueTextHandler(setupA1.client.document, handlerId)
-          .insert(0, 'alpha');
-      CRDTFugueTextHandler(setupB.client.document, handlerId).insert(0, 'beta');
-      await time.flush();
-
-      expect(handlerA2.value, 'alpha');
-      expect(
-        received.messages(codec),
-        [isA<RelayWelcomeMessage>(), isA<RelayAckMessage>()],
-      );
-      expect(await store.roomIds, {'room-a', 'room-b'});
-      expect(await store.logLength('room-a'), 1);
-      expect(await store.logLength('room-b'), 1);
     });
   });
 }

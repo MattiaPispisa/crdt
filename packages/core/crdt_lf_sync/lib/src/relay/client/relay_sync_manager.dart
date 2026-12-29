@@ -481,7 +481,6 @@ class RelaySyncManager {
   Future<void> dispose() async {
     _disposed = true;
     await _localChangesSubscription?.cancel();
-    _localChangesSubscription = null;
   }
 }
 

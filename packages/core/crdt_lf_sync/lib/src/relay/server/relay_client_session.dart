@@ -149,14 +149,16 @@ class RelayClientSession extends ClientSession {
       documentId: documentId,
       clientVersion: message.protocolVersion,
     );
-    if (mismatched) {
+    if (mismatched || isClosed) {
       return;
     }
 
     _clientAuthor = message.author;
     registerDocument(documentId);
 
-    await _sendRoomState(documentId);
+    if (!await _sendRoomState(documentId)) {
+      return;
+    }
 
     addSessionEvent(
       RelaySessionEventJoined(
@@ -297,8 +299,11 @@ class RelayClientSession extends ClientSession {
   }
 
   /// Send the persisted state of [documentId] as a [RelayWelcomeMessage].
-  Future<void> _sendRoomState(String documentId) async {
+  Future<bool> _sendRoomState(String documentId) async {
     final (snapshot, log) = await _readRoom(documentId);
+    if (isClosed) {
+      return false;
+    }
 
     await sendMessage(
       RelayWelcomeMessage(
@@ -312,6 +317,7 @@ class RelayClientSession extends ClientSession {
         acceptsFragments: true,
       ),
     );
+    return true;
   }
 
   /// The snapshot of [documentId] and the log after it.

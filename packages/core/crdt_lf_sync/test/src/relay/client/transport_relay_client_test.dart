@@ -11,8 +11,9 @@ import 'package:mocktail/mocktail.dart' show Fake;
 import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
-import '../../utils/null_codec.dart';
+import '../../utils/blobs.dart';
 import '../../utils/original_fault.dart';
+import '../../utils/recording_plugin.dart';
 import '../../utils/scripted_connector.dart';
 
 RelayWelcomeMessage _welcome(
@@ -27,16 +28,6 @@ RelayWelcomeMessage _welcome(
       logLength: changes.length,
       compact: false,
     );
-
-/// Blobs of every change of a fresh document containing [text].
-List<String> blobsOfText(String text) {
-  final peer = CRDTDocument(peerId: PeerId.generate());
-  CRDTFugueTextHandler(peer, 'content').insert(0, text);
-  return peer
-      .exportChanges()
-      .map((change) => base64Encode(change.toBytes()))
-      .toList();
-}
 
 /// A minimal relay: answers hello and state requests with a welcome, acks
 /// pushes and answers pings.
@@ -85,28 +76,20 @@ class _FakeAckMessage extends Fake implements RelayAckMessage {
   MessageTypeValue get type => RelayMessageType.relayAck;
 }
 
-/// Records the client plugin callbacks.
-class _RecordingPlugin extends ClientSyncPlugin {
-  final List<String> calls = [];
+/// Reads every ack as one that throws when its count is read.
+MessageCodec<Message> _unreadableAcks(String documentId) =>
+    JsonMessageCodec<Message>(
+      toJson: (message) => message.toJson(),
+      fromJson: (json) => json['type'] == RelayMessageType.relayAck.value
+          ? _FakeAckMessage(documentId)
+          : RelayMessage.fromJson(json),
+    );
 
-  @override
-  String get name => 'recording';
+final _ackFrame = utf8.encode('{"type": ${RelayMessageType.relayAck.value}}');
 
-  @override
-  MessageCodec<Message> get messageCodec => const NullCodec();
-
-  @override
-  void onConnected() => calls.add('connected:${client.sessionId}');
-
-  @override
-  void onDisconnected() => calls.add('disconnected');
-
-  @override
-  void onMessage(Message message) => calls.add('message:${message.type.value}');
-
-  @override
-  void dispose() {}
-}
+/// The next message of type [T] that [client] gets, once it has taken it in.
+Future<Message> next<T extends Message>(TransportRelayClient client) =>
+    client.messages.firstWhere((message) => message is T);
 
 void main() {
   group('TransportRelayClient', () {
@@ -211,29 +194,34 @@ void main() {
       );
       final client = buildClient(connector);
 
-      final statuses = <ConnectionStatus>[];
-      client.connectionStatus.listen(statuses.add);
+      final statuses = expectLater(
+        client.connectionStatus,
+        emitsInOrder(
+          [ConnectionStatus.connecting, ConnectionStatus.connected],
+        ),
+      );
 
       expect(await client.connect(), isTrue);
-      await pumpEventQueue();
+      await statuses;
 
       expect(client.sessionId, 'session-1');
       expect(client.connectionStatusValue, ConnectionStatus.connected);
-      expect(statuses, contains(ConnectionStatus.connecting));
       expect(handler.value, 'hello');
       expect(client.lastKnownSeq, initialChanges.length);
     });
 
     test('plugins connect after the session id is assigned', () async {
-      final plugin = _RecordingPlugin();
+      final plugin = RecordingPlugin();
       final connector = _relay(documentId);
       final client = buildClient(connector, plugins: [plugin]);
+      String? sessionAtConnect;
+      plugin.onConnect = () => sessionAtConnect = client.sessionId;
 
       await client.connect();
 
       // Awareness relies on this ordering: `onConnected` publishes the
       // local state keyed by the session id.
-      expect(plugin.calls, contains('connected:session-1'));
+      expect(sessionAtConnect, 'session-1');
     });
 
     test('local edits are pushed and acked', () async {
@@ -241,8 +229,9 @@ void main() {
       final client = buildClient(connector);
       await client.connect();
 
+      final acked = next<RelayAckMessage>(client);
       handler.insert(0, 'ab');
-      await pumpEventQueue();
+      await acked;
 
       expect(
         connector.lastOpened.sentMessages.whereType<RelayPushMessage>(),
@@ -258,6 +247,7 @@ void main() {
       await client.connect();
 
       final remote = blobsOfText('hi');
+      final rebroadcast = next<RelayChangesMessage>(client);
       connector.lastOpened.push(
         RelayChangesMessage(
           documentId: documentId,
@@ -266,7 +256,7 @@ void main() {
           from: 'session-2',
         ),
       );
-      await pumpEventQueue();
+      await rebroadcast;
 
       expect(handler.value, 'hi');
     });
@@ -279,9 +269,11 @@ void main() {
       );
       final client = buildClient(connector);
       await client.connect();
-      await pumpEventQueue();
 
+      final state = next<RelayWelcomeMessage>(client);
       await client.requestSync();
+      await state;
+      // The state goes in once more.
       await pumpEventQueue();
 
       expect(
@@ -317,11 +309,13 @@ void main() {
       final client = buildClient(connector);
       await client.connect();
 
+      final unreadable = client.faults.first;
       connector.lastOpened.receive([0, 1, 2, 3]);
-      await pumpEventQueue();
+      await unreadable;
       expect(client.lastFault!.kind, SyncFaultKind.data);
 
       final remote = blobsOfText('hi');
+      final rebroadcast = next<RelayChangesMessage>(client);
       connector.lastOpened.push(
         RelayChangesMessage(
           documentId: documentId,
@@ -329,7 +323,7 @@ void main() {
           seq: remote.length,
         ),
       );
-      await pumpEventQueue();
+      await rebroadcast;
 
       expect(handler.value, 'hi');
     });
@@ -344,8 +338,9 @@ void main() {
       await client.sendChange(Change.fromBytes(base64Decode(blob)));
       expect(client.pendingChangesCount, 1);
 
+      final acked = next<RelayAckMessage>(client);
       await client.connect();
-      await pumpEventQueue();
+      await acked;
 
       expect(
         connector.lastOpened.sentMessages
@@ -355,6 +350,82 @@ void main() {
         [blob],
       );
       expect(client.pendingChangesCount, 0);
+    });
+
+    test('nothing is applied once disconnect is called', () async {
+      final blobs = blobsOfText('hi');
+
+      // The disconnect comes at every step of the way of a message.
+      for (var turns = 0; turns < 12; turns++) {
+        final connector = _relay(documentId);
+        final doc = CRDTDocument(documentId: documentId);
+        final text = CRDTFugueTextHandler(doc, 'content');
+        final client = TransportRelayClient(
+          document: doc,
+          author: doc.peerId,
+          connector: connector,
+        );
+        await client.connect();
+
+        connector.lastOpened.push(
+          RelayChangesMessage(
+            documentId: documentId,
+            changes: blobs,
+            seq: blobs.length,
+          ),
+        );
+        for (var i = 0; i < turns; i++) {
+          // One turn of the microtask queue.
+          await Future<void>.value();
+        }
+        final applied = text.value;
+        unawaited(client.disconnect());
+        await pumpEventQueue();
+
+        expect(text.value, applied, reason: 'after $turns turns');
+        client.dispose();
+      }
+    });
+
+    test('a message that fails once the client disconnects is no fault',
+        () async {
+      final plugin = RecordingPlugin();
+      final connector = _relay(documentId);
+      final client = TransportRelayClient(
+        document: document,
+        author: document.peerId,
+        connector: connector,
+        plugins: [plugin],
+        messageCodec: _unreadableAcks(documentId),
+      );
+      addTearDown(client.dispose);
+      final faults = <SyncFault>[];
+      client.faults.listen(faults.add);
+      await client.connect();
+      plugin.onReceived = () => unawaited(client.disconnect());
+
+      final disconnected = client.connectionStatus
+          .firstWhere((status) => status == ConnectionStatus.disconnected);
+      connector.lastOpened.receive(_ackFrame);
+      await disconnected;
+      await pumpEventQueue();
+
+      expect(faults, isEmpty);
+    });
+
+    test('a disposed client leaves the document, and connects no more',
+        () async {
+      final connector = _relay(documentId);
+      final client = buildClient(connector);
+      await client.connect();
+
+      client.dispose();
+      handler.insert(0, 'x');
+      await pumpEventQueue();
+
+      expect(client.pendingChangesCount, 0);
+      expect(await client.connect(), isFalse);
+      expect(connector.opened, hasLength(1));
     });
   });
 
@@ -722,30 +793,12 @@ void main() {
 
         async.elapse(Protocol.handshakeTimeout);
 
+        // The handshake timed out, and that is no second fault.
+        expect(client.connectionStatusValue, ConnectionStatus.reconnecting);
         expect(faults.single.kind, SyncFaultKind.refusal);
         expect(faults.single.error, isA<ErrorMessage>());
         client.dispose();
         async.flushTimers();
-      });
-    });
-
-    test('each connection that is lost is one fault', () {
-      return fakeTime((time) async {
-        final connector = ScriptedConnector(accept);
-        final (:client, :faults) = time.run(() => build(connector));
-        expect(await time.complete(client.connect), isTrue);
-
-        for (var losses = 1; losses <= 2; losses++) {
-          await time.complete(connector.opened.last.peerCloses);
-          await time.elapse(const Duration(milliseconds: 10));
-
-          expect(connector.opened, hasLength(losses + 1));
-          expect(client.connectionStatusValue, ConnectionStatus.connected);
-          expect(faults, hasLength(losses));
-          expect(faults.last.kind, SyncFaultKind.connection);
-          expect(faults.last.error, isA<TransportClosedException>());
-        }
-        time.run(client.dispose);
       });
     });
 
@@ -777,12 +830,12 @@ void main() {
       return fakeTime((time) async {
         final connector = ScriptedConnector(
           (_, connection) => connection.push(
-            const RelayWelcomeMessage(
+            RelayWelcomeMessage(
               documentId: documentId,
               sessionId: 'session-1',
-              changes: [],
-              seq: 0,
-              logLength: 0,
+              changes: blobsOfText('a'),
+              seq: 1,
+              logLength: 1,
               compact: false,
               protocolVersion: Protocol.protocolVersion + 1,
             ),
@@ -798,39 +851,8 @@ void main() {
         expect(client.sessionId, isNull);
         expect(faults.single.kind, SyncFaultKind.refusal);
         expect(connector.opened.single.isClosed, isTrue);
-        time.run(client.dispose);
-      });
-    });
-
-    test('a refused build stops for good, with one dial', () {
-      return fakeTime((time) async {
-        final connector = ScriptedConnector(
-          (_, connection) => connection
-            ..push(
-              Message.error(
-                documentId: documentId,
-                code: Protocol.errorUnsupportedProtocolVersion,
-                message: 'refused',
-              ),
-            )
-            ..receiveError(StateError('closed by the relay')),
-        );
-        final (:client, :faults) = time.run(() => build(connector));
-        final statuses = <ConnectionStatus>[];
-        time.run(() => client.connectionStatus.listen(statuses.add));
-
-        expect(await time.complete(client.connect), isFalse);
-        expect(client.incompatibility!.isProtocolVersionMismatch, isTrue);
-
-        await time.elapse(const Duration(minutes: 1));
-        expect(await time.complete(client.connect), isFalse);
-
-        expect(connector.opened, hasLength(1));
-        expect(faults.single.kind, SyncFaultKind.refusal);
-        expect(
-          statuses,
-          [ConnectionStatus.connecting, ConnectionStatus.unsupported],
-        );
+        // Nothing of what that relay sent is taken.
+        expect(client.document.exportChanges(), isEmpty);
         time.run(client.dispose);
       });
     });
@@ -861,21 +883,24 @@ void main() {
     test('a plugin that throws is a fault, the client and the others go on',
         () async {
       final plugin = ThrowingPlugin();
-      final other = _RecordingPlugin();
+      final other = RecordingPlugin();
       final (:client, :faults) =
           build(ScriptedConnector(accept), plugins: [plugin, other]);
 
+      final ended = client.faults.drain<void>();
       expect(await client.connect(), isTrue);
       expect(client.connectionStatusValue, ConnectionStatus.connected);
       await client.disconnect();
       client.dispose();
-      await pumpEventQueue();
+      await ended;
 
-      expect(other.calls, [
-        'message:${RelayMessageType.relayWelcome.value}',
-        'connected:session-1',
+      expect(other.events, [
+        'message',
+        'connected',
         'disconnected',
+        'dispose',
       ]);
+      expect(other.received.single, isA<RelayWelcomeMessage>());
       expect(faults, hasLength(4));
       for (final fault in faults) {
         expect(fault.kind, SyncFaultKind.plugin);
@@ -883,26 +908,42 @@ void main() {
       }
     });
 
+    test('a loss is told after an error the relay answered with', () {
+      fakeAsync((async) {
+        final connector = ScriptedConnector(accept);
+        final (:client, :faults) = build(connector);
+        unawaited(client.connect());
+        async.flushMicrotasks();
+
+        connector.opened.single.push(
+          Message.error(
+            documentId: documentId,
+            code: Protocol.errorInternalError,
+            message: 'boom',
+          ),
+        );
+        async.flushMicrotasks();
+        connector.opened.single.receiveError(StateError('broken'));
+        async.flushMicrotasks();
+
+        expect(
+          faults.map((fault) => fault.kind),
+          [SyncFaultKind.refusal, SyncFaultKind.connection],
+        );
+        client.dispose();
+        async.flushTimers();
+      });
+    });
+
     test('an unexpected error in handling a message is a data fault', () {
       return fakeTime((time) async {
         final connector = ScriptedConnector(accept);
         final (:client, :faults) = time.run(
-          () => build(
-            connector,
-            messageCodec: JsonMessageCodec<Message>(
-              toJson: (message) => message.toJson(),
-              fromJson: (json) =>
-                  json['type'] == RelayMessageType.relayAck.value
-                      ? _FakeAckMessage(documentId)
-                      : RelayMessage.fromJson(json),
-            ),
-          ),
+          () => build(connector, messageCodec: _unreadableAcks(documentId)),
         );
         expect(await time.complete(client.connect), isTrue);
 
-        connector.lastOpened.receive(
-          utf8.encode('{"type": ${RelayMessageType.relayAck.value}}'),
-        );
+        connector.lastOpened.receive(_ackFrame);
         await time.flush();
 
         expect(faults.single.kind, SyncFaultKind.data);

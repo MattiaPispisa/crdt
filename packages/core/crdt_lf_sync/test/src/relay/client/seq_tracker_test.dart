@@ -41,6 +41,14 @@ void main() {
       expect(tracker.maxContiguous, 6);
     });
 
+    test('a range that the prefix passed by does not take it back', () {
+      tracker
+        ..addRange(from: 4, to: 6)
+        ..markThrough(8);
+
+      expect(tracker.maxContiguous, 8);
+    });
+
     test('multiple detached ranges are absorbed in any order', () {
       tracker
         ..addRange(from: 4, to: 6)

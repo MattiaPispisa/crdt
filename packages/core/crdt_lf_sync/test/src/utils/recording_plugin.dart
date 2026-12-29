@@ -12,6 +12,9 @@ class RecordingPlugin extends ClientSyncPlugin {
   /// Runs at each message received.
   void Function()? onReceived;
 
+  /// Runs as the client connects.
+  void Function()? onConnect;
+
   /// When set, every connection callback throws it.
   Error? error;
 
@@ -43,7 +46,10 @@ class RecordingPlugin extends ClientSyncPlugin {
   }
 
   @override
-  void onConnected() => _log('connected');
+  void onConnected() {
+    onConnect?.call();
+    _log('connected');
+  }
 
   @override
   void onDisconnected() => _log('disconnected');

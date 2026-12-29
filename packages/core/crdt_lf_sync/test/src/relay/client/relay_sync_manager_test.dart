@@ -12,6 +12,7 @@ import 'package:hlc_dart/hlc_dart.dart';
 import 'package:mocktail/mocktail.dart' show Fake;
 import 'package:test/test.dart';
 
+import '../../utils/blobs.dart';
 import '../../utils/mock_relay_client.dart';
 
 class _UnencodableChange extends Fake implements Change {
@@ -86,16 +87,6 @@ void main() {
         logLength: changes.length,
         compact: compact,
       );
-    }
-
-    /// Blobs of every change of a fresh document containing [text].
-    List<String> blobsOfText(String text) {
-      final peer = CRDTDocument(peerId: PeerId.generate());
-      CRDTFugueTextHandler(peer, 'content').insert(0, text);
-      return peer
-          .exportChanges()
-          .map((change) => base64Encode(change.toBytes()))
-          .toList();
     }
 
     test('local changes are not pushed before the welcome', () async {
@@ -296,6 +287,38 @@ void main() {
 
       final push = client.getSentMessagesOfType<RelayPushMessage>().single;
       expect(push.changes, hasLength(2));
+    });
+
+    test('a push takes what fits under maxMessageSize, to the last byte',
+        () async {
+      handler
+        ..insert(0, 'a')
+        ..insert(1, 'b');
+      // What the two changes take in a push, and the room for its fields.
+      final needed = 1024 +
+          document.exportChanges().fold<int>(
+                0,
+                (bytes, change) =>
+                    bytes + base64Encode(change.toBytes()).length + 3,
+              );
+
+      for (final (maxMessageSize, pushed) in [(needed, 2), (needed - 1, 1)]) {
+        final sized = RelaySyncManager(
+          document: document,
+          client: client,
+          maxMessageSize: maxMessageSize,
+        );
+        addTearDown(sized.dispose);
+        client.clearSentMessages();
+
+        await sized.onWelcome(welcome());
+
+        expect(
+          client.getSentMessagesOfType<RelayPushMessage>().single.changes,
+          hasLength(pushed),
+          reason: 'maxMessageSize $maxMessageSize',
+        );
+      }
     });
 
     test('sends nothing once disposed', () async {

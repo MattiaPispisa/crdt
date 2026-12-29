@@ -33,9 +33,6 @@ class RelaySeqTracker {
 
   /// Marks the `(from, to]` range as imported (ack or rebroadcast).
   void addRange({required int from, required int to}) {
-    if (to <= _maxContiguous) {
-      return;
-    }
     _detached.add([from, to]);
     _merge();
   }
