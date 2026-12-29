@@ -28,7 +28,11 @@ import 'package:greyhound_core/src/widgets/room_shell.dart';
 /// link goes through [parseRoomId]: `/room/AbC123` becomes `/room/abc123`,
 /// and an id that names no room leads Home. So does any unknown path. A link
 /// to a room under deletion, see [RoomsCubit], leads to `/rooms`. The old
-/// `/changelog` link leads to `/settings/changelog`.
+/// `/changelog` link leads to `/settings/changelog`. `/about` is the page on
+/// what the app is.
+///
+/// A link opened by the system is a full address, with a host. It leads to the
+/// location after its `#`, or Home without one.
 ///
 /// In an app whose rooms have a password, an invite gives it to
 /// [OfferedPasswordCubit] and its address is replaced by the one of the room.

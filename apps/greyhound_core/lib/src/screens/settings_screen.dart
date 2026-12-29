@@ -193,9 +193,10 @@ class _LanguageSelector extends StatelessWidget {
   }
 }
 
-/// How the source editor looks: line-number gutter and word wrap.
+/// How the editor looks: line-number gutter, word wrap, the cursors of the
+/// others and the welcome placeholder.
 ///
-/// Both are local view preferences — they never touch the shared document, so
+/// All are local view preferences — they never touch the shared document, so
 /// two peers of the same room can read it differently.
 class _EditorOptions extends StatelessWidget {
   const _EditorOptions();

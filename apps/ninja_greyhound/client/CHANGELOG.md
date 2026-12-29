@@ -13,3 +13,6 @@
 - **Version history**: see the note as it was after each change.
 - **Six languages**: English, German, Spanish, French, Italian and Portuguese.
 - **Web and Android**.
+- **Invites open the Android app**: tap an invite link to join the room.
+- **Cursors switch**: Settings can hide the cursors of the others on this device.
+- **About page**: a button on the home says what the app is.

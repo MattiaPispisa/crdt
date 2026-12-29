@@ -8,6 +8,9 @@
   the rooms that are only in the local storage.
 - **Delete a room** from this device, from the home or from the list, after a confirmation.
 - **Any color**: the home shows the colors in a grid, with a last entry to choose your own.
+- **Cursors switch**: Settings can hide the cursors of the others on this device.
+- **About page**: a button on the home says what the app is.
+- **Close the keyboard**: a tap on an empty spot of the home closes it.
 
 ### Changed
 

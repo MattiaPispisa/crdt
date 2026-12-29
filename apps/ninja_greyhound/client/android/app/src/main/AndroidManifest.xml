@@ -16,6 +16,8 @@
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules">
+        <!-- singleTask: a link must not open a second activity, with a second
+             Flutter engine on the same files. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -37,6 +39,8 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Invites. The paths are exact: privacy.html, under the same
+                 folder, stays in the browser. -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>

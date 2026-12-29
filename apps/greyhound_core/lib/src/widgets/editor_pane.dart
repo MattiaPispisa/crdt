@@ -35,10 +35,10 @@ const TextStyle kEditorTextStyle = TextStyle(
 /// toolbar actions that declare a key chord — undo and redo included — are also
 /// reachable from the keyboard while focus is inside the pane.
 ///
-/// Three local view options come from [UserSettingsCubit]: an optional
-/// line-number gutter, word wrap, and the welcome placeholder. They are read
-/// inside [CrdtTextFieldBuilder.builder] rather than above the pane, so
-/// flipping one never rebuilds the CRDT binding.
+/// Four local view options come from [UserSettingsCubit]: an optional
+/// line-number gutter, word wrap, the welcome placeholder and the cursors of
+/// the others. They are read inside [CrdtTextFieldBuilder.builder] rather than
+/// above the pane, so flipping one never rebuilds the CRDT binding.
 ///
 /// The cursors listenable sits inside [CrdtTextFieldBuilder.builder] so that
 /// presence repaints never rebuild the text field itself.
@@ -116,6 +116,8 @@ class _EditorPaneState extends State<EditorPane> {
               child: BlocSelector<UserSettingsCubit, UserSettingsState, bool>(
                 selector: (settings) => settings.showOthersCursors,
                 builder: (context, showCursors) =>
+                    // Hidden cursors leave the overlay in the tree, so the
+                    // text field below keeps its state.
                     ValueListenableBuilder<Map<String, PeerState>>(
                       valueListenable: widget.awareness.peers,
                       builder: (context, peers, child) =>
