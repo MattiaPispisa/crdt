@@ -50,13 +50,6 @@ void main() {
       document.dispose();
     });
 
-    group('Constructor', () {
-      test('should initialize with document and client', () {
-        expect(syncManager.document, equals(document));
-        expect(syncManager.client, equals(mockClient));
-      });
-    });
-
     group('applyChange', () {
       test('should apply change to document successfully', () async {
         final operation = MockOperation(handler);
@@ -125,7 +118,8 @@ void main() {
         // Wait for the async operation to complete
         await pumpEventQueue();
 
-        expect(mockClient.sentMessages.length, equals(0));
+        expect(mockClient.sendAttempts, 1);
+        expect(mockClient.sentMessages, isEmpty);
       });
     });
 
@@ -153,15 +147,6 @@ void main() {
         await pumpEventQueue();
 
         expect(changeIds(), changes.map((change) => change.id));
-        expect(mockClient.sentMessages, isEmpty);
-        expect(faults, isEmpty);
-      });
-
-      test('should apply empty list of changes without error', () async {
-        syncManager.applyChanges([]);
-        await pumpEventQueue();
-
-        expect(changeIds(), isEmpty);
         expect(mockClient.sentMessages, isEmpty);
         expect(faults, isEmpty);
       });
@@ -226,155 +211,30 @@ void main() {
       });
     });
 
-    group('merge', () {
-      test('should apply snapshot successfully', () async {
-        final snapshot = Snapshot(
-          id: 'test-snapshot',
-          versionVector: VersionVector(
-            {peerId: HybridLogicalClock(l: 1, c: 1)},
-          ),
-          data: {'test-handler': Uint8List.fromList(utf8.encode('test_state'))},
-        );
+    group('import', () {
+      test('sends the server nothing it has', () async {
+        document.createChange(MockOperation(handler));
+        await pumpEventQueue();
+        mockClient.clearSentMessages();
 
-        final imported = syncManager.import(
-          serverVersionVector: snapshot.versionVector,
-          snapshot: snapshot,
-          changes: [],
-        );
+        syncManager.import(serverVersionVector: document.getVersionVector());
         await pumpEventQueue();
 
-        expect(imported, isTrue);
-        expect(document.snapshot?.id, snapshot.id);
-        expect(faults, isEmpty);
+        expect(mockClient.sentMessages, isEmpty);
       });
 
-      test('should send local changes newer than server when client ahead',
+      test('sends back the local changes after a snapshot and changes',
           () async {
-        mockClient.clearSentMessages();
-
-        // Create some local changes
-        final operation = MockOperation(handler);
-        document
-          ..createChange(operation)
-          ..createChange(MockOperation(handler));
-
-        // Wait for local changes to be processed
-        await pumpEventQueue();
-
-        final localChangesCount = mockClient.sentMessages.length;
-
-        // Now merge with snapshot that has older version
-        final olderPeerId = PeerId.generate();
-        final snapshot = Snapshot(
-          id: 'test-snapshot',
-          versionVector: VersionVector(
-            {olderPeerId: HybridLogicalClock(l: 1, c: 1)},
-          ),
-          data: {'test-handler': Uint8List.fromList(utf8.encode('test_state'))},
-        );
-
-        syncManager.import(
-          serverVersionVector: snapshot.versionVector,
-          snapshot: snapshot,
-          changes: [],
-        );
-
-        // Wait for async operations
-        await pumpEventQueue();
-
-        // Should have sent local changes via merge
-        expect(mockClient.sentMessages.length, greaterThan(localChangesCount));
-        final changesMessages =
-            mockClient.getSentMessagesOfType<ChangesMessage>();
-        expect(changesMessages, isNotEmpty);
-      });
-
-      test('should not send changes if server is ahead', () async {
-        mockClient.clearSentMessages();
-
-        // Create local change
-        final operation = MockOperation(handler);
-        document.createChange(operation);
-
-        // Get the current version
-        final currentVV = document.getVersionVector();
-
-        // Merge with snapshot that includes the client's change
-        final snapshot = Snapshot(
-          id: 'test-snapshot',
-          versionVector: currentVV.mutable(),
-          data: {'test-handler': Uint8List.fromList(utf8.encode('test_state'))},
-        );
-
-        // Add a newer change on the snapshot
-        snapshot.versionVector.update(peerId, HybridLogicalClock(l: 10, c: 1));
-
-        syncManager.import(
-          serverVersionVector: snapshot.versionVector,
-          snapshot: snapshot,
-          changes: [],
-        );
-
-        // Wait for async operations
-        await pumpEventQueue();
-
-        // Should not send additional changes
-        final changesMessages =
-            mockClient.getSentMessagesOfType<ChangesMessage>();
-        expect(changesMessages, isEmpty);
-      });
-
-      test('should handle changes from multiple peers correctly', () async {
-        mockClient.clearSentMessages();
-
         final otherPeerId = PeerId.generate();
         final operation = MockOperation(handler);
 
-        // Create local change
-        final localChange = document.createChange(operation);
-
-        // Merge with server changes from another peer
-        final serverChange = Change(
-          id: OperationId(otherPeerId, HybridLogicalClock(l: 1, c: 1)),
-          operation: operation,
-          deps: {},
-          author: otherPeerId,
-        );
-
-        syncManager.import(
-          serverVersionVector: VersionVector({otherPeerId: serverChange.hlc}),
-          changes: [serverChange],
-        );
-
-        // Wait for async operations
-        await pumpEventQueue();
-
-        expect(
-          changeIds(),
-          unorderedEquals([localChange.id, serverChange.id]),
-        );
-        // The server gets back the local change, and not its own.
-        final sent = mockClient.getSentMessagesOfType<ChangesMessage>().single
-            as ChangesMessage;
-        expect(sent.changes.map((change) => change.id), [localChange.id]);
-      });
-
-      test('should compute server version vector correctly', () async {
-        mockClient.clearSentMessages();
-
-        final otherPeerId = PeerId.generate();
-        final operation = MockOperation(handler);
-
-        // Create some local changes
         final localChanges = [
           document.createChange(operation),
           document.createChange(MockOperation(handler)),
         ];
-
-        // Wait for local changes
         await pumpEventQueue();
+        mockClient.clearSentMessages();
 
-        // Merge with server that has snapshot + changes
         final snapshot = Snapshot(
           id: 'test-snapshot',
           versionVector: VersionVector({
@@ -382,7 +242,6 @@ void main() {
           }),
           data: {'test-handler': Uint8List.fromList(utf8.encode('test_state'))},
         );
-
         final serverChange = Change(
           id: OperationId(otherPeerId, HybridLogicalClock(l: 6, c: 1)),
           operation: operation,
@@ -395,10 +254,15 @@ void main() {
           snapshot: snapshot,
           changes: [serverChange],
         );
-
-        // Wait for async operations
         await pumpEventQueue();
 
+        expect(
+          changeIds(),
+          unorderedEquals([
+            for (final change in localChanges) change.id,
+            serverChange.id,
+          ]),
+        );
         // The server gets back the local changes, and not its own.
         final sent = mockClient.getSentMessagesOfType<ChangesMessage>().single
             as ChangesMessage;
@@ -406,6 +270,27 @@ void main() {
           sent.changes.map((change) => change.id),
           localChanges.map((change) => change.id),
         );
+      });
+
+      test('takes a snapshot alone', () async {
+        final snapshot = Snapshot(
+          id: 'test-snapshot',
+          versionVector: VersionVector({
+            PeerId.generate(): HybridLogicalClock(l: 1, c: 1),
+          }),
+          data: {'test-handler': Uint8List.fromList(utf8.encode('test_state'))},
+        );
+
+        final imported = syncManager.import(
+          serverVersionVector: snapshot.versionVector,
+          snapshot: snapshot,
+        );
+        await pumpEventQueue();
+
+        expect(imported, isTrue);
+        expect(document.snapshot?.id, snapshot.id);
+        expect(mockClient.sentMessages, isEmpty);
+        expect(faults, isEmpty);
       });
     });
 
@@ -1012,10 +897,10 @@ void main() {
       test('should handle errors gracefully', () async {
         mockClient.setShouldThrowOnSendMessage = true;
 
-        expect(() => syncManager.requestDocumentStatus(), returnsNormally);
-        await pumpEventQueue();
+        await expectLater(syncManager.requestDocumentStatus(), completes);
 
-        expect(mockClient.sentMessages.length, equals(0));
+        expect(mockClient.sendAttempts, 1);
+        expect(mockClient.sentMessages, isEmpty);
       });
     });
 
@@ -1039,70 +924,23 @@ void main() {
       });
     });
 
-    group('documentId getter', () {
-      test('should return document peer ID as string', () async {
-        // We can't directly test the private getter,
-        // but we can verify it through
-        // the messages sent which use this getter
-        mockClient.clearSentMessages();
-        final operation = MockOperation(handler);
-        document.createChange(operation);
-
-        // Wait for the message to be sent
-        await pumpEventQueue();
-        final sentMessage = mockClient.getLastSentMessage();
-        expect(sentMessage!.documentId, equals(document.documentId));
-      });
-    });
-
     group('Edge cases and error scenarios', () {
-      test('should handle concurrent local changes', () async {
+      test('sends each local change once, for its document', () async {
         // One operation per change: a change takes the id of the operation it
         // carries, so reusing the instance would rebuild the same change.
-        final futures = <Future<void>>[];
-        for (var i = 0; i < 5; i++) {
-          futures.add(
+        await Future.wait([
+          for (var i = 0; i < 5; i++)
             Future<void>(() => document.createChange(MockOperation(handler))),
-          );
-        }
-
-        await Future.wait(futures);
-
-        // Wait for all async messages to be sent
+        ]);
         await pumpEventQueue();
 
-        // Should have sent 5 change messages
-        expect(mockClient.sentMessages.length, equals(5));
+        final sent = mockClient.sentMessages.cast<ChangeMessage>();
+        expect(sent.map((message) => message.change.id), changeIds());
+        expect(changeIds(), hasLength(5));
         expect(
-          mockClient.sentMessages.every((msg) => msg is ChangeMessage),
-          isTrue,
+          sent.map((message) => message.documentId).toSet(),
+          {document.documentId},
         );
-      });
-
-      test('should handle merge with only snapshot and no changes', () async {
-        mockClient.clearSentMessages();
-
-        final otherPeerId = PeerId.generate();
-        final snapshot = Snapshot(
-          id: 'test-snapshot',
-          versionVector: VersionVector({
-            otherPeerId: HybridLogicalClock(l: 1, c: 1),
-          }),
-          data: {'test-handler': Uint8List.fromList(utf8.encode('test_state'))},
-        );
-
-        final imported = syncManager.import(
-          serverVersionVector: snapshot.versionVector,
-          snapshot: snapshot,
-        );
-
-        // Wait for async operations
-        await pumpEventQueue();
-
-        expect(imported, isTrue);
-        expect(document.snapshot?.id, snapshot.id);
-        expect(mockClient.sentMessages, isEmpty);
-        expect(faults, isEmpty);
       });
 
       test('should maintain document state consistency after errors', () async {

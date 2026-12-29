@@ -116,8 +116,6 @@ class CentralSyncManager {
       document.applyChange(change);
     } on CausallyNotReadyException {
       return true;
-    } on MissingDependencyException {
-      return true;
     } catch (error, stackTrace) {
       _reportApplyFailure(change, error, stackTrace);
     }
@@ -316,7 +314,6 @@ class CentralSyncManager {
   /// Dispose the resources
   void dispose() {
     unawaited(_localChangesSubscription?.cancel());
-    _localChangesSubscription = null;
   }
 }
 

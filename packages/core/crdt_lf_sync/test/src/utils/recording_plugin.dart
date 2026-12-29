@@ -9,6 +9,9 @@ class RecordingPlugin extends ClientSyncPlugin {
   final List<String> events = [];
   final List<Message> received = [];
 
+  /// Runs at each message received.
+  void Function()? onReceived;
+
   /// When set, every connection callback throws it.
   Error? error;
 
@@ -36,6 +39,7 @@ class RecordingPlugin extends ClientSyncPlugin {
   void onMessage(Message message) {
     events.add('message');
     received.add(message);
+    onReceived?.call();
   }
 
   @override

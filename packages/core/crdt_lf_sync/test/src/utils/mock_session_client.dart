@@ -66,7 +66,7 @@ class MockCRDTSessionClient extends CRDTSessionClient {
   @override
   Future<void> sendChange(Change change) async {
     final message = CentralMessage.change(
-      documentId: document.peerId.toString(),
+      documentId: document.documentId,
       change: change,
     );
     await sendMessage(message);
