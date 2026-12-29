@@ -94,10 +94,6 @@ abstract class SyncServer {
 
   /// Replaces the server with one that holds nothing.
   Future<void> restartEmpty();
-
-  /// Why a random run must not call [restartEmpty] now: the mode does not
-  /// support it. `null` when it does.
-  String? get whyNotEmpty;
 }
 
 /// A part of a [SyncSystem] that a mode can lack.

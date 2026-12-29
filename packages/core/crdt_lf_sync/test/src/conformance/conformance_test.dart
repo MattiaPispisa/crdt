@@ -170,6 +170,9 @@ const _randomFailures = <String, Map<RandomProfile, String>>{
   'has a relay that makes up a concurrent snapshot': {
     RandomProfile.hostile: RandomChecks.excuse,
   },
+  'has a relay that claims to hold what a client pruned': {
+    RandomProfile.hostile: RandomChecks.served,
+  },
 };
 
 void main() {

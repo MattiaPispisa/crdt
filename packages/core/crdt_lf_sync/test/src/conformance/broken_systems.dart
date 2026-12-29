@@ -79,6 +79,8 @@ final brokenInRandomRuns = <String, SyncSystem Function()>{
       _RelayKeepsSessions(after: 1),
   'has a relay that forgets what it holds': _RelayForgetsHeld.new,
   'has a relay that makes up a concurrent snapshot': _RelayMakesUpSnapshot.new,
+  'has a relay that claims to hold what a client pruned':
+      _RelayClaimsPruned.new,
 };
 
 void main() {
@@ -731,6 +733,16 @@ class _RelayForgetsHeld extends _TamperedRelay {
       client.document.snapshot != null
           ? _welcomed(message, changes: const [])
           : message;
+}
+
+/// The client goes on, and nobody learns that the changes are lost.
+class _RelayClaimsPruned extends _TamperedRelay {
+  @override
+  Message? change(_Wire client, Message message, {required bool sent}) =>
+      switch (client.document.snapshot) {
+        null => message,
+        final own => _welcomed(message, snapshot: base64Encode(own.toBytes())),
+      };
 }
 
 class _RelayMakesUpSnapshot extends _TamperedRelay {

@@ -66,7 +66,8 @@
 - A client whose document has a newer snapshot than the server's merges the state: it no longer drops
   the changes of others in silence.
 - A client whose snapshot holds changes the server or relay lacks reports a `data` fault and stops
-  sending, so they are no longer lost in silence.
+  sending, so they are no longer lost in silence. A relay client also remembers the ones
+  that a later snapshot hides.
 - A change that a snapshot already covers is no longer applied twice, on the server or on the client.
 - A relay client asks for the room state when a change depends on one it lacks, and no longer uploads
   a snapshot that covers it. This also holds after a relay starts again empty.

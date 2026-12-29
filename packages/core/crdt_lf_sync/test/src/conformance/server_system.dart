@@ -158,9 +158,6 @@ abstract class ServerSystem<H extends TestHost> extends SyncSystem
   String? whyNoSnapshotOf(SystemClient client) => null;
 
   @override
-  String? get whyNotEmpty => null;
-
-  @override
   Snapshot? finalSnapshotFor(SystemClient client) => null;
 
   @override

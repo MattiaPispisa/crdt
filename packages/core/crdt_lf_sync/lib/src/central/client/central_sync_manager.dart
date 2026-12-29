@@ -198,11 +198,11 @@ class CentralSyncManager {
     required Snapshot? snapshot,
   }) {
     if (!join.isChecked) {
-      join.lostAuthors = {
-        ...snapshotOnlyAuthors(document, serverVersion: serverVersionVector),
-        for (final MapEntry(key: author, value: clock) in _pruned.entries)
-          if (!serverVersionVector.hasSeen(author, clock)) author,
-      };
+      join.lostAuthors = snapshotOnlyAuthors(
+        document,
+        serverVersion: serverVersionVector,
+        pruned: _pruned,
+      );
     }
 
     try {

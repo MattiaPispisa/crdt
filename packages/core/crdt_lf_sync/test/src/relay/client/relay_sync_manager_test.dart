@@ -731,6 +731,42 @@ void main() {
         expect(handler.value, contains('x'));
       });
 
+      test('are those a relay snapshot brought, once a newer one hides them',
+          () async {
+        author = _Author()..write('abc');
+        await manager.onWelcome(
+          welcome(
+            snapshot: base64Encode(author.document.takeSnapshot().toBytes()),
+            seq: 3,
+          ),
+        );
+        manager.onChanges(changes(author.write('d'), seq: 4));
+        await manager.uploadSnapshot(4);
+        client.clearSentMessages();
+        manager.onConnectionLost();
+
+        expect(await manager.onWelcome(welcome()), isFalse);
+
+        await pumpEventQueue();
+        expect(client.sentMessages, isEmpty);
+        expect(faults.single.kind, SyncFaultKind.data);
+      });
+
+      test('are those pruned before their ack, once the relay had them',
+          () async {
+        handler.insert(0, 'a');
+        await pumpEventQueue();
+        document.takeSnapshot();
+        await manager.onWelcome(welcome());
+        await manager.onAck(ack());
+        handler.insert(1, 'b');
+        await pumpEventQueue();
+        document.takeSnapshot(pruneHistory: false);
+        manager.onConnectionLost();
+
+        expect(await manager.onWelcome(welcome()), isFalse);
+      });
+
       test('are not those the history holds too', () async {
         author = _Author()..write('abc');
         document

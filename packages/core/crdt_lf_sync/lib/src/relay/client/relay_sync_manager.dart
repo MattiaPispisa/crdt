@@ -41,10 +41,20 @@ class RelaySyncManager {
     int? maxMessageSize,
   })  : _queue = RelayPendingQueue(),
         _room = _Room(),
+        _pruned = VersionVector({}),
+        _unsentPruned = {},
         _maxPushBytes =
             (maxMessageSize ?? Protocol.maxMessageSize) - _pushHeaderReserve {
     // Listen to the local changes and enqueue them for the relay
     _localChangesSubscription = document.localChanges.listen(enqueue);
+    _noteSnapshot(document.snapshot);
+    _eventsSubscription = document.events.listen((event) {
+      if (event case DocumentHistoryPruned(:final removed)) {
+        _notePruned(removed.map((change) => change.id));
+      } else if (event case DocumentSnapshotUpdated(:final snapshot)) {
+        _noteSnapshot(snapshot);
+      }
+    });
   }
 
   /// The local CRDT document
@@ -59,6 +69,13 @@ class RelaySyncManager {
   /// What is known of the room on the current connection.
   _Room _room;
 
+  // What left the history, or never was in it: a newer snapshot does not tell
+  // that something is missing before it.
+  final VersionVector _pruned;
+
+  // What left the history before its ack.
+  final Set<OperationId> _unsentPruned;
+
   /// [lastKnownSeq] until the first state of the current connection.
   int _previousSeq = 0;
 
@@ -72,6 +89,8 @@ class RelaySyncManager {
 
   /// Subscription to the local changes stream
   StreamSubscription<Change>? _localChangesSubscription;
+
+  StreamSubscription<CRDTDocumentEvent>? _eventsSubscription;
 
   /// Number of local change blobs not yet acknowledged by the relay.
   int get pendingChangesCount => _queue.length;
@@ -202,8 +221,33 @@ class RelaySyncManager {
     return snapshotOnlyAuthors(
       document,
       serverVersion: version,
+      pruned: _pruned,
       unsent: _queue.pending,
     );
+  }
+
+  void _noteSnapshot(Snapshot? snapshot) {
+    if (snapshot == null) {
+      return;
+    }
+    final held = {for (final change in document.exportChanges()) change.id};
+    _notePruned([
+      for (final MapEntry(key: author, value: clock)
+          in snapshot.versionVector.entries)
+        if (OperationId(author, clock) case final id when !held.contains(id))
+          id,
+    ]);
+  }
+
+  void _notePruned(Iterable<OperationId> ids) {
+    final unsent = {for (final change in _queue.pending) change.id};
+    for (final id in ids) {
+      if (unsent.contains(id)) {
+        _unsentPruned.add(id);
+      } else {
+        _pruned.update(id.peerId, id.hlc);
+      }
+    }
   }
 
   /// Merges a state. A snapshot that does not merge is skipped when
@@ -314,6 +358,9 @@ class RelaySyncManager {
     room.tracker.addRange(from: message.seq - message.count, to: message.seq);
     for (final change in _queue.ack(message.count)) {
       room.version.update(change.author, change.hlc);
+      if (_unsentPruned.remove(change.id)) {
+        _pruned.update(change.author, change.hlc);
+      }
     }
     if (message.compact) {
       room.compactThrough = message.seq;
@@ -506,6 +553,7 @@ class RelaySyncManager {
   Future<void> dispose() async {
     _disposed = true;
     await _localChangesSubscription?.cancel();
+    await _eventsSubscription?.cancel();
   }
 }
 

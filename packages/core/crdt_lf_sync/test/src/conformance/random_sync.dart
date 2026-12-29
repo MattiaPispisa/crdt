@@ -279,9 +279,6 @@ class _RandomRun {
             return null;
           }),
           RandomAction('server restarts empty', () async {
-            if (server.whyNotEmpty case final whyNot?) {
-              return _leaveOut('server restarts empty', whyNot);
-            }
             await server.restartEmpty();
             return null;
           }),

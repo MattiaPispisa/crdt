@@ -18,14 +18,10 @@ import 'sync_conformance.dart';
 
 /// The relay mode, on an in-memory transport.
 class RelaySystem extends ServerSystem<RelayTestHost> {
-  RelaySystem() : _changes = {};
-
   static const _reconnectMaxDelay = Duration(seconds: 2);
 
   int? _compactAfter;
 
-  /// Every change a client made.
-  final Set<OperationId> _changes;
   late SlowStore store;
   late _Compaction _compaction;
 
@@ -45,12 +41,6 @@ class RelaySystem extends ServerSystem<RelayTestHost> {
         plugins: [ServerAwarenessPlugin()],
       ),
     );
-  }
-
-  @override
-  SystemClient addClient(CRDTDocument document, ClientSetup setup) {
-    document.localChanges.listen((change) => _changes.add(change.id));
-    return super.addClient(document, setup);
   }
 
   @override
@@ -132,31 +122,6 @@ class RelaySystem extends ServerSystem<RelayTestHost> {
       (client.client as RelayClient).pendingChangesCount > 0
           ? 'changes wait for their ack'
           : null;
-
-  /// A client stops when the relay lacks the last change of an author in its
-  /// snapshot, and its history too. It does not see an older one that both
-  /// lack.
-  @override
-  String? get whyNotEmpty =>
-      connectors.keys.any((client) => _hidesLoss(client.client.document))
-          ? 'a client cannot tell what it lacks'
-          : null;
-
-  bool _hidesLoss(CRDTDocument document) {
-    final history = {for (final change in document.exportChanges()) change.id};
-    final pruned = document.snapshot?.versionVector;
-    return document.getVersionVector().entries.any((last) {
-      final MapEntry(key: author, value: clock) = last;
-      final checked = pruned?[author] ?? clock;
-      return history.contains(OperationId(author, checked)) &&
-          _changes.any(
-            (id) =>
-                id.peerId == author &&
-                id.hlc.compareTo(clock) < 0 &&
-                !history.contains(id),
-          );
-    });
-  }
 
   @override
   Snapshot? finalSnapshotFor(SystemClient client) {
