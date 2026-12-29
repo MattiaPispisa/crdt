@@ -1,6 +1,7 @@
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
+import { MessageType } from "../src/protocol";
 import { Peer } from "./peer";
 
 let room: string;
@@ -44,6 +45,86 @@ describe("join", () => {
       seq: 2,
       logLength: 2,
     });
+  });
+});
+
+describe("relay", () => {
+  it("sends a change to the other peers, not back to its sender", async () => {
+    const { peer: alice, welcome } = await Peer.joined(room);
+    const { peer: bob } = await Peer.joined(room);
+    await alice.next(MessageType.awarenessUpdate);
+
+    await alice.push(["c1"]);
+
+    expect(await bob.unread()).toEqual([
+      {
+        type: MessageType.relayChanges,
+        documentId: room,
+        changes: ["c1"],
+        seq: 1,
+        from: welcome.sessionId,
+      },
+    ]);
+    expect(await alice.unread()).toEqual([]);
+  });
+
+  it("ignores a frame that comes before the hello", async () => {
+    const stranger = await Peer.connect(room);
+    const { peer } = await Peer.joined(room);
+
+    stranger.send(MessageType.relayPush, { changes: ["c1"] });
+
+    expect(await stranger.unread()).toEqual([]);
+    expect(await peer.unread()).toEqual([]);
+    expect(await peer.state()).toMatchObject({ changes: [], seq: 0 });
+  });
+
+  it("ignores a change for another document", async () => {
+    const { peer: alice } = await Peer.joined(room);
+    const { peer: bob } = await Peer.joined(room);
+    await alice.next(MessageType.awarenessUpdate);
+
+    alice.send(MessageType.relayPush, {
+      documentId: "another",
+      changes: ["c1"],
+    });
+
+    expect(await alice.unread()).toEqual([]);
+    expect(await bob.unread()).toEqual([]);
+    expect(await bob.state()).toMatchObject({ changes: [], seq: 0 });
+  });
+});
+
+describe("presence", () => {
+  it("reaches the peers, and leaves with its peer", async () => {
+    const { peer: alice, welcome } = await Peer.joined(room);
+    const { peer: bob, welcome: bobWelcome } = await Peer.joined(room);
+    await alice.next(MessageType.awarenessUpdate);
+    const id = welcome.sessionId as string;
+    const state = { clientId: id, metadata: { name: "Ann" } };
+    const other = bobWelcome.sessionId as string;
+    const bobState = { clientId: other, metadata: {} };
+
+    alice.send(MessageType.awarenessUpdate, { state });
+
+    expect(await bob.next(MessageType.awarenessUpdate)).toMatchObject({
+      state,
+    });
+    expect(await alice.unread()).toEqual([]);
+    const { peer: carol, presence } = await Peer.joined(room);
+    expect(presence).toMatchObject({
+      awareness: { states: { [id]: state, [other]: bobState } },
+    });
+    await bob.next(MessageType.awarenessUpdate);
+
+    alice.close();
+
+    const left = await bob.next(MessageType.awarenessState);
+    const states = (left.awareness as { states: object }).states;
+    expect(Object.keys(states)).toHaveLength(2);
+    expect(states).not.toHaveProperty(id);
+    expect(states).toHaveProperty(other);
+    await carol.next(MessageType.awarenessState);
   });
 });
 

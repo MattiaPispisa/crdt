@@ -33,6 +33,7 @@ jobs:
       crdt_socket_sync_serverpod: ${{ steps.filter.outputs.crdt_socket_sync_serverpod }}
       crdt_lf_recipes: ${{ steps.filter.outputs.crdt_lf_recipes }}
       ninja_greyhound: ${{ steps.filter.outputs.ninja_greyhound }}
+      greyhound_workers: ${{ steps.filter.outputs.greyhound_workers }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
@@ -90,6 +91,9 @@ jobs:
               - 'apps/greyhound_core/**'
               - 'apps/ninja_greyhound/client/**'
               - 'assets/images/ninja_greyhound_logo.png'
+            greyhound_workers:
+              - 'apps/greyhound_markdown/server/**'
+              - 'apps/ninja_greyhound/server/**'
 
   hlc:
     needs: changes
@@ -528,6 +532,38 @@ jobs:
        || needs.changes.outputs.ninja_greyhound == 'true' }}
     uses: ./.github/workflows/ninja_checks.yaml
 
+  # The Cloudflare Workers of the two apps. They are Node projects.
+  greyhound_workers:
+    needs: changes
+    if: >-
+      ${{ needs.changes.outputs.global == 'true'
+       || needs.changes.outputs.greyhound_workers == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        app:
+          - greyhound_markdown
+          - ninja_greyhound
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/${{ matrix.app }}/server
+    steps:
+      - name: 📚 Git Checkout
+        uses: actions/checkout@v7
+      - name: ⚙️ Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/${{ matrix.app }}/server/package-lock.json
+      - name: 📦 Install dependencies
+        run: npm ci
+      - name: 🕵️ Typecheck
+        run: npm run typecheck
+      - name: 🧪 Run Tests
+        run: npm test
+
   # The README quick starts, the package examples and the snippets of the
   # docs pages come from the recipe regions.
   recipes_check:
@@ -601,6 +637,7 @@ jobs:
       - crdt_lf_quill
       - crdt_lf_recipes
       - ninja_greyhound
+      - greyhound_workers
     steps:
       - name: Verify no job failed
         run: |

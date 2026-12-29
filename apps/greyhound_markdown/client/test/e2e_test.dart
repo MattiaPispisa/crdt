@@ -21,14 +21,14 @@ import 'package:greyhound_markdown_client/config.dart';
 
 const _e2e = bool.fromEnvironment('E2E');
 
-Future<void> _eventually(bool Function() condition, {String? reason}) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 10));
-  while (!condition()) {
-    if (DateTime.now().isAfter(deadline)) {
-      fail('timed out waiting: ${reason ?? 'condition'}');
-    }
-    await Future<void>.delayed(const Duration(milliseconds: 100));
+const _limit = Duration(seconds: 10);
+
+/// Returns once [done] is true, checked now and at each of [events].
+Future<void> _until(Stream<Object?> events, bool Function() done) async {
+  if (done()) {
+    return;
   }
+  await events.firstWhere((_) => done()).timeout(_limit);
 }
 
 ({
@@ -46,7 +46,6 @@ _makeClient(String roomId, String name) {
     color: const Color(0xFF3949AB),
   );
   final sync = greyhoundConfig.createClient(doc, [awareness.plugin]);
-  unawaited(sync.connect());
   return (doc: doc, text: text, sync: sync, awareness: awareness);
 }
 
@@ -65,33 +64,29 @@ void main() {
         b.awareness.dispose();
       });
 
-      await _eventually(
-        () =>
-            a.sync.connectionStatusValue == ConnectionStatus.connected &&
-            b.sync.connectionStatusValue == ConnectionStatus.connected,
-        reason: 'both clients connected',
-      );
+      expect(await a.sync.connect().timeout(_limit), isTrue);
+      expect(await b.sync.connect().timeout(_limit), isTrue);
 
       a.text.insert(0, 'hello');
-      await _eventually(
-        () => b.text.value == 'hello',
-        reason: "A's edit reaches B",
-      );
+      // A's edit reaches B.
+      await _until(b.doc.updates, () => b.text.value == 'hello');
 
       b.text.insert(5, ' world');
-      await _eventually(
-        () => a.text.value == 'hello world' && b.text.value == 'hello world',
-        reason: 'both converge on "hello world"',
-      );
+      await _until(a.doc.updates, () => a.text.value == 'hello world');
+      expect(b.text.value, 'hello world');
 
       // Awareness: A publishes a cursor, B sees it.
-      a.awareness.setLocalCursor(a.text.stablePositionAt(3), null);
-      await _eventually(
-        () => b.awareness.peers.value.values.any(
+      final cursorSeen = Completer<void>();
+      b.awareness.peers.addListener(() {
+        final seen = b.awareness.peers.value.values.any(
           (p) => p.name == 'Ann' && p.base != null,
-        ),
-        reason: "B sees Ann's cursor",
-      );
+        );
+        if (seen && !cursorSeen.isCompleted) {
+          cursorSeen.complete();
+        }
+      });
+      a.awareness.setLocalCursor(a.text.stablePositionAt(3), null);
+      await cursorSeen.future.timeout(_limit);
 
       // A late joiner catches up from the persisted log/snapshot.
       final c = _makeClient(roomId, 'Cy');
@@ -99,10 +94,12 @@ void main() {
         c.sync.dispose();
         c.awareness.dispose();
       });
-      await _eventually(
+      final caughtUp = _until(
+        c.doc.updates,
         () => c.text.value == 'hello world',
-        reason: 'late joiner catches up',
       );
+      expect(await c.sync.connect().timeout(_limit), isTrue);
+      await caughtUp;
     },
   );
 }

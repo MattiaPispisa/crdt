@@ -21,24 +21,51 @@ export class Peer {
     socket.accept();
   }
 
-  /** Connects and says hello. `welcome` is the answer of the room. */
-  static async joined(room: string) {
+  /** Connects without saying hello. */
+  static async connect(room: string) {
     const response = await exports.default.fetch(
       `http://relay.test/room/${room}`,
       { headers: { Upgrade: "websocket" } },
     );
     if (!response.webSocket) throw new Error(`HTTP ${response.status}`);
-    const peer = new Peer(room, response.webSocket);
+    return new Peer(room, response.webSocket);
+  }
+
+  /** Connects and says hello. `welcome` and `presence` are the answers of the
+   * room. */
+  static async joined(room: string) {
+    const peer = await Peer.connect(room);
     peer.send(MessageType.relayHello, { author: "author" });
-    await peer.next(MessageType.awarenessState);
+    const presence = await peer.next(MessageType.awarenessState);
     const welcome = await peer.next(MessageType.relayWelcome);
-    return { peer, welcome };
+    return { peer, welcome, presence };
   }
 
   /** Sends a binary frame, as the Dart client does. */
-  private send(type: number, fields: Json = {}) {
+  send(type: number, fields: Json = {}) {
     const message = { type, documentId: this.room, ...fields };
     this.socket.send(new TextEncoder().encode(JSON.stringify(message)));
+  }
+
+  close() {
+    this.socket.close(1000);
+  }
+
+  /** What arrived and nobody read. The frames of a socket are in order: a
+   * pong comes after everything the room sent before it. */
+  async unread(): Promise<Json[]> {
+    this.send(MessageType.ping, { timestamp: -1 });
+    const messages: Json[] = [];
+    for (;;) {
+      const message = await this.next();
+      if (
+        message.type === MessageType.pong &&
+        message.originalTimestamp === -1
+      ) {
+        return messages;
+      }
+      messages.push(message);
+    }
   }
 
   /** Pushes `changes` and returns the ack. */
@@ -58,12 +85,12 @@ export class Peer {
     return this.next(MessageType.relayWelcome);
   }
 
-  /** The next message, which must be of `type`. */
-  private async next(type: number): Promise<Json> {
+  /** The next message, which must be of `type` when given. */
+  async next(type?: number): Promise<Json> {
     const deadline = performance.now() + WAIT_MS;
     while (this.inbox.length === 0) {
       const left = deadline - performance.now();
-      if (left <= 0) throw new Error(`Timed out waiting for type ${type}`);
+      if (left <= 0) throw new Error(`Timed out waiting for type ${type ?? "any"}`);
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, left);
         this.wake = () => {
@@ -73,7 +100,9 @@ export class Peer {
       });
     }
     const message = this.inbox.shift()!;
-    if (message.type !== type) throw new Error(JSON.stringify(message));
+    if (type !== undefined && message.type !== type) {
+      throw new Error(JSON.stringify(message));
+    }
     return message;
   }
 }
