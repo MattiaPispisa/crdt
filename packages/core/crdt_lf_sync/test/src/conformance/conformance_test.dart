@@ -107,9 +107,56 @@ const _failures = <String, Map<String, String>>{
   'has no server': {},
 };
 
+/// What the random runs of a profile must report on each system of
+/// `brokenInRandomRuns`. The runs of a profile left out pass on it.
+const _randomFailures = <String, Map<RandomProfile, String>>{
+  'acts at random': {
+    RandomProfile.quiet: RandomChecks.repeats,
+    RandomProfile.hostile: RandomChecks.repeats,
+  },
+  'deletes a character': {
+    RandomProfile.quiet: RandomChecks.held,
+    RandomProfile.hostile: RandomChecks.held,
+  },
+  'brings a deleted character back': {
+    RandomProfile.quiet: RandomChecks.deleted,
+    RandomProfile.hostile: RandomChecks.deleted,
+  },
+  'takes a snapshot in a quiet run': {
+    RandomProfile.quiet: RandomChecks.noSnapshot,
+  },
+  'loses the changes for the last client': {
+    RandomProfile.quiet: FinalChecks.edits,
+    RandomProfile.hostile: RandomChecks.served,
+  },
+  'writes a character again': {
+    RandomProfile.quiet: FinalChecks.edits,
+    RandomProfile.hostile: FinalChecks.edits,
+  },
+  'asks for a lost change without end': {
+    RandomProfile.quiet: FinalChecks.frames,
+    RandomProfile.hostile: FinalChecks.frames,
+  },
+  'keeps the session of a client that left': {
+    RandomProfile.quiet: 'the server has one session per client',
+    RandomProfile.hostile: 'the server has one session per client',
+  },
+  'reports no fault': {RandomProfile.hostile: RandomChecks.fault},
+  'reports the wrong kind of fault': {
+    RandomProfile.quiet: FinalChecks.faults,
+    RandomProfile.hostile: FinalChecks.faults,
+  },
+  'forgets what it holds': {RandomProfile.hostile: RandomChecks.excuse},
+  'makes up a concurrent snapshot': {
+    RandomProfile.hostile: RandomChecks.excuse,
+  },
+  'has no server': {},
+};
+
 void main() {
   test('every broken system has the failures it causes', () {
     expect(_failures.keys, unorderedEquals(brokenSystems.keys));
+    expect(_randomFailures.keys, unorderedEquals(brokenInRandomRuns.keys));
   });
 
   test('every scenario of every mode has a broken system', () {
@@ -120,7 +167,10 @@ void main() {
   });
 
   test('every check after a scenario has a broken system', () {
-    final covered = {for (final broken in _failures.values) ...broken.values};
+    final covered = {
+      for (final broken in _failures.values) ...broken.values,
+      for (final broken in _randomFailures.values) ...broken.values,
+    };
     final checks = {
       ...FinalChecks.all,
       for (final create in syncModes.values) ...create().extraChecks.keys,
@@ -128,6 +178,13 @@ void main() {
     for (final check in checks) {
       expect(covered, contains(startsWith(check)));
     }
+  });
+
+  test('every check of the random runs has a broken system', () {
+    final covered = {
+      for (final broken in _randomFailures.values) ...broken.values,
+    };
+    expect(covered, containsAll(RandomChecks.all));
   });
 
   group(
@@ -155,6 +212,24 @@ void main() {
         });
       });
 
+      _randomFailures.forEach((system, failures) {
+        test('$system, in the random runs', () {
+          for (final profile in RandomProfile.values) {
+            final prefix = '$system ${profile.title} ';
+            final errors = [
+              for (final MapEntry(key: name, value: result) in results.entries)
+                if (name.startsWith(prefix)) ...result.errors,
+            ];
+            final failure = failures[profile];
+            expect(
+              errors,
+              failure == null ? isEmpty : contains(contains(failure)),
+              reason: profile.title,
+            );
+          }
+        });
+      });
+
       test('has no server, which skips the scenarios that need one', () {
         final skipped = {
           for (final MapEntry(key: name, value: result) in results.entries)
@@ -170,6 +245,11 @@ void main() {
             _clientLimit,
           ])
             'has no server $scenario': 'it has no server',
+          'has no server ${RandomProfile.hostile.title} '
+                  'the server takes a snapshot or loses its data':
+              'it has no server',
+          'has no server ${RandomProfile.hostile.title} '
+              'a client takes a snapshot': 'it cannot prune',
         });
       });
     },

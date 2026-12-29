@@ -2,16 +2,22 @@
 // SPDX-License-Identifier: MIT
 
 import 'dart:async';
+import 'dart:collection';
+import 'dart:math';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/central_client.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
+import 'package:hlc_dart/hlc_dart.dart';
 import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
 import '../utils/peer_ids.dart';
 import '../utils/scripted_connector.dart';
+import '../utils/slow_calls.dart';
 import '../utils/wire.dart';
+
+part 'random_sync.dart';
 
 /// One sync mode, as the conformance suite drives it.
 ///
@@ -52,6 +58,16 @@ abstract class SyncSystem {
   /// What must hold in this mode after each scenario, by name. It comes on top
   /// of [FinalChecks].
   Map<String, void Function()> get extraChecks;
+
+  /// What only this mode does in a random run of [profile], on top of the
+  /// actions of the suite. Called before [open]: [random] can also pick the
+  /// settings of the system, which `toString` tells.
+  List<RandomAction> randomActions(RandomProfile profile, Random random);
+
+  /// Ends what the [randomActions] made slow or made fail, and waits until the
+  /// system has reacted to every failure. Returns whether something is still
+  /// lost, so that only a new connection of the clients brings it back.
+  Future<bool> recover();
 
   /// Stops what [open] started. The clients are closed by then.
   Future<void> dispose();
@@ -125,16 +141,50 @@ class SystemClient {
     required this.awareness,
     required this.sent,
     required this.received,
-  });
+  }) : faults = client.faults;
 
   final CRDTSyncClient client;
+
+  /// What [client] reports: a broken system changes it.
+  Stream<SyncFault> faults;
   final ClientAwarenessPlugin awareness;
 
   /// Every frame the client sent.
-  final List<List<int>> sent;
+  final FrameLog sent;
 
   /// Every frame sent to the client.
-  final List<List<int>> received;
+  final FrameLog received;
+}
+
+/// The frames that went one way. It refuses a frame over [limit], so that an
+/// exchange without end fails the test instead of blocking it.
+class FrameLog extends ListBase<List<int>> {
+  FrameLog() : _frames = [];
+
+  static const limit = 1000;
+
+  final List<List<int>> _frames;
+
+  @override
+  int get length => _frames.length;
+
+  @override
+  set length(int length) => throw UnsupportedError('a log only grows');
+
+  @override
+  List<int> operator [](int index) => _frames[index];
+
+  @override
+  void operator []=(int index, List<int> frame) =>
+      throw UnsupportedError('a log only grows');
+
+  @override
+  void add(List<int> element) {
+    if (length >= limit) {
+      throw StateError('more than $limit frames');
+    }
+    _frames.add(element);
+  }
 }
 
 /// The checks after each scenario, on every client in the room.
@@ -145,8 +195,9 @@ abstract final class FinalChecks {
   static const version = 'every client has the same version';
   static const server = 'the server holds what the clients hold';
   static const faults = 'every fault is explained';
+  static const frames = 'the frames of every client end';
 
-  static const all = [connected, edits, order, version, server, faults];
+  static const all = [connected, edits, order, version, server, faults, frames];
 }
 
 /// The names of the tests that [system] runs, without the skipped ones.
@@ -155,8 +206,15 @@ Set<String> scenariosOf(SyncSystem system) => {
         if (scenario.missingPart(system) == null) scenario.name,
     };
 
-/// Runs every scenario on the systems [create] makes, one each.
+/// Runs every scenario and every random run on the systems [create] makes, one
+/// each.
 void runSyncConformanceTests(String mode, SyncSystem Function() create) {
+  runScenarios(mode, create);
+  runRandomSyncs(mode, create);
+}
+
+/// The scenarios of [runSyncConformanceTests] alone, for a broken system.
+void runScenarios(String mode, SyncSystem Function() create) {
   group(mode, () {
     final described = create();
     for (final scenario in _scenariosOf(described)) {
@@ -178,12 +236,21 @@ Future<void> _run(_Scenario scenario, SyncSystem system) async {
   if (scenario.server case final setup?) {
     _get(system.server).setUp(setup);
   }
-  await system.open();
-  final room = Room._(system);
-  try {
+  await _inRoom(system, (room) async {
     await scenario.body(room);
     await room.settle();
     await room._check();
+  });
+}
+
+Future<void> _inRoom(
+  SyncSystem system,
+  Future<void> Function(Room room) body,
+) async {
+  await system.open();
+  final room = Room._(system);
+  try {
+    await body(room);
   } finally {
     room._members.toList().forEach(room.close);
     await system.dispose();
@@ -270,9 +337,13 @@ class Room {
     ClientSetup setup, {
     Snapshot? snapshot,
     List<Change>? changes,
+    int clock = 0,
   }) {
-    final document = CRDTDocument(documentId: documentId, peerId: peerId)
-      ..import(snapshot: snapshot, changes: changes);
+    final document = CRDTDocument(
+      documentId: documentId,
+      peerId: peerId,
+      initialClock: HybridLogicalClock(l: _future + clock, c: 0),
+    )..import(snapshot: snapshot, changes: changes);
     final member = Member._(this, _system.addClient(document, setup));
     _members.add(member);
     return member;
@@ -287,7 +358,18 @@ class Room {
     }
   }
 
+  void _checkFrames() {
+    for (final member in _members) {
+      expect(
+        max(member.sent.length, member.received.length),
+        lessThan(FrameLog.limit),
+        reason: '${FinalChecks.frames}: $member',
+      );
+    }
+  }
+
   Future<void> _check() async {
+    _checkFrames();
     final shared = _written.difference(_deleted);
     for (final member in _members) {
       final difference = member._difference;
@@ -310,11 +392,7 @@ class Room {
         shared.union(holds).difference(lacks),
         reason: '${FinalChecks.edits}: $member',
       );
-      expect(
-        member.faults.where((fault) => !member._explained.contains(fault.kind)),
-        isEmpty,
-        reason: '${FinalChecks.faults}: $member',
-      );
+      member._checkFaults();
     }
 
     final equal = _members.where((member) => member._difference == null);
@@ -338,7 +416,7 @@ class Room {
 
     if (_system.server case Supported(value: final server)) {
       final served = await server.read();
-      final text = CRDTFugueTextHandler(served, Member._textId).value;
+      final text = Member._textOf(served);
       _expectChars(text, shared, reason: FinalChecks.server);
       inOrder &= served.snapshot == null;
       if (inOrder) {
@@ -355,6 +433,10 @@ class Room {
       );
     }
 
+    _checkExtras();
+  }
+
+  void _checkExtras() {
     _system.extraChecks.forEach((name, check) {
       try {
         check();
@@ -385,19 +467,25 @@ class Room {
   }
 
   static const documentId = 'conformance';
+  static const textId = 'text';
+
+  /// The year 2100. A clock ahead of the time of the machine only counts, so a
+  /// test gives the same ids each time.
+  static const _future = 4102444800000;
 }
 
 /// A client of a [Room].
 class Member {
   Member._(this._room, this._client)
-      : text = CRDTFugueTextHandler(_client.client.document, _textId),
+      : text = CRDTFugueTextHandler(_client.client.document, Room.textId),
         title = CRDTFugueTextHandler(_client.client.document, 'title'),
         faults = [],
         _explained = {} {
-    _client.client.faults.listen(faults.add);
+    _client.faults.listen(faults.add);
   }
 
-  static const _textId = 'text';
+  static String _textOf(CRDTDocument document) =>
+      CRDTFugueTextHandler(document, Room.textId).value;
 
   final Room _room;
   final SystemClient _client;
@@ -410,8 +498,8 @@ class Member {
   CRDTDocument get document => _client.client.document;
   ConnectionStatus get status => _client.client.connectionStatusValue;
   ClientAwarenessPlugin get awareness => _client.awareness;
-  List<List<int>> get sent => _client.sent;
-  List<List<int>> get received => _client.received;
+  FrameLog get sent => _client.sent;
+  FrameLog get received => _client.received;
 
   /// Inserts [chars], each new in the room, at [at] or at the end.
   void write(String chars, {int? at}) {
@@ -454,6 +542,12 @@ class Member {
 
   /// The scenario gives this client a reason to report a fault of [kind].
   void explains(SyncFaultKind kind) => _explained.add(kind);
+
+  void _checkFaults() => expect(
+        faults.where((fault) => !_explained.contains(fault.kind)),
+        isEmpty,
+        reason: '${FinalChecks.faults}: $this',
+      );
 
   /// This client ends with [status], and does not agree with the others: only
   /// it holds [holds], and only it lacks [lacks].

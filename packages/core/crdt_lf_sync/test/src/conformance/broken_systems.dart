@@ -10,14 +10,16 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_lf_sync/central_server.dart';
+import 'package:crdt_lf_sync/central_client.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 
 import '../utils/in_memory_transport.dart';
+import '../utils/slow_registry.dart';
 import 'central_system.dart';
 import 'sync_conformance.dart';
 
@@ -53,7 +55,29 @@ final brokenSystems = <String, SyncSystem Function()>{
   'has no server': _HasNoServer.new,
 };
 
-void main() => brokenSystems.forEach(runSyncConformanceTests);
+/// Every system that is broken in the random runs, by what is wrong with it.
+final brokenInRandomRuns = <String, SyncSystem Function()>{
+  'acts at random': _ActsAtRandom.new,
+  'deletes a character': _DeletesCharacter.new,
+  'brings a deleted character back': _RestoresCharacter.new,
+  'takes a snapshot in a quiet run': _TakesQuietSnapshot.new,
+  'loses the changes for the last client': _LosesLiveChanges.new,
+  'writes a character again': _RepeatsCharacter.new,
+  'asks for a lost change without end': _LosesOnEveryTry.new,
+  'keeps the session of a client that left': () => _KeepsSessions(after: 2),
+  'reports no fault': _ReportsNoFault.new,
+  'reports the wrong kind of fault': _ReportsWrongKind.new,
+  'forgets what it holds': _ForgetsHeld.new,
+  'makes up a concurrent snapshot': _MakesUpSnapshot.new,
+  'has no server': _HasNoServer.new,
+};
+
+void main() {
+  brokenSystems.forEach(runScenarios);
+  brokenInRandomRuns.forEach(
+    (name, create) => runRandomSyncs(name, create, seeds: 8),
+  );
+}
 
 /// Changes the messages between the clients and the server.
 class _Tampered extends InMemoryCentralSystem {
@@ -263,23 +287,33 @@ class _FragmentLosingWire extends _Wire {
           : super.pass(data, sent: sent);
 }
 
+/// The connection number [after] of a client is never closed.
 class _KeepsSessions extends InMemoryCentralSystem {
+  _KeepsSessions({this.after = 5});
+
+  final int after;
+
   @override
   TransportConnector wire(
     CRDTDocument document,
     InMemoryConnector connector,
   ) =>
-      _SessionKeepingWire(document, connector);
+      _SessionKeepingWire(document, connector, after);
 }
 
 class _SessionKeepingWire extends _Wire {
-  _SessionKeepingWire(CRDTDocument document, InMemoryConnector connector)
-      : super(document, connector, (_, message, {required sent}) => message);
+  _SessionKeepingWire(
+    CRDTDocument document,
+    InMemoryConnector connector,
+    this.after,
+  ) : super(document, connector, (_, message, {required sent}) => message);
+
+  final int after;
 
   @override
   Future<TransportConnection> connect() async {
     final connection = await super.connect();
-    return connector.links.length == 5
+    return connector.links.length == after
         ? _UnclosedConnection(connection, this)
         : connection;
   }
@@ -360,10 +394,10 @@ class _KeepsReplaced extends InMemoryCentralSystem {
   final Map<int, int> _bytes;
 
   @override
-  InMemoryCRDTServerRegistry emptyRegistry() => _ReplacingRegistry(_bytes);
+  SlowRegistry emptyRegistry() => _ReplacingRegistry(_bytes);
 }
 
-class _ReplacingRegistry extends InMemoryCRDTServerRegistry {
+class _ReplacingRegistry extends SlowRegistry {
   _ReplacingRegistry(this._bytes);
 
   final Map<int, int> _bytes;
@@ -436,16 +470,19 @@ class _UnlimitedClient extends InMemoryCentralSystem {
 
 class _StaysDown extends PersistentCentralSystem {
   @override
-  Future<void> restart() => host.dispose();
+  Future<void> restart() async {
+    await super.restart();
+    await host.stop();
+  }
 }
 
 /// Tells the others about the title, and does not keep it.
 class _KeepsNoTitle extends InMemoryCentralSystem {
   @override
-  InMemoryCRDTServerRegistry emptyRegistry() => _RegistryWithoutTitle();
+  SlowRegistry emptyRegistry() => _RegistryWithoutTitle();
 }
 
-class _RegistryWithoutTitle extends InMemoryCRDTServerRegistry {
+class _RegistryWithoutTitle extends SlowRegistry {
   @override
   Future<bool> applyChange(String documentId, Change change) async =>
       _operationOf(change).handlerId == 'title' ||
@@ -464,4 +501,155 @@ class _DeletesReleased extends PersistentCentralSystem {
 class _HasNoServer extends InMemoryCentralSystem {
   @override
   SyncPart<SyncServer> get server => const Unsupported('it has no server');
+
+  @override
+  SyncPart<void Function(SystemClient client)> get compactClient =>
+      const Unsupported('it cannot prune');
+}
+
+class _ActsAtRandom extends InMemoryCentralSystem {
+  @override
+  List<RandomAction> randomActions(RandomProfile profile, Random random) => [
+        ...super.randomActions(profile, random),
+        RandomAction('luck', weight: 20, () => '${Random().nextInt(1 << 30)}'),
+      ];
+}
+
+/// Writes in the document of the server, as a client nobody knows.
+abstract class _WritesOnServer extends InMemoryCentralSystem {
+  void write(CRDTFugueTextHandler text);
+
+  @override
+  List<RandomAction> randomActions(RandomProfile profile, Random random) => [
+        ...super.randomActions(profile, random),
+        RandomAction('ghost', weight: 5, () async {
+          final copy = await read();
+          copy.localChanges.listen(
+            (change) =>
+                unawaited(registry.applyChange(Room.documentId, change)),
+          );
+          write(CRDTFugueTextHandler(copy, Room.textId));
+          return null;
+        }),
+      ];
+}
+
+class _DeletesCharacter extends _WritesOnServer {
+  @override
+  void write(CRDTFugueTextHandler text) {
+    if (text.value.isNotEmpty) {
+      text.delete(0, 1);
+    }
+  }
+}
+
+class _RepeatsCharacter extends _WritesOnServer {
+  @override
+  void write(CRDTFugueTextHandler text) {
+    if (text.value.isNotEmpty) {
+      text.insert(0, text.value[0]);
+    }
+  }
+}
+
+class _RestoresCharacter extends _WritesOnServer {
+  final Set<String> _seen = {};
+
+  @override
+  void write(CRDTFugueTextHandler text) {
+    final chars = text.value.split('').toSet();
+    if (_seen.difference(chars).firstOrNull case final deleted?) {
+      text.insert(0, deleted);
+    }
+    _seen.addAll(chars);
+  }
+}
+
+class _TakesQuietSnapshot extends InMemoryCentralSystem {
+  @override
+  List<RandomAction> randomActions(RandomProfile profile, Random random) => [
+        ...super.randomActions(profile, random),
+        if (profile == RandomProfile.quiet)
+          RandomAction('snapshot', () async {
+            await compact();
+            return null;
+          }),
+      ];
+}
+
+class _LosesLiveChanges extends _Tampered {
+  @override
+  Message? change(_Wire client, Message message, {required bool sent}) =>
+      !sent &&
+              message is ChangeMessage &&
+              client.connector == connectors.values.last
+          ? null
+          : message;
+}
+
+/// The changes that need the lost one make each side ask the other.
+class _LosesOnEveryTry extends _Tampered {
+  @override
+  Message? change(_Wire client, Message message, {required bool sent}) {
+    if (message is ChangeMessage && _isDeletion(message.change)) {
+      return null;
+    }
+    return message is ChangesMessage
+        ? ChangesMessage(
+            documentId: message.documentId,
+            changes: [
+              for (final change in message.changes)
+                if (!_isDeletion(change)) change,
+            ],
+          )
+        : message;
+  }
+}
+
+class _ReportsNoFault extends InMemoryCentralSystem {
+  @override
+  SystemClient addClient(CRDTDocument document, ClientSetup setup) =>
+      super.addClient(document, setup)..faults = const Stream.empty();
+}
+
+class _ReportsWrongKind extends InMemoryCentralSystem {
+  @override
+  SystemClient addClient(CRDTDocument document, ClientSetup setup) {
+    final client = super.addClient(document, setup);
+    return client
+      ..faults = client.faults.map(
+        (fault) => fault.kind == SyncFaultKind.connection
+            ? SyncFault(
+                reason: fault.reason,
+                error: fault.error,
+                kind: SyncFaultKind.plugin,
+              )
+            : fault,
+      );
+  }
+}
+
+/// A client with a snapshot stops, as if only it held the changes.
+class _ForgetsHeld extends _Tampered {
+  @override
+  Message? change(_Wire client, Message message, {required bool sent}) =>
+      client.document.snapshot != null
+          ? _served(message, version: VersionVector({}))
+          : message;
+}
+
+class _MakesUpSnapshot extends _Tampered {
+  late final Snapshot _made = _snapshotOfAnother();
+
+  static Snapshot _snapshotOfAnother() {
+    final document = CRDTDocument();
+    CRDTFugueTextHandler(document, Room.textId).insert(0, '?');
+    return document.takeSnapshot();
+  }
+
+  @override
+  Message? change(_Wire client, Message message, {required bool sent}) =>
+      client.document.snapshot != null
+          ? _served(message, snapshot: (_) => _made)
+          : message;
 }
