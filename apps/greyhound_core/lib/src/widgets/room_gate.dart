@@ -14,6 +14,7 @@ import 'package:greyhound_core/src/l10n/l10n_extension.dart';
 import 'package:greyhound_core/src/logging/app_logger.dart';
 import 'package:greyhound_core/src/services/room/room_access.dart';
 import 'package:greyhound_core/src/services/room/room_session.dart';
+import 'package:greyhound_core/src/widgets/dismiss_keyboard.dart';
 import 'package:greyhound_core/src/widgets/password_form.dart';
 
 /// Finds the key of a room before anything connects, and asks for the password
@@ -180,29 +181,31 @@ class _PasswordPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.roomTitle(roomId))),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    l10n.enterPasswordTitle,
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 8),
-                  PasswordForm(
-                    note: l10n.enterPasswordNote,
-                    submitLabel: l10n.join,
-                    onSubmit: onPassword,
-                  ),
-                ],
+    return DismissKeyboard(
+      child: Scaffold(
+        appBar: AppBar(title: Text(l10n.roomTitle(roomId))),
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      l10n.enterPasswordTitle,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 8),
+                    PasswordForm(
+                      note: l10n.enterPasswordNote,
+                      submitLabel: l10n.join,
+                      onSubmit: onPassword,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

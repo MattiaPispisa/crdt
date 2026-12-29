@@ -1,0 +1,37 @@
+Écrivez vos documents avec qui vous voulez, sans les confier à un serveur.
+
+Avec Ninja Greyhound, vous créez un salon, vous envoyez l’invitation et tout le monde écrit dans le même document, en temps réel. Les documents passent directement d’un appareil à l’autre et ne sont conservés que sur votre appareil et sur ceux des personnes qui ont rejoint le salon.
+
+Vos documents restent à vous
+• Aucun document n’est enregistré sur un serveur
+• Pas de compte : choisissez un nom et commencez à écrire
+• Ni publicité ni pistage
+
+Écrivez ensemble, en direct
+• Vous voyez aussitôt ce que les autres écrivent et où ils se trouvent dans le document
+• Tout le monde peut écrire en même temps : les modifications fusionnent toutes seules
+• Jusqu’à 8 personnes par salon
+
+Sur invitation uniquement
+• Chaque salon a un mot de passe : l’app vous en propose un, ou vous choisissez le vôtre
+• Envoyez un lien : la personne qui le reçoit peut rejoindre le salon depuis l’app ou un navigateur web
+
+Fonctionne aussi hors ligne
+• Continuez à écrire sans connexion
+• Les autres reçoivent vos modifications dès que vous êtes de nouveau en ligne en même temps qu’eux
+
+Pour vos notes, vos listes et vos projets de voyage
+• Titres, gras, listes, tableaux et images
+• Des boutons pour les mises en forme les plus courantes et un aperçu du document final
+• Historique des versions : revoyez le document tel qu’il était après chaque modification
+• Export en PDF, en page web ou en fichier texte
+• Thème clair et thème sombre
+
+Bon à savoir
+• Pour recevoir les modifications, vous devez être en ligne en même temps que les autres
+• Un serveur aide les appareils à se trouver, mais il ne reçoit pas les documents
+• Les appareils se connectent directement entre eux : les personnes présentes dans un salon peuvent donc voir l’adresse IP des autres. Certains réseaux bloquent ces connexions
+• Toute personne qui entre reçoit l’historique complet, y compris le texte supprimé : n’invitez que des personnes de confiance
+• Les documents et les mots de passe sont enregistrés sur l’appareil sans chiffrement
+
+L’app est disponible en français, anglais, allemand, espagnol, italien et portugais.

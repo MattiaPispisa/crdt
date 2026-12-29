@@ -157,6 +157,24 @@ adb reverse tcp:8788 tcp:8788
 fvm flutter run -d <device id>   # the ids: fvm flutter devices
 ```
 
+## Invites on Android
+
+An invite link opens the app on Android. Android does this on its own once it
+has verified the domain. For that,
+`https://mattiapispisa.it/.well-known/assetlinks.json` must list the package
+`it.mattiapispisa.ninjagreyhound` and the SHA-256 fingerprint of the
+certificate that signs the installed app. With Play App Signing, it is the
+**app signing key** of the Play Console, not the upload key. The file belongs to
+the repository of the website.
+
+A debug build has another certificate. To try an invite on an emulator, install
+the app as above, then approve the domain by hand and open a link:
+
+```sh
+adb shell pm set-app-links --package it.mattiapispisa.ninjagreyhound 1 mattiapispisa.it
+adb shell "am start -a android.intent.action.VIEW -d 'https://mattiapispisa.it/crdt/ninja_greyhound/#/room/<id>?key=<password>'"
+```
+
 ## Icons
 
 All the icons come from `assets/images/ninja_greyhound_logo.png`, at the

@@ -733,6 +733,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.1"
+  rich_i18n:
+    dependency: "direct dev"
+    description:
+      name: rich_i18n
+      sha256: "09282da78bef7bb66f6d0df2dc8aec638f57d72f798c47c82372acb89e87b8bb"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.4"
   sky_engine:
     dependency: transitive
     description: flutter

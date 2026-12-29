@@ -14,6 +14,8 @@
   "lineNumbersSubtitle": "Affiche le numéro de chaque ligne dans la marge",
   "wordWrap": "Retour à la ligne automatique",
   "wordWrapSubtitle": "Adapte les longues lignes à la largeur de l’éditeur, sans défilement horizontal",
+  "othersCursors": "Curseurs des autres",
+  "othersCursorsSubtitle": "Affiche la position des autres dans le document",
   "markdownPreview": "Document d’exemple",
   "markdownPreviewSubtitle": "Affiche un exemple de document tant que le salon est vide",
   "viewChangelog": "Nouveautés",
@@ -108,5 +110,6 @@
   "roomReplaced": "Ce salon est maintenant ouvert dans un autre onglet de ce navigateur. Ici, il est en lecture seule.",
   "tryAgain": "Réessayer",
   "changePassword": "Utiliser un autre mot de passe",
-  "useHere": "Reprendre ici"
+  "useHere": "Reprendre ici",
+  "aboutApp": "Qu’est-ce que {appName} ?"
 }

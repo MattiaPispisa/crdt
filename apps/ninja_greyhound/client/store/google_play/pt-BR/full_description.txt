@@ -1,0 +1,37 @@
+Escreva documentos com quem você quiser, sem entregá-los a um servidor.
+
+Com o Ninja Greyhound, você cria uma sala, envia o convite e todos escrevem no mesmo documento, em tempo real. Os documentos vão direto de um dispositivo para outro e ficam só neles: no seu e nos de quem entrou na sala.
+
+Seus documentos continuam sendo seus
+• Nenhum documento fica salvo em um servidor
+• Não precisa de conta: escolha um nome e comece a escrever
+• Sem anúncios e sem rastreamento
+
+Escreva em grupo, ao vivo
+• Veja na hora o que os outros escrevem e em que ponto do documento eles estão
+• Todos podem escrever ao mesmo tempo: as alterações se juntam sozinhas
+• Até 8 pessoas por sala
+
+Só entra quem tem o convite
+• Toda sala tem uma senha: o app sugere uma, ou você escolhe a sua
+• Envie um link, e quem receber pode entrar pelo app ou por um navegador
+
+Também funciona offline
+• Continue escrevendo sem conexão
+• Suas alterações chegam aos outros quando vocês voltarem a ficar online ao mesmo tempo
+
+Para anotações, listas e roteiros de viagem
+• Títulos, negrito, listas, tabelas e imagens
+• Botões para as formatações mais comuns e uma prévia do documento pronto
+• Histórico de versões: veja como o documento estava depois de cada alteração
+• Exportação em PDF, página web ou arquivo de texto
+• Tema claro e escuro
+
+É bom saber
+• Para receber as alterações, vocês precisam estar online ao mesmo tempo
+• Um servidor ajuda os dispositivos a se encontrarem, mas não recebe os documentos
+• Os dispositivos se conectam diretamente, então quem está em uma sala pode ver o endereço IP dos outros. Algumas redes bloqueiam essas conexões
+• Quem entra recebe todo o histórico, inclusive o texto apagado: convide só pessoas de confiança
+• Documentos e senhas ficam salvos no dispositivo sem criptografia
+
+O app está disponível em português, inglês, alemão, espanhol, francês e italiano.

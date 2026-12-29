@@ -8,6 +8,9 @@ abstract final class AppRoute {
   /// `/`: create, join or reopen a room.
   static const String home = 'home';
 
+  /// `/about`: what the app is.
+  static const String about = 'about';
+
   /// `/rooms`: every room kept on this device.
   static const String rooms = 'rooms';
 

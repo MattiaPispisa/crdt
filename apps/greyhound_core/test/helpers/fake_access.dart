@@ -226,6 +226,7 @@ Future<List<String>> useAccess(
       exportLinkColor: testConfig.exportLinkColor,
       exportDarkLinkColor: testConfig.exportDarkLinkColor,
       tagline: testConfig.tagline,
+      about: testConfig.about,
       welcomeIntro: testConfig.welcomeIntro,
       deleteRoomNotice: testConfig.deleteRoomNotice,
       settingsKey: testConfig.settingsKey,

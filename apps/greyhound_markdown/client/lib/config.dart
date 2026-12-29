@@ -6,6 +6,7 @@ import 'package:crdt_lf_hive/crdt_lf_hive.dart';
 import 'package:crdt_socket_sync/web_socket_relay_client.dart';
 import 'package:flutter/material.dart';
 import 'package:greyhound_core/greyhound_core.dart';
+import 'package:greyhound_markdown_client/about/about.dart';
 
 /// The Greyhound Markdown app: a Hive storage and a relay client.
 const GreyhoundConfig greyhoundConfig = GreyhoundConfig(
@@ -33,6 +34,7 @@ const GreyhoundConfig greyhoundConfig = GreyhoundConfig(
         'Um editor de Markdown colaborativo em tempo real, feito com '
         'crdt_lf.',
   ),
+  about: greyhoundAbout,
   welcomeIntro: LocalizedText(
     en: '''
 **Greyhound Markdown** is a *real-time collaborative* editor built on
