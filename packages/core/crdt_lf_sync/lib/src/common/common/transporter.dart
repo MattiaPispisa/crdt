@@ -127,7 +127,6 @@ class _TransportImpl implements Transport {
   @override
   Future<void> close() async {
     await _incomingSubscription?.cancel();
-    _incomingSubscription = null;
     await _connection?.close();
     _connection = null;
     await _incomingController.close();

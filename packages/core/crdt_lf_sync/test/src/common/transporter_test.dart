@@ -1,6 +1,8 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'dart:async';
+
 import 'package:crdt_lf_sync/src/common/common/transporter.dart';
 import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
@@ -43,6 +45,18 @@ class _PipedConnection extends FakeTransportConnection {
   }
 }
 
+/// Listens to the incoming stream of [transport]: its errors go to [errors],
+/// and the returned future ends with the stream.
+Future<void> _listen(Transport transport, {List<Object>? errors}) {
+  final done = Completer<void>();
+  transport.incoming.listen(
+    (_) {},
+    onError: (Object error) => errors?.add(error),
+    onDone: done.complete,
+  );
+  return done.future;
+}
+
 void main() {
   runTransportConnectionConformanceTests(
     name: 'FakeTransportConnection',
@@ -75,11 +89,11 @@ void main() {
       final connector = _FakeConnector();
       final transport = Transport.create(connector);
       final errors = <Object>[];
-      transport.incoming.listen((_) {}, onError: errors.add);
+      final done = _listen(transport, errors: errors);
 
       await transport.send([1]);
       await connector.opened.single.peerCloses();
-      await pumpEventQueue();
+      await done;
 
       expect(
         errors.single,
@@ -93,13 +107,13 @@ void main() {
       final connector = _FakeConnector();
       final transport = Transport.create(connector);
       final errors = <Object>[];
-      transport.incoming.listen((_) {}, onError: errors.add);
+      final done = _listen(transport, errors: errors);
       const closed = TransportClosedException(code: 1008, reason: 'policy');
 
       await transport.send([1]);
       connector.opened.single.receiveError(closed);
       await connector.opened.single.peerCloses();
-      await pumpEventQueue();
+      await done;
 
       expect(errors, [same(closed)]);
     });
@@ -109,11 +123,11 @@ void main() {
       // a connection that never handshakes, on a client that looks healthy.
       final connector = _FakeConnector();
       final transport = Transport.create(connector);
-      transport.incoming.listen((_) {}, onError: (_) {});
+      final done = _listen(transport);
 
       await transport.send([1]);
       await connector.opened.single.peerCloses();
-      await pumpEventQueue();
+      await done;
 
       await expectLater(transport.send([2]), throwsStateError);
       expect(connector.opened, hasLength(1));
@@ -166,9 +180,14 @@ void main() {
       expect(left.isConnected, isFalse);
 
       final dropped = Transport.create(connector);
-      dropped.incoming.listen((_) {}, onError: (_) {});
+      final done = _listen(dropped);
       await dropped.send([1]);
       await connector.opened.last.peerCloses();
+      expect(dropped.isConnected, isFalse);
+
+      // Also with a connection that ends incoming before it says so.
+      await done;
+      connector.opened.last.isConnected = true;
       expect(dropped.isConnected, isFalse);
     });
 

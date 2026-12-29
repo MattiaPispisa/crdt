@@ -19,12 +19,14 @@ const _marker = [0x00, 0x43, 0x52, 0x46];
 
 List<int> _bytes(int length) => List<int>.generate(length, (i) => i % 256);
 
-/// Lets the write that waits on [connection] go, and holds the next one.
-Future<void> _release(FakeTransportConnection connection) async {
+/// Lets the write that waits on [connection] go, holds the next one, and
+/// waits for it.
+Future<void> _release(FakeTransportConnection connection) {
+  final sending = connection.sends.first;
   final gate = connection.gate!;
   connection.gate = Completer<void>();
   gate.complete();
-  await pumpEventQueue();
+  return sending;
 }
 
 void main() {
@@ -115,14 +117,16 @@ void main() {
       // Reads as a fragment, so it goes as one fragment.
       final urgentMarked = [..._marker, 3];
 
+      final sending = transport.sends.first;
       final sends = [sender.send(_bytes(_min + 1)), sender.send(ordered)];
-      await pumpEventQueue();
+      await sending;
       sends
         ..add(sender.send(urgent, urgent: true))
         ..add(sender.send(urgentMarked, urgent: true));
-      for (var i = 0; i < 5; i++) {
+      for (var i = 0; i < 4; i++) {
         await _release(transport);
       }
+      transport.gate!.complete();
       await Future.wait(sends);
 
       expect(transport.sent, hasLength(5));
@@ -180,15 +184,18 @@ void main() {
     test('close drops what waits and refuses the next send', () async {
       final transport = FakeTransportConnection()..gate = Completer<void>();
       final sender = channel(onSend: transport.send);
+      final sending = transport.sends.first;
       final sends = [
         sender.send(_bytes(5000)),
         sender.send([1]),
       ];
-      await pumpEventQueue();
+      await sending;
 
       sender.close();
-      await _release(transport);
+      transport.gate!.complete();
       await Future.wait(sends);
+      // Nothing else goes.
+      await pumpEventQueue();
 
       expect(transport.sent, hasLength(1));
       expect(() => sender.send([2]), throwsStateError);

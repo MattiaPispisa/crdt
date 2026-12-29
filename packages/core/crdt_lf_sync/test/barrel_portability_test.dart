@@ -10,6 +10,8 @@ import 'package:path/path.dart' as p;
 import 'package:sync_test_infrastructure/imports.dart';
 import 'package:test/test.dart';
 
+import 'src/utils/write_file.dart';
+
 const _platformLibraries = {
   'dart:ffi',
   'dart:html',
@@ -40,7 +42,7 @@ void main() {
     test('the libraries are found', () => expect(barrels, isNotEmpty));
 
     for (final barrel in barrels) {
-      test('$barrel reaches no platform library', () {
+      test('$barrel reaches no platform library in this package', () {
         final offenders = filesImportingPlatform(barrel);
 
         expect(
@@ -56,11 +58,7 @@ void main() {
       final root = Directory.systemTemp.createTempSync('portability_');
       addTearDown(() => root.deleteSync(recursive: true));
 
-      void write(String path, String content) {
-        File(p.join(root.path, path))
-          ..createSync(recursive: true)
-          ..writeAsStringSync(content);
-      }
+      void write(String path, String content) => writeFile(root, path, content);
 
       const platform = {
         'ffi': 'dart:ffi',

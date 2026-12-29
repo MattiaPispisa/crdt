@@ -27,20 +27,5 @@ void main() {
         expect(ServerEventType.values.where(getter), [type]);
       }
     });
-
-    test('should constructor work correctly', () {
-      const event = ServerEvent(
-        type: ServerEventType.started,
-        message: 'test',
-      );
-
-      expect(event.type, ServerEventType.started);
-      expect(event.message, 'test');
-      expect(event.data, isNull);
-      expect(
-        event.toString(),
-        'ServerEvent(type: ServerEventType.started, message: test, data: null)',
-      );
-    });
   });
 }

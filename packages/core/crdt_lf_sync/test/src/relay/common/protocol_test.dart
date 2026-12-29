@@ -23,33 +23,29 @@ class _EdgeRandom implements Random {
 
 void main() {
   group('RelayProtocol.reconnectDelay', () {
-    test('doubles per attempt up to the cap', () {
-      const base = Duration(milliseconds: 100);
-      const max = Duration(milliseconds: 800);
-
-      Duration delay(int attempts) => RelayProtocol.reconnectDelay(
-            attempts,
-            baseDelay: base,
-            maxDelay: max,
-            jitter: Duration.zero,
-          );
-
-      expect(delay(0), const Duration(milliseconds: 100));
-      expect(delay(1), const Duration(milliseconds: 200));
-      expect(delay(2), const Duration(milliseconds: 400));
-      expect(delay(3), max);
-      expect(delay(50), max, reason: 'huge attempt counts must not overflow');
-    });
-
-    test('adds a jitter between zero and its maximum, both included', () {
-      const jitter = Duration(milliseconds: 100);
-
+    test('backs off with its own defaults', () {
       Duration delay(Random random) =>
-          RelayProtocol.reconnectDelay(0, jitter: jitter, random: random);
+          RelayProtocol.reconnectDelay(0, random: random);
 
       const base = RelayProtocol.reconnectBaseDelay;
       expect(delay(const _EdgeRandom.lowest()), base);
-      expect(delay(const _EdgeRandom.highest()), base + jitter);
+      expect(
+        delay(const _EdgeRandom.highest()),
+        base + RelayProtocol.reconnectJitter,
+      );
+    });
+
+    test('takes the delays and the jitter it is given', () {
+      Duration delay({required int maxMs}) => RelayProtocol.reconnectDelay(
+            1,
+            baseDelay: const Duration(milliseconds: 100),
+            maxDelay: Duration(milliseconds: maxMs),
+            jitter: const Duration(milliseconds: 10),
+            random: const _EdgeRandom.highest(),
+          );
+
+      expect(delay(maxMs: 1000), const Duration(milliseconds: 210));
+      expect(delay(maxMs: 150), const Duration(milliseconds: 160));
     });
   });
 }

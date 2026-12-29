@@ -236,9 +236,7 @@ class OutboundQueue {
       _waitingBytes -= entry.size;
       return;
     }
-    if (!_uncounted.remove(entry)) {
-      return;
-    }
+    _uncounted.remove(entry);
 
     // The first counted message behind it stops counting.
     for (final next in _ordered) {
@@ -277,7 +275,7 @@ class _Outbound {
         _frames = frames,
         done = Completer<bool>();
 
-  List<int>? _single;
+  final List<int>? _single;
   final Iterator<List<int>>? _frames;
 
   /// The bytes counted while it waits.
@@ -291,9 +289,7 @@ class _Outbound {
   List<int>? next() {
     final frames = _frames;
     if (frames == null) {
-      final single = _single;
-      _single = null;
-      return single;
+      return _single;
     }
     return frames.moveNext() ? frames.current : null;
   }

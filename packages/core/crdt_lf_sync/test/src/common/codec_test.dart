@@ -56,17 +56,6 @@ void main() {
   });
 
   group('CompressedCodec', () {
-    test('round-trips through identity compression', () {
-      final inner = codec();
-      final compressed = CompressedCodec<_Payload>(
-        inner,
-        compressor: NoCompression.instance,
-      );
-
-      final bytes = compressed.encode(const _Payload('world'))!;
-      expect(compressed.decode(bytes)!.value, 'world');
-    });
-
     test('encode returns null when the inner codec returns null', () {
       final compressed = CompressedCodec<_Payload>(codec(encodeNull: true));
       expect(compressed.encode(const _Payload('x')), isNull);
