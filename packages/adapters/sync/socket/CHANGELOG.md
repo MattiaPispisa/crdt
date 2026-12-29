@@ -104,6 +104,8 @@
 - With `alignedCompactAfter`, the aligned snapshot is taken again when only some authors wrote, and
   once when two pings align together.
 - A server handles the changes of a client in order: a slow storage no longer drops one as out of sync.
+- A client whose change is refused as out of sync checks again what the server lacks, before it sends
+  more: a pruned edit is no longer lost in silence.
 - A request for a document that is removed meanwhile gets a "document not found" reply.
 - A session that ends while it joins is no longer registered with the plugins.
 - A slow client no longer holds up the broadcasts to the others, or the close of their sessions.

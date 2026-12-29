@@ -59,6 +59,20 @@ class CentralSyncManager {
   @internal
   void onHandshake() => _join.isChecked = false;
 
+  /// Asks for a state, since the server lacks something before a change it got.
+  ///
+  /// Local changes wait for it: one that names nothing before it would hide
+  /// what the server lacks.
+  @internal
+  void onOutOfSync() {
+    if (!isStopped) {
+      _join
+        ..isChecked = false
+        ..recheck = _Recheck.asked;
+    }
+    unawaited(requestDocumentStatus());
+  }
+
   /// Sends [change] to the server, unless the client is stopped.
   @internal
   Future<void> sendChange(Change change) async {
@@ -208,6 +222,7 @@ class CentralSyncManager {
     try {
       _mergeState(snapshot, changes);
     } catch (error, stackTrace) {
+      join.recheck = _Recheck.none;
       if (join.phase == _Phase.joined && !isStopped) {
         join.isChecked = true;
       } else {
@@ -227,6 +242,15 @@ class CentralSyncManager {
       return false;
     }
 
+    if (isStopped && join.recheck == _Recheck.asked) {
+      // The state can be older than the last changes sent.
+      join
+        ..recheck = _Recheck.askedAgain
+        ..lostAuthors = const {};
+      _askForState();
+      return false;
+    }
+    join.recheck = _Recheck.none;
     if (isStopped) {
       join.phase = _Phase.stopped;
       _reportLostAuthors(join);
@@ -338,10 +362,15 @@ enum _Phase {
   joined,
 }
 
+/// How far the client is in finding out what the server lacks, after a change
+/// that it refused.
+enum _Recheck { none, asked, askedAgain }
+
 /// What became of the states of one connection.
 class _Join {
   _Join(this.phase)
       : isChecked = false,
+        recheck = _Recheck.none,
         lostAuthors = const {},
         hasReportedLoss = false,
         isAsking = false,
@@ -351,6 +380,7 @@ class _Join {
 
   // Whether the snapshot of the document passed against a state.
   bool isChecked;
+  _Recheck recheck;
 
   // The authors of the changes that only the snapshot of the document holds.
   Set<PeerId> lostAuthors;
@@ -360,5 +390,7 @@ class _Join {
   bool isAsking;
   bool wantsState;
 
-  bool get canSend => phase == _Phase.unknown || phase == _Phase.joined;
+  bool get canSend =>
+      recheck == _Recheck.none &&
+      (phase == _Phase.unknown || phase == _Phase.joined);
 }

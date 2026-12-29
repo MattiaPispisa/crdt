@@ -1259,6 +1259,31 @@ void main() {
       });
     });
 
+    test('are looked for after an out-of-sync error too', () {
+      return withClient(() async {
+        onHandshake = (connection) => connection.push(response(history));
+        expect(await time.complete(client.connect), isTrue);
+        time.run(() => text.insert(7, '!'));
+        await time.flush();
+        document.takeSnapshot();
+        for (final message in [
+          Message.error(
+            documentId: documentId,
+            code: CentralProtocol.errorOutOfSync,
+            message: 'out of sync',
+          ),
+          status(history),
+          status(history),
+        ]) {
+          connector.lastOpened.push(message);
+          await time.flush();
+        }
+
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+        expect(faults.single.kind, SyncFaultKind.data);
+      });
+    });
+
     test('go on once a state has them', () {
       return withClient(() async {
         expect(await time.complete(client.connect), isTrue);
