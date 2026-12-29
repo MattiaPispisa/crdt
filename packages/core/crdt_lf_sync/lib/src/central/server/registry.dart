@@ -12,6 +12,8 @@ typedef ServerSnapshot = ({String documentId, Snapshot snapshot});
 /// Class managing the CRDT document registry on the server.
 abstract class CRDTServerRegistry {
   /// Register a document
+  ///
+  /// Does nothing when the registry already has it.
   Future<void> addDocument(
     String documentId, {
     PeerId? author,

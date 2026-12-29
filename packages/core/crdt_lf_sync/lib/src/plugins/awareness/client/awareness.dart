@@ -20,7 +20,8 @@ import 'package:crdt_lf_sync/src/plugins/awareness/common/common.dart';
 /// It needs `ServerAwarenessPlugin` on the server. In peer-to-peer mode there
 /// is no server, and this plugin is enough.
 ///
-/// A state names its own client: it is not checked against who sent it.
+/// A state names its own client. `ServerAwarenessPlugin` ignores one that
+/// names another client. Between peers it is not checked against who sent it.
 /// {@endtemplate}
 class ClientAwarenessPlugin extends ClientSyncPlugin
     implements PeerLinkObserver {

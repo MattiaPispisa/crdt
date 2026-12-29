@@ -89,6 +89,9 @@ class CentralSyncManager {
 
   /// Applies a change
   ///
+  /// While a connection waits for its first state, the change is left to that
+  /// state.
+  ///
   /// {@template sync_manager_apply_failure}
   /// A causal gap is the one failure a resync can close, so it is the only one
   /// answered with [requestDocumentStatus]: re-serving the same document would
@@ -154,6 +157,10 @@ class CentralSyncManager {
   ///
   /// Returns whether the state went in. On `false` nothing is sent back: this
   /// peer never took the server's state, so what it holds is not an answer.
+  ///
+  /// It is also `false`, with one fault per connection, while the snapshot of
+  /// [document] holds changes that neither its history nor the server has.
+  /// Local changes are not sent until a later state passes this check.
   ///
   /// A failure becomes a [SyncFault].
   /// {@macro sync_fault_not_thrown}

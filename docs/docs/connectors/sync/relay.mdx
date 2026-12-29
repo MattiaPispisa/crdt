@@ -48,6 +48,10 @@ survive reconnects. Delivering one again is harmless, because peers drop
 changes they already have. The storage of the relay is pluggable through the
 `RelayStore` interface (`InMemoryRelayStore` by default).
 
+A relay that cannot save a push, or cannot read a room, reports an `error`
+event. A short time later it closes the connection. The client connects again
+and sends the changes again.
+
 ## Join and welcome
 
 ```mermaid
@@ -68,6 +72,10 @@ sequenceDiagram
     Note right of C: Local state is never overwritten:<br/>safe on reconnect
     C->>R: Push what the document holds and the welcome did not carry (if any)
 ```
+
+A client that receives a change built on one it does not have asks for the room
+state. If the state lacks it too, the client reports one
+[fault](./connection.mdx#faults-every-error-of-a-client) of kind `data`.
 
 ## Push, ack and rebroadcast
 
@@ -106,9 +114,19 @@ The text written on a plane is read back on the next launch, and reaches
 everyone else at the next welcome. There is no outbox for your app to keep.
 
 Two things follow from the same rule. A change of another peer that the relay
-lost is pushed again by whoever still holds it, so a room heals itself. And a
-version vector cannot describe a hole in the middle of one peer's sequence, only
-how far that peer got: the same limit the server–client mode has.
+lost is pushed again by whoever still holds it in its history, so a room heals
+itself. And a version vector cannot describe a hole in the middle of one peer's
+sequence, only how far that peer got: the same limit the server–client mode has.
+
+A client that holds some changes **only in a snapshot** cannot send them. This
+happens when it prunes changes it has not sent yet, or when it pruned the
+changes of others and the relay then loses the room. That client reports a
+[fault](./connection.mdx#faults-every-error-of-a-client) of kind `data`, stays
+on `error` and pushes nothing, also not the later edits. It goes on once the
+relay has those changes, for example from a client with the whole history. So
+do not call `takeSnapshot`, or
+[compact the storage](../persistence/working-with-storage.mdx#growth), while
+`pendingChangesCount` is above zero.
 
 ## Log compaction
 

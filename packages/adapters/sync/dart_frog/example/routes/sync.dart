@@ -11,8 +11,8 @@ import 'package:dart_frog/dart_frog.dart';
 /// The token a client sends. Replace it with a real check.
 const exampleToken = 'example-token';
 
-/// Server–client mode: the server holds the document, validates the changes
-/// and takes aligned snapshots.
+/// Server–client mode: the server holds the document and validates the
+/// changes.
 ///
 /// Connect with `WebSocketClient` at
 /// `ws://localhost:8080/sync?token=example-token`, using [exampleDocumentId]:

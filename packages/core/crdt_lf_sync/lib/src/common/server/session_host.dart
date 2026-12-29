@@ -199,6 +199,11 @@ abstract class SessionHostServer<S extends ClientSession>
   ///
   /// Throws [UnimplementedError] unless overridden: a host that claims its
   /// transport must also drive it.
+  ///
+  /// {@template session_host_hook}
+  /// Do not await [start], [stop] or [dispose] here: they can wait for this
+  /// hook.
+  /// {@endtemplate}
   @protected
   Future<void> onStart() async => throw _missingHook('onStart');
 
@@ -208,12 +213,16 @@ abstract class SessionHostServer<S extends ClientSession>
   /// synchronously finds a host that is already up.
   ///
   /// Throws [UnimplementedError] unless overridden.
+  ///
+  /// {@macro session_host_hook}
   @protected
   Future<void> onStarted() async => throw _missingHook('onStarted');
 
   /// Tear down the transport this host owns. Only called when [ownsTransport].
   ///
   /// Throws [UnimplementedError] unless overridden.
+  ///
+  /// {@macro session_host_hook}
   @protected
   Future<void> onStop() async => throw _missingHook('onStop');
 
@@ -233,7 +242,7 @@ abstract class SessionHostServer<S extends ClientSession>
   /// Release what this host holds beyond its sessions and plugins.
   ///
   /// Runs while the event stream is still open, so a failure here can still
-  /// be reported.
+  /// be reported. Do not await [dispose] here: it waits for this hook.
   @protected
   Future<void> onDispose() async {}
 

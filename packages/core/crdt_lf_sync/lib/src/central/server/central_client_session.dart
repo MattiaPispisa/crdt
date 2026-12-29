@@ -19,7 +19,8 @@ import 'package:crdt_lf_sync/src/common/server/server_strings.dart';
 ///
 /// Implements the document sync protocol on top of [ClientSession]:
 /// handshake with version vectors, applying incoming changes to the
-/// [CRDTServerRegistry] and answering document status requests.
+/// [CRDTServerRegistry] and answering document status requests. Handshakes,
+/// changes and status requests are handled one at a time, in order of arrival.
 /// {@endtemplate}
 class CentralClientSession extends ClientSession {
   /// {@macro central_client_session}
@@ -120,6 +121,7 @@ class CentralClientSession extends ClientSession {
         ),
       );
 
+  // Not awaited: a send to a slow client must not hold back the queue.
   void _reply(Message message, {SessionEvent? sentEvent}) => unawaited(
         tryCatchIgnore(() async {
           await sendMessage(message);

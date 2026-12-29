@@ -115,6 +115,14 @@ that lives a long time. Where undo matters more, leave it off and call
 `compact()` at a moment the user cannot be in the middle of something.
 :::
 
+:::warning[A document that syncs with a server]
+A client sends changes, never snapshots. A change that compaction prunes before
+it reaches the server is stuck, and the client stops sending: see
+[Changes only a snapshot holds](../sync/server-client.mdx#changes-only-a-snapshot-holds).
+`compactAfter` also runs while offline, so leave it off there. Call `compact()`
+when the client is connected and has nothing left to send.
+:::
+
 A snapshot is a document's state without its history: see
 [Snapshots](../../deep-dive/snapshots.mdx).
 

@@ -23,6 +23,9 @@ import 'package:crdt_lf_sync/src/relay/server/store.dart';
 /// Implements the relay protocol on top of [ClientSession]: the session
 /// persists pushed change blobs in the [RelayStore] and serves the room
 /// state on join, without ever interpreting CRDT data.
+///
+/// When the store fails to save a push or to read a room, the session reports
+/// the error and closes some time later, so that the client connects again.
 /// {@endtemplate}
 class RelayClientSession extends ClientSession {
   /// {@macro relay_client_session}
@@ -50,6 +53,7 @@ class RelayClientSession extends ClientSession {
               ),
         );
 
+  // Keeps a full disk from turning into a tight reconnect loop.
   static const Duration _failureCloseDelay = Duration(seconds: 10);
 
   /// The relay store

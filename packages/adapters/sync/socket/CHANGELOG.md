@@ -24,8 +24,13 @@
   no longer gives an `error` event.
 - `PluginAwareMessageCodec.decode` throws when a codec fails: the codec of a plugin returns `null` for
   a `type` that is not its own.
+- A server no longer prunes on its own: aligned snapshots need `alignedCompactAfter`. See
+  [History pruning](https://mattiapispisa.it/crdt/docs/migrations/crdt_socket_sync/v0-11#history-pruning).
 
 ### Added
+
+- `alignedCompactAfter` on `WebSocketServer` and `CentralSessionHost`: aligned snapshots once the log
+  holds more changes than this.
 
 - Large messages pass in both modes: `WebSocketClient`, `WebSocketRelayClient`, `WebSocketServer` and
   `WebSocketRelayServer` take `maxFrameSize` and `maxMessageSize` (a larger opening reply stops the
@@ -52,9 +57,25 @@
 - `connectionStatus` also emits the final `disconnected` when a connected client is disposed.
 - A successful `connect()` and a `disconnect()` give back every reconnect attempt, so a later lost
   connection is retried again.
-- A served state that cannot be imported leaves the status on `error`: `connect()` or a ping no longer
-  turn it into `connected`.
+- A served state that cannot be imported leaves the status on `error`: a ping or a send no longer
+  turns it into `connected`.
 - A lost connection stops the pings of the client.
+- A connection lost again while a reconnect waits no longer stays `connected`.
+- The last connection is closed when the reconnect attempts run out.
+- `connect()` after `dispose()` returns `false` and opens nothing.
+- A client whose document has a newer snapshot than the server's merges the state: it no longer drops
+  the changes of others in silence.
+- A client whose snapshot holds changes the server or relay lacks reports a `data` fault and stops
+  sending, so they are no longer lost in silence.
+- A change that a snapshot already covers is no longer applied twice, on the server or on the client.
+- A relay client asks for the room state when a change depends on one it lacks, and no longer uploads
+  a snapshot that covers it. This also holds after a relay starts again empty.
+- A change saved twice in a relay room no longer stops the next client from joining.
+- A change the server saves reaches the other clients, also when its sender disconnects at once.
+- A relay that cannot save a push or read a room closes the connection 10 seconds later, so the client
+  sends its changes again.
+- A relay client no longer gets a partial room when a snapshot is saved while the relay reads it.
+- A relay server no longer answers a corrupt ping, pong or error as a message of the wrong protocol.
 - A connection lost while it opens is a failed connect: `connect()` returns `false` and it is retried.
 - `disconnect()` cancels the pending handshake, so the next `connect()` opens a new connection.
 - Overlapping `connect()` calls share one connection and one result: a second connection no longer
@@ -68,7 +89,21 @@
 - The end of a session no longer removes a new session with the same id.
 - `PersistentServerRegistry` closes a document even when its storage fails to close.
 - `CRDTReplica.close` closes the backend even when the storage fails to close.
-- `ServerAwarenessPlugin` ignores a query or an update for a document the session has not joined.
+- `CRDTReplica.open` rethrows the error of `sync` also when the clean-up fails.
+- `PersistentServerRegistry` opens a document again after its release failed.
+- `InMemoryCRDTServerRegistry.addDocument` keeps a document it already has.
+- With `alignedCompactAfter`, the aligned snapshot is taken again when only some authors wrote, and
+  once when two pings align together.
+- A server handles the changes of a client in order: a slow storage no longer drops one as out of sync.
+- A request for a document that is removed meanwhile gets a "document not found" reply.
+- A session that ends while it joins is no longer registered with the plugins.
+- A slow client no longer holds up the broadcasts to the others, or the close of their sessions.
+- A `messageBroadcasted` event lists only the clients that got the message.
+- A server `dispose()` closes everything also when `onStop` throws, and runs once.
+- `isConnected` of a connection is `false` after its `close()`.
+- The server example exits when it cannot start.
+- `ServerAwarenessPlugin` ignores a query or an update for a document the session has not joined, and
+  an update that names another client. No presence stays behind a session that ended.
 - `ClientAwareness` and `DocumentAwareness` compare by content, with a matching `hashCode`.
 
 ## [0.10.3](https://github.com/MattiaPispisa/crdt/tree/crdt_socket_sync-v0.10.3/packages/core/crdt_socket_sync)

@@ -191,6 +191,8 @@ class TransportPeerClient implements PluginClient {
 
   /// Joins the room; `true` once in it.
   ///
+  /// It can return `false` while the peers it already knows are still dialed.
+  ///
   /// Throws a [StateError] after [dispose].
   @override
   Future<bool> connect() async {

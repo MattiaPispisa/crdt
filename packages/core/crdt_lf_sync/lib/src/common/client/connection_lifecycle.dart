@@ -182,6 +182,9 @@ class ConnectionLifecycle {
   /// the status to [ConnectionStatus.error], until a send succeeds.
   ///
   /// When [holdsError] says so, a later one counts as the first.
+  ///
+  /// With an asynchronous [import], the status can be
+  /// [ConnectionStatus.connected] for a moment before the error.
   Future<void> importServedState(
     FutureOr<bool> Function() import, {
     bool laterFailureIsError = false,

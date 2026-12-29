@@ -55,13 +55,19 @@ abstract class TransportConnector {
 abstract class TransportConnection {
   /// Stream of incoming data, one event per message sent by the peer.
   ///
-  /// An error says why the connection fails.
+  /// An error says why the connection fails. It ends when the connection
+  /// does, also after a [close] of this side.
   Stream<List<int>> get incoming;
 
   /// Send [data] as a single message.
+  ///
+  /// After a close, of this side or of the peer, it fails with a [StateError]
+  /// or drops [data].
   Future<void> send(List<int> data);
 
   /// Close the connection
+  ///
+  /// Safe to call again, and after the peer closed.
   Future<void> close();
 
   /// Whether the connection is active

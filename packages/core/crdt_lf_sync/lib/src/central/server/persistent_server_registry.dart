@@ -232,7 +232,8 @@ class PersistentServerRegistry
   /// not in memory. That is what separates this from [removeDocument]. The
   /// next [getDocument] reads it back from the storage.
   ///
-  /// Nothing here is lost: the persistence flushes before the storage closes.
+  /// What waits is written before the storage closes. A write that fails then
+  /// is lost, and `onError` hears of it.
   ///
   /// One rule: **the document must not be in use.** This disposes it, and a
   /// caller holding the [CRDTDocument] a previous [getDocument] handed back

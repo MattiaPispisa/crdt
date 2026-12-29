@@ -221,7 +221,7 @@ jobs:
     uses: ./.github/workflows/dart_package.yaml
     with:
       working_directory: ./packages/core/crdt_lf_sync
-      min_coverage: 96
+      min_coverage: 97
       package_name: crdt_lf_sync
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -256,7 +256,7 @@ jobs:
     uses: ./.github/workflows/dart_package.yaml
     with:
       working_directory: ./packages/adapters/sync/socket
-      min_coverage: 95
+      min_coverage: 96
       package_name: crdt_socket_sync
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -275,7 +275,7 @@ jobs:
     uses: ./.github/workflows/dart_package.yaml
     with:
       working_directory: ./packages/adapters/sync/webrtc
-      min_coverage: 98
+      min_coverage: 99
       package_name: crdt_webrtc_sync
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -313,7 +313,7 @@ jobs:
     uses: ./.github/workflows/dart_package.yaml
     with:
       working_directory: ./packages/adapters/sync/serverpod
-      min_coverage: 99
+      min_coverage: 100
       package_name: crdt_socket_sync_serverpod
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}

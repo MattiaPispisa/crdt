@@ -24,9 +24,9 @@ import 'package:meta/meta.dart';
 /// the document and merges it.
 ///
 /// It keeps the [CRDTServerRegistry], turns accepted connections into
-/// [CentralClientSession]s, rebroadcasts applied changes, and takes an
-/// aligned snapshot once every subscribed client has confirmed the server's
-/// state.
+/// [CentralClientSession]s and rebroadcasts applied changes. With
+/// `alignedCompactAfter`, it also takes an aligned snapshot once every
+/// subscribed client has confirmed the server's state.
 ///
 /// Once running, it also sends each snapshot a document of the registry takes
 /// to the clients of that document.
@@ -37,6 +37,11 @@ import 'package:meta/meta.dart';
 /// {@endtemplate}
 class CentralSessionHost extends SessionHostServer<CentralClientSession> {
   /// {@macro central_session_host}
+  ///
+  /// [alignedCompactAfter] turns aligned snapshots on. The host takes one when
+  /// the clients of a document are aligned and its log holds more changes than
+  /// this. The snapshot prunes the history, and the clients lose their undo.
+  /// `null` takes none. Throws an [ArgumentError] when it is not positive.
   CentralSessionHost({
     required CRDTServerRegistry serverRegistry,
     super.compressor,
@@ -184,6 +189,8 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
 
   /// Run the snapshot coordinator for every document [sessionId] is subscribed
   /// to.
+  ///
+  /// A direct call ignores `alignedCompactAfter`.
   Future<void> maybeTakeAlignedSnapshotForSession(String sessionId) =>
       _alignSession(sessionId);
 
@@ -207,6 +214,8 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
   /// covers the server's current version guarantees pruning never drops
   /// history a client has not yet confirmed — a lagging client still re-syncs
   /// from the stored snapshot on its next handshake.
+  ///
+  /// A direct call ignores `alignedCompactAfter`.
   Future<void> maybeTakeAlignedSnapshot(String documentId) =>
       _alignDocument(documentId);
 
@@ -371,8 +380,8 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
     SessionEventGeneric event,
   ) async {
     await super.handleSessionEventPingReceived(event);
-    // Clients piggy-back their version vector on pings; a ping may complete a
-    // fleet-wide alignment and let the server snapshot + prune.
+    // Clients piggy-back their version vector on pings; a ping may complete an
+    // alignment and, past the threshold, let the server snapshot and prune.
     await _compactAligned(event.sessionId);
   }
 }

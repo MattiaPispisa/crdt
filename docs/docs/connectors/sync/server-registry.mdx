@@ -86,6 +86,10 @@ final registry = PersistentServerRegistry(
 );
 ```
 
+A client that is connected and idle does not count as asking: its pings alone
+do not keep the document in memory. They can with
+[`alignedCompactAfter`](./server-client.mdx#history-pruning) set on the server.
+
 One rule either way: **the document must not be in use.** Releasing disposes
 it, and a caller still holding what an earlier `getDocument` handed back would
 write into a disposed document. Every session in this package reads again
@@ -129,6 +133,10 @@ document, once the registry has stored it. `PersistentServerRegistry` waits
 until the disk can bring back the version of the snapshot, so a client never
 gets a state the server could lose. The `snapshots` stream of the registry
 reports them too, for logging or metrics.
+
+A client that takes in such a snapshot prunes its history, and loses its
+[undo stacks](../../use-cases/undo-redo.mdx#what-it-does-not-undo). Leave
+`compactAfter` off where undo on the clients matters.
 
 The [Dart Frog](../../recipes/dart-frog-server.mdx) and
 [Serverpod](../../recipes/serverpod-server.mdx) recipes are complete servers on

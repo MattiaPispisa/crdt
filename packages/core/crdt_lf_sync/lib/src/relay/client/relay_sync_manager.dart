@@ -112,6 +112,10 @@ class RelaySyncManager {
   /// Returns whether the room state went in; on `false` the join is
   /// abandoned and nothing is pushed.
   ///
+  /// It is also `false`, with one fault per connection, while the snapshot of
+  /// [document] holds changes that neither its history, the queue nor the
+  /// relay has. Nothing is pushed until a later state passes this check.
+  ///
   /// A state this client cannot take in becomes a [SyncFault].
   /// {@macro sync_fault_not_thrown}
   ///
@@ -330,7 +334,8 @@ class RelaySyncManager {
   /// Imports change blobs rebroadcast by the relay.
   ///
   /// [CRDTDocument.importChanges] de-duplicates, so re-delivered blobs are
-  /// harmless.
+  /// harmless. A change that lacks a dependency makes it ask for the state of
+  /// the room.
   ///
   /// A blob this client cannot read becomes a [SyncFault].
   /// {@macro sync_fault_not_thrown}
