@@ -13,13 +13,76 @@ has 1 to 128 letters, digits, `_` or `-`.
     npx wrangler dev        # ws://localhost:8788/room/<id>
     npm test
     npm run typecheck
-    npx wrangler deploy
 
 If `npm install` cannot build `sharp` because a global libvips exists, use
 `SHARP_IGNORE_GLOBAL_LIBVIPS=1 npm install`.
 
 `ALLOWED_ORIGINS` in `wrangler.jsonc` lists the web origins that may connect.
 Localhost and clients without an `Origin` (native apps) always pass.
+
+## Deploy
+
+Run these commands in this folder, after `npm install`. Sign in once with
+`npx wrangler login`.
+
+### Staging
+
+Staging is a second Worker, `ninja-greyhound-signaling-staging`, with its own
+rooms.
+
+    npx wrangler deploy --env staging
+
+Wrangler prints its address,
+`ninja-greyhound-signaling-staging.<subdomain>.workers.dev`.
+
+### Checks
+
+Read the logs in a second terminal:
+
+    npx wrangler tail --env staging
+
+Start two clients from `../client`, in two terminals, after a
+`melos bootstrap`. Replace `<subdomain>` with yours. Keep `wss://` and add no
+path.
+
+    fvm flutter run -d chrome --web-port 5001 --dart-define=NINJA_SIGNALING=wss://ninja-greyhound-signaling-staging.<subdomain>.workers.dev
+
+    fvm flutter run -d chrome --web-port 5002 --dart-define=NINJA_SIGNALING=wss://ninja-greyhound-signaling-staging.<subdomain>.workers.dev
+
+1. **Sync.** Create a room in the first window. Open
+   `http://localhost:5002/#/room/<id>?key=<password>` in the second. Both see
+   each other, and each one reads what the other writes.
+2. **Sleep.** Leave the room in the second window. Wait more than one minute,
+   then open the room there again. The new peer connects. The first window stays
+   connected, without reconnecting.
+3. **Wrong password.** Keep the first window in a new room. In the second, open
+   that room with a wrong password of at least 8 characters. It is refused.
+4. **Duration and errors.** Leave a room open and idle for some minutes. In the
+   Cloudflare dashboard, open the Durable Object of the staging Worker. Its
+   active duration grows much less than the time that passed. The dashboard and
+   `wrangler tail` show no errors.
+
+### Production
+
+    npx wrangler deploy
+
+Wrangler warns that several environments exist. Without `--env`, it uses
+production.
+
+### Go back
+
+    npx wrangler rollback               # production
+    npx wrangler rollback --env staging
+
+It goes back to the previous version. To choose an older one, pass its id from
+`npx wrangler deployments list`. A rollback brings back the code, not the
+data.
+
+### Delete staging
+
+    npx wrangler delete --env staging
+
+Keep `--env staging`: without it, the command deletes production.
 
 ## Protocol
 
