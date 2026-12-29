@@ -93,6 +93,29 @@ void main() {
       expect(_isFocused(tester, 'Room ID'), isFalse);
     });
 
+    testWidgets('a tap on nothing takes the focus away', (tester) async {
+      await pumpRouterApp(tester);
+      expect(_isFocused(tester, 'Your name'), isTrue);
+
+      await tester.tap(find.text(testConfig.appName));
+      await tester.pumpAndSettle();
+
+      expect(_isFocused(tester, 'Your name'), isFalse);
+    });
+
+    testWidgets('a tap on a color still picks it while typing', (tester) async {
+      final router = await pumpRouterApp(tester);
+      expect(_isFocused(tester, 'Your name'), isTrue);
+
+      await tester.tap(find.byTooltip('Color 2 of 9'));
+      await tester.pumpAndSettle();
+
+      expect(
+        contextOf(router).read<UserSettingsCubit>().state.color,
+        kAvatarPalette[1],
+      );
+    });
+
     testWidgets('typing a room id moves the emphasis onto Join', (
       tester,
     ) async {

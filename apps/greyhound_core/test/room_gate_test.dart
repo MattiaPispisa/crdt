@@ -50,6 +50,29 @@ void main() {
     expect(access.saved, {'abc123': 'secret-word'});
   });
 
+  testRoom('a tap on nothing takes the focus off the password', (tester) async {
+    await useAccess(FakeAccess());
+    await pumpRealRoom(tester);
+    await settleRoom(tester);
+    bool focused() => tester
+        .widget<EditableText>(
+          find.descendant(
+            of: _passwordField,
+            matching: find.byType(EditableText),
+          ),
+        )
+        .focusNode
+        .hasFocus;
+    await tester.tap(_passwordField);
+    await tester.pump();
+    expect(focused(), isTrue);
+
+    await tester.tap(find.text('Enter the room password'));
+    await tester.pump();
+
+    expect(focused(), isFalse);
+  });
+
   testRoom('an invite opens the room and saves its key', (tester) async {
     // Saved also when the server refuses it: there was none to keep.
     final access = FakeAccess(roomPassword: 'another-one');
