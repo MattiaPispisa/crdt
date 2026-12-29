@@ -1,7 +1,7 @@
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vitest";
-import { MessageType } from "../src/protocol";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MessageType } from "./messages";
 import { Peer } from "./peer";
 
 let room: string;
@@ -12,7 +12,23 @@ beforeEach(() => {
   room = `room-${rooms}`;
 });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 const stub = () => env.ROOM.get(env.ROOM.idFromName(room));
+
+/** Writes a room as the TypeScript Worker left it. */
+const stored = (seq: number, logged: number[], chunks = ["stored"]) =>
+  runInDurableObject(stub(), (_, state) =>
+    state.storage.put({
+      meta: { seq, snapChunks: chunks.length },
+      ...Object.fromEntries(chunks.map((chunk, i) => [`snap:${i}`, chunk])),
+      ...Object.fromEntries(
+        logged.map((n) => [`log:${String(n).padStart(10, "0")}`, `c${n}`]),
+      ),
+    }),
+  );
 
 const changes = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, i) => `c${from + i}`);
@@ -31,6 +47,7 @@ describe("join", () => {
       seq: 0,
       logLength: 0,
       compact: false,
+      acceptsFragments: true,
     });
   });
 
@@ -213,16 +230,16 @@ describe("snapshot upload", () => {
 });
 
 describe("a room loaded from the storage", () => {
-  const stored = (seq: number, logged: number[]) =>
-    runInDurableObject(stub(), (_, state) =>
-      state.storage.put({
-        meta: { seq, snapChunks: 1 },
-        "snap:0": "stored",
-        ...Object.fromEntries(
-          logged.map((n) => [`log:${String(n).padStart(10, "0")}`, `c${n}`]),
-        ),
-      }),
-    );
+  it("sends a snapshot over 1 MiB to a client that takes no fragments", async () => {
+    // Longer than the send limit of a host, and than one stored value.
+    const chunks = Array.from({ length: 15 }, () => "a".repeat(100_000));
+    await stored(1, [], chunks);
+
+    const { welcome } = await Peer.joined(room);
+
+    expect(welcome.snapshot).toHaveLength(1_500_000);
+    expect(welcome.seq).toBe(1);
+  });
 
   it("goes on working", async () => {
     await stored(3, [3]);
@@ -257,5 +274,92 @@ describe("a room loaded from the storage", () => {
       changes: logged.map((n) => `c${n}`),
       seq: 10,
     });
+  });
+});
+
+describe("a room that hibernates", () => {
+  const statesOf = (message: Record<string, unknown>) =>
+    (message.awareness as { states: Record<string, unknown> }).states;
+
+  const idOf = (joined: { welcome: Record<string, unknown> }) =>
+    joined.welcome.sessionId as string;
+
+  it("keeps its peers, their ids and their presence", async () => {
+    const alice = await Peer.joined(room);
+    const bob = await Peer.joined(room);
+    await alice.peer.next(MessageType.awarenessUpdate);
+    const state = { clientId: idOf(alice), metadata: { name: "Ann" } };
+    alice.peer.send(MessageType.awarenessUpdate, { state });
+    await bob.peer.next(MessageType.awarenessUpdate);
+
+    await evictDurableObject(stub());
+    expect(await alice.peer.push(["c1"])).toMatchObject({ seq: 1 });
+
+    expect(await bob.peer.unread()).toEqual([
+      {
+        type: MessageType.relayChanges,
+        documentId: room,
+        changes: ["c1"],
+        seq: 1,
+        from: idOf(alice),
+      },
+    ]);
+    expect(await alice.peer.unread()).toEqual([]);
+    bob.peer.send(MessageType.awarenessQuery);
+    expect(
+      statesOf(await bob.peer.next(MessageType.awarenessState)),
+    ).toEqual({
+      [idOf(alice)]: state,
+      [idOf(bob)]: { clientId: idOf(bob), metadata: {} },
+    });
+  });
+
+  it("tells the others when the first event is a leave", async () => {
+    const alice = await Peer.joined(room);
+    const bob = await Peer.joined(room);
+    const carol = await Peer.joined(room);
+    await alice.peer.unread();
+    await bob.peer.unread();
+
+    await evictDurableObject(stub());
+    alice.peer.close();
+
+    for (const { peer } of [bob, carol]) {
+      const left = await peer.next(MessageType.awarenessState);
+      expect(Object.keys(statesOf(left)).sort()).toEqual(
+        [idOf(bob), idOf(carol)].sort(),
+      );
+      expect(await peer.unread()).toEqual([]);
+    }
+  });
+
+  it("goes on with a room stored by the TypeScript Worker", async () => {
+    await stored(3, [3]);
+    const { peer: alice } = await Peer.joined(room);
+    const { peer: bob } = await Peer.joined(room);
+    await alice.next(MessageType.awarenessUpdate);
+
+    await evictDurableObject(stub());
+    expect(await alice.push(["c4"])).toMatchObject({ seq: 4, logLength: 2 });
+    await bob.next(MessageType.relayChanges);
+    alice.upload("up-to-3", 3);
+
+    expect(await alice.state()).toMatchObject({
+      snapshot: "up-to-3",
+      changes: ["c4"],
+      seq: 4,
+    });
+  });
+});
+
+describe("the log", () => {
+  it("tells a broken frame without its text", async () => {
+    const error = vi.spyOn(console, "error");
+    const { peer } = await Peer.joined(room);
+
+    peer.sendText('{"type": hippopotamus');
+    await peer.unread();
+
+    expect(error.mock.calls).toEqual([["Relay error: data"]]);
   });
 });

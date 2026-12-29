@@ -1,9 +1,10 @@
 declare namespace Cloudflare {
   interface GlobalProps {
-    mainModule: typeof import("../src/index");
+    // `index.mjs` is plain JavaScript: only what the tests call.
+    mainModule: { default: Required<Pick<ExportedHandler<Env>, "fetch">> };
   }
   interface Env {
-    ROOM: DurableObjectNamespace<import("../src/room").RoomDO>;
+    ROOM: DurableObjectNamespace;
     ALLOWED_ORIGINS: string;
   }
 }

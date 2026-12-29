@@ -1,9 +1,15 @@
 import { exports } from "cloudflare:workers";
-import { MessageType } from "../src/protocol";
+import { MessageType } from "./messages";
 
 export type Json = Record<string, unknown>;
 
 const WAIT_MS = 2_000;
+
+async function textOf(data: string | ArrayBuffer | Blob) {
+  if (typeof data === "string") return data;
+  if (data instanceof Blob) return data.text();
+  return new TextDecoder().decode(data);
+}
 
 /** The client side of one connection to a room. */
 export class Peer {
@@ -14,9 +20,13 @@ export class Peer {
     private readonly room: string,
     private readonly socket: WebSocket,
   ) {
+    // Reading a `Blob` takes time: the chain keeps the order of the frames.
+    let read = Promise.resolve();
     socket.addEventListener("message", (event) => {
-      this.inbox.push(JSON.parse(event.data as string) as Json);
-      this.wake?.();
+      read = read.then(async () => {
+        this.inbox.push(JSON.parse(await textOf(event.data)) as Json);
+        this.wake?.();
+      });
     });
     socket.accept();
   }
@@ -35,7 +45,7 @@ export class Peer {
    * room. */
   static async joined(room: string) {
     const peer = await Peer.connect(room);
-    peer.send(MessageType.relayHello, { author: "author" });
+    peer.send(MessageType.relayHello, { author: crypto.randomUUID() });
     const presence = await peer.next(MessageType.awarenessState);
     const welcome = await peer.next(MessageType.relayWelcome);
     return { peer, welcome, presence };
@@ -44,7 +54,12 @@ export class Peer {
   /** Sends a binary frame, as the Dart client does. */
   send(type: number, fields: Json = {}) {
     const message = { type, documentId: this.room, ...fields };
-    this.socket.send(new TextEncoder().encode(JSON.stringify(message)));
+    this.sendText(JSON.stringify(message));
+  }
+
+  /** Sends `text` as a binary frame, whatever it holds. */
+  sendText(text: string) {
+    this.socket.send(new TextEncoder().encode(text));
   }
 
   close() {

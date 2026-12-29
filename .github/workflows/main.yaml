@@ -94,6 +94,7 @@ jobs:
             greyhound_workers:
               - 'apps/greyhound_markdown/server/**'
               - 'apps/ninja_greyhound/server/**'
+              - 'apps/greyhound_worker/**'
 
   hlc:
     needs: changes
@@ -532,7 +533,8 @@ jobs:
        || needs.changes.outputs.ninja_greyhound == 'true' }}
     uses: ./.github/workflows/ninja_checks.yaml
 
-  # The Cloudflare Workers of the two apps. They are Node projects.
+  # The Cloudflare Workers of the two apps. Their tests run on Node, and
+  # `npm test` can compile Dart first.
   greyhound_workers:
     needs: changes
     if: >-
@@ -551,6 +553,8 @@ jobs:
     steps:
       - name: 📚 Git Checkout
         uses: actions/checkout@v7
+      - name: 🐦 Setup Flutter and melos
+        uses: ./.github/actions/setup
       - name: ⚙️ Setup Node.js
         uses: actions/setup-node@v7
         with:

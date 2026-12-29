@@ -4,8 +4,10 @@
   "private": true,
   "description": "Signaling relay + object store for the Greyhound Markdown collaborative editor",
   "scripts": {
+    "build": "bash ../../greyhound_worker/tool/build.sh bin/worker.dart build/main.js",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
+    "pretest": "npm run build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
