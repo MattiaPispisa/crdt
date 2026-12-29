@@ -68,6 +68,8 @@ abstract final class SessionHostStrings {
 
   static String startFailed(Object error) => 'Failed to start server: $error';
 
+  static String stopFailed(Object error) => 'Failed to stop server: $error';
+
   static String disposeFailed(Object error) =>
       'Error disposing the host: $error';
 

@@ -1,7 +1,10 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'dart:async';
+
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_persistence/crdt_lf_persistence.dart';
 import 'package:crdt_lf_sync/central_client.dart';
 import 'package:crdt_lf_sync/replica.dart';
 import 'package:persistence_conformance/persistence_conformance.dart';
@@ -22,6 +25,9 @@ class _Backend extends InMemoryStorageBackend {
   /// Fails the open after the document is built, as a restore that fails.
   bool fails = false;
 
+  /// Thrown by [close].
+  Error? closeFault;
+
   @override
   _Storage storageForDocument(String documentId) {
     if (fails) {
@@ -31,7 +37,12 @@ class _Backend extends InMemoryStorageBackend {
   }
 
   @override
-  void close() => log.add('backend');
+  void close() {
+    log.add('backend');
+    if (closeFault case final fault?) {
+      throw fault;
+    }
+  }
 }
 
 /// A storage that says, when it is closed, whether anything reached it.
@@ -40,12 +51,32 @@ class _Storage extends InMemoryDocumentStorage {
 
   final List<String> log;
 
+  /// Fails every write of a change.
+  bool isFull = false;
+
+  /// Thrown by [close].
+  Error? closeFault;
+
+  @override
+  CRDTChangeStorage get changes =>
+      isFull ? _FullChangeStorage(super.changes.documentId) : super.changes;
+
   // `this.` on purpose: without it `isNotEmpty` is the matcher of
   // package:test, which wins over an inherited getter.
   @override
   void close() {
     log.add(this.isNotEmpty ? 'storage (written)' : 'storage (empty)');
+    if (closeFault case final fault?) {
+      throw fault;
+    }
   }
+}
+
+class _FullChangeStorage extends InMemoryChangeStorage {
+  _FullChangeStorage(super.documentId);
+
+  @override
+  void saveChanges(List<Change> changes) => throw StateError('disk full');
 }
 
 class _Client extends MockCRDTSessionClient {
@@ -54,10 +85,16 @@ class _Client extends MockCRDTSessionClient {
 
   final List<String> log;
 
+  /// Thrown by [dispose].
+  Error? disposeFault;
+
   @override
   void dispose() {
     log.add('client');
     super.dispose();
+    if (disposeFault case final fault?) {
+      throw fault;
+    }
   }
 }
 
@@ -69,6 +106,9 @@ class _InterfaceClient implements CRDTSyncClient {
   final CRDTDocument document;
 
   final List<String> log;
+
+  /// When set, [connect] waits for it.
+  Completer<void>? network;
 
   @override
   ConnectionStatus connectionStatusValue = ConnectionStatus.disconnected;
@@ -88,6 +128,7 @@ class _InterfaceClient implements CRDTSyncClient {
   @override
   Future<bool> connect() async {
     log.add('connect');
+    await network?.future;
     connectionStatusValue = ConnectionStatus.connected;
     return true;
   }
@@ -202,6 +243,93 @@ void main() {
       expect(replica.isClosed, isTrue);
     });
 
+    for (final (outcome, onStorageError, closed)
+        in <(String, void Function(Object), Matcher)>[
+      ('is reported', (_) {}, completes),
+      (
+        'that onStorageError throws is rethrown',
+        (error) => throw StateError('$error'),
+        throwsStateError
+      ),
+    ]) {
+      test('a last write that fails $outcome, and everything is closed',
+          () async {
+        final errors = <Object>[];
+        final replica = await CRDTReplica.open(
+          documentId: 'doc',
+          storage: () => backend,
+          sync: (document) => _Client(document, log),
+          onStorageError: (error, _) {
+            errors.add(error);
+            onStorageError(error);
+          },
+        );
+        backend.storageForDocument('doc').isFull = true;
+        _textOf(replica.document).insert(0, 'last words');
+
+        await expectLater(replica.close(), closed);
+
+        expect(errors, [isA<StateError>()]);
+        expect(log, ['client', 'storage (empty)', 'backend']);
+        expect(replica.document.isDisposed, isTrue);
+      });
+    }
+
+    for (final (name, ownsStorage, closed) in [
+      ('closes its own backend', true, ['storage (empty)', 'backend']),
+      ('leaves open a backend it does not own', false, ['storage (empty)']),
+    ]) {
+      test('$name when the storage fails to close', () async {
+        final replica = await CRDTReplica.open(
+          documentId: 'doc',
+          storage: () => backend,
+          ownsStorage: ownsStorage,
+        );
+        backend.storageForDocument('doc').closeFault = StateError('locked');
+        backend.closeFault = ArgumentError('backend');
+
+        await expectLater(replica.close(), throwsStateError);
+
+        expect(log, closed);
+        expect(replica.document.isDisposed, isTrue);
+      });
+    }
+
+    test('closes everything and throws the first error when several fail',
+        () async {
+      final replica = await CRDTReplica.open(
+        documentId: 'doc',
+        storage: () => backend,
+        sync: (document) => _Client(document, log),
+        onStorageError: (_, __) => throw UnsupportedError('last write'),
+      );
+      backend.storageForDocument('doc')
+        ..isFull = true
+        ..closeFault = StateError('locked');
+      backend.closeFault = ArgumentError('backend');
+      _textOf(replica.document).insert(0, 'last words');
+
+      await expectLater(replica.close(), throwsUnsupportedError);
+
+      expect(log, ['client', 'storage (empty)', 'backend']);
+      expect(replica.document.isDisposed, isTrue);
+    });
+
+    test('closes the rest when the client fails to dispose', () async {
+      final replica = await CRDTReplica.open(
+        documentId: 'doc',
+        storage: () => backend,
+        sync: (document) =>
+            _Client(document, log)..disposeFault = StateError('socket'),
+      );
+      _textOf(replica.document).insert(0, 'last words');
+
+      await expectLater(replica.close(), throwsStateError);
+
+      expect(log, ['client', 'storage (written)', 'backend']);
+      expect(replica.document.isDisposed, isTrue);
+    });
+
     test('goes on in memory when the storage fails and onStorageError is set',
         () async {
       final errors = <Object>[];
@@ -297,6 +425,23 @@ void main() {
       expect(log, ['connect', 'client', 'storage (written)', 'backend']);
     });
 
+    test('opens without waiting for the network', () async {
+      CRDTReplica<_InterfaceClient>? replica;
+      unawaited(
+        CRDTReplica.open(
+          documentId: 'doc',
+          sync: (document) =>
+              _InterfaceClient(document, log)..network = Completer<void>(),
+        ).then((opened) => replica = opened),
+      );
+      await pumpEventQueue();
+
+      expect(log, ['connect']);
+      expect(replica, isNotNull);
+
+      await replica!.close();
+    });
+
     test('closes what it opened when the client cannot be built', () async {
       await expectLater(
         CRDTReplica.open(
@@ -305,6 +450,21 @@ void main() {
           sync: (_) => throw StateError('bad url'),
         ),
         throwsStateError,
+      );
+
+      expect(log, ['storage (empty)', 'backend']);
+    });
+
+    test('keeps the error of the client when the clean up fails too', () async {
+      backend.storageForDocument('doc').closeFault = StateError('locked');
+
+      await expectLater(
+        CRDTReplica.open(
+          documentId: 'doc',
+          storage: () => backend,
+          sync: (_) => throw ArgumentError('bad url'),
+        ),
+        throwsArgumentError,
       );
 
       expect(log, ['storage (empty)', 'backend']);

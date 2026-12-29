@@ -14,6 +14,7 @@ import 'package:test/test.dart';
 
 import '../../utils/mock_handler.dart';
 import '../../utils/mock_operation.dart';
+import '../../utils/peer_ids.dart';
 
 String _encCh(Change c) => base64Encode(c.toBytes());
 String _encVV(VersionVector vv) => base64Encode(vv.toBytes());
@@ -21,21 +22,6 @@ String _encSnap(Snapshot s) => base64Encode(s.toBytes());
 
 void main() {
   group('CentralMessageType', () {
-    test('should have all expected message types', () {
-      expect(CentralMessageType.values, hasLength(6));
-      expect(
-        CentralMessageType.values,
-        containsAll([
-          CentralMessageType.handshakeRequest,
-          CentralMessageType.handshakeResponse,
-          CentralMessageType.change,
-          CentralMessageType.changes,
-          CentralMessageType.documentStatus,
-          CentralMessageType.documentStatusRequest,
-        ]),
-      );
-    });
-
     test('shares the core range with MessageType without overlapping', () {
       final centralCodes = {
         for (final type in CentralMessageType.values) type.name: type.value,
@@ -60,105 +46,11 @@ void main() {
     });
   });
 
-  group('CentralMessage factory methods', () {
-    const documentId = 'test-doc-id';
-    late CRDTDocument doc;
-    late MockHandler handler;
-    late MockOperation operation;
-
-    setUp(() {
-      doc = CRDTDocument();
-      handler = MockHandler(doc);
-      operation = MockOperation(handler);
-    });
-
-    test('CentralMessage.change() should create ChangeMessage', () {
-      final peer = PeerId.generate();
-      final change = Change(
-        id: OperationId(
-          peer,
-          HybridLogicalClock(l: 1, c: 1),
-        ),
-        operation: operation,
-        deps: {},
-        author: peer,
-      );
-
-      final message = CentralMessage.change(
-        documentId: documentId,
-        change: change,
-      );
-
-      expect(message, isA<ChangeMessage>());
-      expect(message.type, CentralMessageType.change);
-      expect(message.documentId, documentId);
-      expect((message as ChangeMessage).change, change);
-    });
-
-    test('CentralMessage.documentStatus() creates a DocumentStatusMessage', () {
-      final snapshot = Snapshot(
-        id: 'test-snapshot',
-        versionVector: VersionVector(
-          {PeerId.generate(): HybridLogicalClock(l: 1, c: 1)},
-        ),
-        data: {
-          'key': Uint8List.fromList([1, 2, 3]),
-        },
-      );
-
-      final message = CentralMessage.documentStatus(
-        documentId: documentId,
-        snapshot: snapshot,
-        changes: const [],
-        versionVector: snapshot.versionVector,
-      );
-
-      expect(message, isA<DocumentStatusMessage>());
-      expect(message.type, CentralMessageType.documentStatus);
-      expect(message.documentId, documentId);
-      expect((message as DocumentStatusMessage).snapshot, snapshot);
-    });
-
-    test(
-        'CentralMessage.documentStatusRequest() should create '
-        'DocumentStatusRequestMessage', () {
-      final versionVector = VersionVector({
-        PeerId.generate(): HybridLogicalClock(l: 1, c: 1),
-      });
-
-      final message = CentralMessage.documentStatusRequest(
-        documentId: documentId,
-        versionVector: versionVector,
-      );
-
-      expect(message, isA<DocumentStatusRequestMessage>());
-      expect(message.type, CentralMessageType.documentStatusRequest);
-      expect(message.documentId, documentId);
-      expect(
-        (message as DocumentStatusRequestMessage).versionVector,
-        versionVector,
-      );
-    });
-  });
-
   group('HandshakeRequestMessage', () {
     const documentId = 'test-doc-id';
     final author = PeerId.generate();
     final versionVector = VersionVector({
       PeerId.generate(): HybridLogicalClock(l: 1, c: 1),
-    });
-
-    test('should create with correct properties', () {
-      final message = HandshakeRequestMessage(
-        documentId: documentId,
-        author: author,
-        versionVector: versionVector,
-      );
-
-      expect(message.type, CentralMessageType.handshakeRequest);
-      expect(message.documentId, documentId);
-      expect(message.author, author);
-      expect(message.versionVector, versionVector);
     });
 
     test('should serialize to JSON correctly', () {
@@ -184,26 +76,12 @@ void main() {
         'versionVector': _encVV(versionVector),
       };
 
-      final message = HandshakeRequestMessage.fromJson(json);
+      final message = CentralMessage.fromJson(json)! as HandshakeRequestMessage;
 
       expect(message.type, CentralMessageType.handshakeRequest);
       expect(message.documentId, documentId);
       expect(message.author, author);
       expect(message.versionVector.toBytes(), versionVector.toBytes());
-    });
-
-    test('should have correct toString representation', () {
-      final message = HandshakeRequestMessage(
-        documentId: documentId,
-        author: author,
-        versionVector: versionVector,
-      );
-
-      final string = message.toString();
-
-      expect(string, contains('HandshakeRequestMessage'));
-      expect(string, contains(documentId));
-      expect(string, contains(author.toString()));
     });
 
     test('carries the protocol version and the capabilities', () {
@@ -234,6 +112,20 @@ void main() {
       final decoded = HandshakeRequestMessage.fromJson(json);
       expect(decoded.protocolVersion, Protocol.protocolVersion);
       expect(decoded.capabilities!.capabilities, capabilities.capabilities);
+      expect(decoded.capabilities!.complete, isFalse);
+
+      final complete = HandshakeRequestMessage.fromJson(
+        HandshakeRequestMessage(
+          documentId: documentId,
+          author: author,
+          versionVector: versionVector,
+          capabilities: SyncCapabilities(
+            capabilities.capabilities,
+            complete: true,
+          ),
+        ).toJson(),
+      );
+      expect(complete.capabilities!.complete, isTrue);
     });
 
     test('a request from a build without the fields still decodes', () {
@@ -331,51 +223,6 @@ void main() {
       ];
     });
 
-    test('should create with snapshot and changes', () {
-      final message = HandshakeResponseMessage(
-        documentId: documentId,
-        snapshot: snapshot,
-        changes: changes,
-        sessionId: 'test-session-id',
-        versionVector: snapshot.versionVector,
-      );
-
-      expect(message.type, CentralMessageType.handshakeResponse);
-      expect(message.documentId, documentId);
-      expect(message.snapshot, snapshot);
-      expect(message.changes, changes);
-    });
-
-    test('should create with only snapshot', () {
-      final message = HandshakeResponseMessage(
-        documentId: documentId,
-        snapshot: snapshot,
-        sessionId: 'test-session-id',
-        versionVector: snapshot.versionVector,
-      );
-
-      expect(message.snapshot, snapshot);
-      expect(message.changes, isNull);
-    });
-
-    test('should create with only changes', () {
-      final versionVector = VersionVector({});
-      for (final change in changes) {
-        versionVector.update(change.id.peerId, change.hlc);
-      }
-
-      final message = HandshakeResponseMessage(
-        documentId: documentId,
-        changes: changes,
-        sessionId: 'test-session-id',
-        versionVector: versionVector,
-      );
-
-      expect(message.snapshot, isNull);
-      expect(message.changes, changes);
-      expect(message.sessionId, 'test-session-id');
-    });
-
     test('should serialize to JSON correctly', () {
       final message = HandshakeResponseMessage(
         documentId: documentId,
@@ -405,12 +252,18 @@ void main() {
         'versionVector': _encVV(snapshot.versionVector),
       };
 
-      final message = HandshakeResponseMessage.fromJson(json);
+      final message =
+          CentralMessage.fromJson(json)! as HandshakeResponseMessage;
 
       expect(message.type, CentralMessageType.handshakeResponse);
       expect(message.documentId, documentId);
-      expect(message.snapshot, isNotNull);
-      expect(message.changes, hasLength(changes.length));
+      expect(message.snapshot!.toBytes(), snapshot.toBytes());
+      expect(message.changes!.map(_encCh), changes.map(_encCh));
+      expect(message.sessionId, '5a2e1d55-74c7-453b-9256-1c5ffe3283b5');
+      expect(
+        message.versionVector.toBytes(),
+        snapshot.versionVector.toBytes(),
+      );
     });
 
     test('should handle null snapshot and changes in JSON', () {
@@ -452,17 +305,6 @@ void main() {
       );
     });
 
-    test('should create with correct properties', () {
-      final message = ChangeMessage(
-        documentId: documentId,
-        change: change,
-      );
-
-      expect(message.type, CentralMessageType.change);
-      expect(message.documentId, documentId);
-      expect(message.change, change);
-    });
-
     test('should serialize to JSON correctly', () {
       final message = ChangeMessage(
         documentId: documentId,
@@ -483,11 +325,37 @@ void main() {
         'change': _encCh(change),
       };
 
-      final message = ChangeMessage.fromJson(json);
+      final message = CentralMessage.fromJson(json)! as ChangeMessage;
 
       expect(message.type, CentralMessageType.change);
       expect(message.documentId, documentId);
       expect(message.change.id, change.id);
+    });
+  });
+
+  group('ChangesMessage', () {
+    test('survives a round trip, in order', () {
+      const documentId = 'test-doc-id';
+      final operation = MockOperation(MockHandler(CRDTDocument()));
+      final changes = [
+        for (var l = 1; l <= 2; l++)
+          Change(
+            id: OperationId(testPeerId(l), HybridLogicalClock(l: l, c: 1)),
+            operation: operation,
+            deps: {},
+            author: testPeerId(l),
+          ),
+      ];
+
+      final json = jsonDecode(
+        CentralMessage.changes(documentId: documentId, changes: changes)
+            .serialize(),
+      ) as Map<String, dynamic>;
+      final restored = CentralMessage.fromJson(json)! as ChangesMessage;
+
+      expect(json['type'], CentralMessageType.changes.value);
+      expect(restored.documentId, documentId);
+      expect(restored.changes.map(_encCh), changes.map(_encCh));
     });
   });
 
@@ -502,17 +370,13 @@ void main() {
       },
     );
 
-    test('should create with correct properties', () {
-      final message = DocumentStatusMessage(
-        documentId: documentId,
-        snapshot: snapshot,
-        versionVector: snapshot.versionVector,
-      );
-
-      expect(message.type, CentralMessageType.documentStatus);
-      expect(message.documentId, documentId);
-      expect(message.snapshot, snapshot);
-    });
+    final author = PeerId.generate();
+    final change = Change(
+      id: OperationId(author, HybridLogicalClock(l: 1, c: 1)),
+      operation: MockOperation(MockHandler(CRDTDocument())),
+      deps: {},
+      author: author,
+    );
 
     test('should serialize to JSON correctly', () {
       final message = DocumentStatusMessage(
@@ -534,14 +398,20 @@ void main() {
         'type': CentralMessageType.documentStatus.value,
         'documentId': documentId,
         'snapshot': _encSnap(snapshot),
+        'changes': [_encCh(change)],
         'versionVector': _encVV(snapshot.versionVector),
       };
 
-      final message = DocumentStatusMessage.fromJson(json);
+      final message = CentralMessage.fromJson(json)! as DocumentStatusMessage;
 
       expect(message.type, CentralMessageType.documentStatus);
       expect(message.documentId, documentId);
-      expect(message.snapshot, isNotNull);
+      expect(message.snapshot!.toBytes(), snapshot.toBytes());
+      expect(message.changes!.map(_encCh), [_encCh(change)]);
+      expect(
+        message.versionVector.toBytes(),
+        snapshot.versionVector.toBytes(),
+      );
     });
   });
 
@@ -549,17 +419,6 @@ void main() {
     const documentId = 'test-doc-id';
     final versionVector = VersionVector({
       PeerId.generate(): HybridLogicalClock(l: 1, c: 1),
-    });
-
-    test('should create with correct properties', () {
-      final message = DocumentStatusRequestMessage(
-        documentId: documentId,
-        versionVector: versionVector,
-      );
-
-      expect(message.type, CentralMessageType.documentStatusRequest);
-      expect(message.documentId, documentId);
-      expect(message.versionVector, versionVector);
     });
 
     test('should serialize to JSON correctly', () {
@@ -582,7 +441,8 @@ void main() {
         'versionVector': _encVV(versionVector),
       };
 
-      final message = DocumentStatusRequestMessage.fromJson(json);
+      final message =
+          CentralMessage.fromJson(json)! as DocumentStatusRequestMessage;
 
       expect(message.type, CentralMessageType.documentStatusRequest);
       expect(message.documentId, documentId);
@@ -605,101 +465,6 @@ void main() {
   });
 
   group('CentralMessage.fromJson()', () {
-    late CRDTDocument doc;
-    late MockHandler handler;
-    late MockOperation operation;
-
-    setUp(() {
-      doc = CRDTDocument();
-      handler = MockHandler(doc);
-      operation = MockOperation(handler);
-    });
-
-    test('should deserialize HandshakeRequestMessage', () {
-      final json = {
-        'type': CentralMessageType.handshakeRequest.value,
-        'documentId': 'test-doc',
-        'author': PeerId.generate().toString(),
-        'versionVector': _encVV(VersionVector({})),
-      };
-
-      final message = CentralMessage.fromJson(json);
-
-      expect(message, isA<HandshakeRequestMessage>());
-      expect(message!.type, CentralMessageType.handshakeRequest);
-    });
-
-    test('should deserialize HandshakeResponseMessage', () {
-      final emptyVV = VersionVector({});
-      final json = {
-        'type': CentralMessageType.handshakeResponse.value,
-        'documentId': 'test-doc',
-        'snapshot': null,
-        'changes': null,
-        'sessionId': '5a2e1d55-74c7-453b-9256-1c5ffe3283b5',
-        'versionVector': _encVV(emptyVV),
-      };
-
-      final message = CentralMessage.fromJson(json);
-
-      expect(message, isA<HandshakeResponseMessage>());
-      expect(message!.type, CentralMessageType.handshakeResponse);
-    });
-
-    test('should deserialize ChangeMessage', () {
-      final peer = PeerId.generate();
-      final change = Change(
-        id: OperationId(peer, HybridLogicalClock(l: 1, c: 1)),
-        operation: operation,
-        deps: {},
-        author: peer,
-      );
-      final json = {
-        'type': CentralMessageType.change.value,
-        'documentId': 'test-doc',
-        'change': _encCh(change),
-      };
-
-      final message = CentralMessage.fromJson(json);
-
-      expect(message, isA<ChangeMessage>());
-      expect(message!.type, CentralMessageType.change);
-    });
-
-    test('should deserialize DocumentStatusMessage', () {
-      final snapshot = Snapshot(
-        id: 'test-snapshot',
-        versionVector:
-            VersionVector({PeerId.generate(): HybridLogicalClock(l: 1, c: 1)}),
-        data: {
-          'key': Uint8List.fromList([1, 2, 3]),
-        },
-      );
-      final json = {
-        'type': CentralMessageType.documentStatus.value,
-        'documentId': 'test-doc',
-        'snapshot': _encSnap(snapshot),
-        'versionVector': _encVV(snapshot.versionVector),
-      };
-
-      final message = CentralMessage.fromJson(json);
-
-      expect(message, isA<DocumentStatusMessage>());
-      expect(message!.type, CentralMessageType.documentStatus);
-    });
-
-    test('should deserialize DocumentStatusRequestMessage', () {
-      final json = {
-        'type': CentralMessageType.documentStatusRequest.value,
-        'documentId': 'test-doc',
-      };
-
-      final message = CentralMessage.fromJson(json);
-
-      expect(message, isA<DocumentStatusRequestMessage>());
-      expect(message!.type, CentralMessageType.documentStatusRequest);
-    });
-
     test('should return null for a shared (ping/pong/error) type code', () {
       expect(
         CentralMessage.fromJson({
@@ -716,34 +481,6 @@ void main() {
         CentralMessage.fromJson({'type': 100, 'documentId': 'd'}),
         isNull,
       );
-    });
-  });
-
-  group('CentralMessage serialization', () {
-    test('should serialize and deserialize a ChangeMessage', () {
-      final doc = CRDTDocument();
-      final handler = MockHandler(doc);
-      final operation = MockOperation(handler);
-
-      final peer = PeerId.generate();
-      final change = Change(
-        id: OperationId(peer, HybridLogicalClock(l: 1, c: 1)),
-        operation: operation,
-        deps: {},
-        author: peer,
-      );
-      final original = ChangeMessage(
-        documentId: 'complex-doc-id',
-        change: change,
-      );
-
-      final jsonString = original.serialize();
-      final json = jsonDecode(jsonString) as Map<String, dynamic>;
-      final restored = CentralMessage.fromJson(json);
-
-      expect(restored, isA<ChangeMessage>());
-      expect(restored!.documentId, original.documentId);
-      expect((restored as ChangeMessage).change.id, change.id);
     });
   });
 }

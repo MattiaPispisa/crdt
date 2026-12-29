@@ -7,12 +7,16 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_socket_sync/web_socket_server.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:sync_test_infrastructure/io.dart';
 import 'package:test/test.dart';
 
 import '../../utils/stub.dart';
+
+/// The next event of [type] of [server].
+Future<ServerEvent> _next(WebSocketServer server, ServerEventType type) =>
+    server.serverEvents.firstWhere((event) => event.type == type);
 
 void main() {
   group('WebSocketServer', () {
@@ -30,27 +34,12 @@ void main() {
 
     /// registry instance
     late InMemoryCRDTServerRegistry registry;
-    late List<MockWebSocket> mockWebSockets;
-
-    /// codec instance
-    late JsonMessageCodec<Message> codec;
-
-    /// message sent controller used to observe every message
-    /// sent from the server to the clients
-    late StreamController<List<int>> messagesSent;
 
     setUp(() {
-      messagesSent = StreamController<List<int>>.broadcast();
       mockHttpServer = MockHttpServer();
       httpRequestController = StreamController<HttpRequest>.broadcast();
       registry = InMemoryCRDTServerRegistry();
       mockWebSocketTransformer = MockWebSocketTransformer();
-      mockWebSockets = <MockWebSocket>[];
-      codec = JsonMessageCodec<Message>(
-        toJson: (message) => message.toJson(),
-        fromJson: (json) =>
-            CentralMessage.fromJson(json) ?? Message.fromJson(json),
-      );
       server = WebSocketServer.test(
         serverFactory: () async => mockHttpServer,
         serverRegistry: registry,
@@ -64,21 +53,22 @@ void main() {
       await httpRequestController.close();
     });
 
-    test('should create a server', () {
-      late WebSocketServer server;
-      expect(
-        () {
-          server = WebSocketServer(
-            serverFactory: () async => MockHttpServer(),
-            serverRegistry: InMemoryCRDTServerRegistry(),
-          );
-        },
-        returnsNormally,
-      );
-
+    test('has no host nor port before start', () {
       expect(server.host, '');
       expect(server.port, 0);
-      expect(server.serverEvents.isBroadcast, isTrue);
+    });
+
+    test('should refuse an alignedCompactAfter that is not positive', () {
+      for (final create in [WebSocketServer.new, WebSocketServer.test]) {
+        expect(
+          () => create(
+            serverFactory: () async => mockHttpServer,
+            serverRegistry: registry,
+            alignedCompactAfter: 0,
+          ),
+          throwsArgumentError,
+        );
+      }
     });
 
     test('should return false and emit an error when start fails', () async {
@@ -87,58 +77,10 @@ void main() {
         serverRegistry: registry,
         serverTransformer: mockWebSocketTransformer,
       );
-      final events = <ServerEvent>[];
-      failingServer.serverEvents.listen(events.add);
+      final error = _next(failingServer, ServerEventType.error);
 
-      final started = await failingServer.start();
-
-      expect(started, isFalse);
-      await Future<void>.delayed(Duration.zero);
-      expect(
-        events.where((e) => e.type == ServerEventType.error),
-        isNotEmpty,
-      );
-    });
-
-    test('should start the server', () async {
-      stubHttpServer(
-        mockHttpServer: mockHttpServer,
-        httpRequestController: httpRequestController,
-      );
-
-      final started = await server.start();
-      expect(started, isTrue);
-
-      verify(
-        () => mockHttpServer.listen(
-          any(),
-          onError: any(named: 'onError'),
-          cancelOnError: any(named: 'cancelOnError'),
-          onDone: any(named: 'onDone'),
-        ),
-      ).called(1);
-    });
-
-    test('should upgrade request to websocket', () async {
-      stubHttpServer(
-        mockHttpServer: mockHttpServer,
-        httpRequestController: httpRequestController,
-      );
-      stubWebSocket(
-        mockWebSocketTransformer: mockWebSocketTransformer,
-        serverSockets: mockWebSockets,
-        clientSockets: <MockWebSocket>[],
-        messagesSent: messagesSent,
-      );
-
-      final started = await server.start();
-      expect(started, isTrue);
-
-      httpRequestController.add(MockHttpRequest());
-
-      await Future<void>.delayed(Duration.zero);
-
-      verify(() => mockWebSocketTransformer.upgrade(any())).called(1);
+      expect(await failingServer.start(), isFalse);
+      await error;
     });
 
     test('should answer a request that is not an upgrade with 400', () async {
@@ -151,11 +93,12 @@ void main() {
       final request = MockHttpRequest();
       final response = MockHttpResponse();
       when(() => request.response).thenReturn(response);
-      when(response.close).thenAnswer((_) async => null);
+      final answered = Completer<void>();
+      when(response.close).thenAnswer((_) async => answered.complete());
 
       await server.start();
       httpRequestController.add(request);
-      await Future<void>.delayed(Duration.zero);
+      await answered.future;
 
       verify(() => response.statusCode = HttpStatus.badRequest).called(1);
       verify(response.close).called(1);
@@ -172,28 +115,22 @@ void main() {
           .thenReturn(true);
       when(() => mockWebSocketTransformer.upgrade(any()))
           .thenAnswer((_) => Future<WebSocket>.error(error));
-      final events = <ServerEvent>[];
-      server.serverEvents.listen(events.add);
       await server.start();
 
+      final failed = _next(server, ServerEventType.error);
       httpRequestController.add(MockHttpRequest());
-      await Future<void>.delayed(Duration.zero);
 
-      final failure =
-          events.singleWhere((e) => e.type == ServerEventType.error);
+      final failure = await failed;
       expect(failure.error, same(error));
       expect(failure.stackTrace, isNotNull);
 
-      stubWebSocket(
-        mockWebSocketTransformer: mockWebSocketTransformer,
-        serverSockets: mockWebSockets,
-        clientSockets: <MockWebSocket>[],
-        messagesSent: messagesSent,
-      );
+      final socket = MockWebSocket();
+      when(() => socket.close(any())).thenAnswer((_) async {});
+      when(() => mockWebSocketTransformer.upgrade(any()))
+          .thenAnswer((_) async => socket);
+      final connected = _next(server, ServerEventType.clientConnected);
       httpRequestController.add(MockHttpRequest());
-      await Future<void>.delayed(Duration.zero);
-
-      expect(events.last.type, ServerEventType.clientConnected);
+      await connected;
     });
 
     test('should report an error of the http server and stay up', () async {
@@ -202,15 +139,12 @@ void main() {
         httpRequestController: httpRequestController,
       );
       const error = SocketException('accept failed');
-      final events = <ServerEvent>[];
-      server.serverEvents.listen(events.add);
       await server.start();
 
+      final failed = _next(server, ServerEventType.error);
       httpRequestController.addError(error, StackTrace.current);
-      await Future<void>.delayed(Duration.zero);
 
-      final failure =
-          events.singleWhere((e) => e.type == ServerEventType.error);
+      final failure = await failed;
       expect(failure.error, same(error));
       expect(failure.stackTrace, isNotNull);
       expect(server.isRunning, isTrue);
@@ -226,104 +160,58 @@ void main() {
       final request = MockHttpRequest();
       final response = MockHttpResponse();
       when(() => request.response).thenReturn(response);
-      when(response.close).thenAnswer(
-        (_) => Future<dynamic>.error(const SocketException('client gone')),
-      );
+      final answered = Completer<void>();
+      when(response.close).thenAnswer((_) {
+        answered.complete();
+        return Future<dynamic>.error(const SocketException('client gone'));
+      });
 
       await server.start();
       httpRequestController.add(request);
-      await Future<void>.delayed(Duration.zero);
+      await answered.future;
 
       verify(response.close).called(1);
     });
-
-    test('should create a session', () async {
-      final completer = Completer<ServerEvent>();
-
-      stubHttpServer(
-        mockHttpServer: mockHttpServer,
-        httpRequestController: httpRequestController,
-      );
-      stubWebSocket(
-        mockWebSocketTransformer: mockWebSocketTransformer,
-        serverSockets: mockWebSockets,
-        clientSockets: <MockWebSocket>[],
-        messagesSent: messagesSent,
-      );
-
-      server.serverEvents.listen((data) {
-        if (data.type == ServerEventType.clientConnected) {
-          completer.complete(data);
-        }
-      });
-      await server.start();
-
-      httpRequestController.add(MockHttpRequest());
-
-      final event = await completer.future;
-
-      expect(completer.isCompleted, isTrue);
-      expect(event.type, ServerEventType.clientConnected);
-      expect(event.message, contains('Client connected'));
-    });
-
-    test(
-      'should handle handshake',
-      () async {
-        final completer = Completer<Message>();
-        final documentId = PeerId.generate().id;
-
-        final events = <ServerEvent>[];
-
-        stubHttpServer(
-          mockHttpServer: mockHttpServer,
-          httpRequestController: httpRequestController,
-        );
-        stubWebSocket(
-          mockWebSocketTransformer: mockWebSocketTransformer,
-          serverSockets: mockWebSockets,
-          clientSockets: <MockWebSocket>[],
-          messagesSent: messagesSent,
-        );
-
-        await registry.addDocument(documentId);
-
-        messagesSent.stream.listen((data) {
-          final message = codec.decode(data);
-          completer.complete(message);
-        });
-        server.serverEvents.listen(events.add);
-        await server.start();
-
-        httpRequestController.add(MockHttpRequest());
-        final client = PeerId.generate();
-        await Future<void>.delayed(Duration.zero);
-
-        mockWebSockets.first.incomingController.add(
-          codec.encode(
-            HandshakeRequestMessage(
-              author: client,
-              documentId: documentId,
-              versionVector: VersionVector({}),
-            ),
-          )!,
-        );
-
-        final message = await completer.future;
-
-        expect(completer.isCompleted, isTrue);
-        expect(message.type, CentralMessageType.handshakeResponse);
-        expect(message.documentId, documentId);
-        expect(message, isA<HandshakeResponseMessage>());
-
-        await Future<void>.delayed(Duration.zero);
-
-        final handshakeMessage = events.last;
-        expect(
-          handshakeMessage.message,
-          contains('handshake completed:'),
-        );
-      },
-    );
   });
+
+  group(
+    'WebSocketServer on a real socket',
+    () {
+      test('stop() closes the port and start() serves again', () async {
+        final ports = <int>[];
+        final server = WebSocketServer(
+          serverFactory: () async {
+            final http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+            addTearDown(() => http.close(force: true));
+            ports.add(http.port);
+            return http;
+          },
+          serverRegistry: InMemoryCRDTServerRegistry(),
+        );
+        addTearDown(server.dispose);
+
+        await Future.wait([server.start(), server.start()]).timeout(limit);
+        await server.stop().timeout(limit);
+
+        for (final port in ports) {
+          await expectLater(
+            Socket.connect(InternetAddress.loopbackIPv4, port, timeout: limit),
+            throwsA(isA<SocketException>()),
+          );
+        }
+        expect(ports, hasLength(1));
+
+        expect(await server.start().timeout(limit), isTrue);
+        final connected = server.serverEvents.firstWhere(
+          (event) => event.type == ServerEventType.clientConnected,
+        );
+        final socket = await WebSocket.connect(
+          'ws://${server.host}:${server.port}',
+        ).timeout(limit);
+        addTearDown(socket.close);
+        await connected.timeout(limit);
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 15)),
+  );
 }

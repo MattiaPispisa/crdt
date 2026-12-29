@@ -13,18 +13,12 @@ void main() {
       expect(frameToBytes(bytes), same(bytes));
     });
 
-    test('decodes ASCII text frames with utf8', () {
-      expect(frameToBytes('hello'), utf8.encode('hello'));
-    });
-
     test('decodes multi-byte / non-ASCII text frames with utf8', () {
       // Regression for the `codeUnits` bug: `codeUnits` returns UTF-16 units,
       // which differ from the UTF-8 bytes the server encodes with. A round
       // trip must reproduce the exact bytes the peer produced.
       const text = 'caffè — 🚀 déjà vu';
       expect(frameToBytes(text), utf8.encode(text));
-      // And it must NOT match the buggy codeUnits path.
-      expect(frameToBytes(text), isNot(equals(text.codeUnits)));
     });
 
     test('throws on unsupported frame types', () {

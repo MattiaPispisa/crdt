@@ -77,6 +77,7 @@ cd server
 npm install   # if sharp fails building from source because a global
               # libvips is installed: SHARP_IGNORE_GLOBAL_LIBVIPS=1 npm install
 npx wrangler dev   # state persists in .wrangler/state
+npm test           # the Worker tests
 
 # or Dart Frog (needs the dart_frog CLI: dart pub global activate dart_frog_cli)
 cd server_dart_frog

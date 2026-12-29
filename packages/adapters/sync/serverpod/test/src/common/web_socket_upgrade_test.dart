@@ -8,7 +8,6 @@ import 'package:crdt_lf_sync/central_server.dart';
 import 'package:crdt_socket_sync_serverpod/src/common/web_socket_upgrade.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
-import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../utils/serve.dart';
 
@@ -19,12 +18,12 @@ void main() {
     late Serverpod pod;
     late Uri url;
 
-    Future<void> serveUpgrade({Duration? pingInterval}) async {
+    Future<void> serveUpgrade() async {
       (pod, url) = await serveRoute(
         ResultRoute(
           () => hostWebSocketUpgrade(
             host,
-            pingInterval: pingInterval,
+            pingInterval: null,
             allowAnyOrigin: false,
           ),
         ),
@@ -42,20 +41,24 @@ void main() {
       await stopPod(pod);
     });
 
-    test('an upgraded request becomes a session on the host', () async {
-      await serveUpgrade(pingInterval: const Duration(seconds: 5));
+    test('a client that closes is a disconnection on the host', () async {
+      await serveUpgrade();
       await host.start();
 
-      final connected = host.serverEvents.firstWhere(
-        (event) => event.type == ServerEventType.clientConnected,
-      );
+      final connected = eventsOf(
+        host.serverEvents,
+        ServerEventType.clientConnected,
+      ).first;
+      final disconnected = eventsOf(
+        host.serverEvents,
+        ServerEventType.clientDisconnected,
+      ).first;
 
-      final channel = WebSocketChannel.connect(url);
-      await channel.ready;
-
-      await expectLater(connected, completes);
-
+      final channel = await connectClient(url);
+      await connected.timeout(limit);
       await channel.sink.close();
+
+      await expectLater(disconnected.timeout(limit), completes);
     });
 
     test(
@@ -65,10 +68,12 @@ void main() {
         await host.start();
         await host.stop();
 
-        final channel = WebSocketChannel.connect(url);
-        await channel.ready;
+        final channel = await connectClient(url);
 
-        await expectLater(channel.stream.drain<void>(), completes);
+        await expectLater(
+          channel.stream.drain<void>().timeout(limit),
+          completes,
+        );
       },
     );
   });

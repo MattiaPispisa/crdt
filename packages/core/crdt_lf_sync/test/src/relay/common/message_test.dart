@@ -6,7 +6,6 @@ import 'dart:convert';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/central/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
-import 'package:crdt_lf_sync/src/common/plugin/common.dart';
 import 'package:crdt_lf_sync/src/relay/common/common.dart';
 import 'package:test/test.dart';
 
@@ -14,25 +13,42 @@ void main() {
   group('RelayMessage', () {
     const documentId = 'room-1';
 
-    /// Encodes with [Message.toJson] and decodes with [RelayMessage.fromJson],
-    /// asserting the round-tripped JSON is identical.
+    /// Encodes with [Message.toJson] and decodes with [RelayMessage.fromJson].
     T roundTrip<T extends Message>(T message) {
       final json =
           jsonDecode(jsonEncode(message.toJson())) as Map<String, dynamic>;
       final decoded = RelayMessage.fromJson(json);
-      expect(decoded, isNotNull);
       expect(decoded, isA<T>());
-      expect(decoded!.toJson(), message.toJson());
+      return decoded! as T;
+    }
+
+    /// Checks that [message] is [frame] on the wire, and that [frame] is read
+    /// as such a message.
+    ///
+    /// The maps are written by hand: relays in other languages read them.
+    T onTheWire<T extends Message>(T message, Map<String, dynamic> frame) {
+      expect(message.toJson(), frame);
+      final decoded = RelayMessage.fromJson(frame);
+      expect(decoded, isA<T>());
+      expect(decoded!.toJson(), frame);
       return decoded as T;
     }
 
-    test('hello round-trips', () {
-      final author = PeerId.generate();
-      final decoded = roundTrip(
+    final author = PeerId.generate();
+
+    test('hello', () {
+      final decoded = onTheWire(
         RelayHelloMessage(documentId: documentId, author: author),
+        {
+          'type': 20,
+          'documentId': documentId,
+          'author': author.toString(),
+          'protocolVersion': 1,
+        },
       );
       expect(decoded.author, author);
       expect(decoded.protocolVersion, Protocol.protocolVersion);
+      expect(decoded.acceptsFragments, isFalse);
     });
 
     test('hello and welcome from a build without the version still decode', () {
@@ -42,10 +58,8 @@ void main() {
       // The literal below is on purpose: it must not follow
       // Protocol.protocolVersion when that moves on, or an old peer would be
       // read as current and accepted.
-      final author = PeerId.generate();
-
       final hello = RelayHelloMessage.fromJson({
-        'type': RelayMessageType.relayHello.value,
+        'type': 20,
         'documentId': documentId,
         'author': author.toString(),
       });
@@ -53,7 +67,7 @@ void main() {
       expect(Protocol.firstProtocolVersion, 1);
 
       final welcome = RelayWelcomeMessage.fromJson({
-        'type': RelayMessageType.relayWelcome.value,
+        'type': 21,
         'documentId': documentId,
         'sessionId': 'session-1',
         'changes': <String>[],
@@ -66,37 +80,51 @@ void main() {
       expect(welcome.acceptsFragments, isFalse);
     });
 
-    test('hello and welcome carry acceptsFragments only when true', () {
-      final author = PeerId.generate();
-      for (final accepts in [true, false]) {
-        final hello = roundTrip(
-          RelayHelloMessage(
-            documentId: documentId,
-            author: author,
-            acceptsFragments: accepts,
-          ),
-        );
-        final welcome = roundTrip(
-          RelayWelcomeMessage(
-            documentId: documentId,
-            sessionId: 'session-1',
-            changes: const [],
-            seq: 0,
-            logLength: 0,
-            compact: false,
-            acceptsFragments: accepts,
-          ),
-        );
+    test('hello and welcome say that they accept fragments', () {
+      final hello = onTheWire(
+        RelayHelloMessage(
+          documentId: documentId,
+          author: author,
+          acceptsFragments: true,
+        ),
+        {
+          'type': 20,
+          'documentId': documentId,
+          'author': author.toString(),
+          'protocolVersion': 1,
+          'acceptsFragments': true,
+        },
+      );
+      final welcome = onTheWire(
+        const RelayWelcomeMessage(
+          documentId: documentId,
+          sessionId: 'session-1',
+          changes: [],
+          seq: 0,
+          logLength: 0,
+          compact: false,
+          acceptsFragments: true,
+        ),
+        {
+          'type': 21,
+          'documentId': documentId,
+          'sessionId': 'session-1',
+          'snapshot': null,
+          'changes': <String>[],
+          'seq': 0,
+          'logLength': 0,
+          'compact': false,
+          'protocolVersion': 1,
+          'acceptsFragments': true,
+        },
+      );
 
-        expect(hello.acceptsFragments, accepts);
-        expect(welcome.acceptsFragments, accepts);
-        expect(hello.toJson().containsKey('acceptsFragments'), accepts);
-        expect(welcome.toJson().containsKey('acceptsFragments'), accepts);
-      }
+      expect(hello.acceptsFragments, isTrue);
+      expect(welcome.acceptsFragments, isTrue);
     });
 
-    test('welcome round-trips', () {
-      final decoded = roundTrip(
+    test('welcome', () {
+      final decoded = onTheWire(
         const RelayWelcomeMessage(
           documentId: documentId,
           sessionId: 'session-1',
@@ -106,6 +134,17 @@ void main() {
           logLength: 2,
           compact: true,
         ),
+        {
+          'type': 21,
+          'documentId': documentId,
+          'sessionId': 'session-1',
+          'snapshot': 'c25hcA==',
+          'changes': ['YQ==', 'Yg=='],
+          'seq': 12,
+          'logLength': 2,
+          'compact': true,
+          'protocolVersion': 1,
+        },
       );
       expect(decoded.sessionId, 'session-1');
       expect(decoded.snapshot, 'c25hcA==');
@@ -116,70 +155,86 @@ void main() {
       expect(decoded.protocolVersion, Protocol.protocolVersion);
     });
 
-    test('welcome round-trips without snapshot', () {
-      final decoded = roundTrip(
-        const RelayWelcomeMessage(
-          documentId: documentId,
-          sessionId: 'session-1',
-          changes: [],
-          seq: 0,
-          logLength: 0,
-          compact: false,
-        ),
-      );
-      expect(decoded.snapshot, isNull);
-      expect(decoded.changes, isEmpty);
-    });
-
-    test('push round-trips', () {
-      final decoded = roundTrip(
+    test('push', () {
+      final decoded = onTheWire(
         const RelayPushMessage(documentId: documentId, changes: ['YQ==']),
+        {
+          'type': 22,
+          'documentId': documentId,
+          'changes': ['YQ=='],
+        },
       );
       expect(decoded.changes, ['YQ==']);
     });
 
-    test('ack round-trips', () {
-      final decoded = roundTrip(
+    test('ack', () {
+      final decoded = onTheWire(
         const RelayAckMessage(
           documentId: documentId,
           seq: 42,
           count: 3,
-          logLength: 42,
+          logLength: 40,
           compact: false,
         ),
+        {
+          'type': 23,
+          'documentId': documentId,
+          'seq': 42,
+          'count': 3,
+          'logLength': 40,
+          'compact': false,
+        },
       );
       expect(decoded.seq, 42);
       expect(decoded.count, 3);
+      expect(decoded.logLength, 40);
+      expect(decoded.compact, isFalse);
     });
 
-    test('changes round-trips', () {
-      final decoded = roundTrip(
+    test('changes', () {
+      final decoded = onTheWire(
         const RelayChangesMessage(
           documentId: documentId,
           changes: ['YQ==', 'Yg=='],
           seq: 9,
           from: 'session-2',
         ),
+        {
+          'type': 24,
+          'documentId': documentId,
+          'changes': ['YQ==', 'Yg=='],
+          'seq': 9,
+          'from': 'session-2',
+        },
       );
-      expect(decoded.changes, hasLength(2));
+      expect(decoded.changes, ['YQ==', 'Yg==']);
       expect(decoded.seq, 9);
       expect(decoded.from, 'session-2');
     });
 
-    test('snapshot upload round-trips', () {
-      final decoded = roundTrip(
+    test('snapshot upload', () {
+      final decoded = onTheWire(
         const RelaySnapshotUploadMessage(
           documentId: documentId,
           snapshot: 'c25hcA==',
           upToSeq: 200,
         ),
+        {
+          'type': 25,
+          'documentId': documentId,
+          'snapshot': 'c25hcA==',
+          'upToSeq': 200,
+        },
       );
       expect(decoded.snapshot, 'c25hcA==');
       expect(decoded.upToSeq, 200);
     });
 
-    test('state request round-trips', () {
-      roundTrip(const RelayStateRequestMessage(documentId: documentId));
+    test('state request', () {
+      onTheWire(
+        const RelayStateRequestMessage(documentId: documentId),
+        {'type': 26, 'documentId': documentId},
+      );
     });
 
     test('push preserves crdt_lf change bytes exactly', () {
@@ -229,43 +284,6 @@ void main() {
       expect(relayCodes.every((code) => code >= 20 && code <= 39), isTrue);
       // Plugin codes start at 100.
       expect(relayCodes.every((code) => code < 100), isTrue);
-    });
-
-    test('getTypeOrNull reads the type of an encoded relay frame', () {
-      final codec = JsonMessageCodec<Message>(
-        toJson: (message) => message.toJson(),
-        fromJson: (json) =>
-            RelayMessage.fromJson(json) ?? Message.fromJson(json),
-      );
-
-      final data = codec.encode(
-        const RelayStateRequestMessage(documentId: documentId),
-      );
-      expect(
-        Message.getTypeOrNull(data!),
-        RelayMessageType.relayStateRequest.value,
-      );
-    });
-
-    test('a plugin-aware codec decodes relay and core frames', () {
-      final codec = PluginAwareMessageCodec.fromPlugins(
-        plugins: const [],
-        defaultCodec: JsonMessageCodec<Message>(
-          toJson: (message) => message.toJson(),
-          fromJson: (json) =>
-              RelayMessage.fromJson(json) ?? Message.fromJson(json),
-        ),
-      );
-
-      final relayFrame = codec.encode(
-        const RelayPushMessage(documentId: documentId, changes: ['YQ==']),
-      );
-      expect(codec.decode(relayFrame!), isA<RelayPushMessage>());
-
-      final coreFrame = codec.encode(
-        Message.ping(documentId: documentId, timestamp: 7),
-      );
-      expect(codec.decode(coreFrame!), isA<PingMessage>());
     });
   });
 }

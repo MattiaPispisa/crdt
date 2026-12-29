@@ -1,6 +1,6 @@
 ---
 title: crdt_socket_sync 0.10.x → 0.11.0
-description: New names, moved server-client values, a generic CRDTReplica, errors that are now reported. A 0.10.x peer still connects.
+description: New names, moved server-client values, a generic CRDTReplica, errors that are now reported, pruning off by default. A 0.10.x peer still connects.
 ---
 
 # crdt_socket_sync 0.10.x → 0.11.0
@@ -15,7 +15,32 @@ pieces of a large message are any bytes.
 
 The Dart API changes in three places: `CRDTReplica`, the client of a plugin, and
 [some names and values](#what-breaks). [Errors](#errors) are also reported in a
-new way. The wire codes stay the same.
+new way, and a server [no longer prunes on its own](#history-pruning). The wire
+codes stay the same.
+
+## History pruning
+
+In 0.10.x a server-client server took a snapshot, and pruned the history, as
+soon as every client was aligned. Now it does that only when you ask, because
+pruning drops the undo history of the clients. To prune, set the size of the log
+that starts it:
+
+```dart
+final server = WebSocketServer(
+  serverFactory: () => HttpServer.bind('localhost', 8080),
+  serverRegistry: registry,
+  alignedCompactAfter: 500,
+);
+```
+
+Without it the log of a document grows. `CentralSessionHost` takes the same
+parameter, so this also holds for the Dart Frog and Serverpod adapters. The
+relay is unchanged. See
+[History pruning](../../connectors/sync/server-client.mdx#history-pruning).
+
+A client also no longer drops in silence the changes that only its snapshot
+holds: see
+[Changes only a snapshot holds](../../connectors/sync/server-client.mdx#changes-only-a-snapshot-holds).
 
 ## CRDTReplica
 

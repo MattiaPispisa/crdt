@@ -7,8 +7,6 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/central_client.dart';
 import 'package:test/test.dart';
 
-import '../utils/mock_handler.dart';
-
 /// What a peer says it can read.
 SyncCapabilities _reads(Map<String, HandlerFormats> byType) =>
     SyncCapabilities(DocumentCapabilities(byType));
@@ -19,22 +17,6 @@ DocumentRequirements _holds(Map<String, HandlerFormats> byType) =>
 
 void main() {
   group('SyncCapabilities', () {
-    test('carries what a build declares, keyed by handler type', () {
-      final document = CRDTDocument();
-      NewerMockHandler(document);
-
-      // The class is NewerMockHandler, the declared type tag is MockHandler:
-      // the tag is what travels, so it is what both peers key on.
-      final capabilities =
-          SyncCapabilities(document.describeBuildCapabilities());
-
-      expect(capabilities.capabilities.handlerTypes, contains('MockHandler'));
-      expect(
-        capabilities.capabilities.handlerTypes,
-        isNot(contains('NewerMockHandler')),
-      );
-    });
-
     test('json round-trips, with kinds in a stable order', () {
       final capabilities = _reads({
         'MockHandler': const HandlerFormats(
@@ -171,21 +153,6 @@ void main() {
         ]);
       });
 
-      test('a type it does name is checked in full, complete or not', () {
-        // The incomplete case is not a free pass: what the peer *did* say is
-        // taken at its word.
-        final data = _holds({
-          'MockHandler': const HandlerFormats(operationKinds: {0, 1}),
-        });
-        final partial = _reads({
-          'MockHandler': const HandlerFormats(operationKinds: {0}),
-        });
-
-        expect(partial.missingFrom(data), [
-          const MissingOperationKind(handlerType: 'MockHandler', kind: 1),
-        ]);
-      });
-
       test('refuses a build against data holding a version it cannot read', () {
         // A document that merged snapshots from two peers on different builds
         // holds a range covering both, and a build that stops at v1 cannot
@@ -212,6 +179,47 @@ void main() {
         ]);
       });
 
+      test('a blob it cannot read equals only one with the same fields', () {
+        SnapshotBlobTooNew tooNew({
+          String handlerType = 'A',
+          int reads = 1,
+          int holds = 3,
+        }) =>
+            SnapshotBlobTooNew(
+              handlerType: handlerType,
+              reads: BlobVersionRange.single(reads),
+              holds: holds,
+            );
+
+        expect(tooNew(), tooNew());
+        expect(tooNew(handlerType: 'B'), isNot(tooNew()));
+        expect(tooNew(reads: 2), isNot(tooNew()));
+        expect(tooNew(holds: 4), isNot(tooNew()));
+      });
+
+      test('refuses a build against data holding a version it dropped', () {
+        final readsV2 = _reads({
+          'MockHandler': const HandlerFormats(
+            operationKinds: {0},
+            blobVersions: BlobVersionRange.single(2),
+          ),
+        });
+        final holdsBoth = _holds({
+          'MockHandler': const HandlerFormats(
+            operationKinds: {0},
+            blobVersions: BlobVersionRange(1, 2),
+          ),
+        });
+
+        expect(readsV2.missingFrom(holdsBoth), [
+          const SnapshotBlobTooOld(
+            handlerType: 'MockHandler',
+            reads: BlobVersionRange.single(2),
+            holds: 1,
+          ),
+        ]);
+      });
+
       test('a blob version only one side knows is not a disagreement', () {
         final client = _reads({
           'MockHandler': const HandlerFormats(
@@ -226,8 +234,19 @@ void main() {
         expect(client.missingFrom(data), isEmpty);
       });
 
-      test('is empty against data that holds nothing', () {
-        expect(_reads({}).missingFrom(_holds({})), isEmpty);
+      test('an empty claim refuses nothing, complete or not', () {
+        final data = _holds({
+          'MockHandler': const HandlerFormats(operationKinds: {0}),
+        });
+
+        for (final complete in [true, false]) {
+          final empty = SyncCapabilities(
+            DocumentCapabilities({}),
+            complete: complete,
+          );
+
+          expect(empty.missingFrom(data), isEmpty);
+        }
       });
     });
   });

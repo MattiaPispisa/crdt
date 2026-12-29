@@ -10,26 +10,12 @@ import 'package:test/test.dart';
 
 import '../../../utils/fake_connection.dart';
 import '../../../utils/original_fault.dart';
-
-/// A connection whose sends never complete: a peer that stopped reading.
-class _StuckConnection extends FakeTransportConnection {
-  @override
-  Future<void> send(List<int> data) {
-    sent.add(data);
-    return Completer<void>().future;
-  }
-}
+import '../../../utils/scripted_connector.dart';
 
 /// The signaling host, driven through `acceptConnection` with raw frames.
 void main() {
   group('SignalingHost', () {
     const room = 'room-1';
-
-    final codec = JsonMessageCodec<Message>(
-      toJson: (message) => message.toJson(),
-      fromJson: (json) =>
-          SignalingMessage.fromJson(json) ?? Message.fromJson(json),
-    );
 
     late SignalingHost host;
     late List<ServerEvent> events;
@@ -38,8 +24,10 @@ void main() {
       SignalingAuthorize? authorize,
       int maxPayloadSize = SignalingProtocol.defaultMaxPayloadSize,
       int? maxBufferSize,
+      int maxPeers = SignalingProtocol.defaultMaxPeers,
     }) {
       host = SignalingHost(
+        maxPeers: maxPeers,
         authorize: authorize,
         maxPayloadSize: maxPayloadSize,
         maxBufferSize: maxBufferSize,
@@ -51,17 +39,15 @@ void main() {
     tearDown(() => host.dispose());
 
     List<Message> received(FakeTransportConnection connection) {
-      return connection.sent.map(codec.decode).nonNulls.toList();
+      return connection.sent.map(wireCodec.decode).nonNulls.toList();
     }
-
-    Future<void> settle() => Future<void>.delayed(Duration.zero);
 
     Future<(FakeTransportConnection, SignalingSession)> connect([
       FakeTransportConnection? custom,
     ]) async {
       final connection = custom ?? FakeTransportConnection();
       final session = host.acceptConnection(connection)!;
-      await settle();
+      await pumpEventQueue();
       return (connection, session);
     }
 
@@ -69,8 +55,8 @@ void main() {
       FakeTransportConnection connection,
       Message message,
     ) async {
-      connection.receive(codec.encode(message)!);
-      await settle();
+      connection.receive(wireCodec.encode(message)!);
+      await pumpEventQueue();
     }
 
     Future<(FakeTransportConnection, SignalingSession)> join(
@@ -121,14 +107,15 @@ void main() {
     test('a signal for another room is answered INVALID_MESSAGE', () async {
       startHost();
       final (connection, _) = await join(PeerId.generate());
-      final (other, _) = await join(PeerId.generate());
+      final target = PeerId.generate();
+      final (other, _) = await join(target);
       other.sent.clear();
 
       await deliver(
         connection,
         SignalingSignalMessage(
           documentId: 'room-2',
-          to: PeerId.generate(),
+          to: target,
           payload: 'x',
         ),
       );
@@ -169,30 +156,26 @@ void main() {
 
       connection
         ..receive(
-          codec.encode(
+          wireCodec.encode(
             SignalingJoinMessage(documentId: room, peerId: PeerId.generate()),
           )!,
         )
         ..receive(
-          codec.encode(
+          wireCodec.encode(
             SignalingJoinMessage(
               documentId: 'room-2',
               peerId: PeerId.generate(),
             ),
           )!,
         );
-      await settle();
-      await settle();
+      await pumpEventQueue();
+      await pumpEventQueue();
 
       expect(host.rooms, {room});
       expect(
         received(connection).whereType<ErrorMessage>().single.code,
         Protocol.errorInvalidMessage,
       );
-
-      await connection.peerCloses();
-      await settle();
-      expect(host.rooms, isEmpty);
     });
 
     test('a payload over maxPayloadSize is refused to its sender', () async {
@@ -227,50 +210,155 @@ void main() {
 
       final fragments =
           FrameFragmenter(maxFrameSize: 1024).split(List.filled(4000, 0));
-      for (final fragment in fragments.take(3)) {
+      for (final fragment in fragments.take(2)) {
         connection.receive(fragment);
-        await settle();
+        await pumpEventQueue();
       }
+      // About 2000 bytes: within the limit.
+      expect(connection.sent, isEmpty);
 
+      connection.receive(fragments.elementAt(2));
+      await pumpEventQueue();
       expect(
         (received(connection).single as ErrorMessage).code,
         Protocol.errorMessageTooLarge,
       );
     });
 
-    test('signals a peer does not read are refused, its session stays',
+    test('signals past what a stuck peer can hold are refused, the rest arrive',
         () async {
       startHost(maxBufferSize: 8 * 1024);
       final target = PeerId.generate();
+      final gate = Completer<void>();
       final (sender, _) = await join(PeerId.generate());
-      final (stuck, _) = await join(target, _StuckConnection());
+      final (stuck, _) =
+          await join(target, FakeTransportConnection()..gate = gate);
+
+      Future<void> signal(int number) => deliver(
+            sender,
+            SignalingSignalMessage(
+              documentId: room,
+              to: target,
+              payload: '$number'.padRight(1000),
+            ),
+          );
+      List<String> arrived() => [
+            for (final message
+                in received(stuck).whereType<SignalingSignalMessage>())
+              message.payload.trim(),
+          ];
 
       for (var i = 0; i < 10; i++) {
-        await deliver(
-          sender,
-          SignalingSignalMessage(
-            documentId: room,
-            to: target,
-            payload: 'x' * 1000,
-          ),
-        );
+        await signal(i);
       }
 
       expect(stuck.isClosed, isFalse);
       expect(host.peersIn(room), contains(target));
+      // Half of the buffer holds three signals.
       expect(
         received(sender).whereType<ErrorMessage>().map((e) => e.code),
-        contains(SignalingProtocol.errorPeerBusy),
+        List.filled(7, SignalingProtocol.errorPeerBusy),
       );
+
+      gate.complete();
+      await pumpEventQueue();
+      expect(arrived(), ['0', '1', '2']);
+
+      // It reads again: there is room for the next signal.
+      await signal(10);
+      expect(arrived(), ['0', '1', '2', '10']);
     });
 
-    test('a maxPayloadSize below 1 throws', () {
+    test('a signal that fills the whole budget of its target is accepted',
+        () async {
+      final target = PeerId.generate();
+      final from = PeerId.generate();
+      final signal = SignalingSignalMessage(
+        documentId: room,
+        to: target,
+        payload: 'x' * 1000,
+      );
+      final forwarded = SignalingSignalMessage(
+        documentId: room,
+        to: target,
+        from: from,
+        payload: signal.payload,
+      );
+      // Half of the buffer forwards signals.
+      startHost(maxBufferSize: 2 * wireCodec.encode(forwarded)!.length);
+      final (sender, _) = await join(from);
+      final gate = Completer<void>();
+      final (stuck, _) =
+          await join(target, FakeTransportConnection()..gate = gate);
+      sender.sent.clear();
+
+      await deliver(sender, signal);
+
+      expect(sender.sent, isEmpty);
+      gate.complete();
+      await pumpEventQueue();
+      expect(received(stuck).last, isA<SignalingSignalMessage>());
+    });
+
+    test('maxPeers or maxPayloadSize below 1 throws', () {
+      expect(() => SignalingHost(maxPeers: 0), throwsArgumentError);
       expect(() => SignalingHost(maxPayloadSize: 0), throwsArgumentError);
       host = SignalingHost();
     });
 
-    test('another protocol version is refused and closed', () async {
+    test('a maxPayloadSize of 1 forwards a payload of one character', () async {
+      startHost(maxPayloadSize: 1);
+      final target = PeerId.generate();
+      final (sender, _) = await join(PeerId.generate());
+      final (receiver, _) = await join(target);
+
+      await deliver(
+        sender,
+        SignalingSignalMessage(documentId: room, to: target, payload: 'x'),
+      );
+
+      expect(received(receiver).last, isA<SignalingSignalMessage>());
+    });
+
+    test('a full room still takes the newer join of a member', () async {
+      startHost(maxPeers: 1);
+      final peerId = PeerId.generate();
+      final (first, _) = await join(peerId);
+
+      final (second, _) = await join(peerId);
+
+      expect(received(second).single, isA<SignalingJoinedMessage>());
+      expect(
+        (received(first).last as ErrorMessage).code,
+        SignalingProtocol.errorPeerReplaced,
+      );
+      expect(host.peersIn(room), {peerId});
+    });
+
+    test('a stop tells no leaving peer about the others', () async {
       startHost();
+      await join(PeerId.generate());
+      await join(PeerId.generate());
+
+      await host.stop();
+      await pumpEventQueue();
+
+      expect(
+        events.where((e) => e.type == ServerEventType.clientDisconnected),
+        hasLength(2),
+      );
+      expect(events.where((e) => e.type == ServerEventType.error), isEmpty);
+    });
+
+    test('another protocol version is refused and closed, not authorized',
+        () async {
+      var authorized = 0;
+      startHost(
+        authorize: (_, __, ___) {
+          authorized++;
+          return true;
+        },
+      );
       final (connection, _) = await connect();
 
       await deliver(
@@ -281,40 +369,36 @@ void main() {
           protocolVersion: Protocol.protocolVersion + 1,
         ),
       );
-      await settle();
+      await pumpEventQueue();
 
       expect(
         (received(connection).single as ErrorMessage).code,
         Protocol.errorUnsupportedProtocolVersion,
       );
+      expect(authorized, 0);
       expect(connection.isClosed, isTrue);
       expect(host.rooms, isEmpty);
     });
 
-    test('an authorize that throws is reported with its cause', () async {
+    test('an authorize that throws refuses the join, reported with its cause',
+        () async {
       final fault = OriginalFault();
       startHost(authorize: (_, __, ___) => fault.raise());
 
-      await join(PeerId.generate());
-      await settle();
+      final (connection, _) = await join(PeerId.generate());
+      await pumpEventQueue();
+
+      expect(
+        (received(connection).single as ErrorMessage).code,
+        SignalingProtocol.errorJoinRefused,
+      );
+      expect(connection.isClosed, isTrue);
+      expect(host.rooms, isEmpty);
 
       expect(
         events.where((e) => e.error != null),
         [fault.isCarried],
       );
-    });
-
-    test('an authorize that fails after dispose is silent', () async {
-      final fault = OriginalFault();
-      final gate = Completer<bool>();
-      startHost(authorize: (_, __, ___) => gate.future);
-      await join(PeerId.generate());
-
-      await host.dispose();
-      gate.completeError(fault.error, fault.stackTrace);
-      await settle();
-
-      expect(events.where((e) => e.error != null), isEmpty);
     });
 
     test('a replaced peer that cannot be told leaves no unhandled error',
@@ -326,7 +410,7 @@ void main() {
       replaced.sendFault = fault;
 
       final (connection, _) = await join(peerId);
-      await settle();
+      await pumpEventQueue();
 
       expect(replaced.isClosed, isTrue);
       expect(received(connection).single, isA<SignalingJoinedMessage>());
@@ -336,15 +420,36 @@ void main() {
       );
     });
 
+    test('a replaced session that has not read it yet does not join again',
+        () async {
+      startHost();
+      final peerId = PeerId.generate();
+      final gate = Completer<void>();
+      final (stuck, _) = await join(peerId);
+      stuck.gate = gate;
+      final (_, newer) = await join(peerId);
+
+      await deliver(
+        stuck,
+        SignalingJoinMessage(documentId: room, peerId: peerId),
+      );
+
+      expect(newer.room, room);
+      gate.complete();
+      await pumpEventQueue();
+      expect(stuck.isClosed, isTrue);
+      expect(host.rooms, {room});
+    });
+
     test('a session that closes while authorize runs never joins', () async {
       final gate = Completer<bool>();
       startHost(authorize: (_, __, ___) => gate.future);
       final (connection, _) = await join(PeerId.generate());
 
       await connection.peerCloses();
-      await settle();
+      await pumpEventQueue();
       gate.complete(true);
-      await settle();
+      await pumpEventQueue();
 
       expect(host.rooms, isEmpty);
       expect(connection.sent, isEmpty);
@@ -353,14 +458,18 @@ void main() {
     test('a host stopped while authorize runs never joins', () async {
       final gate = Completer<bool>();
       startHost(authorize: (_, __, ___) => gate.future);
-      final (connection, _) = await join(PeerId.generate());
+      await join(PeerId.generate());
 
-      await host.stop();
+      // In the same turn: authorize returns before the host drops the session.
       gate.complete(true);
-      await settle();
+      final stopping = host.stop();
+      await stopping;
+      await pumpEventQueue();
 
-      expect(host.rooms, isEmpty);
-      expect(received(connection), isEmpty);
+      expect(
+        events.where((e) => e.type == ServerEventType.clientHandshake),
+        isEmpty,
+      );
     });
 
     test('the room is gone once its last peer leaves', () async {
@@ -369,7 +478,7 @@ void main() {
       expect(host.rooms, {room});
 
       await connection.peerCloses();
-      await settle();
+      await pumpEventQueue();
 
       expect(host.rooms, isEmpty);
       expect(host.peersIn(room), isEmpty);

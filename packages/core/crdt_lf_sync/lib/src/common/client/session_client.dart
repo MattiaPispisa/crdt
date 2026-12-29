@@ -259,6 +259,9 @@ abstract class CRDTSessionClient implements PluginClient {
   Stream<Message> get messages;
 
   /// Connect the client to the server
+  ///
+  /// On a client that is not connected it opens a connection at once, with no
+  /// backoff: a call on every fault retries in a tight loop.
   @override
   Future<bool> connect();
 

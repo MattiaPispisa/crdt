@@ -9,21 +9,10 @@ import 'package:crdt_webrtc_sync_example/shared_text.dart';
 import 'package:test/test.dart';
 import 'package:web/web.dart';
 
+import 'helpers/wait_for.dart';
+
 /// No ICE servers, so the test runs offline (see `dart_test.yaml`).
 const _offline = <String, dynamic>{'iceServers': <Object>[]};
-
-Future<void> _waitUntil(
-  bool Function() condition, {
-  Duration timeout = const Duration(seconds: 20),
-}) async {
-  final deadline = DateTime.now().add(timeout);
-  while (!condition()) {
-    if (DateTime.now().isAfter(deadline)) {
-      fail('Condition not met within $timeout');
-    }
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-  }
-}
 
 /// Types [value] into [textarea], the way a user does.
 void _type(HTMLTextAreaElement textarea, String value) {
@@ -38,6 +27,10 @@ typedef _Page =
       HTMLElement status,
       CRDTReplica<WebRtcPeerClient> replica,
     });
+
+/// Waits until the textarea of [page] shows [text].
+Future<void> _shows(_Page page, String text) =>
+    waitFor(page.replica.document.updates, () => page.textarea.value == text);
 
 void main() {
   late String url;
@@ -72,32 +65,34 @@ void main() {
     final alice = await open();
     final bob = await open();
 
-    await _waitUntil(
-      () => [alice, bob].every(
-        (page) => page.status.textContent == 'connected, 1 peer(s) linked',
-      ),
-    );
+    for (final page in [alice, bob]) {
+      await waitFor(
+        page.replica.client!.peers,
+        () => page.status.textContent == 'connected, 1 peer(s) linked',
+      );
+    }
 
     _type(alice.textarea, 'Hello');
-    await _waitUntil(() => bob.textarea.value == 'Hello');
+    await _shows(bob, 'Hello');
 
     _type(bob.textarea, 'Hello, world');
-    await _waitUntil(() => alice.textarea.value == 'Hello, world');
+    await _shows(alice, 'Hello, world');
   }, timeout: const Timeout(Duration(minutes: 1)));
 
   test('a remote edit before the caret moves it', () async {
     final alice = await open();
     final bob = await open();
-    await _waitUntil(() => bob.replica.client!.peersValue.length == 1);
+    final client = bob.replica.client!;
+    await waitFor(client.peers, () => client.peersValue.length == 1);
 
     _type(alice.textarea, 'world');
-    await _waitUntil(() => bob.textarea.value == 'world');
+    await _shows(bob, 'world');
     bob.textarea
       ..focus()
       ..setSelectionRange(2, 4);
 
     _type(alice.textarea, 'Hello, world');
-    await _waitUntil(() => bob.textarea.value == 'Hello, world');
+    await _shows(bob, 'Hello, world');
 
     expect(bob.textarea.selectionStart, 9);
     expect(bob.textarea.selectionEnd, 11);

@@ -8,7 +8,7 @@ import 'dart:async';
 /// Owns the [Completer] for a single handshake attempt: [perform] opens an
 /// attempt and races the peer's reply against a timeout, [succeed] resolves it
 /// once the reply arrives, and [reset] fails and clears it. The status getters
-/// ([inProgress], [isActive], [pending], [completed]) expose that state so an
+/// ([inProgress], [isActive], [completed]) expose that state so an
 /// outbound frame can be gated until the handshake completes.
 class HandshakeGate {
   /// Completer for the in-flight handshake.
@@ -31,12 +31,6 @@ class HandshakeGate {
   /// Stays `true` after the handshake resolves, until [reset] clears it — this
   /// is what a transport error checks before tearing an attempt down.
   bool get isActive => _completer != null;
-
-  /// The in-flight handshake future, or `null` when none is [inProgress].
-  ///
-  /// Used to join an attempt that is already running instead of starting a
-  /// new one.
-  Future<bool>? get pending => inProgress ? _completer!.future : null;
 
   /// Resolves to `true` only once the handshake has completed successfully.
   ///
@@ -61,7 +55,6 @@ class HandshakeGate {
     required Future<void> Function() send,
     required Duration timeout,
   }) async {
-    _timer?.cancel();
     final completer = _completer = Completer<bool>();
     _timeout = timeout;
     _timedOut = false;
@@ -80,7 +73,6 @@ class HandshakeGate {
     } finally {
       if (identical(_completer, completer)) {
         _timer?.cancel();
-        _timer = null;
       }
     }
   }
@@ -118,7 +110,6 @@ class HandshakeGate {
   /// After this the gate is back to its initial state ([isActive] is `false`).
   void reset() {
     _timer?.cancel();
-    _timer = null;
     final completer = _completer;
     if (completer != null) {
       _fail(completer);

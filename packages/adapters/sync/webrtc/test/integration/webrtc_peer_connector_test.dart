@@ -10,6 +10,7 @@ import 'dart:typed_data';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_webrtc_sync/crdt_webrtc_sync.dart';
 import 'package:dart_webrtc/dart_webrtc.dart' as webrtc;
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
 import '../helpers/fake_signaling.dart';
@@ -21,19 +22,6 @@ const _room = 'doc';
 
 PeerId _peerId(int n) =>
     PeerId.parse('00000000-0000-4000-8000-${'$n'.padLeft(12, '0')}');
-
-Future<void> _waitUntil(
-  bool Function() condition, {
-  Duration timeout = const Duration(seconds: 20),
-}) async {
-  final deadline = DateTime.now().add(timeout);
-  while (!condition()) {
-    if (DateTime.now().isAfter(deadline)) {
-      fail('Condition not met within $timeout');
-    }
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-  }
-}
 
 CRDTFugueTextHandler _textOf(CRDTDocument document) =>
     document.handler(CRDTFugueTextHandler.spec, 'text');
@@ -75,15 +63,28 @@ void main() {
     expect(fits, isNotNull);
   });
 
+  runTransportConnectionConformanceTests(
+    name: 'DataChannelConnection over Chrome',
+    earlyCloseLosesMessages: true,
+    connect: () async {
+      final dialer = await connector(_peerId(1));
+      final acceptor = await connector(_peerId(2));
+      final accepted = acceptor.incoming.first;
+      final dialed = await dialer.dial(_peerId(2));
+      return (dialed, (await accepted).connection);
+    },
+  );
+
   group('two connectors', () {
     late WebRtcPeerConnector a;
     late WebRtcPeerConnector b;
+    late Stream<IncomingPeerConnection> incomingOfB;
     late List<IncomingPeerConnection> acceptedByB;
 
     /// Dials B from A; returns both ends.
     Future<(TransportConnection, IncomingPeerConnection)> link() async {
       final atA = await a.dial(_peerId(2));
-      await _waitUntil(() => acceptedByB.isNotEmpty);
+      await waitFor(incomingOfB, () => acceptedByB.isNotEmpty);
       return (atA, acceptedByB.single);
     }
 
@@ -92,7 +93,7 @@ void main() {
       b = await connector(_peerId(2));
       acceptedByB = [];
       // Listening starts the connector: it hears offers from then on.
-      b.incoming.listen(acceptedByB.add);
+      incomingOfB = b.incoming.asBroadcastStream()..listen(acceptedByB.add);
     });
 
     test('open a channel offline, with small signaling payloads', () async {
@@ -122,7 +123,8 @@ void main() {
         final (atA, atB) = await link();
         var received = 0;
         var inOrder = true;
-        final subscription = atB.connection.incoming.listen((data) {
+        final incoming = atB.connection.incoming.asBroadcastStream();
+        final subscription = incoming.listen((data) {
           inOrder &= data.length == frame && data[0] == received % 256;
           received++;
         });
@@ -130,12 +132,34 @@ void main() {
         for (var i = 0; i < frames; i++) {
           await atA.send(Uint8List(frame)..[0] = i % 256);
         }
-        await _waitUntil(() => received == frames);
+        await waitFor(incoming, () => received == frames);
         expect(inOrder, isTrue);
         await subscription.cancel();
       },
       timeout: const Timeout(Duration(minutes: 1)),
     );
+
+    test('closing delivers the messages still buffered first', () async {
+      const count = 16;
+      const size = 64 * 1024;
+      final (atA, atB) = await link();
+      final received = atB.connection.incoming.toList();
+
+      for (var i = 0; i < count; i++) {
+        await atA.send(Uint8List(size)..[0] = i);
+      }
+      await atA.close();
+
+      expect(
+        [
+          for (final message in await received.timeout(
+            const Duration(seconds: 15),
+          ))
+            (message.length, message[0]),
+        ],
+        [for (var i = 0; i < count; i++) (size, i)],
+      );
+    });
 
     test('a large state goes in frames of exactly 256 KiB', () async {
       const maxFrameSize = 256 * 1024;
@@ -160,7 +184,10 @@ void main() {
       _textOf(documentA).insert(0, large);
       expect(await Future.wait([linkA.open(), linkB.open()]), [true, true]);
 
-      await _waitUntil(() => _textOf(documentB).value == large);
+      await waitFor(
+        documentB.updates,
+        () => _textOf(documentB).value == large,
+      );
       expect(sentByA.sizes, contains(maxFrameSize));
       expect(linkA.state, PeerLinkState.open);
       expect(linkA.lastFault, isNull);
@@ -224,15 +251,16 @@ void main() {
       _textOf(documents[1]).insert(0, 'two ');
       _textOf(documents[2]).insert(0, 'three ');
 
-      await _waitUntil(
-        () => clients.every((client) => client.peersValue.length == 2),
-      );
+      for (final client in clients) {
+        await waitFor(client.peers, () => client.peersValue.length == 2);
+      }
       final expected = large.length + 'two '.length + 'three '.length;
-      await _waitUntil(
-        () => documents.every(
-          (document) => _textOf(document).value.length == expected,
-        ),
-      );
+      for (final document in documents) {
+        await waitFor(
+          document.updates,
+          () => _textOf(document).value.length == expected,
+        );
+      }
       expect(documents.map((d) => _textOf(d).value).toSet(), hasLength(1));
     },
     timeout: const Timeout(Duration(minutes: 1)),
@@ -265,14 +293,16 @@ class _CountingConnection implements TransportConnection {
 /// Waits until every peer connection of [connections] is closed; the
 /// live state, since the cached `connectionState` stays `connected`.
 Future<void> _allClosed(List<webrtc.RTCPeerConnection> connections) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 10));
-  for (final connection in connections) {
-    while (await connection.getConnectionState() !=
-        webrtc.RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
-      if (DateTime.now().isAfter(deadline)) {
-        fail('A peer connection is still open');
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 10));
-    }
-  }
+  var open = connections;
+  // Closing a peer connection gives no event.
+  final checks = Stream<void>.periodic(const Duration(milliseconds: 10))
+      .asyncMap((_) async {
+    open = [
+      for (final connection in open)
+        if (await connection.getConnectionState() !=
+            webrtc.RTCPeerConnectionState.RTCPeerConnectionStateClosed)
+          connection,
+    ];
+  });
+  await waitFor(checks, () => open.isEmpty);
 }

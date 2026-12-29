@@ -4,16 +4,29 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:crdt_webrtc_sync/crdt_webrtc_sync.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 import 'package:webrtc_interface/webrtc_interface.dart';
 
+import '../helpers/elapse.dart';
+import '../helpers/fake_channel_pair.dart';
 import '../helpers/fake_webrtc.dart';
 
+const _closeTimeout = Duration(milliseconds: 100);
 const _open = RTCDataChannelState.RTCDataChannelOpen;
 const _closed = RTCDataChannelState.RTCDataChannelClosed;
 
 Future<void> _tick() => Future<void>.delayed(Duration.zero);
+
+final _failsAsClosed = throwsA(
+  isA<StateError>().having(
+    (e) => e.message,
+    'message',
+    '[DataChannelConnection] the channel is closed.',
+  ),
+);
 
 void main() {
   late FakeDataChannel channel;
@@ -25,7 +38,7 @@ void main() {
   DataChannelConnection connect({
     int high = 100,
     int low = 40,
-    Duration closeTimeout = const Duration(milliseconds: 100),
+    Duration closeTimeout = _closeTimeout,
   }) =>
       DataChannelConnection(
         channel,
@@ -34,13 +47,23 @@ void main() {
         closeTimeout: closeTimeout,
       )..start();
 
+  runTransportConnectionConformanceTests(
+    name: 'DataChannelConnection over a fake channel',
+    connect: () async {
+      final (a, b) = fakeChannelPair();
+      return (
+        DataChannelConnection(a)..start(),
+        DataChannelConnection(b)..start(),
+      );
+    },
+  );
+
   group('incoming', () {
     test('keeps the messages that arrive before it is listened to', () async {
       final connection = connect();
       channel
         ..receive([1, 2])
         ..receiveText('hi');
-      await _tick();
 
       expect(
         await connection.incoming.take(2).toList(),
@@ -76,78 +99,80 @@ void main() {
   });
 
   group('send', () {
-    test('sends binary messages in order', () async {
-      final connection = connect();
-      await Future.wait([
-        connection.send([1]),
-        connection.send([2, 3]),
-      ]);
-
-      expect(channel.sent, [
-        [1],
-        [2, 3],
-      ]);
-      expect(connection.isConnected, isTrue);
+    test('tells the channel its low threshold', () {
+      connect();
       expect(channel.bufferedAmountLowThreshold, 40);
     });
 
-    test('waits while the buffer is full, until the low event', () async {
-      channel.buffers = true;
-      final connection = connect();
-      await connection.send(List.filled(60, 0));
+    test('waits while the buffer is full, until the low event', () {
+      return inFakeTime(() async {
+        channel.buffers = true;
+        final connection = connect();
+        await connection.send(List.filled(60, 0));
 
-      var sent = false;
-      final second = connection.send(List.filled(60, 1)).then((_) {
-        sent = true;
+        var sent = false;
+        final second = connection.send(List.filled(60, 1)).then((_) {
+          sent = true;
+        });
+        await _tick();
+        expect(sent, isFalse);
+        expect(channel.sent, hasLength(1));
+
+        final drained = clock.now();
+        channel.drain(30);
+        await second;
+        // The event, not the next look at the buffer.
+        expect(clock.now(), drained);
+        expect(channel.sent, hasLength(2));
       });
-      await _tick();
-      expect(sent, isFalse);
-      expect(channel.sent, hasLength(1));
-
-      channel.drain(30);
-      await second;
-      expect(channel.sent, hasLength(2));
     });
 
     test('a frame larger than the high mark goes once the buffer is low',
         () async {
-      channel.buffers = true;
-      final connection = connect();
-      await connection.send(List.filled(150, 0));
-      expect(channel.sent, hasLength(1));
-
-      final second = connection.send([1]);
-      channel.drain(0);
-      await second;
-      expect(channel.sent, hasLength(2));
-    });
-
-    test('a missed low event delays the send, never blocks it', () async {
       channel
         ..buffers = true
-        ..bufferedAmount = 90;
+        ..bufferedAmount = 60;
       final connection = connect();
-      final send = connection.send(List.filled(20, 0));
+      final send = connection.send(List.filled(150, 0));
       await _tick();
       expect(channel.sent, isEmpty);
 
-      channel.drain(10, fire: false);
-      await send.timeout(const Duration(seconds: 2));
+      channel.drain(40);
+      await send;
       expect(channel.sent, hasLength(1));
     });
 
-    test('waits on the live buffered amount, not a stale getter', () async {
-      channel
-        ..bufferedAmount = 0
-        ..liveBufferedAmount = 90;
-      final connection = connect();
-      final send = connection.send(List.filled(20, 0));
-      await _tick();
-      expect(channel.sent, isEmpty);
+    test('a missed low event delays the send, never blocks it', () {
+      return inFakeTime(() async {
+        channel
+          ..buffers = true
+          ..bufferedAmount = 90;
+        final connection = connect();
+        final send = connection.send(List.filled(20, 0));
+        await _tick();
+        expect(channel.sent, isEmpty);
 
-      channel.liveBufferedAmount = 10;
-      await send.timeout(const Duration(seconds: 2));
-      expect(channel.sent, hasLength(1));
+        channel.drain(10, fire: false);
+        await send;
+        expect(channel.sent, hasLength(1));
+      });
+    });
+
+    test('waits on the live buffered amount, not a stale getter', () {
+      return inFakeTime(() async {
+        channel
+          ..bufferedAmount = 0
+          ..liveBufferedAmount = 90;
+        final connection = connect();
+        final send = connection.send(List.filled(20, 0));
+        // Long enough to read the amount again.
+        await elapse(const Duration(seconds: 1));
+        expect(channel.sent, isEmpty);
+
+        channel.liveBufferedAmount = 10;
+        await send;
+        expect(channel.sent, hasLength(1));
+      });
     });
 
     test('waits for the channel to open', () async {
@@ -174,49 +199,38 @@ void main() {
       await expectLater(connection.opened, throwsStateError);
     });
 
-    test('a synchronous non-Dart error becomes a StateError; later sends go',
-        () async {
-      final connection = connect();
-      channel.sendError = 'JS object';
+    test('a refused message fails with its cause; later sends go', () {
+      return inFakeTime(() async {
+        final connection = connect();
+        channel.sendError = 'JS object';
 
-      await expectLater(
-        connection.send([1]),
-        throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            contains('[DataChannelConnection] send failed: JS object'),
-          ),
-        ),
-      );
+        Object? thrown;
+        StackTrace? stack;
+        try {
+          await connection.send([1]);
+        } catch (error, stackTrace) {
+          thrown = error;
+          stack = stackTrace;
+        }
+        expect(
+          thrown,
+          isA<DataChannelSendException>()
+              .having((e) => e.cause, 'cause', 'JS object')
+              .having(
+                (e) => e.message,
+                'message',
+                '[DataChannelConnection] send failed: JS object',
+              ),
+        );
+        expect('$stack', contains('platform stack'));
+        expect(connection.isConnected, isTrue);
 
-      channel.sendError = null;
-      await connection.send([2]);
-      expect(channel.sent, [
-        [2],
-      ]);
-    });
-
-    test('a failed send on an open channel keeps its cause and stack trace',
-        () async {
-      final connection = connect();
-      channel.sendError = 'JS object';
-
-      Object? thrown;
-      StackTrace? stack;
-      try {
-        await connection.send([1]);
-      } catch (error, stackTrace) {
-        thrown = error;
-        stack = stackTrace;
-      }
-      expect(
-        thrown,
-        isA<DataChannelSendException>()
-            .having((e) => e.cause, 'cause', 'JS object'),
-      );
-      expect('$stack', contains('platform stack'));
-      expect(connection.isConnected, isTrue);
+        channel.sendError = null;
+        await connection.send([2]);
+        expect(channel.sent, [
+          [2],
+        ]);
+      });
     });
 
     test('a send waiting for room fails on close', () async {
@@ -232,29 +246,43 @@ void main() {
       expect(channel.sent, isEmpty);
     });
 
-    test('a send waiting for the open fails at once on close', () async {
-      channel = FakeDataChannel()..closesSilently = true;
-      final connection = connect(closeTimeout: const Duration(minutes: 1));
-      final send = connection.send([1]);
-      await _tick();
+    test('a send waiting for the open fails at once on close', () {
+      return inFakeTime(() async {
+        channel = FakeDataChannel()..closesSilently = true;
+        final connection = connect(closeTimeout: const Duration(seconds: 30));
+        final send = connection.send([1]);
+        await _tick();
 
-      final closing = connection.close();
-      await expectLater(
-        send.timeout(const Duration(seconds: 1)),
-        throwsStateError,
-      );
+        final start = clock.now();
+        final closing = connection.close();
+        await expectLater(send, throwsStateError);
+        expect(clock.now(), start);
+        expect(channel.sent, isEmpty);
+        channel.setState(_closed);
+        await closing;
+      });
+    });
+
+    test('a send before start fails', () async {
+      final unstarted = DataChannelConnection(channel);
+      await expectLater(unstarted.send([1]), throwsStateError);
       expect(channel.sent, isEmpty);
-      channel.setState(_closed);
+    });
+
+    test('a send fails at once while the connection closes', () async {
+      final connection = connect();
+      final closing = connection.close();
+
+      await expectLater(connection.send([1]), _failsAsClosed);
+      expect(channel.sent, isEmpty);
       await closing;
     });
 
-    test('throws after close, and before start', () async {
+    test('a send after the peer closed never reaches the channel', () async {
       final connection = connect();
-      await connection.close();
-      await expectLater(connection.send([1]), throwsStateError);
+      channel.setState(_closed);
 
-      final unstarted = DataChannelConnection(FakeDataChannel(state: _open));
-      await expectLater(unstarted.send([1]), throwsStateError);
+      await expectLater(connection.send([1]), _failsAsClosed);
     });
   });
 
@@ -275,17 +303,58 @@ void main() {
       await connection.done;
     });
 
-    test('gives up waiting after closeTimeout', () async {
-      channel.closesSilently = true;
-      final connection = connect();
-      final stopwatch = Stopwatch()..start();
+    test('gives up waiting after closeTimeout', () {
+      return inFakeTime(() async {
+        channel.closesSilently = true;
+        final connection = connect();
+        final start = clock.now();
 
-      await connection.close();
-      expect(
-        stopwatch.elapsed,
-        greaterThanOrEqualTo(const Duration(milliseconds: 90)),
-      );
-      await connection.done;
+        await connection.close();
+        expect(clock.now().difference(start), _closeTimeout);
+        await connection.done;
+      });
+    });
+
+    test('gives up after closeTimeout when the platform close never ends', () {
+      return inFakeTime(() async {
+        channel
+          ..closesSilently = true
+          ..closeGate = Completer<void>().future;
+        final connection = connect();
+        final start = clock.now();
+
+        await connection.close();
+        expect(clock.now().difference(start), _closeTimeout);
+        await connection.done;
+      });
+    });
+
+    test('a slow platform close counts in closeTimeout', () {
+      return inFakeTime(() async {
+        channel
+          ..closesSilently = true
+          ..closeGate = elapse(_closeTimeout ~/ 2);
+        final connection = connect();
+        final start = clock.now();
+
+        await connection.close();
+        expect(clock.now().difference(start), _closeTimeout);
+      });
+    });
+
+    test('a platform that reports the close inside close() closes at once', () {
+      return inFakeTime(() async {
+        channel.closesInline = true;
+        final connection = connect();
+        final events = connection.incoming.toList();
+        final start = clock.now();
+
+        await connection.close();
+
+        expect(clock.now(), start);
+        expect(await events, isEmpty);
+        await connection.done;
+      });
     });
 
     test('of a channel already closed returns at once', () async {
@@ -296,15 +365,19 @@ void main() {
       expect(channel.closeCalls, 0);
     });
 
-    test('of a connection never started does not wait', () async {
-      channel.closesSilently = true;
-      final connection = DataChannelConnection(
-        channel,
-        closeTimeout: const Duration(minutes: 1),
-      );
+    test('of a connection never started does not wait', () {
+      return inFakeTime(() async {
+        channel.closesSilently = true;
+        final connection = DataChannelConnection(
+          channel,
+          closeTimeout: const Duration(seconds: 30),
+        );
+        final start = clock.now();
 
-      await connection.close().timeout(const Duration(seconds: 1));
-      expect(channel.closeCalls, 1);
+        await connection.close();
+        expect(clock.now(), start);
+        expect(channel.closeCalls, 1);
+      });
     });
 
     test('a channel that throws on close still ends', () async {

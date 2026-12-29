@@ -20,7 +20,7 @@ class MockCRDTSessionClient extends CRDTSessionClient {
   final CRDTDocument document;
 
   @override
-  String? get sessionId => 'test-session-id';
+  String? sessionId = 'test-session-id';
 
   @override
   final PeerId author;
@@ -31,6 +31,9 @@ class MockCRDTSessionClient extends CRDTSessionClient {
 
   final StreamController<Message> _messagesController =
       StreamController<Message>.broadcast();
+
+  /// How many sends were asked, the failed ones included.
+  int sendAttempts = 0;
 
   bool _isConnected = false;
   bool _shouldThrowOnSendMessage = false;
@@ -53,6 +56,7 @@ class MockCRDTSessionClient extends CRDTSessionClient {
 
   @override
   Future<void> sendMessage(Message message) async {
+    sendAttempts++;
     if (_shouldThrowOnSendMessage) {
       throw Exception('Mock error when sending message');
     }
@@ -62,7 +66,7 @@ class MockCRDTSessionClient extends CRDTSessionClient {
   @override
   Future<void> sendChange(Change change) async {
     final message = CentralMessage.change(
-      documentId: document.peerId.toString(),
+      documentId: document.documentId,
       change: change,
     );
     await sendMessage(message);
@@ -96,6 +100,11 @@ class MockCRDTSessionClient extends CRDTSessionClient {
       refuseServerProtocolMismatch(serverVersion);
 
   void receiveError(ErrorMessage message) => handleErrorMessage(message);
+
+  Future<bool> performHandshake() => handshake.perform(
+        send: () async {},
+        timeout: Protocol.handshakeTimeout,
+      );
 
   // Test helper methods
   set setShouldThrowOnSendMessage(bool shouldThrow) {

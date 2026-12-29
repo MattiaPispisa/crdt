@@ -5,34 +5,13 @@ import 'dart:convert';
 
 import 'package:crdt_lf_sync/src/common/common/codec.dart';
 import 'package:crdt_lf_sync/src/common/common/compressor.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
 /// Simple value type for exercising the generic codecs.
 class _Payload {
   const _Payload(this.value);
   final String value;
-}
-
-/// A compressor that is not the identity, so a test can tell a frame that went
-/// through it from one that did not.
-///
-/// Reverses the bytes behind a marker. [decompress] throws on anything without
-/// the marker, the way a real one throws on bytes it did not write.
-class _Reversing implements Compressor {
-  const _Reversing();
-
-  static const int _marker = 0x01;
-
-  @override
-  List<int> compress(List<int> data) => [_marker, ...data.reversed];
-
-  @override
-  List<int> decompress(List<int> data) {
-    if (data.isEmpty || data.first != _marker) {
-      throw const FormatException('Not compressed by this compressor');
-    }
-    return data.skip(1).toList().reversed.toList();
-  }
 }
 
 void main() {
@@ -77,17 +56,6 @@ void main() {
   });
 
   group('CompressedCodec', () {
-    test('round-trips through identity compression', () {
-      final inner = codec();
-      final compressed = CompressedCodec<_Payload>(
-        inner,
-        compressor: NoCompression.instance,
-      );
-
-      final bytes = compressed.encode(const _Payload('world'))!;
-      expect(compressed.decode(bytes)!.value, 'world');
-    });
-
     test('encode returns null when the inner codec returns null', () {
       final compressed = CompressedCodec<_Payload>(codec(encodeNull: true));
       expect(compressed.encode(const _Payload('x')), isNull);
@@ -105,7 +73,7 @@ void main() {
     test('round-trips through a compressor that is not the identity', () {
       final compressed = CompressedCodec<_Payload>(
         codec(),
-        compressor: const _Reversing(),
+        compressor: const ReversingCompressor(),
       );
 
       final bytes = compressed.encode(const _Payload('world'))!;
@@ -116,7 +84,7 @@ void main() {
     test('frameOf hands back what the inner codec is given', () {
       final compressed = CompressedCodec<_Payload>(
         codec(),
-        compressor: const _Reversing(),
+        compressor: const ReversingCompressor(),
       );
 
       final bytes = compressed.encode(const _Payload('world'))!;
@@ -132,7 +100,7 @@ void main() {
       // everything this side sends back stays unreadable to the other.
       final compressed = CompressedCodec<_Payload>(
         codec(),
-        compressor: const _Reversing(),
+        compressor: const ReversingCompressor(),
       );
       final plain = codec().encode(const _Payload('world'))!;
 
@@ -142,7 +110,7 @@ void main() {
     test('frameOf hands back the data itself when it does not decompress', () {
       final compressed = CompressedCodec<_Payload>(
         codec(),
-        compressor: const _Reversing(),
+        compressor: const ReversingCompressor(),
       );
       final plain = utf8.encode('never compressed');
 

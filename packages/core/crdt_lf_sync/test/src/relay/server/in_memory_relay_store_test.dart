@@ -58,6 +58,47 @@ void main() {
       expect(await store.append('room', ['d']), 4);
     });
 
+    Future<void> save(String blob, int upToSeq, {String room = 'room'}) {
+      return store.saveSnapshot(
+        room,
+        RelaySnapshotRecord(blob: blob, upToSeq: upToSeq),
+      );
+    }
+
+    Future<void> appendTen() =>
+        store.append('room', List.generate(10, (i) => 'c$i'));
+
+    test('an older snapshot is discarded', () async {
+      await appendTen();
+      await save('new', 8);
+
+      await save('old', 5);
+
+      expect((await store.getSnapshot('room'))!.blob, 'new');
+      final log = await store.readLog('room');
+      expect(log.map((e) => e.seq), [9, 10]);
+    });
+
+    test('a snapshot past the last entry is discarded', () async {
+      await appendTen();
+
+      await save('ahead', 11);
+      await save('ahead', 1, room: 'missing');
+
+      expect(await store.getSnapshot('room'), isNull);
+      expect(await store.logLength('room'), 10);
+      expect(await store.roomIds, {'room'});
+    });
+
+    test('a snapshot with the same upToSeq replaces the stored one', () async {
+      await appendTen();
+      await save('first', 10);
+
+      await save('second', 10);
+
+      expect((await store.getSnapshot('room'))!.blob, 'second');
+    });
+
     test('rooms are isolated', () async {
       await store.append('room-1', ['a']);
       await store.append('room-2', ['b', 'c']);

@@ -24,8 +24,8 @@ class FakeSignalingHub {
   /// Every payload sent, in order.
   final List<SentSignal> sent;
 
-  /// When `true`, payloads are recorded but not delivered.
-  bool drops = false;
+  /// A payload it answers `true` for fails to send.
+  bool Function(String payload)? refuses;
 }
 
 /// A [SignalingChannel] on a [FakeSignalingHub].
@@ -75,6 +75,9 @@ class FakeSignalingChannel implements SignalingChannel {
   @override
   ErrorMessage? get refusal => null;
 
+  /// Whether someone listens to [payloads].
+  bool get hasPayloadListener => _payloads.hasListener;
+
   /// Loses the connection to the host, and reports [fault].
   void goDown(SyncFault fault) {
     _setStatus(ConnectionStatus.reconnecting);
@@ -106,11 +109,14 @@ class FakeSignalingChannel implements SignalingChannel {
     if (from == null || !connectionStatusValue.isConnected) {
       throw StateError('[FakeSignalingChannel] join a room before sending.');
     }
+    if (_hub.refuses?.call(payload) ?? false) {
+      return Future.error(StateError('[FakeSignalingChannel] not sent.'));
+    }
     _hub.sent.add(
       (from: from, to: to, payload: payload, zone: Zone.current[zoneProbe]),
     );
     final target = _hub._members[to];
-    if (target != null && !_hub.drops) {
+    if (target != null) {
       Timer.run(() {
         if (!target._payloads.isClosed) {
           target.inject(from, payload);
@@ -131,9 +137,12 @@ class FakeSignalingChannel implements SignalingChannel {
           .._peerEvents.add(SignalingPeerEvent.left(self));
       }
     }
-    _peers.clear();
     room = null;
+    peerId = null;
     _setStatus(ConnectionStatus.disconnected);
+    final gone = [..._peers];
+    _peers.clear();
+    gone.map(SignalingPeerEvent.left).forEach(_peerEvents.add);
   }
 
   @override

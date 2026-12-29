@@ -9,7 +9,6 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/client/client_strings.dart';
 import 'package:crdt_lf_sync/src/common/client/connection_lifecycle.dart';
 import 'package:crdt_lf_sync/src/common/client/plugin_guard.dart';
-import 'package:crdt_lf_sync/src/common/client/status.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
@@ -293,6 +292,9 @@ class TransportRelayClient extends RelayClient {
   ///
   /// [_handshakeTimeout] is the maximum time to wait for the welcome.
   Future<bool> _performJoin() {
+    // A message of the last connection can be handled after its loss.
+    _syncManager.onConnectionLost();
+
     final hello = RelayHelloMessage(
       documentId: document.documentId,
       author: author,
@@ -386,9 +388,10 @@ class TransportRelayClient extends RelayClient {
     // refuses to push, and every local edit would queue for good. Rejoining
     // serves the same room state, so the status stays `error` instead of
     // starting a loop. Read `lastFault` for the reason.
-    if (!await _syncManager.onWelcome(message)) {
-      updateConnectionStatus(ConnectionStatus.error);
-    }
+    await _lifecycle.importServedState(
+      () => _syncManager.onWelcome(message),
+      laterFailureIsError: true,
+    );
   }
 
   Future<void> _handlePingMessage(PingMessage message) async {

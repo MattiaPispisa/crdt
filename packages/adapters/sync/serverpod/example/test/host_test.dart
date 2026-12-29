@@ -6,6 +6,7 @@ library;
 
 import 'dart:io';
 
+import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_socket_sync_serverpod_example/src/host.dart';
 import 'package:test/test.dart';
 
@@ -33,16 +34,24 @@ void main() {
       },
     );
 
-    test('the document survives a restart', () async {
+    test('an edit to the document survives a restart', () async {
       final first = await ExampleHost.open(dbPath: dbDir.path);
-      await first.dispose();
+      try {
+        final document = await first.host.serverRegistry.getDocument(
+          exampleDocumentId,
+        );
+        CRDTFugueTextHandler(document!, 'body').insert(0, 'Hello');
+      } finally {
+        await first.dispose();
+      }
 
       final second = await ExampleHost.open(dbPath: dbDir.path);
       addTearDown(second.dispose);
 
-      // Read from the catalog on disk, not from the in-memory map `open()`
-      // would have filled anyway.
-      expect(await second.host.serverRegistry.documentCount, 1);
+      final document = await second.host.serverRegistry.getDocument(
+        exampleDocumentId,
+      );
+      expect(CRDTFugueTextHandler(document!, 'body').value, 'Hello');
     });
   });
 }

@@ -54,7 +54,7 @@ data**:
 | **Package** | [`crdt_socket_sync`](https://pub.dev/packages/crdt_socket_sync) | [`crdt_socket_sync`](https://pub.dev/packages/crdt_socket_sync) | [`crdt_webrtc_sync`](https://pub.dev/packages/crdt_webrtc_sync) |
 | **The server** | understands `crdt_lf`: holds the documents, applies and merges changes | stores and rebroadcasts **opaque** change blobs; never parses CRDT data | only introduces the peers; no server keeps or forwards the data |
 | **Merging** | on the server and on the clients | on the clients only | on the peers |
-| **History pruning** | the server takes a snapshot once every client is aligned | the relay asks one client to upload a snapshot | none: do not prune |
+| **History pruning** | off by default; the server can take a snapshot once every client is aligned | the relay asks one client to upload a snapshot | none: do not prune |
 | **Server code** | Dart, with `crdt_lf` | any runtime: Dart, a Cloudflare Worker in TypeScript, … | a signaling server in Dart, included in the package |
 | **Pick it when** | one authoritative backend should understand the documents | you want a cheap, CRDT-agnostic backend, easy to port and to scale | the data must stay on the devices, and peers are online together |
 
@@ -89,8 +89,8 @@ You can skip the groups of the other modes.
 
 A server that holds the documents and merges the changes.
 
-- [Server–client mode](./server-client.mdx): quick start, how the handshake and
-  the pruning work, the server events.
+- [Server–client mode](./server-client.mdx): quick start, how the handshake
+  works, how to turn pruning on, the server events.
 - [Server registry](./server-registry.mdx): where the server keeps its
   documents, in memory or on disk with any storage adapter.
 - Examples: a persistent

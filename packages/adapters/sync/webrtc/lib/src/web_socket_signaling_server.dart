@@ -63,10 +63,6 @@ class WebSocketSignalingServer extends SignalingHost {
   final Object _bindAddress;
   HttpServer? _httpServer;
 
-  // Shared by concurrent starts, so only one server binds and listens.
-  Future<HttpServer>? _binding;
-  HttpServer? _listening;
-
   /// The address the server listens on; `''` while it is not running.
   String get host => _httpServer?.address.host ?? '';
 
@@ -88,32 +84,22 @@ class WebSocketSignalingServer extends SignalingHost {
   @protected
   @override
   Future<void> onStart() async {
-    final binding = _binding ??= HttpServer.bind(_bindAddress, _bindPort);
-    try {
-      _httpServer = await binding;
-    } catch (_) {
-      _binding = null;
-      rethrow;
-    }
+    _httpServer = await HttpServer.bind(_bindAddress, _bindPort);
   }
 
   @protected
   @override
   Future<void> onStarted() async {
-    final server = _httpServer!;
-    if (!identical(_listening, server)) {
-      _listening = server;
-      server.listen(
-        _handleRequest,
-        onError: (Object error, StackTrace stackTrace) {
-          reportServerError(
-            SignalingStrings.httpServerError(error),
-            error,
-            stackTrace,
-          );
-        },
-      );
-    }
+    _httpServer!.listen(
+      _handleRequest,
+      onError: (Object error, StackTrace stackTrace) {
+        reportServerError(
+          SignalingStrings.httpServerError(error),
+          error,
+          stackTrace,
+        );
+      },
+    );
   }
 
   @protected
@@ -121,8 +107,6 @@ class WebSocketSignalingServer extends SignalingHost {
   Future<void> onStop() async {
     final server = _httpServer;
     _httpServer = null;
-    _binding = null;
-    _listening = null;
     await server?.close(force: true);
   }
 

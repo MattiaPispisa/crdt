@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_sync/src/common/client/snapshot_only_authors.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/protocol.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
@@ -37,7 +40,7 @@ class RelaySyncManager {
     required this.client,
     int? maxMessageSize,
   })  : _queue = RelayPendingQueue(),
-        _seqTracker = RelaySeqTracker(),
+        _room = _Room(),
         _maxPushBytes =
             (maxMessageSize ?? Protocol.maxMessageSize) - _pushHeaderReserve {
     // Listen to the local changes and enqueue them for the relay
@@ -53,16 +56,16 @@ class RelaySyncManager {
   /// The at-least-once outbound queue
   final RelayPendingQueue _queue;
 
-  /// Which prefix of the room log this client has imported
-  final RelaySeqTracker _seqTracker;
+  /// What is known of the room on the current connection.
+  _Room _room;
+
+  /// [lastKnownSeq] until the first state of the current connection.
+  int _previousSeq = 0;
 
   // Room for the push fields around the change blobs.
   static const int _pushHeaderReserve = 1024;
 
   final int _maxPushBytes;
-
-  /// Whether a welcome was received on the current connection
-  bool _handshaken = false;
 
   /// [dispose] has run, so nothing must reach the client any more.
   bool _disposed = false;
@@ -75,7 +78,8 @@ class RelaySyncManager {
 
   /// The last relay log sequence number this client knows to have fully
   /// imported (`0` before the first welcome).
-  int get lastKnownSeq => _seqTracker.maxContiguous;
+  int get lastKnownSeq =>
+      _room.hasState ? _room.tracker.maxContiguous : _previousSeq;
 
   /// Enqueues [change] for the relay and flushes.
   void enqueue(Change change) {
@@ -108,6 +112,10 @@ class RelaySyncManager {
   /// Returns whether the room state went in; on `false` the join is
   /// abandoned and nothing is pushed.
   ///
+  /// It is also `false`, with one fault per connection, while the snapshot of
+  /// [document] holds changes that neither its history, the queue nor the
+  /// relay has. Nothing is pushed until a later state passes this check.
+  ///
   /// A state this client cannot take in becomes a [SyncFault].
   /// {@macro sync_fault_not_thrown}
   ///
@@ -116,24 +124,23 @@ class RelaySyncManager {
   /// not the CRDT-aware one, that meets unreadable state most often.
   /// {@endtemplate}
   Future<bool> onWelcome(RelayWelcomeMessage message) async {
-    final Snapshot? snapshot;
-    final List<Change> changes;
+    final room = _room..states += 1;
 
+    final Set<PeerId> lostAuthors;
     try {
-      snapshot = message.snapshot != null
+      final snapshot = message.snapshot != null
           ? Snapshot.fromBytes(base64Decode(message.snapshot!))
           : null;
-      changes = [
-        for (final blob in message.changes)
-          Change.fromBytes(base64Decode(blob)),
-      ];
+      final changes = _decode(message.changes);
 
-      document.import(
-        snapshot: snapshot,
-        changes: changes,
-        merge: true,
-        pruneHistory: false,
-      );
+      lostAuthors =
+          room.isReady ? const {} : _findLostAuthors(snapshot, changes);
+      _import(snapshot, changes, canSkipSnapshot: lostAuthors.isNotEmpty);
+
+      if (snapshot != null) {
+        room.version = room.version.merged(snapshot.versionVector).mutable();
+      }
+      _note(room, changes, lastSeq: message.seq);
     } catch (error, stackTrace) {
       client.reportSyncFault(
         SyncFault(
@@ -142,66 +149,209 @@ class RelaySyncManager {
           stackTrace: stackTrace,
         ),
       );
+      _askForState(room);
       return false;
     }
 
-    _seqTracker.markThrough(message.seq);
-    _handshaken = true;
-    _queue.resetInFlight();
+    _retrySkipped(room);
+    room.tracker.markThrough(
+      min(message.seq, (room.skipped.firstKey() ?? message.seq + 1) - 1),
+    );
 
-    _queueUnknownToRelay(snapshot, changes);
+    final isFirstLoss = room.lostAuthors.isEmpty;
+    room
+      ..hasState = true
+      ..lostAuthors = lostAuthors;
+    if (lostAuthors.isNotEmpty) {
+      if (isFirstLoss) {
+        client.reportSyncFault(
+          SyncFault(
+            reason: RelayClientStrings.changesOnlyInSnapshot,
+            error: StateError(RelayClientStrings.missingAuthors(lostAuthors)),
+            stackTrace: StackTrace.current,
+          ),
+        );
+      }
+      _askForState(room);
+      return false;
+    }
+
+    room.wantsRecheck = false;
+    _judgeGaps(room, message.seq);
+    _askForState(room);
+
+    // All of it: the ack of the push in flight is still to come.
+    _queue.addAll(document.exportChangesNewerThan(room.version));
+    if (message.compact) {
+      room.compactThrough = message.seq;
+    }
 
     await flush();
-
-    if (message.compact) {
-      await uploadSnapshot(message.seq);
-    }
+    await _compact(room);
     return true;
   }
 
-  /// Queues every change the document holds that the welcome did not carry.
-  void _queueUnknownToRelay(Snapshot? snapshot, List<Change> changes) {
-    var relayVersion = VersionVector({});
-    if (snapshot != null) {
-      relayVersion = relayVersion.merged(snapshot.versionVector);
-    }
+  Set<PeerId> _findLostAuthors(Snapshot? snapshot, List<Change> changes) {
+    final version = snapshot?.versionVector.mutable() ?? VersionVector({});
     for (final change in changes) {
-      relayVersion.update(change.id.peerId, change.id.hlc);
+      version.update(change.author, change.hlc);
     }
+    return snapshotOnlyAuthors(
+      document,
+      serverVersion: version,
+      unsent: _queue.pending,
+    );
+  }
 
-    for (final change in document.exportChangesNewerThan(relayVersion)) {
-      _queue.add(change);
+  /// Merges a state; [canSkipSnapshot] when only its changes may go in.
+  void _import(
+    Snapshot? snapshot,
+    List<Change> changes, {
+    required bool canSkipSnapshot,
+  }) {
+    if (snapshot != null) {
+      try {
+        document.mergeSnapshot(snapshot, pruneHistory: false);
+      } on ConcurrentSnapshotException {
+        if (!canSkipSnapshot) {
+          rethrow;
+        }
+      }
     }
+    document.importChanges(_distinct(changes));
+  }
+
+  List<Change> _decode(List<String> blobs) =>
+      [for (final blob in blobs) Change.fromBytes(base64Decode(blob))];
+
+  // The room log can hold a change twice, and an import refuses that.
+  static List<Change> _distinct(Iterable<Change> changes) =>
+      {for (final change in changes) change.id: change}.values.toList();
+
+  /// Records [changes], just imported, whose last one is the entry [lastSeq].
+  void _note(_Room room, List<Change> changes, {required int lastSeq}) {
+    final held = document.getVersionVector();
+    var seq = lastSeq - changes.length;
+    var heldFrom = seq;
+    for (final change in changes) {
+      seq++;
+      room.version.update(change.author, change.hlc);
+      if (held.hasSeen(change.author, change.hlc)) {
+        continue;
+      }
+      room.skip(seq, change, held);
+      room.tracker.addRange(from: heldFrom, to: seq - 1);
+      heldFrom = seq;
+    }
+    room.tracker.addRange(from: heldFrom, to: seq);
+  }
+
+  /// Imports again the changes skipped so far.
+  void _retrySkipped(_Room room) {
+    document.importChanges(_distinct(room.skipped.values));
+
+    final held = document.getVersionVector();
+    final skipped = Map.of(room.skipped);
+    room.forgetSkipped();
+    for (final MapEntry(key: seq, value: change) in skipped.entries) {
+      if (held.hasSeen(change.author, change.hlc)) {
+        room.tracker.addRange(from: seq - 1, to: seq);
+      } else {
+        room.skip(seq, change, held);
+      }
+    }
+  }
+
+  /// Reports the gaps that the state through [seq] should have closed.
+  void _judgeGaps(_Room room, int seq) {
+    final left = room.gaps.entries
+        .where(
+          (gap) =>
+              gap.value <= seq ||
+              (room.askedGaps.contains(gap.key) && !room.isAsking),
+        )
+        .map((gap) => gap.key)
+        .toSet();
+    room.askedGaps.addAll(left);
+    if (left.difference(room.reportedGaps).isEmpty) {
+      return;
+    }
+    room.reportedGaps.addAll(left);
+    client.reportSyncFault(
+      SyncFault(
+        reason: RelayClientStrings.gapInRoomState,
+        error: StateError(RelayClientStrings.missingChanges(left)),
+        stackTrace: StackTrace.current,
+      ),
+    );
+  }
+
+  /// Asks for the state when it can close a gap, one request at a time.
+  void _askForState(_Room room) {
+    if (!room.hasState || room.isAsking) {
+      return;
+    }
+    if (!room.wantsRecheck && room.askedGaps.containsAll(room.gaps.keys)) {
+      return;
+    }
+    room
+      ..wantsRecheck = false
+      ..askedGaps.addAll(room.gaps.keys);
+    unawaited(requestState());
+    room.awaitedState = room.requests;
   }
 
   /// Handles the ack of a push: drops the acknowledged blobs and flushes
   /// what queued up in the meantime.
   Future<void> onAck(RelayAckMessage message) async {
-    _seqTracker.addRange(from: message.seq - message.count, to: message.seq);
-    _queue.ack(message.count);
+    final room = _room;
+    room.tracker.addRange(from: message.seq - message.count, to: message.seq);
+    for (final change in _queue.ack(message.count)) {
+      room.version.update(change.author, change.hlc);
+    }
+    if (message.compact) {
+      room.compactThrough = message.seq;
+    }
 
     await flush();
+    await _compact(room);
+  }
 
-    if (message.compact) {
-      await uploadSnapshot(message.seq);
+  /// Uploads the snapshot the relay asked for, once nothing is missing here or
+  /// there.
+  Future<void> _compact(_Room room) async {
+    final seq = room.compactThrough;
+    if (seq == null ||
+        !identical(room, _room) ||
+        !_queue.isEmpty ||
+        room.skipped.isNotEmpty) {
+      return;
     }
+    room.compactThrough = null;
+    await uploadSnapshot(seq);
   }
 
   /// Imports change blobs rebroadcast by the relay.
   ///
   /// [CRDTDocument.importChanges] de-duplicates, so re-delivered blobs are
-  /// harmless.
+  /// harmless. A change that lacks a dependency makes it ask for the state of
+  /// the room.
   ///
   /// A blob this client cannot read becomes a [SyncFault].
   /// {@macro sync_fault_not_thrown}
   ///
   /// {@macro relay_import_fault}
   void onChanges(RelayChangesMessage message) {
+    final room = _room;
     try {
-      document.importChanges([
-        for (final blob in message.changes)
-          Change.fromBytes(base64Decode(blob)),
-      ]);
+      final changes = _decode(message.changes);
+      document.importChanges(_distinct(changes));
+      _note(room, changes, lastSeq: message.seq);
+      if (changes.any((change) => room.gaps.containsKey(change.id))) {
+        _retrySkipped(room);
+      }
+      room.wantsRecheck |=
+          changes.any((change) => room.lostAuthors.contains(change.author));
     } catch (error, stackTrace) {
       client.reportSyncFault(
         SyncFault(
@@ -213,10 +363,7 @@ class RelaySyncManager {
       return;
     }
 
-    _seqTracker.addRange(
-      from: message.seq - message.changes.length,
-      to: message.seq,
-    );
+    _askForState(room);
   }
 
   /// Marks the connection as lost.
@@ -224,7 +371,8 @@ class RelaySyncManager {
   /// The queue keeps the unacknowledged blobs (in-flight included): they are
   /// re-pushed after the next welcome.
   void onConnectionLost() {
-    _handshaken = false;
+    _previousSeq = lastKnownSeq;
+    _room = _Room();
     _queue.resetInFlight();
   }
 
@@ -234,7 +382,7 @@ class RelaySyncManager {
   /// connection and no other push is in flight (acks pair with pushes
   /// one-to-one). The next [onAck] pushes the blobs that did not fit.
   Future<void> flush() async {
-    if (_disposed || !_handshaken || _queue.hasInFlight || _queue.isEmpty) {
+    if (_disposed || !_room.isReady || _queue.hasInFlight || _queue.isEmpty) {
       return;
     }
 
@@ -282,7 +430,7 @@ class RelaySyncManager {
   /// has not imported would lose them for future joiners once the relay
   /// truncates the log.
   Future<void> uploadSnapshot(int requestedSeq) async {
-    final upToSeq = requestedSeq < lastKnownSeq ? requestedSeq : lastKnownSeq;
+    final upToSeq = min(requestedSeq, _room.tracker.maxContiguous);
     if (_disposed || upToSeq <= 0) {
       return;
     }
@@ -317,11 +465,18 @@ class RelaySyncManager {
   /// Sends a state request; the relay answers with a welcome carrying the
   /// current persisted room state.
   Future<void> requestState() async {
-    await tryCatchIgnore(() {
-      return client.sendMessage(
+    if (_disposed) {
+      return;
+    }
+    final room = _room..requests += 1;
+    try {
+      await client.sendMessage(
         RelayStateRequestMessage(documentId: document.documentId),
       );
-    });
+    } catch (_) {
+      // No state answers it.
+      room.requests--;
+    }
   }
 
   /// Dispose the resources
@@ -331,6 +486,84 @@ class RelaySyncManager {
   Future<void> dispose() async {
     _disposed = true;
     await _localChangesSubscription?.cancel();
-    _localChangesSubscription = null;
+  }
+}
+
+/// What one connection told about the room.
+class _Room {
+  _Room()
+      : tracker = RelaySeqTracker(),
+        version = VersionVector({}),
+        skipped = SplayTreeMap(),
+        _skippedIds = {},
+        gaps = {},
+        askedGaps = {},
+        reportedGaps = {},
+        lostAuthors = const {};
+
+  /// Which prefix of the room log the document holds.
+  final RelaySeqTracker tracker;
+
+  /// How far the changes and the states of the relay got.
+  VersionVector version;
+
+  // Whether a state went in.
+  bool hasState = false;
+
+  // The changes the document refused, by entry of the log.
+  final SplayTreeMap<int, Change> skipped;
+  final Set<OperationId> _skippedIds;
+
+  // The dependencies nobody sent, each with the first entry that needs it.
+  final Map<OperationId, int> gaps;
+
+  // The gaps a state was asked for, or that one left open.
+  final Set<OperationId> askedGaps;
+  final Set<OperationId> reportedGaps;
+
+  // The authors of the changes that only the snapshot of the document holds.
+  Set<PeerId> lostAuthors;
+
+  // Whether a change of [lostAuthors] came after the last request.
+  bool wantsRecheck = false;
+
+  // The states received, the one of the join included, and those asked for.
+  int states = 0;
+  int requests = 0;
+
+  // The request that a gap waits for, by its count.
+  int awaitedState = 0;
+
+  // The entry a requested snapshot covers at most.
+  int? compactThrough;
+
+  /// Whether the changes of the document can go to the relay.
+  bool get isReady => hasState && lostAuthors.isEmpty;
+
+  bool get isAsking => states <= awaitedState;
+
+  /// Keeps [change], the entry [seq], which a document at [held] refused.
+  void skip(int seq, Change change, VersionVector held) {
+    skipped[seq] = change;
+    _skippedIds.add(change.id);
+    gaps.remove(change.id);
+
+    final missing =
+        change.deps.where((id) => !held.hasSeen(id.peerId, id.hlc)).toSet();
+    // The version cannot tell which one is missing.
+    if (missing.isEmpty) {
+      missing.add(change.id);
+    } else {
+      missing.removeAll(_skippedIds);
+    }
+    for (final id in missing) {
+      gaps.putIfAbsent(id, () => seq);
+    }
+  }
+
+  void forgetSkipped() {
+    skipped.clear();
+    _skippedIds.clear();
+    gaps.clear();
   }
 }

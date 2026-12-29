@@ -83,11 +83,13 @@ class CRDTReplica<C extends CRDTSyncClient> {
     try {
       client = sync?.call(local.document);
     } catch (_) {
-      await _release(
-        local.document,
-        local.persistence,
-        local.backend,
-        ownsStorage: ownsStorage,
+      await tryCatchIgnore(
+        () => _release(
+          local.document,
+          local.persistence,
+          local.backend,
+          ownsStorage: ownsStorage,
+        ),
       );
       rethrow;
     }
@@ -130,6 +132,8 @@ class CRDTReplica<C extends CRDTSyncClient> {
   ///
   /// Dispose what the app built on [document] first, such as an undo manager.
   /// Calling it twice is safe.
+  ///
+  /// Everything is closed even when a step fails. The first error is thrown.
   Future<void> close() {
     return _closing ??= _release(
       document,
@@ -197,17 +201,14 @@ class CRDTReplica<C extends CRDTSyncClient> {
     CRDTStorageBackend? backend, {
     required bool ownsStorage,
     CRDTSyncClient? client,
-  }) async {
-    client?.dispose();
-    try {
-      await persistence?.dispose();
-    } finally {
-      document.dispose();
-      await persistence?.storage.close();
-      if (ownsStorage) {
-        await backend?.close();
-      }
-    }
+  }) {
+    return closeAll([
+      () => client?.dispose(),
+      () => persistence?.dispose(),
+      document.dispose,
+      () => persistence?.storage.close(),
+      if (ownsStorage) () => backend?.close(),
+    ]);
   }
 }
 

@@ -7,74 +7,13 @@ import 'dart:convert';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/central_client.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
 import '../../utils/mock_handler.dart';
+import '../../utils/original_fault.dart';
 import '../../utils/recording_plugin.dart';
 import '../../utils/scripted_connector.dart';
-
-/// A transport that answers the handshake, captures decoded outgoing messages
-/// in [sent], and lets a test push arbitrary inbound messages via [push].
-class _DriverTransport implements Transport {
-  _DriverTransport(this.documentId, {this.answersHandshake = true});
-
-  final String documentId;
-
-  /// When `false`, the handshake request gets no answer.
-  final bool answersHandshake;
-  final _incoming = StreamController<List<int>>.broadcast();
-  final _codec = JsonMessageCodec<Message>(
-    toJson: (m) => m.toJson(),
-    fromJson: (json) => CentralMessage.fromJson(json) ?? Message.fromJson(json),
-  );
-  final List<Message> sent = [];
-  bool _closed = false;
-
-  @override
-  Stream<List<int>> get incoming => _incoming.stream;
-
-  @override
-  bool get isConnected => !_closed;
-
-  @override
-  Future<void> send(List<int> data) async {
-    final message = _codec.decode(data);
-    if (message == null) return;
-    sent.add(message);
-    if (message.type == CentralMessageType.handshakeRequest &&
-        answersHandshake) {
-      push(
-        HandshakeResponseMessage(
-          documentId: documentId,
-          sessionId: 'session-1',
-          versionVector: VersionVector({}),
-          changes: const [],
-        ),
-      );
-    }
-  }
-
-  void push(Message message) {
-    if (_closed || _incoming.isClosed) return;
-    final data = _codec.encode(message);
-    if (data != null) _incoming.add(data);
-  }
-
-  @override
-  Future<void> close() async {
-    _closed = true;
-    if (!_incoming.isClosed) {
-      unawaited(_incoming.close());
-    }
-  }
-}
-
-/// Bundles a client with the transport driving it.
-class _Setup {
-  _Setup(this.client, this.transport);
-  final TransportCentralClient client;
-  final _DriverTransport transport;
-}
 
 /// A plugin message that no codec of the client can encode.
 class _SecretMessage extends Message {
@@ -96,33 +35,121 @@ class _FakeChangeMessage extends Message {
   Map<String, dynamic> toJson() => {};
 }
 
+HandshakeResponseMessage _welcome(String documentId) =>
+    HandshakeResponseMessage(
+      documentId: documentId,
+      sessionId: 'session-1',
+      versionVector: VersionVector({}),
+      changes: const [],
+    );
+
+/// A client that counts what it is asked to send.
+class _CountingClient extends TransportCentralClient {
+  _CountingClient(TransportConnector connector, CRDTDocument document)
+      : super(
+          connector: connector,
+          document: document,
+          author: document.peerId,
+        );
+
+  int sends = 0;
+
+  @override
+  Future<void> sendMessage(Message message, {bool attemptReconnect = true}) {
+    sends++;
+    return super.sendMessage(message, attemptReconnect: attemptReconnect);
+  }
+}
+
+/// Answers the handshake, and nothing else.
+void _accept(Message message, ScriptedConnection connection) {
+  if (message is HandshakeRequestMessage) {
+    connection.push(_welcome(message.documentId));
+  }
+}
+
+/// A client of its own `doc`, unless [document] is given.
+TransportCentralClient _clientOn(
+  TransportConnector connector, {
+  CRDTDocument? document,
+  Duration? pingInterval,
+  Duration? pingTimeout,
+  List<ClientSyncPlugin>? plugins,
+  MessageCodec<Message>? messageCodec,
+  DocumentCapabilities? capabilities,
+}) {
+  final doc = document ?? CRDTDocument(documentId: 'doc');
+  return TransportCentralClient(
+    document: doc,
+    author: doc.peerId,
+    connector: connector,
+    pingInterval: pingInterval,
+    pingTimeout: pingTimeout,
+    plugins: plugins,
+    messageCodec: messageCodec,
+    capabilities: capabilities,
+  );
+}
+
+/// A change of another peer, which inserts `x` in the list `list`.
+Change _remoteChange() {
+  final author = CRDTDocument();
+  _listOf(author).insert(0, 'x');
+  return author.exportChanges().single;
+}
+
+CRDTListHandler<String> _listOf(CRDTDocument document) =>
+    CRDTListHandler<String>(document, 'list', handlerType: 'list');
+
+/// A document that cannot import a served state while [fault] is set.
+class _ImportDocument extends CRDTDocument {
+  _ImportDocument({super.documentId});
+
+  OriginalFault? fault;
+  void Function()? onImported;
+
+  @override
+  int import({
+    Snapshot? snapshot,
+    List<Change>? changes,
+    bool merge = false,
+    bool pruneHistory = true,
+    Object? origin,
+  }) {
+    fault?.raise();
+    final imported = super.import(
+      snapshot: snapshot,
+      changes: changes,
+      merge: merge,
+      pruneHistory: pruneHistory,
+      origin: origin,
+    );
+    onImported?.call();
+    return imported;
+  }
+}
+
 void main() {
   group('TransportCentralClient behavior', () {
     const documentId = 'doc';
 
-    _Setup build() {
-      final transport = _DriverTransport(documentId);
-      final doc = CRDTDocument(
-        peerId: PeerId.generate(),
-        documentId: documentId,
-      );
-      final client = TransportCentralClient.test(
-        document: doc,
-        author: doc.peerId,
+    ({TransportCentralClient client, ScriptedConnector connector}) build() {
+      final connector = ScriptedConnector(_accept);
+      final client = _clientOn(
+        connector,
         // Keep the ping timer out of the way of these message-level assertions.
         pingInterval: const Duration(hours: 1),
-        transportFactory: () => transport,
       );
-      return _Setup(client, transport);
+      return (client: client, connector: connector);
     }
 
     test('refuses a maxFrameSize below the fragment minimum', () {
       final doc = CRDTDocument(documentId: documentId);
       expect(
-        () => TransportCentralClient.test(
+        () => TransportCentralClient(
           document: doc,
           author: doc.peerId,
-          transportFactory: () => _DriverTransport(documentId),
+          connector: ScriptedConnector(_accept),
           maxFrameSize: 1023,
         ),
         throwsA(
@@ -135,29 +162,61 @@ void main() {
       );
     });
 
-    test('a handshake that times out is tried again', () {
-      fakeAsync((async) {
-        final doc = CRDTDocument(documentId: documentId);
-        var attempts = 0;
-        final client = TransportCentralClient.test(
-          document: doc,
-          author: doc.peerId,
-          transportFactory: () {
-            attempts++;
-            return _DriverTransport(documentId, answersHandshake: false);
-          },
-        );
+    test('each connect opens a new transport of the factory', () async {
+      final connector = ScriptedConnector(_accept);
+      var built = 0;
+      final document = CRDTDocument(documentId: documentId);
+      final client = TransportCentralClient.test(
+        document: document,
+        author: document.peerId,
+        transportFactory: () {
+          built++;
+          return Transport.create(connector);
+        },
+      );
+      addTearDown(client.dispose);
 
-        unawaited(client.connect());
-        async.elapse(
-          (Protocol.handshakeTimeout + CentralProtocol.reconnectInterval) * 2 +
+      expect(await client.connect(), isTrue);
+      expect(client.sessionId, 'session-1');
+      await client.disconnect();
+      expect(client.sessionId, isNull);
+      expect(await client.connect(), isTrue);
+
+      expect(built, 2);
+      expect(connector.opened, hasLength(2));
+    });
+
+    test('each handshake that times out is one fault, and is tried again', () {
+      return fakeTime((time) async {
+        final connector = ScriptedConnector((_, __) {});
+        final faults = <SyncFault>[];
+        final client = time.run(() {
+          final doc = CRDTDocument(documentId: documentId);
+          return TransportCentralClient(
+            document: doc,
+            author: doc.peerId,
+            connector: connector,
+          )..faults.listen(faults.add);
+        });
+
+        time.run(() => unawaited(client.connect()));
+        await time.elapse(Protocol.handshakeTimeout);
+
+        expect(faults.single.kind, SyncFaultKind.connection);
+        expect(faults.single.error, isA<TimeoutException>());
+        expect(faults.single.stackTrace, isNotNull);
+
+        await time.elapse(
+          Protocol.handshakeTimeout +
+              CentralProtocol.reconnectInterval * 2 +
               const Duration(seconds: 1),
         );
 
+        final attempts = connector.opened.length;
         expect(attempts, 3);
+        expect(faults, hasLength(2));
         expect(client.connectionStatusValue, isNot(ConnectionStatus.connected));
-        client.dispose();
-        async.flushTimers();
+        time.run(client.dispose);
       });
     });
 
@@ -173,45 +232,63 @@ void main() {
       );
     });
 
+    test('sendMessage during the handshake throws, and sends nothing', () {
+      return fakeTime((time) async {
+        final connector = ScriptedConnector((_, __) {});
+        final client = time.run(() {
+          final doc = CRDTDocument(documentId: documentId);
+          return TransportCentralClient(
+            document: doc,
+            author: doc.peerId,
+            connector: connector,
+          );
+        });
+        time.run(() => unawaited(client.connect()));
+        await time.flush();
+
+        await expectLater(
+          time.complete(
+            () => client.sendMessage(
+              Message.ping(documentId: documentId, timestamp: 0),
+            ),
+          ),
+          throwsStateError,
+        );
+
+        expect(
+          connector.opened.single.sentMessages,
+          [isA<HandshakeRequestMessage>()],
+        );
+        expect(client.connectionStatusValue, ConnectionStatus.connecting);
+        time.run(client.dispose);
+      });
+    });
+
     test('an out-of-sync error triggers a document status request', () async {
       final setup = build();
       addTearDown(setup.client.dispose);
+      final faults = <SyncFault>[];
+      setup.client.faults.listen(faults.add);
 
       await setup.client.connect();
-      setup.transport.sent.clear();
+      final connection = setup.connector.lastOpened..sent.clear();
+      final asked = connection.sends.first;
 
-      setup.transport.push(
+      connection.push(
         Message.error(
           documentId: documentId,
           code: CentralProtocol.errorOutOfSync,
           message: 'out of sync',
         ),
       );
-      await Future<void>.delayed(Duration.zero);
+      await asked;
 
       expect(
-        setup.transport.sent.whereType<DocumentStatusRequestMessage>(),
-        hasLength(1),
+        connection.sentMessages,
+        [isA<DocumentStatusRequestMessage>()],
       );
-    });
-
-    test('a generic error puts the client in the error state', () async {
-      final setup = build();
-      addTearDown(setup.client.dispose);
-
-      await setup.client.connect();
+      expect(faults, isEmpty);
       expect(setup.client.connectionStatusValue, ConnectionStatus.connected);
-
-      setup.transport.push(
-        Message.error(
-          documentId: documentId,
-          code: Protocol.errorInternalError,
-          message: 'boom',
-        ),
-      );
-      await Future<void>.delayed(Duration.zero);
-
-      expect(setup.client.connectionStatusValue, ConnectionStatus.error);
     });
 
     test('an error that names no document still reaches the client', () async {
@@ -223,17 +300,18 @@ void main() {
 
       await setup.client.connect();
       expect(setup.client.connectionStatusValue, ConnectionStatus.connected);
+      final failed = setup.client.connectionStatus
+          .firstWhere((status) => status == ConnectionStatus.error);
 
-      setup.transport.push(
+      setup.connector.lastOpened.push(
         Message.error(
           documentId: '',
           code: Protocol.errorInvalidMessage,
           message: 'This frame could not be read.',
         ),
       );
-      await Future<void>.delayed(Duration.zero);
 
-      expect(setup.client.connectionStatusValue, ConnectionStatus.error);
+      await failed;
     });
 
     test('another message that names no document is dropped', () async {
@@ -243,15 +321,21 @@ void main() {
       addTearDown(setup.client.dispose);
 
       await setup.client.connect();
-      setup.transport.sent.clear();
+      final connection = setup.connector.lastOpened..sent.clear();
+      final answered = connection.sends.first;
 
       // A ping is the one frame with a visible answer: a pong goes back.
-      setup.transport.push(
-        Message.ping(documentId: '', timestamp: 0),
-      );
-      await Future<void>.delayed(Duration.zero);
+      connection
+        ..push(Message.ping(documentId: '', timestamp: 1))
+        ..push(Message.ping(documentId: documentId, timestamp: 2));
+      await answered;
 
-      expect(setup.transport.sent.whereType<PongMessage>(), isEmpty);
+      expect(
+        connection.sentMessages
+            .whereType<PongMessage>()
+            .map((pong) => pong.originalTimestamp),
+        [2],
+      );
     });
 
     test('sendChange sends a change message to the server', () async {
@@ -259,68 +343,140 @@ void main() {
       addTearDown(setup.client.dispose);
 
       await setup.client.connect();
-      setup.transport.sent.clear();
-
-      final authorDoc = CRDTDocument(peerId: PeerId.generate());
-      CRDTListHandler<String>(
-        authorDoc,
-        'list',
-        handlerType: 'CRDTListHandler<String>',
-      ).insert(0, 'x');
-      final change = authorDoc.exportChanges().first;
+      setup.connector.lastOpened.sent.clear();
+      final change = _remoteChange();
 
       await setup.client.sendChange(change);
 
-      expect(setup.transport.sent.whereType<ChangeMessage>(), hasLength(1));
+      expect(
+        setup.connector.lastOpened.sentMessages
+            .whereType<ChangeMessage>()
+            .map((message) => message.change.id),
+        [change.id],
+      );
     });
 
-    test('local document changes are forwarded to the server', () async {
+    test('the handshake says who the client is and what it holds', () async {
       final setup = build();
       addTearDown(setup.client.dispose);
+      final document = setup.client.document;
+      _listOf(document).insert(0, 'x');
 
       await setup.client.connect();
-      setup.transport.sent.clear();
 
-      // Mutating the local document emits a local change that the sync manager
-      // forwards to the server.
-      CRDTListHandler<String>(
-        setup.client.document,
-        'list',
-        handlerType: 'CRDTListHandler<String>',
-      ).insert(0, 'y');
-      await Future<void>.delayed(Duration.zero);
+      final request = setup.connector.lastOpened.sentMessages.first
+          as HandshakeRequestMessage;
+      expect(request.documentId, documentId);
+      expect(request.author, document.peerId);
+      expect(
+        request.versionVector.toBytes(),
+        document.getVersionVector().toBytes(),
+      );
+      expect(request.acceptsFragments, isTrue);
+      expect(request.capabilities!.complete, isFalse);
+      expect(request.capabilities!.capabilities.handlerTypes, contains('list'));
+    });
 
-      expect(setup.transport.sent.whereType<ChangeMessage>(), hasLength(1));
+    test('a ping carries the version the client holds', () {
+      return fakeTime((time) async {
+        final connector = ScriptedConnector(_accept);
+        final client = time.run(() => _clientOn(connector));
+        expect(await time.complete(client.connect), isTrue);
+        time.run(() => _listOf(client.document).insert(0, 'x'));
+
+        await time.elapse(Protocol.pingInterval);
+
+        final ping =
+            connector.lastOpened.sentMessages.whereType<PingMessage>().single;
+        expect(
+          ping.versionVector?.toBytes(),
+          client.document.getVersionVector().toBytes(),
+        );
+        time.run(client.dispose);
+      });
+    });
+
+    test('nothing is applied once disconnect is called', () async {
+      // The disconnect comes at every step of the way of a message.
+      for (var turns = 0; turns < 12; turns++) {
+        final connector = ScriptedConnector(_accept);
+        final client = _clientOn(connector);
+        final list = _listOf(client.document);
+        await client.connect();
+
+        connector.lastOpened.push(
+          ChangeMessage(documentId: documentId, change: _remoteChange()),
+        );
+        for (var i = 0; i < turns; i++) {
+          // One turn of the microtask queue.
+          await Future<void>.value();
+        }
+        final applied = [...list.value];
+        unawaited(client.disconnect());
+        await pumpEventQueue();
+
+        expect(list.value, applied, reason: 'after $turns turns');
+        client.dispose();
+      }
+    });
+
+    test('a message that fails once the client disconnects is no fault',
+        () async {
+      final plugin = RecordingPlugin();
+      final connector = ScriptedConnector(_accept);
+      final client = _clientOn(
+        connector,
+        plugins: [plugin],
+        messageCodec: JsonMessageCodec<Message>(
+          toJson: (message) => message.toJson(),
+          // A change message of another class.
+          fromJson: (json) => json['type'] == CentralMessageType.change.value
+              ? const _FakeChangeMessage(documentId)
+              : CentralMessage.fromJson(json),
+        ),
+      );
+      final faults = <SyncFault>[];
+      client.faults.listen(faults.add);
+      await client.connect();
+      plugin.onReceived = () => unawaited(client.disconnect());
+
+      connector.lastOpened.receive(utf8.encode('{"type": 2}'));
+      await client.connectionStatus
+          .firstWhere((status) => status == ConnectionStatus.disconnected);
+      await pumpEventQueue();
+
+      expect(faults, isEmpty);
+      client.dispose();
+    });
+
+    test('a disposed client leaves the document, and connects no more',
+        () async {
+      final connector = ScriptedConnector(_accept);
+      final document = CRDTDocument(documentId: documentId);
+      final client = _CountingClient(connector, document);
+      await client.connect();
+
+      client.dispose();
+      final sends = client.sends;
+      _listOf(document).insert(0, 'x');
+      await pumpEventQueue();
+
+      expect(client.sends, sends);
+      expect(await client.connect(), isFalse);
+      expect(connector.opened, hasLength(1));
     });
   });
 
   group('TransportCentralClient faults', () {
     const documentId = 'doc';
 
-    HandshakeResponseMessage welcome() => HandshakeResponseMessage(
-          documentId: documentId,
-          sessionId: 'session-1',
-          versionVector: VersionVector({}),
-          changes: const [],
-        );
-
-    /// Answers the handshake with [welcome], and nothing else.
-    void accept(Message message, ScriptedConnection connection) {
-      if (message is HandshakeRequestMessage) {
-        connection.push(welcome());
-      }
-    }
-
     ({TransportCentralClient client, List<SyncFault> faults}) build(
       TransportConnector connector, {
       List<ClientSyncPlugin>? plugins,
       MessageCodec<Message>? messageCodec,
     }) {
-      final doc = CRDTDocument(documentId: documentId);
-      final client = TransportCentralClient(
-        connector: connector,
-        document: doc,
-        author: doc.peerId,
+      final client = _clientOn(
+        connector,
         pingInterval: const Duration(seconds: 10),
         pingTimeout: const Duration(seconds: 25),
         plugins: plugins,
@@ -331,46 +487,45 @@ void main() {
       return (client: client, faults: faults);
     }
 
-    /// Runs [body] on a fake clock, and expects no error in the zone.
-    void run(void Function(FakeAsync async) body) {
-      final zoneErrors = <Object>[];
-      runZonedGuarded(
-        () => fakeAsync(body),
-        (error, _) => zoneErrors.add(error),
-      );
-      expect(zoneErrors, isEmpty);
-    }
-
     void end(FakeAsync async, TransportCentralClient client) {
       client.dispose();
       async.flushTimers();
     }
 
     test('each failed dial is one connection fault, with its cause', () {
-      run((async) {
+      fakeAsync((async) {
         final cause = StateError('refused');
-        final connector = ScriptedConnector(accept)
-          ..onDial = () => Future.error(cause, StackTrace.current);
+        final trace = StackTrace.current;
+        var dials = 0;
+        final connector = ScriptedConnector(_accept)
+          ..onDial = () {
+            dials++;
+            return Future.error(cause, trace);
+          };
         final (:client, :faults) = build(connector);
 
         unawaited(client.connect());
         async.elapse(CentralProtocol.reconnectInterval * 2.5);
-
         expect(faults, hasLength(3));
+
+        async.elapse(const Duration(minutes: 1));
+        expect(dials, 1 + CentralProtocol.maxReconnectAttempts);
+        expect(faults, hasLength(dials));
+        expect(client.connectionStatusValue, ConnectionStatus.error);
         for (final fault in faults) {
           expect(fault.kind, SyncFaultKind.connection);
           expect(fault.error, same(cause));
-          expect('${fault.stackTrace}', isNotEmpty);
+          expect(fault.stackTrace, same(trace));
         }
         end(async, client);
-        expect(faults, hasLength(3));
+        expect(faults, hasLength(1 + CentralProtocol.maxReconnectAttempts));
       });
     });
 
     test('a lost connection is one fault, the original error and stack trace',
         () {
-      run((async) {
-        final connector = ScriptedConnector(accept);
+      fakeAsync((async) {
+        final connector = ScriptedConnector(_accept);
         final (:client, :faults) = build(connector);
         unawaited(client.connect());
         async.flushMicrotasks();
@@ -389,31 +544,57 @@ void main() {
       });
     });
 
-    test('an expired ping is one fault', () {
-      run((async) {
-        final (:client, :faults) = build(ScriptedConnector(accept));
-        unawaited(client.connect());
+    test('a send that fails is one fault, then a reconnect', () {
+      return fakeTime((time) async {
+        final connector = ScriptedConnector(_accept);
+        final (:client, :faults) = time.run(() => build(connector));
+        expect(await time.complete(client.connect), isTrue);
+        final fault = OriginalFault();
+        connector.lastOpened.sendFault = fault;
 
-        async.elapse(const Duration(seconds: 30));
-
+        await expectLater(
+          time.complete(
+            () => client.sendMessage(
+              Message.ping(documentId: documentId, timestamp: 0),
+            ),
+          ),
+          throwsA(same(fault.error)),
+        );
         expect(faults.single.kind, SyncFaultKind.connection);
-        expect(faults.single.error, isA<TimeoutException>());
-        expect(faults.single.stackTrace, isNotNull);
-        end(async, client);
+        expect(faults.single.error, same(fault.error));
+        expect(client.connectionStatusValue, ConnectionStatus.reconnecting);
+
+        await time.elapse(CentralProtocol.reconnectInterval);
+
+        expect(connector.opened, hasLength(2));
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+        expect(faults, hasLength(1));
+        time.run(client.dispose);
       });
     });
 
-    test('a handshake that times out is one fault', () {
-      run((async) {
-        final (:client, :faults) = build(ScriptedConnector((_, __) {}));
-        unawaited(client.connect());
+    test('a silent server is one fault, then a reconnect', () {
+      return fakeTime((time) async {
+        final connector = ScriptedConnector(_accept);
+        final (:client, :faults) = time.run(() => build(connector));
+        expect(await time.complete(client.connect), isTrue);
 
-        async.elapse(Protocol.handshakeTimeout);
+        await time.elapse(const Duration(seconds: 30));
 
+        expect(
+          connector.lastOpened.sentMessages.whereType<PingMessage>(),
+          hasLength(2),
+        );
         expect(faults.single.kind, SyncFaultKind.connection);
         expect(faults.single.error, isA<TimeoutException>());
         expect(faults.single.stackTrace, isNotNull);
-        end(async, client);
+        expect(client.connectionStatusValue, ConnectionStatus.reconnecting);
+
+        await time.elapse(CentralProtocol.reconnectInterval);
+
+        expect(connector.opened, hasLength(2));
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+        time.run(client.dispose);
       });
     });
 
@@ -421,7 +602,7 @@ void main() {
       test(
           'a refused handshake is one fault, '
           '${closes ? 'then the server closes' : 'then nothing arrives'}', () {
-        run((async) {
+        return fakeTime((time) async {
           final connector = ScriptedConnector((message, connection) {
             if (message is! HandshakeRequestMessage) {
               return;
@@ -437,10 +618,10 @@ void main() {
               unawaited(connection.peerCloses());
             }
           });
-          final (:client, :faults) = build(connector);
-          unawaited(client.connect());
+          final (:client, :faults) = time.run(() => build(connector));
+          time.run(() => unawaited(client.connect()));
 
-          async.elapse(
+          await time.elapse(
             closes
                 ? const Duration(milliseconds: 10)
                 : Protocol.handshakeTimeout,
@@ -451,42 +632,83 @@ void main() {
             (faults.single.error as ErrorMessage).code,
             Protocol.errorDocumentNotFound,
           );
-          expect(connector.opened, hasLength(1));
-          end(async, client);
+
+          // Not a refusal of the build: it is tried again.
+          await time.elapse(CentralProtocol.reconnectInterval);
+
+          expect(connector.opened, hasLength(2));
+          time.run(client.dispose);
         });
       });
     }
 
-    for (final reachable in [true, false]) {
-      test(
-          'a disconnect during a dial that then '
-          '${reachable ? 'succeeds' : 'fails'} is no fault', () {
-        run((async) {
-          final dial = Completer<void>();
-          final connector = ScriptedConnector(accept)
-            ..onDial = () => dial.future;
-          final (:client, :faults) = build(connector);
-          unawaited(client.connect());
-          async.flushMicrotasks();
+    test('a server of another protocol version is refused for good', () {
+      return fakeTime((time) async {
+        final connector = ScriptedConnector(
+          (_, connection) => connection.push(
+            HandshakeResponseMessage(
+              documentId: documentId,
+              sessionId: 'session-1',
+              versionVector: VersionVector({}),
+              protocolVersion: Protocol.protocolVersion + 1,
+              changes: [_remoteChange()],
+            ),
+          ),
+        );
+        final (:client, :faults) = time.run(() => build(connector));
 
-          unawaited(client.disconnect());
-          async.flushMicrotasks();
-          reachable
-              ? dial.complete()
-              : dial.completeError(StateError('unreachable'));
-          async.elapse(const Duration(minutes: 1));
+        expect(await time.complete(client.connect), isFalse);
+        await time.elapse(const Duration(minutes: 1));
 
-          expect(faults, isEmpty);
-          expect(client.lastFault, isNull);
-          expect(client.connectionStatusValue, ConnectionStatus.disconnected);
-          end(async, client);
-        });
+        expect(client.connectionStatusValue, ConnectionStatus.unsupported);
+        expect(client.incompatibility!.isProtocolVersionMismatch, isTrue);
+        expect(client.sessionId, isNull);
+        expect(faults.single.kind, SyncFaultKind.refusal);
+        expect(connector.opened.single.isClosed, isTrue);
+        // Nothing of what that server sent is taken.
+        expect(client.document.exportChanges(), isEmpty);
+        time.run(client.dispose);
       });
-    }
+    });
+
+    test('a refused build stops for good, with one dial', () {
+      return fakeTime((time) async {
+        final connector = ScriptedConnector(
+          (_, connection) => connection
+            ..push(
+              Message.error(
+                documentId: documentId,
+                code: Protocol.errorUnsupportedClient,
+                message: 'refused',
+              ),
+            )
+            ..receiveError(StateError('closed by the server')),
+        );
+        final (:client, :faults) = time.run(() => build(connector));
+        final statuses = <ConnectionStatus>[];
+        time.run(() => client.connectionStatus.listen(statuses.add));
+
+        expect(await time.complete(client.connect), isFalse);
+        expect(client.isUnsupported, isTrue);
+        expect(client.incompatibility!.code, Protocol.errorUnsupportedClient);
+        expect(client.incompatibility!.isMissingOperationKinds, isTrue);
+
+        await time.elapse(const Duration(minutes: 1));
+        expect(await time.complete(client.connect), isFalse);
+
+        expect(connector.opened, hasLength(1));
+        expect(faults.single.kind, SyncFaultKind.refusal);
+        expect(
+          statuses,
+          [ConnectionStatus.connecting, ConnectionStatus.unsupported],
+        );
+        time.run(client.dispose);
+      });
+    });
 
     test('an edit made offline is no fault', () {
-      run((async) {
-        final connector = ScriptedConnector(accept);
+      fakeAsync((async) {
+        final connector = ScriptedConnector(_accept);
         final (:client, :faults) = build(connector);
         final list = CRDTListHandler<String>(
           client.document,
@@ -511,8 +733,8 @@ void main() {
     });
 
     test('a frame it cannot read is a data fault, the connection stays up', () {
-      run((async) {
-        final connector = ScriptedConnector(accept);
+      fakeAsync((async) {
+        final connector = ScriptedConnector(_accept);
         final (:client, :faults) = build(connector);
         unawaited(client.connect());
         async.flushMicrotasks();
@@ -532,6 +754,14 @@ void main() {
         expect(faults.last.error, isA<StateError>());
         expect('${faults.last}', allOf(contains('99'), isNot(contains('sec'))));
         expect(client.connectionStatusValue, ConnectionStatus.connected);
+
+        // What comes after is read.
+        final list = _listOf(client.document);
+        connector.opened.single.push(
+          ChangeMessage(documentId: documentId, change: _remoteChange()),
+        );
+        async.flushMicrotasks();
+        expect(list.value, ['x']);
         end(async, client);
       });
     });
@@ -543,7 +773,7 @@ void main() {
           '${disconnects ? 'during' : 'without'} a disconnect', () async {
         final plugin = ThrowingPlugin(onlyOnDisconnected: true);
         final (:client, :faults) =
-            build(ScriptedConnector(accept), plugins: [plugin]);
+            build(ScriptedConnector(_accept), plugins: [plugin]);
         final ended = client.faults.drain<void>();
         expect(await client.connect(), isTrue);
         expect(faults, isEmpty);
@@ -564,13 +794,14 @@ void main() {
       final plugin = ThrowingPlugin();
       final other = RecordingPlugin();
       final (:client, :faults) =
-          build(ScriptedConnector(accept), plugins: [plugin, other]);
+          build(ScriptedConnector(_accept), plugins: [plugin, other]);
 
       expect(await client.connect(), isTrue);
       expect(client.connectionStatusValue, ConnectionStatus.connected);
+      final ended = client.faults.drain<void>();
       await client.disconnect();
       client.dispose();
-      await Future<void>.delayed(Duration.zero);
+      await ended;
 
       expect(
         other.events,
@@ -589,10 +820,10 @@ void main() {
       test(
           'an opening message that ${throws ? 'throws' : 'has no codec'} '
           'when encoded is one fault', () {
-        run((async) {
+        fakeAsync((async) {
           final cause = StateError('codec');
           final (:client, :faults) = build(
-            ScriptedConnector(accept),
+            ScriptedConnector(_accept),
             messageCodec: JsonMessageCodec<Message>(
               toJson: (_) => throws ? throw cause : null,
               fromJson: Message.fromJson,
@@ -613,8 +844,8 @@ void main() {
     }
 
     test('a message it cannot encode is a fault that names only its type', () {
-      run((async) {
-        final (:client, :faults) = build(ScriptedConnector(accept));
+      fakeAsync((async) {
+        final (:client, :faults) = build(ScriptedConnector(_accept));
         unawaited(client.connect());
         async.flushMicrotasks();
 
@@ -636,9 +867,9 @@ void main() {
     });
 
     test('a pong it cannot send is one fault', () {
-      run((async) {
+      fakeAsync((async) {
         final cause = StateError('codec');
-        final connector = ScriptedConnector(accept);
+        final connector = ScriptedConnector(_accept);
         final (:client, :faults) = build(
           connector,
           messageCodec: JsonMessageCodec<Message>(
@@ -661,9 +892,35 @@ void main() {
       });
     });
 
+    test('a loss is told after an error the server answered with', () {
+      fakeAsync((async) {
+        final connector = ScriptedConnector(_accept);
+        final (:client, :faults) = build(connector);
+        unawaited(client.connect());
+        async.flushMicrotasks();
+
+        connector.opened.single.push(
+          Message.error(
+            documentId: documentId,
+            code: Protocol.errorInternalError,
+            message: 'boom',
+          ),
+        );
+        async.flushMicrotasks();
+        connector.opened.single.receiveError(StateError('broken'));
+        async.flushMicrotasks();
+
+        expect(
+          faults.map((fault) => fault.kind),
+          [SyncFaultKind.refusal, SyncFaultKind.connection],
+        );
+        end(async, client);
+      });
+    });
+
     test('an unexpected error in handling a message is a data fault', () {
-      run((async) {
-        final connector = ScriptedConnector(accept);
+      fakeAsync((async) {
+        final connector = ScriptedConnector(_accept);
         final (:client, :faults) = build(
           connector,
           messageCodec: JsonMessageCodec<Message>(
@@ -688,16 +945,443 @@ void main() {
     });
   });
 
+  group('TransportCentralClient served state', () {
+    const documentId = 'doc';
+
+    void Function(ScriptedConnection connection)? serveFirst;
+
+    setUp(() => serveFirst = null);
+
+    /// Answers the handshake and the pings.
+    void serve(Message message, ScriptedConnection connection) {
+      if (message is HandshakeRequestMessage) {
+        serveFirst?.call(connection);
+        connection.push(_welcome(documentId));
+      } else if (message is PingMessage) {
+        connection.push(
+          Message.pong(
+            documentId: documentId,
+            originalTimestamp: message.timestamp,
+            responseTimestamp: message.timestamp,
+          ),
+        );
+      }
+    }
+
+    final fullState = DocumentStatusMessage(
+      documentId: documentId,
+      versionVector: VersionVector({}),
+      changes: const [],
+    );
+
+    Future<void> withClient(
+      Future<void> Function(
+        TransportCentralClient client,
+        ScriptedConnector connector,
+        FakeTime time,
+        _ImportDocument document,
+        List<SyncFault> faults,
+      ) body,
+    ) =>
+        fakeTime((time) async {
+          final connector = ScriptedConnector(serve);
+          final document =
+              time.run(() => _ImportDocument(documentId: documentId));
+          final faults = <SyncFault>[];
+          final client = time.run(
+            () => TransportCentralClient(
+              document: document,
+              author: document.peerId,
+              connector: connector,
+            )..faults.listen(faults.add),
+          );
+          await body(client, connector, time, document, faults);
+          time.run(client.dispose);
+        });
+
+    test('one it cannot import on connect leaves the error status', () {
+      return withClient((client, connector, time, document, faults) async {
+        document.fault = OriginalFault();
+        final statuses = <ConnectionStatus>[];
+        time.run(() => client.connectionStatus.listen(statuses.add));
+
+        expect(await time.complete(client.connect), isTrue);
+        await time.elapse(Protocol.pingInterval * 2.5);
+
+        expect(
+          connector.lastOpened.sentMessages.whereType<PingMessage>(),
+          hasLength(2),
+        );
+        expect(statuses, [ConnectionStatus.connecting, ConnectionStatus.error]);
+        expect(faults.single.kind, SyncFaultKind.data);
+        expect(faults.single.error, same(document.fault!.error));
+        expect(connector.opened, hasLength(1));
+      });
+    });
+
+    test('one it cannot import on a reconnect does not start a loop', () {
+      return withClient((client, connector, time, document, faults) async {
+        expect(await time.complete(client.connect), isTrue);
+        document.fault = OriginalFault();
+        connector.lastOpened.receiveError(StateError('broken'));
+
+        await time.elapse(const Duration(minutes: 1));
+
+        expect(connector.opened, hasLength(2));
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+        expect(
+          faults.map((fault) => fault.kind),
+          [SyncFaultKind.connection, SyncFaultKind.data],
+        );
+      });
+    });
+
+    test('one it cannot import as the connection is lost still reconnects',
+        () async {
+      // The loss comes before, during and after the import.
+      for (var turns = 0; turns < 6; turns++) {
+        await withClient((client, connector, time, document, faults) async {
+          expect(await time.complete(client.connect), isTrue);
+          document.fault = OriginalFault();
+          time.run(() {
+            connector.lastOpened.push(_welcome(documentId));
+            unawaited(loseAfter(turns, connector.lastOpened));
+          });
+          await time.flush();
+
+          expect(faults, hasLength(2));
+          expect(
+            client.connectionStatusValue,
+            ConnectionStatus.reconnecting,
+            reason: 'lost after $turns turns',
+          );
+        });
+      }
+    });
+
+    test('a full state it can import brings back connected', () {
+      return withClient((client, connector, time, document, faults) async {
+        document.fault = OriginalFault();
+        expect(await time.complete(client.connect), isTrue);
+
+        connector.lastOpened.push(fullState);
+        await time.elapse(Protocol.pingInterval * 1.5);
+        expect(faults, hasLength(2));
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+
+        document.fault = null;
+        connector.lastOpened.push(fullState);
+        await time.flush();
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+      });
+    });
+
+    test('a new connection brings back connected', () {
+      return withClient((client, connector, time, document, faults) async {
+        document.fault = OriginalFault();
+        expect(await time.complete(client.connect), isTrue);
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+
+        document.fault = null;
+        expect(await time.complete(client.connect), isTrue);
+
+        expect(connector.opened, hasLength(2));
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+      });
+    });
+
+    test('a later one it cannot import leaves the client connected', () {
+      return withClient((client, connector, time, document, faults) async {
+        expect(await time.complete(client.connect), isTrue);
+
+        document.fault = OriginalFault();
+        connector.lastOpened.push(fullState);
+        await time.flush();
+
+        expect(faults.single.kind, SyncFaultKind.data);
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+      });
+    });
+
+    test('a response it cannot import, after a status it could, is a later one',
+        () {
+      return withClient((client, connector, time, document, faults) async {
+        serveFirst = (connection) => connection.push(fullState);
+        document.onImported = () => document.fault = OriginalFault();
+        expect(await time.complete(client.connect), isTrue);
+
+        expect(faults.single.kind, SyncFaultKind.data);
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+        time.run(
+          () => CRDTFugueTextHandler(document, 'text').insert(0, 'a'),
+        );
+        await time.flush();
+        expect(
+          connector.lastOpened.sentMessages.whereType<ChangeMessage>(),
+          hasLength(1),
+        );
+
+        // Sent, so this state is only too old.
+        document
+          ..fault = null
+          ..onImported = null
+          ..takeSnapshot();
+        connector.lastOpened.push(fullState);
+        await time.flush();
+        expect(faults, hasLength(1));
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+      });
+    });
+
+    test('the next ping clears the error status of an ErrorMessage', () {
+      return withClient((client, connector, time, document, faults) async {
+        expect(await time.complete(client.connect), isTrue);
+        connector.lastOpened.push(
+          Message.error(
+            documentId: documentId,
+            code: Protocol.errorInternalError,
+            message: 'boom',
+          ),
+        );
+        await time.flush();
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+
+        await time.elapse(Protocol.pingInterval);
+
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+      });
+    });
+  });
+
+  group('TransportCentralClient, changes only in the snapshot,', () {
+    const documentId = 'doc';
+
+    late FakeTime time;
+    late CRDTDocument author;
+    late List<Change> history;
+    late CRDTDocument document;
+    late CRDTFugueTextHandler text;
+    late ScriptedConnector connector;
+    late TransportCentralClient client;
+    late List<SyncFault> faults;
+    late void Function(ScriptedConnection connection) onHandshake;
+
+    HandshakeResponseMessage response([List<Change> held = const []]) =>
+        HandshakeResponseMessage(
+          documentId: documentId,
+          sessionId: 'session-1',
+          versionVector: VersionVector({
+            for (final change in held) change.author: change.hlc,
+          }),
+          changes: held,
+        );
+
+    DocumentStatusMessage status([List<Change> held = const []]) =>
+        DocumentStatusMessage(
+          documentId: documentId,
+          versionVector: response(held).versionVector,
+          changes: held,
+        );
+
+    /// Builds a client whose document holds a snapshot of [history] alone.
+    Future<void> withClient(Future<void> Function() body) =>
+        fakeTime((fakeTime) async {
+          time = fakeTime;
+          author = CRDTDocument(documentId: documentId);
+          CRDTFugueTextHandler(author, 'text')
+            ..insert(0, 'off')
+            ..insert(3, 'line');
+          history = author.exportChanges();
+          onHandshake = (connection) => connection.push(response());
+          connector = ScriptedConnector((message, connection) {
+            if (message is HandshakeRequestMessage) {
+              onHandshake(connection);
+            } else if (message is PingMessage) {
+              connection.push(
+                Message.pong(
+                  documentId: documentId,
+                  originalTimestamp: message.timestamp,
+                  responseTimestamp: message.timestamp,
+                ),
+              );
+            }
+          });
+          faults = [];
+          time.run(() {
+            document = CRDTDocument(documentId: documentId)
+              ..importSnapshot(author.takeSnapshot());
+            text = CRDTFugueTextHandler(document, 'text');
+            client = TransportCentralClient(
+              document: document,
+              author: document.peerId,
+              connector: connector,
+            )..faults.listen(faults.add);
+          });
+          await body();
+          time.run(client.dispose);
+        });
+
+    Iterable<Message> sent() => connector.lastOpened.sentMessages
+        .where((message) => message is! HandshakeRequestMessage);
+
+    test('stop it: pings and state requests are all it sends', () {
+      return withClient(() async {
+        expect(await time.complete(client.connect), isTrue);
+        time.run(() => text.insert(7, '!'));
+        await time.complete(() => client.sendChange(history.first));
+        await time.elapse(Protocol.pingInterval * 1.5);
+
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+        expect(faults.single.kind, SyncFaultKind.data);
+        expect(sent(), [isA<PingMessage>()]);
+
+        await time.complete(client.requestSync);
+        connector.lastOpened.push(
+          Message.error(
+            documentId: documentId,
+            code: CentralProtocol.errorOutOfSync,
+            message: 'out of sync',
+          ),
+        );
+        connector.lastOpened.push(status());
+        await time.flush();
+
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+        expect(faults, hasLength(1));
+        expect(
+          sent().skip(1),
+          [
+            isA<DocumentStatusRequestMessage>(),
+            isA<DocumentStatusRequestMessage>(),
+          ],
+        );
+        expect(text.value, 'offline!');
+      });
+    });
+
+    test('go on once a state has them', () {
+      return withClient(() async {
+        expect(await time.complete(client.connect), isTrue);
+        time.run(() => text.insert(7, '!'));
+
+        connector.lastOpened.push(status(history));
+        await time.flush();
+
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+        final changes = sent().single as ChangesMessage;
+        expect(changes.changes.single.author, document.peerId);
+        expect(faults, hasLength(1));
+      });
+    });
+
+    test('are looked for on every connection', () {
+      return withClient(() async {
+        onHandshake = (connection) => connection.push(response(history));
+        expect(await time.complete(client.connect), isTrue);
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+
+        onHandshake = (connection) => connection.push(response());
+        for (var i = 2; i < 4; i++) {
+          connector.lastOpened.receiveError(StateError('broken'));
+          await time.elapse(CentralProtocol.reconnectInterval);
+
+          expect(client.connectionStatusValue, ConnectionStatus.error);
+          expect(connector.opened, hasLength(i));
+          expect(faults.last.kind, SyncFaultKind.data);
+          expect(sent(), isEmpty);
+        }
+        expect(faults, hasLength(4));
+      });
+    });
+
+    test('are looked for in a status that comes before the response', () {
+      return withClient(() async {
+        onHandshake = (connection) => connection
+          ..push(status())
+          ..push(response());
+
+        expect(await time.complete(client.connect), isTrue);
+
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+        expect(faults, hasLength(1));
+      });
+    });
+
+    test('can come between a status and the response', () {
+      return withClient(() async {
+        onHandshake = (connection) => connection.push(status(history));
+        time.run(() => unawaited(client.connect()));
+        await time.flush();
+        time.run(() {
+          text.insert(7, '!');
+          document.takeSnapshot();
+        });
+        connector.lastOpened.push(response(history));
+        await time.elapse(Protocol.pingInterval * 1.5);
+
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+        expect(faults.single.kind, SyncFaultKind.data);
+        expect(sent(), [isA<PingMessage>()]);
+      });
+    });
+  });
+
+  test('a change that comes before the first state waits for it', () {
+    return fakeTime((time) async {
+      final server = CRDTDocument(documentId: 'doc');
+      final served = CRDTFugueTextHandler(server, 'text')..insert(0, 'a');
+      final mine = time.run(() => CRDTDocument(documentId: 'doc'));
+      final text = CRDTFugueTextHandler(mine, 'text')..insert(0, 'mine');
+      time.run(() => mine.takeSnapshot(pruneHistory: false));
+      server.takeSnapshot();
+      served.insert(1, 'b');
+      final connector = ScriptedConnector((message, connection) {
+        if (message is HandshakeRequestMessage) {
+          connection
+            ..push(
+              ChangeMessage(
+                documentId: 'doc',
+                change: server.exportChanges().single,
+              ),
+            )
+            ..push(
+              HandshakeResponseMessage(
+                documentId: 'doc',
+                sessionId: 'session-1',
+                versionVector: server.getVersionVector(),
+                snapshot: server.snapshot,
+                changes: server.exportChanges(),
+              ),
+            );
+        }
+      });
+      final client = time.run(
+        () => TransportCentralClient(
+          document: mine,
+          author: mine.peerId,
+          connector: connector,
+        ),
+      );
+
+      expect(await time.complete(client.connect), isTrue);
+
+      // The document lacks the first change, so nothing may hide it.
+      expect(client.lastFault!.error, isA<ConcurrentSnapshotException>());
+      expect(client.connectionStatusValue, ConnectionStatus.error);
+      expect(text.value, 'mine');
+      expect(mine.getVersionVector()[server.peerId], isNull);
+      time.run(client.dispose);
+    });
+  });
+
   group('TransportCentralClient.capabilities', () {
     TransportCentralClient clientOf({
       DocumentCapabilities? capabilities,
       CRDTDocument? document,
     }) {
-      final doc = document ?? CRDTDocument();
-      final client = TransportCentralClient.test(
-        document: doc,
-        author: doc.peerId,
-        transportFactory: () => _DriverTransport(doc.documentId),
+      final client = _clientOn(
+        ScriptedConnector((_, __) {}),
+        document: document ?? CRDTDocument(),
         capabilities: capabilities,
       );
       addTearDown(client.dispose);
@@ -742,6 +1426,17 @@ void main() {
         },
       );
     });
+
+    test('are stated as complete only when declared', () {
+      expect(clientOf().statedCapabilities!.complete, isFalse);
+      expect(
+        clientOf(capabilities: DocumentCapabilities({}))
+            .statedCapabilities!
+            .complete,
+        isTrue,
+      );
+    });
+
     test('a declared build reads the deletes of any document', () {
       final document = CRDTDocument();
       CRDTMapRefHandler(document, 'root')

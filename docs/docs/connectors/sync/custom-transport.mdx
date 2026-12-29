@@ -56,8 +56,9 @@ A server has two parts:
 
 - a **session host**: `CentralSessionHost` (server–client) or
   `RelaySessionHost` (relay). It keeps the registry or the store, the sessions,
-  the broadcasting, the `ServerEvent` stream and the coordinator of aligned
-  snapshots. Both extend `SessionHostServer`, which is also in
+  the broadcasting and the `ServerEvent` stream. `CentralSessionHost` can also
+  [prune the history](./server-client.mdx#history-pruning), off by default.
+  Both extend `SessionHostServer`, which is also in
   `package:crdt_lf_sync/session_host.dart`, with no mode inside.
 - a **transport** that feeds it connections through
   `acceptConnection(TransportConnection)`.
@@ -95,8 +96,8 @@ Two things worth knowing:
   Call `start()` when you want the `ServerEventType.started` event at a point
   you choose. Call `stop()` to refuse new connections and close the open ones.
 - **`isRunning` means "accepting sessions"**, with or without a socket of
-  its own. It gates the snapshot coordinator: a stopped host takes no
-  snapshot, even with every client aligned.
+  its own. A stopped host takes no aligned snapshot, even with
+  `alignedCompactAfter` set and every client aligned.
 
 ### A host that owns its listener
 
@@ -111,6 +112,9 @@ contract with `SessionHostServer` is three hooks and one flag:
 | `onStart()` | Bind. Runs before the `started` event, so `startedMessage` can report the address. A thrown `Exception` becomes an error event, and `start()` returns `false`. |
 | `onStarted()` | Listen. Runs after the host is `isRunning`, so a connection accepted synchronously finds it up. |
 | `onStop()` | Close the listener. Runs after every session has been closed. |
+
+A hook must not await `start`, `stop` or `dispose` of its host: they can wait
+for the hook.
 
 When `ownsTransport` is `true`, each hook you leave out throws
 `UnimplementedError`, so a forgotten mixin fails at `start()`.
@@ -149,7 +153,10 @@ mixin MyTransportHost<S extends ClientSession> on SessionHostServer<S> {
 
 class MyDocumentServer extends CentralSessionHost
     with MyTransportHost<CentralClientSession> {
-  MyDocumentServer({required super.serverRegistry});
+  MyDocumentServer({
+    required super.serverRegistry,
+    super.alignedCompactAfter,
+  });
 
   @override
   String get debugLabel => 'MyDocumentServer';

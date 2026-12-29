@@ -14,7 +14,6 @@ void main() {
 
       expect(gate.isActive, isFalse);
       expect(gate.inProgress, isFalse);
-      expect(gate.pending, isNull);
       expect(gate.completed, completion(isFalse));
     });
 
@@ -34,19 +33,6 @@ void main() {
       // A resolved handshake stays active until reset.
       expect(gate.isActive, isTrue);
       expect(gate.inProgress, isFalse);
-      expect(gate.pending, isNull);
-    });
-
-    test('resolves false when the timeout wins', () async {
-      final gate = HandshakeGate();
-
-      final result = await gate.perform(
-        send: () async {},
-        timeout: Duration.zero,
-      );
-
-      expect(result, isFalse);
-      expect(gate.completed, completion(isFalse));
     });
 
     test('timedOut tells a timeout from a failed send', () async {
@@ -71,7 +57,6 @@ void main() {
         isFalse,
       );
       expect(gate.inProgress, isFalse);
-      expect(gate.pending, isNull);
 
       // A late reply to the timed out attempt changes nothing.
       gate.succeed();
@@ -109,34 +94,64 @@ void main() {
       });
     });
 
-    test('resolves false when send throws', () async {
-      final gate = HandshakeGate();
+    final failingSends = <String, Future<void> Function()>{
+      'at once': () => throw StateError('boom'),
+      'later': () async => throw StateError('boom'),
+    };
+    for (final MapEntry(key: name, value: send) in failingSends.entries) {
+      test('resolves false when send throws $name', () async {
+        final gate = HandshakeGate();
 
-      final result = await gate.perform(
-        send: () async => throw StateError('boom'),
-        timeout: const Duration(seconds: 10),
-      );
+        final result = await gate.perform(
+          send: send,
+          timeout: const Duration(seconds: 10),
+        );
 
-      expect(result, isFalse);
-      expect(gate.completed, completion(isFalse));
-    });
+        expect(result, isFalse);
+        expect(gate.inProgress, isFalse);
+        expect(gate.completed, completion(isFalse));
+      });
+    }
 
-    test('pending exposes the in-flight future while in progress', () async {
-      final gate = HandshakeGate();
+    for (final (name, end) in <(String, void Function(HandshakeGate))>[
+      ('succeed', (gate) => gate.succeed()),
+      ('reset', (gate) => gate.reset()),
+    ]) {
+      test('$name leaves no timer', () {
+        fakeAsync((async) {
+          final gate = HandshakeGate();
+          unawaited(
+            gate.perform(
+              send: () async {},
+              timeout: const Duration(seconds: 10),
+            ),
+          );
 
-      final result = gate.perform(
-        send: () async {},
-        timeout: const Duration(seconds: 10),
-      );
+          end(gate);
+          async.flushMicrotasks();
 
-      expect(gate.inProgress, isTrue);
-      final pending = gate.pending;
-      expect(pending, isNotNull);
+          expect(async.pendingTimers, isEmpty);
+        });
+      });
+    }
 
-      gate.succeed();
+    test('the end of an attempt keeps the timeout of the next one', () {
+      fakeAsync((async) {
+        const timeout = Duration(seconds: 10);
+        final gate = HandshakeGate();
+        unawaited(gate.perform(send: () async {}, timeout: timeout));
+        gate.reset();
+        bool? result;
+        unawaited(
+          gate
+              .perform(send: () async {}, timeout: timeout)
+              .then((value) => result = value),
+        );
 
-      expect(await pending!, isTrue);
-      expect(await result, isTrue);
+        async.elapse(timeout);
+
+        expect(result, isFalse);
+      });
     });
 
     test('reset fails an in-flight handshake and clears the gate', () async {
@@ -152,7 +167,6 @@ void main() {
       expect(await result, isFalse);
       expect(gate.isActive, isFalse);
       expect(gate.inProgress, isFalse);
-      expect(gate.pending, isNull);
     });
 
     test('succeed is a no-op when no handshake is in flight', () {

@@ -7,9 +7,10 @@ library;
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:sync_test_infrastructure/imports.dart';
 import 'package:test/test.dart';
 
-import 'src/utils/directives.dart';
+import 'src/utils/write_file.dart';
 
 /// Each folder of `lib/src` is a module, mapped to the modules it may import.
 ///
@@ -39,11 +40,7 @@ void main() {
       final root = Directory.systemTemp.createTempSync('modules_');
       addTearDown(() => root.deleteSync(recursive: true));
 
-      void write(String path, String content) {
-        File(p.join(root.path, path))
-          ..createSync(recursive: true)
-          ..writeAsStringSync(content);
-      }
+      void write(String path, String content) => writeFile(root, path, content);
 
       const self = 'package:crdt_lf_sync';
       write('lib/src/common/a.dart', "import '$self/src/plugins/b.dart';\n");

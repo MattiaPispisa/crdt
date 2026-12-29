@@ -178,7 +178,6 @@ class PeerLink {
     // goes before anything this peer answers.
     final helloQueued = Completer<void>();
     _inbox = helloQueued.future;
-    _channel.touch();
     _incoming = _connection.incoming.listen(
       _receive,
       onError: (Object error, StackTrace stackTrace) => unawaited(
@@ -221,7 +220,7 @@ class PeerLink {
       return false;
     }
 
-    final opened = await _gate.perform(
+    await _gate.perform(
       send: () {
         final sent = _sendFrame(data, urgent: hello.isUrgent);
         helloQueued.complete();
@@ -230,7 +229,7 @@ class PeerLink {
       timeout: _handshakeTimeout,
     );
 
-    if (!opened && _gate.timedOut) {
+    if (_gate.timedOut) {
       await _fail(
         PeerStrings.notOpened(_peerLabel),
         TimeoutException(PeerStrings.handshakeTimeout),
@@ -238,11 +237,7 @@ class PeerLink {
       );
       return false;
     }
-    if (!opened || _state != PeerLinkState.open) {
-      await _close();
-      return false;
-    }
-    return true;
+    return _state == PeerLinkState.open;
   }
 
   /// Sends [message] to the other peer; does nothing unless the link is open.
@@ -404,10 +399,6 @@ class PeerLink {
   }
 
   Future<void> _handle(Message message) async {
-    if (_state == PeerLinkState.closed) {
-      return;
-    }
-
     try {
       switch (message) {
         case final PeerHelloMessage hello:
@@ -521,7 +512,7 @@ class PeerLink {
       );
       return _close();
     }
-    if (_state != PeerLinkState.opening) {
+    if (_state != PeerLinkState.opening || _refusal != null) {
       return;
     }
     if (!accepted) {
@@ -549,7 +540,9 @@ class PeerLink {
       versionVector: hello.versionVector,
       maxMessageSize: hello.maxMessageSize,
     );
-    _onOpen?.call(hello.author);
+    if (_state == PeerLinkState.open) {
+      _onOpen?.call(hello.author);
+    }
   }
 
   /// Keeps why the peer refused this one, and tells a refused hello.
@@ -596,9 +589,6 @@ class PeerLink {
   }
 
   void _ping() {
-    if (_state != PeerLinkState.open) {
-      return;
-    }
     if (_channel.isExpired) {
       unawaited(
         _fail(
@@ -735,9 +725,7 @@ class PeerLink {
       return;
     }
     _lastFault = fault;
-    if (!_faults.isClosed) {
-      _faults.add(fault);
-    }
+    _faults.add(fault);
   }
 
   Future<void> _close() async {

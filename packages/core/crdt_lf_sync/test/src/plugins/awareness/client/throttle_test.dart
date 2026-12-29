@@ -37,6 +37,10 @@ void main() {
 
         // Regression: the trailing call used to be dropped entirely.
         expect(calls, ['a', 'c']);
+
+        // It runs once.
+        async.elapse(window * 3);
+        expect(calls, ['a', 'c']);
         throttler.dispose();
       });
     });
@@ -57,6 +61,27 @@ void main() {
       });
     });
 
+    test('the trailing call opens a new window', () {
+      fakeAsync((async) {
+        const tick = Duration(milliseconds: 1);
+        final throttler = Throttler(window);
+        final calls = <int>[];
+
+        throttler(() => calls.add(1)); // leading
+        throttler(() => calls.add(2));
+        async.elapse(window);
+        expect(calls, [1, 2]);
+
+        throttler(() => calls.add(3));
+        async.elapse(window - tick);
+        expect(calls, [1, 2]);
+
+        async.elapse(tick);
+        expect(calls, [1, 2, 3]);
+        throttler.dispose();
+      });
+    });
+
     test('dispose cancels a pending trailing call', () {
       fakeAsync((async) {
         final throttler = Throttler(window);
@@ -66,6 +91,7 @@ void main() {
         throttler(() => calls.add(2)); // pending trailing
         throttler.dispose();
 
+        expect(async.pendingTimers, isEmpty);
         async.elapse(window * 2);
         expect(calls, [1]);
       });

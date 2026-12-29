@@ -1,11 +1,16 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'dart:async';
+
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/relay_server.dart';
 import 'package:test/test.dart';
 
 import '../../utils/fake_connection.dart';
+import '../../utils/original_fault.dart';
+import '../../utils/scripted_connector.dart';
+import '../../utils/slow_store.dart';
 
 /// The relay host, driven entirely through `acceptConnection`.
 ///
@@ -17,17 +22,11 @@ void main() {
 
     late InMemoryRelayStore store;
     late RelaySessionHost host;
-    late JsonMessageCodec<Message> codec;
     late List<ServerEvent> events;
 
     setUp(() {
       store = InMemoryRelayStore();
       host = RelaySessionHost(store: store);
-      codec = JsonMessageCodec<Message>(
-        toJson: (message) => message.toJson(),
-        fromJson: (json) =>
-            RelayMessage.fromJson(json) ?? Message.fromJson(json),
-      );
       events = [];
       host.serverEvents.listen(events.add);
     });
@@ -35,23 +34,26 @@ void main() {
     tearDown(() => host.dispose());
 
     List<Message> decodeAll(FakeTransportConnection connection) {
-      return connection.sent.map(codec.decode).nonNulls.toList();
+      return connection.sent.map(wireCodec.decode).nonNulls.toList();
     }
+
+    Future<ServerEvent> next(ServerEventType type) =>
+        host.serverEvents.firstWhere((event) => event.type == type);
 
     Future<FakeTransportConnection> join(String documentId) async {
       final connection = FakeTransportConnection();
       host.acceptConnection(connection);
-      await Future<void>.delayed(Duration.zero);
 
+      final joined = next(ServerEventType.clientHandshake);
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           RelayHelloMessage(
             documentId: documentId,
             author: PeerId.generate(),
           ),
         )!,
       );
-      await Future<void>.delayed(Duration.zero);
+      await joined;
       return connection;
     }
 
@@ -74,18 +76,21 @@ void main() {
       );
     });
 
-    test('acks a push and rebroadcasts it to the rest of the room', () async {
+    const push = RelayPushMessage(documentId: roomId, changes: ['blob-a']);
+
+    test('acks a push and rebroadcasts it to the rest of the room alone',
+        () async {
       await host.start();
 
       final author = await join(roomId);
       final listener = await join(roomId);
+      final outsider = await join('room-2');
 
-      author.receive(
-        codec.encode(
-          const RelayPushMessage(documentId: roomId, changes: ['blob-a']),
-        )!,
-      );
-      await Future<void>.delayed(Duration.zero);
+      final answered = Future.wait([author.sends.first, listener.sends.first]);
+      author.receive(wireCodec.encode(push)!);
+      await answered;
+      // Nothing else goes out.
+      await pumpEventQueue();
 
       final ack = decodeAll(author).whereType<RelayAckMessage>().single;
       expect(ack.seq, 1);
@@ -98,58 +103,23 @@ void main() {
 
       // The pusher does not get its own blobs back.
       expect(decodeAll(author).whereType<RelayChangesMessage>(), isEmpty);
+      expect(decodeAll(outsider), [isA<RelayWelcomeMessage>()]);
 
       // And the blob is in the log, which is what a late joiner will read.
       expect(await store.logLength(roomId), 1);
     });
 
-    test('serves the stored log to a client that joins later', () async {
-      await host.start();
-
-      final first = await join(roomId);
-      first.receive(
-        codec.encode(
-          const RelayPushMessage(documentId: roomId, changes: ['blob-a']),
-        )!,
-      );
-      await Future<void>.delayed(Duration.zero);
-
-      final late = await join(roomId);
-
-      final welcome = decodeAll(late).whereType<RelayWelcomeMessage>().single;
-      expect(welcome.changes, ['blob-a']);
-      expect(welcome.seq, 1);
-    });
-
-    test('a client of another room does not see the blobs', () async {
-      await host.start();
-
-      final author = await join(roomId);
-      final outsider = await join('room-2');
-
-      author.receive(
-        codec.encode(
-          const RelayPushMessage(documentId: roomId, changes: ['blob-a']),
-        )!,
-      );
-      await Future<void>.delayed(Duration.zero);
-
-      expect(decodeAll(outsider).whereType<RelayChangesMessage>(), isEmpty);
-    });
-
-    test('stores an uploaded snapshot and truncates the log', () async {
+    test('tells that a snapshot was stored', () async {
       await host.start();
 
       final connection = await join(roomId);
-      connection.receive(
-        codec.encode(
-          const RelayPushMessage(documentId: roomId, changes: ['blob-a']),
-        )!,
-      );
-      await Future<void>.delayed(Duration.zero);
+      final acked = connection.sends.first;
+      connection.receive(wireCodec.encode(push)!);
+      await acked;
 
+      final stored = next(ServerEventType.snapshotCreated);
       connection.receive(
-        codec.encode(
+        wireCodec.encode(
           const RelaySnapshotUploadMessage(
             documentId: roomId,
             snapshot: 'snap',
@@ -157,14 +127,112 @@ void main() {
           ),
         )!,
       );
-      await Future<void>.delayed(Duration.zero);
 
-      expect((await store.getSnapshot(roomId))?.blob, 'snap');
-      expect(await store.logLength(roomId), 0);
-      expect(
-        events.where((e) => e.type == ServerEventType.snapshotCreated),
-        hasLength(1),
-      );
+      expect((await stored).data, containsPair('upToSeq', 1));
+    });
+
+    group('with a store that takes time,', () {
+      late SlowStore slow;
+
+      setUp(() async {
+        slow = SlowStore();
+        host = RelaySessionHost(store: slow);
+        events = [];
+        host.serverEvents.listen(events.add);
+        await host.start();
+      });
+
+      Iterable<RelayChangesMessage> changesOf(
+        FakeTransportConnection connection,
+      ) =>
+          decodeAll(connection).whereType<RelayChangesMessage>();
+
+      test('a push saved after its client left reaches the others', () async {
+        final author = await join(roomId);
+        final listener = await join(roomId);
+        final gate = Completer<void>();
+        slow.after[StoreCall.append] = () => gate.future;
+        author.receive(wireCodec.encode(push)!);
+        await author.peerCloses();
+        await pumpEventQueue();
+        expect(changesOf(listener), isEmpty);
+
+        final relayed = listener.sends.first;
+        gate.complete();
+        await relayed;
+        await pumpEventQueue();
+
+        expect(changesOf(listener).single.changes, ['blob-a']);
+        expect(changesOf(author), isEmpty);
+        expect(
+          events.where((e) => e.type == ServerEventType.clientDisconnected),
+          hasLength(1),
+        );
+      });
+
+      test('a push whose ack fails reaches the others', () async {
+        final author = await join(roomId);
+        final listener = await join(roomId);
+        final relayed = listener.sends.first;
+        author
+          ..sendFault = OriginalFault()
+          ..receive(wireCodec.encode(push)!);
+        await relayed;
+
+        expect(changesOf(listener).single.changes, ['blob-a']);
+      });
+
+      final pending = <StoreCall, Message>{
+        StoreCall.append: push,
+        StoreCall.getSnapshot:
+            const RelayStateRequestMessage(documentId: roomId),
+        StoreCall.lastSeq: const RelaySnapshotUploadMessage(
+          documentId: roomId,
+          snapshot: 'snap',
+          upToSeq: 0,
+        ),
+      };
+      final ends = <String, Future<void> Function()>{
+        'stop()': () => host.stop(),
+        'dispose()': () => host.dispose(),
+      };
+      for (final MapEntry(key: call, value: message) in pending.entries) {
+        for (final MapEntry(key: name, value: end) in ends.entries) {
+          test('$name ends when ${call.name} never does', () async {
+            final connection = await join(roomId);
+            final reached = Completer<void>();
+            slow.before[call] = () {
+              reached.complete();
+              return Completer<void>().future;
+            };
+            connection.receive(wireCodec.encode(message)!);
+            await reached.future;
+
+            await end();
+
+            expect(connection.isClosed, isTrue);
+          });
+        }
+      }
+
+      test('a push saved after dispose() is silent', () async {
+        final author = await join(roomId);
+        final reached = Completer<void>();
+        final gate = Completer<void>();
+        slow.after[StoreCall.append] = () {
+          reached.complete();
+          return gate.future;
+        };
+        author.receive(wireCodec.encode(push)!);
+        await reached.future;
+        await host.dispose();
+        events.clear();
+
+        gate.complete();
+        await pumpEventQueue();
+
+        expect(events, isEmpty);
+      });
     });
 
     test('exposes its store and compaction coordinator', () {

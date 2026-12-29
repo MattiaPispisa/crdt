@@ -28,7 +28,7 @@ server, relay_client, relay_server, replica).
 - 🧩 **Plugs into your backend**: [Dart Frog](https://pub.dev/packages/crdt_socket_sync_dart_frog), [Serverpod](https://pub.dev/packages/crdt_socket_sync_serverpod), `dart:io`, or a relay in any language
 - 💾 **Offline first**: `CRDTReplica` opens the document, its storage and its client in the right order
 - 📡 **Automatic reconnection**, with ping/pong liveness checks
-- 🗜️ **History pruning**: snapshots once every client is aligned
+- 🗜️ **History pruning**: snapshots that shorten the log; on a server that understands the documents you turn it on
 - 🤝 **Version and capability handshake**: an incompatible client is refused at connect time
 - 👥 **Awareness plugin**: presence and remote cursors; write your own plugins too
 - 📦 **Pluggable compression**

@@ -8,6 +8,8 @@ import 'dart:typed_data';
 import 'package:test/fake.dart';
 import 'package:webrtc_interface/webrtc_interface.dart';
 
+import 'fake_signaling.dart' show zoneProbe;
+
 /// The stack trace of every error the fake platform throws.
 final platformStack = StackTrace.fromString('platform stack');
 
@@ -53,7 +55,18 @@ class FakeDataChannel extends Fake implements RTCDataChannel {
   int? liveBufferedAmount;
 
   @override
-  int? bufferedAmountLowThreshold;
+  int? get bufferedAmountLowThreshold => _threshold;
+
+  @override
+  set bufferedAmountLowThreshold(int? value) {
+    _threshold = value;
+    thresholdZone = Zone.current[zoneProbe];
+  }
+
+  int? _threshold;
+
+  /// The [zoneProbe] of the zone that set [bufferedAmountLowThreshold].
+  Object? thresholdZone;
 
   @override
   void Function(int currentAmount)? onBufferedAmountLow;
@@ -90,6 +103,13 @@ class FakeDataChannel extends Fake implements RTCDataChannel {
   /// When `true`, [close] never reaches the closed state.
   bool closesSilently = false;
 
+  /// When `true`, the closed state fires inside [close], as on
+  /// `flutter_webrtc` native.
+  bool closesInline = false;
+
+  /// When set, the future of [close] ends with it.
+  Future<void>? closeGate;
+
   int closeCalls = 0;
 
   /// Moves to [next] and emits it.
@@ -124,6 +144,9 @@ class FakeDataChannel extends Fake implements RTCDataChannel {
       // A platform error need not be a Dart error.
       Error.throwWithStackTrace(error, platformStack);
     }
+    if (state != RTCDataChannelState.RTCDataChannelOpen) {
+      throw StateError('the data channel is not open: $state');
+    }
     final bytes = message.binary;
     sent.add(bytes);
     if (buffers) {
@@ -145,17 +168,23 @@ class FakeDataChannel extends Fake implements RTCDataChannel {
     closeCalls++;
     log?.add('close channel $label');
     if (!closesSilently) {
-      // `state` keeps reading open until the event, as in `dart_webrtc`.
-      Timer.run(() {
-        for (final channel in [this, remote].nonNulls) {
-          if (channel.state != RTCDataChannelState.RTCDataChannelClosed) {
-            channel.log?.add('channel ${channel.label} closed');
-            channel.setState(RTCDataChannelState.RTCDataChannelClosed);
-          }
-        }
-      });
+      if (closesInline) {
+        _closeBothEnds();
+      } else {
+        // `state` keeps reading open until the event, as in `dart_webrtc`.
+        Timer.run(_closeBothEnds);
+      }
     }
-    return Future.value();
+    return closeGate ?? Future.value();
+  }
+
+  void _closeBothEnds() {
+    for (final channel in [this, remote].nonNulls) {
+      if (channel.state != RTCDataChannelState.RTCDataChannelClosed) {
+        channel.log?.add('channel ${channel.label} closed');
+        channel.setState(RTCDataChannelState.RTCDataChannelClosed);
+      }
+    }
   }
 }
 
@@ -179,6 +208,10 @@ class FakeRtc {
 
   /// The candidates each peer connection gathers.
   int candidates = 2;
+
+  /// When `true`, a candidate with no text ends the gathering, as some
+  /// platforms report it.
+  bool endOfCandidates = false;
 
   /// When `true`, candidates fire inside `setLocalDescription`.
   bool syncCandidates = false;
@@ -247,6 +280,10 @@ class FakePeerConnection extends Fake implements RTCPeerConnection {
   bool _connected = false;
   bool closed = false;
   int disposeCalls = 0;
+  final Completer<void> _whenClosed = Completer<void>();
+
+  /// Completes on the first [close].
+  Future<void> get whenClosed => _whenClosed.future;
 
   @override
   RTCPeerConnectionState? connectionState;
@@ -302,6 +339,9 @@ class FakePeerConnection extends Fake implements RTCPeerConnection {
       for (var i = 0; i < _rtc.candidates; i++) {
         _inRoot(onIceCandidate, RTCIceCandidate('candidate:$index:$i', '0', 0));
       }
+      if (_rtc.endOfCandidates) {
+        _inRoot(onIceCandidate, RTCIceCandidate(null, '0', 0));
+      }
     }
 
     if (_rtc.syncCandidates) {
@@ -318,6 +358,9 @@ class FakePeerConnection extends Fake implements RTCPeerConnection {
         : _rtc.remoteDescriptionError;
     if (error != null) {
       Error.throwWithStackTrace(error, platformStack);
+    }
+    if (remote != null) {
+      throw StateError('a second remote description');
     }
     remote = description;
     _peer = _rtc._bySdp[description.sdp!];
@@ -383,6 +426,9 @@ class FakePeerConnection extends Fake implements RTCPeerConnection {
   Future<void> close() async {
     _rtc.log.add('close pc $index');
     closed = true;
+    if (!_whenClosed.isCompleted) {
+      _whenClosed.complete();
+    }
   }
 
   @override

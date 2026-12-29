@@ -9,6 +9,12 @@ class RecordingPlugin extends ClientSyncPlugin {
   final List<String> events = [];
   final List<Message> received = [];
 
+  /// Runs at each message received.
+  void Function()? onReceived;
+
+  /// Runs as the client connects.
+  void Function()? onConnect;
+
   /// When set, every connection callback throws it.
   Error? error;
 
@@ -36,10 +42,14 @@ class RecordingPlugin extends ClientSyncPlugin {
   void onMessage(Message message) {
     events.add('message');
     received.add(message);
+    onReceived?.call();
   }
 
   @override
-  void onConnected() => _log('connected');
+  void onConnected() {
+    onConnect?.call();
+    _log('connected');
+  }
 
   @override
   void onDisconnected() => _log('disconnected');
@@ -50,11 +60,23 @@ class RecordingPlugin extends ClientSyncPlugin {
 
 /// A [RecordingPlugin] that also logs the links.
 class LinkRecordingPlugin extends RecordingPlugin implements PeerLinkObserver {
-  @override
-  void onPeerConnected(PeerId peer) => _log('+${_short(peer)}');
+  /// Runs as a link opens.
+  void Function()? onLinkOpen;
+
+  /// Runs as a peer is told gone.
+  void Function()? onLinkGone;
 
   @override
-  void onPeerDisconnected(PeerId peer) => _log('-${_short(peer)}');
+  void onPeerConnected(PeerId peer) {
+    onLinkOpen?.call();
+    _log('+${_short(peer)}');
+  }
+
+  @override
+  void onPeerDisconnected(PeerId peer) {
+    onLinkGone?.call();
+    _log('-${_short(peer)}');
+  }
 
   static int _short(PeerId peer) => int.parse(peer.toString().split('-').last);
 }

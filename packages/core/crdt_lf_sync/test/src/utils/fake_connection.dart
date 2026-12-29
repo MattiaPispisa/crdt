@@ -26,13 +26,27 @@ class FakeTransportConnection implements TransportConnection {
   /// Every frame the peer was sent, in order.
   final List<List<int>> sent = [];
 
+  final StreamController<List<int>> _sends =
+      StreamController<List<int>>.broadcast();
+
+  /// The frames of [sent], as they are sent.
+  Stream<List<int>> get sends => _sends.stream;
+
   /// When set, every send fails with it.
   OriginalFault? sendFault;
 
-  bool _isConnected = true;
+  /// When set, every send records its data, then waits for it.
+  Completer<void>? gate;
+
+  /// When set, the first [close] waits for it, then ends.
+  Completer<void>? firstCloseGate;
+
+  /// A test can clear it, as a transport that ends before [incoming] does.
+  @override
+  bool isConnected = true;
 
   /// Whether this connection was closed, on either end.
-  bool get isClosed => !_isConnected;
+  bool get isClosed => !isConnected;
 
   /// Deliver [data] as an incoming frame.
   void receive(List<int> data) {
@@ -56,7 +70,7 @@ class FakeTransportConnection implements TransportConnection {
   /// clears [isConnected]: code that checks before reusing a connection has
   /// to see a dead one.
   Future<void> peerCloses() async {
-    _isConnected = false;
+    isConnected = false;
     if (_incoming.isClosed) {
       return;
     }
@@ -69,17 +83,25 @@ class FakeTransportConnection implements TransportConnection {
   @override
   Future<void> send(List<int> data) async {
     sendFault?.raise();
+    if (!isConnected) {
+      throw StateError('The fake connection is closed.');
+    }
     sent.add(data);
-  }
-
-  @override
-  Future<void> close() async {
-    _isConnected = false;
-    if (!_incoming.isClosed) {
-      await _incoming.close();
+    _sends.add(data);
+    if (gate case final gate?) {
+      await gate.future;
     }
   }
 
   @override
-  bool get isConnected => _isConnected;
+  Future<void> close() async {
+    isConnected = false;
+    if (firstCloseGate case final gate?) {
+      firstCloseGate = null;
+      await gate.future;
+    }
+    if (!_incoming.isClosed) {
+      await _incoming.close();
+    }
+  }
 }

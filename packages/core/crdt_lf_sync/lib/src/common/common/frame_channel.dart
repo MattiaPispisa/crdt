@@ -52,20 +52,20 @@ class FrameChannel {
   ///
   /// An [urgent] frame goes ahead of what waits, also between two fragments,
   /// unless it takes more than one fragment itself. Throws like
-  /// [OutboundQueue.add].
-  Future<void> send(List<int> frame, {bool urgent = false}) {
+  /// [OutboundQueue.add]. The result is `false` when a [close] dropped it.
+  Future<bool> send(List<int> frame, {bool urgent = false}) {
     if (_extendsTimeoutOnUpload && frame.length > _fragmenter.maxFrameSize) {
       _liveness.noteUpload(frame.length);
     }
 
     if (!peerJoinsFragments || !_fragmenter.mustSplit(frame)) {
-      return _queue.add(frame, urgent: urgent);
+      return _queue.offer(frame, urgent: urgent);
     }
 
     final fragments = _fragmenter.split(frame);
     return fragments.length == 1
-        ? _queue.add(fragments.single, urgent: urgent)
-        : _queue.addAll(fragments, size: frame.length);
+        ? _queue.offer(fragments.single, urgent: urgent)
+        : _queue.offerAll(fragments, size: frame.length);
   }
 
   /// Reads incoming [data] and records the activity.

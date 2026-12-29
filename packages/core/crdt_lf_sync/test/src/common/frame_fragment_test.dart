@@ -270,6 +270,24 @@ void main() {
       expect(reassembler.add(_fragment(0, 2, 3, 2)), hasLength(10));
     });
 
+    test('takes a new message under the id of a dropped one', () {
+      final reassembler = FrameReassembler();
+      expect(
+        () => reassembler.add(_fragment(1, 1, 3)),
+        _throwsReassembly('out of order'),
+      );
+
+      expect(reassembler.add(_fragment(1, 0, 3)), isNull);
+      expect(reassembler.add(_fragment(1, 1, 3)), isNull);
+      expect(reassembler.add(_fragment(1, 2, 3)), hasLength(3));
+
+      // The id is no longer a dropped one: a stray fragment is an error.
+      expect(
+        () => reassembler.add(_fragment(1, 1, 3)),
+        _throwsReassembly('out of order'),
+      );
+    });
+
     test('holds at most maxPendingMessages unfinished messages', () {
       const limit = FrameReassembler.maxPendingMessages;
       expect(limit, 32);
@@ -283,6 +301,23 @@ void main() {
         _throwsReassembly('messages in reassembly', messageId: limit),
       );
       expect(reassembler.pendingMessages, limit);
+    });
+
+    test('forgets the oldest dropped message past maxPendingMessages', () {
+      const limit = FrameReassembler.maxPendingMessages;
+      final reassembler = FrameReassembler();
+      for (var id = 0; id <= limit; id++) {
+        expect(
+          () => reassembler.add(_fragment(id, 1, 4)),
+          _throwsReassembly('out of order', messageId: id),
+        );
+      }
+
+      expect(reassembler.add(_fragment(1, 2, 4)), isNull);
+      expect(
+        () => reassembler.add(_fragment(0, 2, 4)),
+        _throwsReassembly('out of order', messageId: 0),
+      );
     });
   });
 }

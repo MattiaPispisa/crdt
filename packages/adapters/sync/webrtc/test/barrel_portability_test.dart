@@ -4,8 +4,7 @@
 @TestOn('vm')
 library;
 
-import 'dart:io';
-
+import 'package:sync_test_infrastructure/imports.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -26,42 +25,16 @@ void main() {
   });
 }
 
-final _directive = RegExp(
-  r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]''',
-  multiLine: true,
-);
-
-bool _isIo(String uri) =>
-    uri == 'dart:io' ||
-    uri == 'package:web_socket_channel/io.dart' ||
-    uri == 'package:web_socket_channel/html.dart';
-
 /// The files of this package reachable from [entry] that import `dart:io`
 /// or a platform library of `web_socket_channel`.
-List<String> _filesImportingIo(String entry) {
-  final offenders = <String>[];
-  final seen = <Uri>{};
-  final queue = [Uri.file(entry)];
-
-  while (queue.isNotEmpty) {
-    final file = queue.removeLast();
-    if (!seen.add(file)) {
-      continue;
-    }
-
-    final source = File.fromUri(file);
-    expect(source.existsSync(), isTrue, reason: '$file is missing');
-    for (final match in _directive.allMatches(source.readAsStringSync())) {
-      final uri = match.group(1)!;
-      if (_isIo(uri)) {
-        offenders.add(file.toFilePath());
-      } else if (uri.startsWith('package:crdt_webrtc_sync/')) {
-        queue.add(Uri.file('lib/${uri.substring(25)}'));
-      } else if (!uri.contains(':')) {
-        queue.add(file.resolve(uri));
-      }
-    }
-  }
-
-  return offenders;
-}
+List<String> _filesImportingIo(String entry) => forbiddenImports(
+      entry,
+      package: 'crdt_webrtc_sync',
+      forbidden: {
+        'dart:ffi',
+        'dart:io',
+        'dart:isolate',
+        'package:web_socket_channel/html.dart',
+        'package:web_socket_channel/io.dart',
+      },
+    );

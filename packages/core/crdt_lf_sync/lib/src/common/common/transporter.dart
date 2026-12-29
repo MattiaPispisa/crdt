@@ -18,6 +18,9 @@ abstract class Transport {
   Stream<List<int>> get incoming;
 
   /// Send a message
+  ///
+  /// The first send opens the connection. A transport opens only one: once it
+  /// is lost, a send throws a [StateError].
   Future<void> send(List<int> data);
 
   /// Close the connection
@@ -52,13 +55,19 @@ abstract class TransportConnector {
 abstract class TransportConnection {
   /// Stream of incoming data, one event per message sent by the peer.
   ///
-  /// An error says why the connection fails.
+  /// An error says why the connection fails. It ends when the connection
+  /// does, also after a [close] of this side.
   Stream<List<int>> get incoming;
 
   /// Send [data] as a single message.
+  ///
+  /// After a close, of this side or of the peer, it fails with a [StateError]
+  /// or drops [data].
   Future<void> send(List<int> data);
 
   /// Close the connection
+  ///
+  /// Safe to call again, and after the peer closed.
   Future<void> close();
 
   /// Whether the connection is active
@@ -112,8 +121,10 @@ class _TransportImpl implements Transport {
       );
     }
 
-    if (_connection == null || !_connection!.isConnected) {
+    if (_connection == null) {
       await _connect();
+    } else if (!_connection!.isConnected) {
+      throw StateError('The connection of this transport is no longer active.');
     }
 
     await _connection!.send(data);
@@ -122,7 +133,6 @@ class _TransportImpl implements Transport {
   @override
   Future<void> close() async {
     await _incomingSubscription?.cancel();
-    _incomingSubscription = null;
     await _connection?.close();
     _connection = null;
     await _incomingController.close();
@@ -132,7 +142,6 @@ class _TransportImpl implements Transport {
   bool get isConnected => _connection?.isConnected ?? false;
 
   Future<void> _connect() async {
-    await _incomingSubscription?.cancel();
     final connection = await _connector.connect();
     if (_incomingController.isClosed) {
       // [close] ran during the dial: this connection is not wanted.

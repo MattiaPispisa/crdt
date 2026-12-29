@@ -731,6 +731,33 @@ void main() {
       expect(handler2.value[2], equals('Dart'));
     });
 
+    test('a snapshot after a partial prune counts every change once', () {
+      final doc = CRDTDocument();
+      final list = CRDTListHandler<String>(doc, 'list', handlerType: 'list')
+        ..insert(0, 'a');
+      final counter = CRDTPNCounterHandler(doc, 'counter', handlerType: 'c')
+        ..increment();
+      final text = CRDTFugueTextHandler(doc, 'text')..insert(0, 'a');
+      final older =
+          (CRDTDocument()..importChanges(doc.exportChanges())).takeSnapshot();
+      list.insert(1, 'b');
+      counter.increment();
+      text.insert(1, 'b');
+      doc.importSnapshot(older);
+
+      final restored = CRDTDocument()
+        ..import(snapshot: doc.takeSnapshot(), changes: doc.exportChanges());
+      expect(
+        CRDTListHandler<String>(restored, 'list', handlerType: 'list').value,
+        ['a', 'b'],
+      );
+      expect(
+        CRDTPNCounterHandler(restored, 'counter', handlerType: 'c').value.units,
+        2,
+      );
+      expect(CRDTFugueTextHandler(restored, 'text').value, 'ab');
+    });
+
     test(
         'should accept changes whose dependencies were pruned '
         'by a snapshot', () {

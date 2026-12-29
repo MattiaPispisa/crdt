@@ -18,6 +18,8 @@ void main() {
     test('exposes the host under the type context.read matches on', () async {
       final registry = InMemoryCRDTServerRegistry();
       final host = CentralSessionHost(serverRegistry: registry);
+      addTearDown(registry.clear);
+      addTearDown(host.dispose);
 
       CentralSessionHost? read;
 
@@ -27,15 +29,13 @@ void main() {
       }).use(crdtSyncHostProvider(host));
 
       final (server, url) = await serveOnLoopback(handler);
-      await HttpClient()
-          .getUrl(url.replace(scheme: 'http'))
-          .then((r) => r.close());
+      addTearDown(() => server.close(force: true));
+      final client = HttpClient();
+      addTearDown(() => client.close(force: true));
+      final request = await client.getUrl(url.replace(scheme: 'http'));
+      await request.close().timeout(limit);
 
       expect(read, same(host));
-
-      await server.close(force: true);
-      await host.dispose();
-      await registry.clear();
     });
   });
 }

@@ -1,6 +1,7 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'package:crdt_lf_sync/src/relay/server/snapshot_bounds.dart';
 import 'package:crdt_lf_sync/src/relay/server/store.dart';
 
 /// In-memory [RelayStore] implementation.
@@ -57,6 +58,14 @@ class InMemoryRelayStore implements RelayStore {
     String roomId,
     RelaySnapshotRecord snapshot,
   ) async {
+    // No await between the check and the write: the rule holds atomically.
+    if (!acceptsSnapshot(
+      upToSeq: snapshot.upToSeq,
+      lastSeq: _rooms[roomId]?.lastSeq ?? 0,
+      stored: _rooms[roomId]?.snapshot,
+    )) {
+      return;
+    }
     final room = _room(roomId)..snapshot = snapshot;
     room.log.removeWhere((entry) => entry.seq <= snapshot.upToSeq);
   }

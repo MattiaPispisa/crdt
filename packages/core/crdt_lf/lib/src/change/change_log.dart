@@ -74,60 +74,72 @@ class ChangeLog {
     return true;
   }
 
-  /// [changes] in an order where each change comes after its dependencies
-  /// among [changes].
+  /// [changes] in replay order (see [compareChangeOrder]), except that a
+  /// change always comes after its dependencies among [changes].
   ///
   /// Throws [ChangesCycleException] when [changes] depend on each other in a
   /// cycle.
   static List<Change> sortTopologically(List<Change> changes) {
-    final result = <Change>[];
-
-    if (changes.isEmpty) {
-      return result;
+    final sorted = [...changes];
+    if (!_isSorted(sorted)) {
+      sorted.sort(_compareKeys);
     }
-
-    final changeMap = <OpIdKey, Change>{};
-    final graph = <OpIdKey, List<OpIdKey>>{};
-    final inDegree = <OpIdKey, int>{};
-
-    for (final change in changes) {
-      final key = change.key;
-      graph[key] = [];
-      inDegree[key] = 0;
-      changeMap[key] = change;
-    }
-
-    for (final change in changes) {
-      final key = change.key;
+    for (final change in sorted) {
       for (final dep in change.depsKeys()) {
-        final dependents = graph[dep];
-        if (dependents != null) {
-          dependents.add(key);
-          inDegree[key] = inDegree[key]! + 1;
+        if (dep.happenedAfterOrEqual(change.key)) {
+          return _dependenciesFirst(sorted);
+        }
+      }
+    }
+    return sorted;
+  }
+
+  static int _compareKeys(Change a, Change b) => a.key.compareTo(b.key);
+
+  static bool _isSorted(List<Change> changes) {
+    for (var i = 1; i < changes.length; i++) {
+      if (_compareKeys(changes[i - 1], changes[i]) > 0) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  static List<Change> _dependenciesFirst(List<Change> sorted) {
+    final indexes = <OpIdKey, int>{
+      for (var i = 0; i < sorted.length; i++) sorted[i].key: i,
+    };
+    final dependents = [for (final _ in sorted) <int>[]];
+    final waitsFor = List.filled(sorted.length, 0);
+    for (var i = 0; i < sorted.length; i++) {
+      for (final dep in sorted[i].depsKeys()) {
+        final index = indexes[dep];
+        if (index != null) {
+          dependents[index].add(i);
+          waitsFor[i]++;
         }
       }
     }
 
-    final queue = ListQueue<OpIdKey>.of(
-      changes.map((c) => c.key).where((key) => inDegree[key] == 0),
-    );
-
-    while (queue.isNotEmpty) {
-      final key = queue.removeFirst();
-      result.add(changeMap[key]!);
-
-      for (final dependent in graph[key]!) {
-        inDegree[dependent] = inDegree[dependent]! - 1;
-        if (inDegree[dependent] == 0) {
-          queue.add(dependent);
+    final ready = SplayTreeSet<int>.of([
+      for (var i = 0; i < sorted.length; i++)
+        if (waitsFor[i] == 0) i,
+    ]);
+    final result = <Change>[];
+    while (ready.isNotEmpty) {
+      final index = ready.first;
+      ready.remove(index);
+      result.add(sorted[index]);
+      for (final dependent in dependents[index]) {
+        if (--waitsFor[dependent] == 0) {
+          ready.add(dependent);
         }
       }
     }
 
-    if (result.length != changes.length) {
+    if (result.length != sorted.length) {
       throw const ChangesCycleException('Cycle detected in changes');
     }
-
     return result;
   }
 

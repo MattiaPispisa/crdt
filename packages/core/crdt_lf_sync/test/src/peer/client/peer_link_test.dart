@@ -12,28 +12,29 @@ import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 import 'package:crdt_lf_sync/src/common/plugin/client.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_authenticator.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_link.dart';
+import 'package:crdt_lf_sync/src/peer/client/peer_strings.dart';
 import 'package:crdt_lf_sync/src/peer/common/common.dart';
 import 'package:crdt_lf_sync/src/plugins/awareness/common/common.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
+import '../../utils/fake_connection.dart';
 import '../../utils/in_memory_transport.dart';
+import '../../utils/original_fault.dart';
+import '../../utils/peer_ids.dart';
+import '../../utils/reaches_text.dart';
 import '../../utils/recording_plugin.dart';
-import '../../utils/scripted_connector.dart' show ThrowingPlugin;
+import '../../utils/scripted_connector.dart';
 import '../../utils/wire.dart';
 
 const _documentId = 'doc-1';
 
-PeerId _peerId(int n) =>
-    PeerId.parse('00000000-0000-4000-8000-${'$n'.padLeft(12, '0')}');
-
-final _codec = JsonMessageCodec<Message>(
-  toJson: (message) => message.toJson(),
-  fromJson: (json) => PeerMessage.fromJson(json) ?? Message.fromJson(json),
-);
+/// Less than every timeout of a link.
+const _atOnce = Duration(seconds: 1);
 
 PeerHelloMessage _hello({String documentId = _documentId}) => PeerHelloMessage(
       documentId: documentId,
-      author: _peerId(99),
+      author: testPeerId(99),
       versionVector: VersionVector({}),
     );
 
@@ -44,23 +45,38 @@ class _Sent {
   void call(List<int> data) => this.data.add(data);
 
   /// The messages of type [T] sent whole.
-  Iterable<T> of<T extends Message>() => data.messages(_codec).whereType<T>();
+  Iterable<T> of<T extends Message>() =>
+      data.messages(wireCodec).whereType<T>();
 }
 
 /// A peer that speaks raw frames, to drive one [PeerLink].
 class _RawPeer {
   _RawPeer(this.connection) {
-    connection.incoming.listen(_data.add);
+    connection.incoming.listen((data) {
+      _data.add(data);
+      _arrivals.add(null);
+    });
   }
 
   final InMemoryConnection connection;
   final List<List<int>> _data = [];
 
+  // Sync: a listener never misses an arrival that [received] does not show.
+  final StreamController<void> _arrivals = StreamController.broadcast(
+    sync: true,
+  );
+
   /// The messages received whole.
-  Iterable<Message> get received => _data.messages(_codec);
+  Iterable<Message> get received => _data.messages(wireCodec);
+
+  /// The first message of type [T], received or still to come.
+  Future<T> first<T extends Message>() async {
+    await waitFor(_arrivals.stream, () => received.any((m) => m is T));
+    return received.whereType<T>().first;
+  }
 
   Future<void> send(Message message) =>
-      connection.send(_codec.encode(message)!);
+      connection.send(wireCodec.encode(message)!);
 
   Future<void> hello({
     PeerId? author,
@@ -70,7 +86,7 @@ class _RawPeer {
     return send(
       PeerHelloMessage(
         documentId: documentId,
-        author: author ?? _peerId(99),
+        author: author ?? testPeerId(99),
         versionVector: VersionVector({}),
         protocolVersion: protocolVersion,
       ),
@@ -109,21 +125,8 @@ class _SecretAuthenticator implements PeerAuthenticator {
   }
 }
 
-Future<void> _waitUntil(
-  bool Function() condition, {
-  Duration timeout = const Duration(seconds: 3),
-}) async {
-  final deadline = DateTime.now().add(timeout);
-  while (!condition()) {
-    if (DateTime.now().isAfter(deadline)) {
-      fail('Condition not met within $timeout');
-    }
-    await Future<void>.delayed(const Duration(milliseconds: 5));
-  }
-}
-
-Future<void> _settle([int milliseconds = 50]) =>
-    Future<void>.delayed(Duration(milliseconds: milliseconds));
+/// Lets [duration] of fake time pass.
+Future<void> _elapse(Duration duration) => Future<void>.delayed(duration);
 
 void main() {
   group('PeerLink', () {
@@ -131,24 +134,29 @@ void main() {
     late List<PeerLink> links;
     late Map<PeerLink, List<SyncFault>> faults;
 
-    setUp(() {
-      documents = [];
-      links = [];
-      faults = {};
-    });
+    /// A test in fake time, which closes its links and documents.
+    void linkTest(String description, Future<void> Function() body) {
+      test(description, () {
+        return inFakeTime(() async {
+          documents = [];
+          links = [];
+          faults = {};
 
-    tearDown(() async {
-      for (final link in links) {
-        await link.close();
-      }
-      for (final document in documents) {
-        document.dispose();
-      }
-    });
+          await body();
+
+          for (final link in links) {
+            await link.close();
+          }
+          for (final document in documents) {
+            document.dispose();
+          }
+        });
+      });
+    }
 
     CRDTDocument doc(int n, {PeerId? peerId}) {
       final document = CRDTDocument(
-        peerId: peerId ?? _peerId(n),
+        peerId: peerId ?? testPeerId(n),
         documentId: _documentId,
       );
       documents.add(document);
@@ -184,6 +192,7 @@ void main() {
       int? maxFrameSize,
       int? maxMessageSize,
       List<ClientSyncPlugin>? plugins,
+      Compressor? compressor,
     }) {
       return track(
         PeerLink(
@@ -199,6 +208,7 @@ void main() {
           maxFrameSize: maxFrameSize,
           maxMessageSize: maxMessageSize,
           plugins: plugins,
+          compressor: compressor,
         ),
       );
     }
@@ -255,7 +265,7 @@ void main() {
       );
     }
 
-    test('converges from empty, then sends live edits both ways', () async {
+    linkTest('converges from empty, then sends live edits both ways', () async {
       final a = doc(1);
       final b = doc(2);
       final textA = text(a)..insert(0, 'hello');
@@ -267,18 +277,18 @@ void main() {
       expect(linked.a.remotePeer, b.peerId);
       expect(linked.b.remotePeer, a.peerId);
 
-      await _waitUntil(() => textB.value == 'hello');
+      await reachesText(textB, 'hello');
 
       textB.insert(5, ' world');
-      await _waitUntil(() => textA.value == 'hello world');
+      await reachesText(textA, 'hello world');
       textA.insert(0, '> ');
-      await _waitUntil(() => textB.value == '> hello world');
+      await reachesText(textB, '> hello world');
 
       expect(linked.sentByA.of<PeerChangeMessage>(), hasLength(1));
       expect(linked.sentByB.of<PeerChangeMessage>(), hasLength(1));
     });
 
-    test('converges diverged histories to the same text', () async {
+    linkTest('converges diverged histories to the same text', () async {
       final a = doc(1);
       final b = doc(2);
       final textA = text(a)..insert(0, 'apple');
@@ -292,15 +302,15 @@ void main() {
       final linked = await connect(a, b);
       expect(linked.opened, [true, true]);
 
-      await _waitUntil(
-        () => textA.value == expected && textB.value == expected,
-      );
+      await reachesText(textA, expected);
+      await reachesText(textB, expected);
       expect(expected, hasLength(10));
       expect(linked.a.lastFault, isNull);
       expect(linked.b.lastFault, isNull);
     });
 
-    test('sends the snapshot to a peer that lacks pruned changes', () async {
+    linkTest('sends the snapshot to a peer that lacks pruned changes',
+        () async {
       final a = doc(1);
       final b = doc(2);
       final textA = text(a)..insert(0, 'hello');
@@ -310,13 +320,14 @@ void main() {
 
       final linked = await connect(a, b);
 
-      await _waitUntil(() => textB.value == 'hello world');
+      await reachesText(textB, 'hello world');
       final state = linked.sentByA.of<PeerStateMessage>().single;
       expect(state.snapshot!.id, a.snapshot!.id);
       expect(state.changes, hasLength(1));
     });
 
-    test('sends no snapshot to a peer that holds the pruned changes', () async {
+    linkTest('sends no snapshot to a peer that holds the pruned changes',
+        () async {
       final a = doc(1);
       final b = doc(2);
       final textA = text(a)..insert(0, 'hello');
@@ -327,13 +338,13 @@ void main() {
 
       final linked = await connect(a, b);
 
-      await _waitUntil(() => textB.value == 'hello world');
+      await reachesText(textB, 'hello world');
       final state = linked.sentByA.of<PeerStateMessage>().single;
       expect(state.snapshot, isNull);
       expect(state.changes, hasLength(1));
     });
 
-    test('sends the snapshot even when its latest changes are in the log',
+    linkTest('sends the snapshot even when its latest changes are in the log',
         () async {
       final a = doc(1);
       final b = doc(2);
@@ -347,23 +358,25 @@ void main() {
 
       final linked = await connect(a, b);
 
-      await _waitUntil(() => textB.value == 'hello world');
+      await reachesText(textB, 'hello world');
       final state = linked.sentByA.of<PeerStateMessage>().single;
       expect(state.snapshot, isNotNull);
     });
 
-    test('concurrent snapshots are a fault, and close the link with a refusal',
+    linkTest(
+        'concurrent snapshots are a fault, and close the link with a refusal',
         () async {
       final a = doc(1);
       final b = doc(2);
-      text(a).insert(0, 'apple');
+      final textA = text(a)..insert(0, 'apple');
       a.takeSnapshot();
+      textA.insert(5, 's');
       final textB = text(b)..insert(0, 'berry');
       b.takeSnapshot();
+      textB.insert(5, '!');
 
       final linked = await connect(a, b);
-      await Future.wait([linked.a.done, linked.b.done])
-          .timeout(const Duration(seconds: 5));
+      await Future.wait([linked.a.done, linked.b.done]);
 
       // The side that imports first refuses; the other may only hear of it.
       final reported = [await onlyFault(linked.a), await onlyFault(linked.b)];
@@ -377,54 +390,48 @@ void main() {
         expect(fault.reason, contains('must not prune'));
         expect(fault.stackTrace, isNotNull);
       }
-      expect(linked.a.refusal!.code, PeerProtocol.errorConcurrentSnapshot);
-      expect(linked.b.refusal!.code, PeerProtocol.errorConcurrentSnapshot);
+      for (final side in [linked.a, linked.b]) {
+        final refusal = side.refusal!;
+        expect(refusal.code, PeerProtocol.errorConcurrentSnapshot);
+        expect(refusal.message, contains('${a.peerId}'));
+        expect(refusal.message, contains('${b.peerId}'));
+      }
       // No change of the other peer lands on the missing history.
-      expect(textB.value, 'berry');
+      expect(textA.value, 'apples');
+      expect(textB.value, 'berry!');
       expect(
         linked.sentByA.of<PeerStateMessage>().where((s) => s.snapshot != null),
         hasLength(1),
       );
     });
 
-    test(
-        'a peer that cannot read the document gets incompatibility, the '
-        'other closes only that link', () async {
+    linkTest('a peer that cannot read the document gets incompatibility',
+        () async {
       final a = doc(1);
       final b = doc(2);
-      final c = doc(3);
-      final listA = CRDTListHandler<String>(a, 'list', handlerType: 'todos')
-        ..insert(0, 'milk');
-      final listC = CRDTListHandler<String>(c, 'list', handlerType: 'todos');
+      CRDTListHandler<String>(a, 'list', handlerType: 'todos')
+          .insert(0, 'milk');
 
-      final linkedB = await connect(
+      final linked = await connect(
         a,
         b,
         capabilitiesB: DocumentCapabilities({
           'notes': const HandlerFormats(operationKinds: {0}),
         }),
       );
-      final linkedC = await connect(a, c);
 
-      await linkedB.b.done;
-      await linkedB.a.done;
-      expect(linkedB.b.incompatibility!.isMissingOperationKinds, isTrue);
-      expect(linkedB.b.incompatibility!.message, contains('todos'));
-      expect(linkedB.b.refusal!.code, Protocol.errorUnsupportedClient);
-      expect(linkedB.a.incompatibility, isNull);
-      expect(linkedB.a.refusal!.code, Protocol.errorUnsupportedClient);
+      await Future.wait([linked.a.done, linked.b.done]);
+      expect(linked.b.incompatibility!.isMissingOperationKinds, isTrue);
+      expect(linked.b.incompatibility!.message, contains('todos'));
+      expect(linked.b.refusal!.code, Protocol.errorUnsupportedClient);
+      expect(linked.a.incompatibility, isNull);
+      expect(linked.a.refusal!.code, Protocol.errorUnsupportedClient);
       expect(b.isEmpty, isTrue);
-
-      expect(linkedC.opened, [true, true]);
-      await _waitUntil(() => listC.value.join() == 'milk');
-      listA.insert(1, 'bread');
-      await _waitUntil(() => listC.value.join(',') == 'milk,bread');
-      expect(linkedC.a.state, PeerLinkState.open);
     });
 
-    test('refuses a peer with the same peer id', () async {
+    linkTest('refuses a peer with the same peer id', () async {
       final a = doc(1);
-      final b = doc(2, peerId: _peerId(1));
+      final b = doc(2, peerId: testPeerId(1));
 
       final linked = await connect(a, b);
 
@@ -435,7 +442,8 @@ void main() {
       expect(linked.a.state, PeerLinkState.closed);
     });
 
-    test('an authenticator reads the credentials of the other hello', () async {
+    linkTest('an authenticator reads the credentials of the other hello',
+        () async {
       const secret = {'secret': 'secret'};
       final authA = _SecretAuthenticator(sends: 'secret', expects: 'secret');
       final authB = _SecretAuthenticator(sends: 'secret', expects: 'secret');
@@ -448,14 +456,14 @@ void main() {
       expect(linked.sentByA.of<PeerHelloMessage>().single.auth, secret);
     });
 
-    test('an authenticator gets the document and both peers', () async {
+    linkTest('an authenticator gets the document and both peers', () async {
       final pipe = InMemoryLink();
       final raw = _RawPeer(pipe.remote);
       final expecting = _SecretAuthenticator();
       final peer = link(
         pipe.local,
         doc(1),
-        expectedPeer: _peerId(2),
+        expectedPeer: testPeerId(2),
         authenticator: expecting,
       );
       final open = _SecretAuthenticator();
@@ -464,23 +472,23 @@ void main() {
       final other = link(otherPipe.local, doc(1), authenticator: open);
 
       final opened = Future.wait([peer.open(), other.open()]);
-      await raw.hello(author: _peerId(2));
-      await otherRaw.hello(author: _peerId(3));
+      await raw.hello(author: testPeerId(2));
+      await otherRaw.hello(author: testPeerId(3));
       expect(await opened, [true, true]);
 
       void expectContext(PeerAuthContext context, PeerId? remotePeer) {
         expect(context.documentId, _documentId);
-        expect(context.localPeer, _peerId(1));
+        expect(context.localPeer, testPeerId(1));
         expect(context.remotePeer, remotePeer);
       }
 
-      expectContext(expecting.sendContexts.single, _peerId(2));
-      expectContext(expecting.acceptContexts.single, _peerId(2));
+      expectContext(expecting.sendContexts.single, testPeerId(2));
+      expectContext(expecting.acceptContexts.single, testPeerId(2));
       expectContext(open.sendContexts.single, null);
-      expectContext(open.acceptContexts.single, _peerId(3));
+      expectContext(open.acceptContexts.single, testPeerId(3));
     });
 
-    test('an authenticator that refuses closes the link', () async {
+    linkTest('an authenticator that refuses closes the link', () async {
       final a = doc(1);
       final b = doc(2);
       text(a).insert(0, 'private');
@@ -506,7 +514,7 @@ void main() {
       }
     });
 
-    test('an authenticator that throws closes the link, with no refusal',
+    linkTest('an authenticator that throws closes the link, with no refusal',
         () async {
       final linked = await connect(
         doc(1),
@@ -527,12 +535,13 @@ void main() {
       ('that throw', _ThrowingCredentials()),
       ('that JSON cannot hold', _UnencodableCredentials()),
     ]) {
-      test('credentials $name close the link before the hello', () async {
+      linkTest('credentials $name close the link before the hello', () async {
         final pipe = InMemoryLink();
         final raw = _RawPeer(pipe.remote);
         final peer = link(pipe.local, doc(1), authenticator: authenticator);
 
         expect(await peer.open(), isFalse);
+        expect(peer.state, PeerLinkState.closed);
         final fault = await onlyFault(peer);
         expect(fault.reason, contains('credentials'));
         expect(fault.kind, SyncFaultKind.connection);
@@ -540,7 +549,7 @@ void main() {
       });
     }
 
-    test('a large state goes through fragments', () async {
+    linkTest('a large state goes through fragments', () async {
       final a = doc(1);
       final b = doc(2);
       final large = List.filled(30 * 1024, 'x').join();
@@ -550,12 +559,12 @@ void main() {
       // A whole frame would overflow the queue.
       final linked = await connect(a, b, maxBufferSize: 128 * 1024);
 
-      await _waitUntil(() => textB.value.length == large.length);
+      await reachesText(textB, large);
       expect(linked.sentByA.data.fragments.length, greaterThan(2));
       expect(linked.a.state, PeerLinkState.open);
     });
 
-    test('a hello over maxFrameSize goes as fragments, the link opens',
+    linkTest('a hello over maxFrameSize goes as fragments, the link opens',
         () async {
       final auth = 'x' * 4000;
       final linked = await connect(
@@ -571,7 +580,7 @@ void main() {
       expect(linked.sentByA.of<PeerHelloMessage>(), isEmpty);
     });
 
-    test('a hello that keeps arriving past handshakeTimeout opens the link',
+    linkTest('a hello that keeps arriving past handshakeTimeout opens the link',
         () async {
       const handshakeTimeout = Duration(milliseconds: 200);
       final pipe = InMemoryLink();
@@ -580,29 +589,31 @@ void main() {
         doc(1),
         handshakeTimeout: handshakeTimeout,
       );
-      final hello = _codec.encode(
+      final hello = wireCodec.encode(
         PeerHelloMessage(
           documentId: _documentId,
-          author: _peerId(99),
+          author: testPeerId(99),
           versionVector: VersionVector({}),
           auth: {'secret': 'x' * 10000},
         ),
       )!;
 
-      final watch = Stopwatch()..start();
+      final fragments =
+          FrameFragmenter(maxFrameSize: FrameFragmenter.minFrameSize)
+              .split(hello);
+      const gap = Duration(milliseconds: 40);
+      expect(gap * fragments.length, greaterThan(handshakeTimeout));
+
       final opened = peer.open();
-      final fragmenter =
-          FrameFragmenter(maxFrameSize: FrameFragmenter.minFrameSize);
-      for (final fragment in fragmenter.split(hello)) {
-        await _settle(40);
+      for (final fragment in fragments) {
+        await _elapse(gap);
         await pipe.remote.send(fragment);
       }
 
       expect(await opened, isTrue);
-      expect(watch.elapsed, greaterThan(handshakeTimeout));
     });
 
-    test('a hello over the receiver maxMessageSize closes both links',
+    linkTest('a hello over the receiver maxMessageSize closes both links',
         () async {
       final linked = await connect(
         doc(1),
@@ -611,8 +622,7 @@ void main() {
         maxFrameSizeA: FrameFragmenter.minFrameSize,
         maxMessageSizeB: 4096,
       );
-      await Future.wait([linked.a.done, linked.b.done])
-          .timeout(const Duration(seconds: 2));
+      await Future.wait([linked.a.done, linked.b.done]);
 
       expect(linked.opened.last, isFalse);
       for (final side in [linked.a, linked.b]) {
@@ -629,7 +639,8 @@ void main() {
       PeerProtocol.errorPeerRefused,
       Protocol.errorUnsupportedClient,
     ]) {
-      test('$code is kept when the link closes during a slow accept', () async {
+      linkTest('$code is kept when the link closes during a slow accept',
+          () async {
         final authenticator = _SlowAuthenticator();
         final pipe = InMemoryLink();
         final raw = _RawPeer(pipe.remote);
@@ -637,13 +648,13 @@ void main() {
 
         final opened = peer.open();
         await raw.hello();
-        await _waitUntil(() => authenticator.asked);
+        await authenticator.asked.future;
         await raw.send(
           ErrorMessage(documentId: _documentId, code: code, message: 'no'),
         );
         await pipe.remote.close();
 
-        await peer.done.timeout(const Duration(seconds: 2));
+        await peer.done;
         authenticator.answer.complete(true);
         expect(await opened, isFalse);
         expect(peer.refusal?.code, code);
@@ -654,7 +665,42 @@ void main() {
       });
     }
 
-    test('a state over the receiver maxMessageSize goes in several messages',
+    linkTest('a refusal during a slow accept keeps the link closed', () async {
+      final authenticator = _SlowAuthenticator();
+      final pipe = InMemoryLink();
+      final raw = _RawPeer(pipe.remote);
+      final openedWith = <PeerId>[];
+      final peer = track(
+        PeerLink(
+          connection: pipe.local,
+          document: doc(1),
+          authenticator: authenticator,
+          onOpen: openedWith.add,
+        ),
+      );
+
+      final opened = peer.open();
+      await raw.hello();
+      await authenticator.asked.future;
+      final refused = peer.faults.first;
+      await raw.send(
+        const ErrorMessage(
+          documentId: _documentId,
+          code: PeerProtocol.errorPeerRefused,
+          message: 'no',
+        ),
+      );
+      await refused;
+      authenticator.answer.complete(true);
+
+      await peer.done;
+      expect(openedWith, isEmpty);
+      expect(await opened, isFalse);
+      expect((await onlyFault(peer)).kind, SyncFaultKind.refusal);
+    });
+
+    linkTest(
+        'a state over the receiver maxMessageSize goes in several messages',
         () async {
       final a = doc(1);
       final b = doc(2);
@@ -667,7 +713,7 @@ void main() {
 
       final linked = await connect(a, b, maxMessageSizeB: 32 * 1024);
 
-      await _waitUntil(() => textB.value == textA.value);
+      await reachesText(textB, textA.value);
       final states = linked.sentByA.of<PeerStateMessage>();
       expect(states.length, greaterThan(3));
       expect(states.expand((s) => s.changes), hasLength(40));
@@ -679,12 +725,12 @@ void main() {
       expect(linked.b.lastFault, isNull);
     });
 
-    test('a change over the receiver maxMessageSize is one fault, never sent',
+    linkTest(
+        'each change over the receiver maxMessageSize is one fault, never sent',
         () async {
       final a = doc(1);
       final b = doc(2);
       final textA = text(a)..insert(0, 'x' * 3000);
-      final faults = <SyncFault>[];
 
       final linked = await connect(
         a,
@@ -692,20 +738,29 @@ void main() {
         pingIntervalB: const Duration(milliseconds: 10),
         maxMessageSizeB: 16 * 1024,
       );
-      linked.a.faults.listen(faults.add);
       textA.insert(0, 'y' * 3000);
 
       // Each ping of b asks a for the missing changes.
-      await _waitUntil(() => linked.sentByB.of<PingMessage>().length >= 5);
+      await _elapse(const Duration(milliseconds: 100));
+      expect(
+        linked.sentByB.of<PingMessage>().length,
+        greaterThanOrEqualTo(5),
+      );
+      expect(linked.sentByA.data.fragments, isEmpty);
       expect(linked.sentByA.of<PeerStateMessage>(), isEmpty);
       expect(linked.sentByA.of<PeerChangeMessage>(), isEmpty);
-      expect(linked.a.lastFault!.reason, contains('maxMessageSize'));
-      expect(faults, hasLength(1));
-      expect(linked.b.lastFault, isNull);
+      expect(faults[linked.a], hasLength(2));
+      for (final (index, change) in a.exportChanges().indexed) {
+        final fault = faults[linked.a]![index];
+        expect(fault.reason, contains('maxMessageSize'));
+        expect('${fault.error}', contains('${change.id}'));
+      }
+      expect(faults[linked.b], isEmpty);
       expect(linked.a.state, PeerLinkState.open);
     });
 
-    test('a snapshot over the receiver maxMessageSize is a fault, never sent',
+    linkTest(
+        'a snapshot over the receiver maxMessageSize is a fault, never sent',
         () async {
       final a = doc(1);
       final b = doc(2);
@@ -721,12 +776,21 @@ void main() {
       );
 
       // Without the snapshot, its later changes would land on nothing.
-      await _waitUntil(() => linked.sentByB.of<PingMessage>().length >= 3);
+      await _elapse(const Duration(milliseconds: 100));
+      expect(
+        linked.sentByB.of<PingMessage>().length,
+        greaterThanOrEqualTo(5),
+      );
+      expect(linked.sentByA.data.fragments, isEmpty);
       expect(linked.sentByA.of<PeerStateMessage>(), isEmpty);
-      expect(linked.a.lastFault!.error.toString(), contains('snapshot'));
+      final fault = await onlyFault(linked.a);
+      expect(fault.reason, contains('maxMessageSize'));
+      expect(fault.error.toString(), contains('snapshot'));
+      expect(faults[linked.b], isEmpty);
+      expect(linked.a.state, PeerLinkState.open);
     });
 
-    test('a fragmented message over maxMessageSize is a fault, answered',
+    linkTest('a fragmented message over maxMessageSize is a fault, answered',
         () async {
       final pipe = InMemoryLink();
       final raw = _RawPeer(pipe.remote);
@@ -735,9 +799,9 @@ void main() {
       await raw.hello();
       expect(await opened, isTrue);
 
-      final other = doc(2, peerId: _peerId(99));
+      final other = doc(2, peerId: testPeerId(99));
       text(other).insert(0, 'x' * 500);
-      final frame = _codec.encode(
+      final frame = wireCodec.encode(
         PeerChangeMessage(
           documentId: _documentId,
           change: other.exportChanges().single,
@@ -749,16 +813,13 @@ void main() {
         await pipe.remote.send(fragment);
       }
 
-      await _waitUntil(() => raw.received.whereType<ErrorMessage>().isNotEmpty);
-      expect(
-        raw.received.whereType<ErrorMessage>().single.code,
-        Protocol.errorMessageTooLarge,
-      );
+      final answer = await raw.first<ErrorMessage>();
+      expect(answer.code, Protocol.errorMessageTooLarge);
       expect(peer.lastFault!.error, isA<FragmentReassemblyException>());
       expect(peer.state, PeerLinkState.open);
     });
 
-    test('sends only the changes its document writes, never forwards',
+    linkTest('sends only the changes its document writes, never forwards',
         () async {
       final a = doc(1);
       final b = doc(2);
@@ -771,15 +832,16 @@ void main() {
       await connect(a, c);
 
       textC.insert(0, 'from c');
-      await _waitUntil(() => textA.value == 'from c');
-      await _settle();
+      await reachesText(textA, 'from c');
+      // Shorter than the ping interval: a ping of b would ask for the edit.
+      await _elapse(Protocol.pingInterval ~/ 2);
 
       expect(textB.value, isEmpty);
       expect(ab.sentByA.of<PeerChangeMessage>(), isEmpty);
       expect(ab.sentByA.of<PeerStateMessage>(), isEmpty);
     });
 
-    test('a ping from a peer that is behind gets the missing changes',
+    linkTest('a ping from a peer that is behind gets the missing changes',
         () async {
       final a = doc(1);
       final b = doc(2);
@@ -795,7 +857,7 @@ void main() {
 
       // Not written by a: nothing sends it to b, but the ping.
       a.importChanges(c.exportChanges());
-      await _waitUntil(() => textB.value == 'from c');
+      await reachesText(textB, 'from c');
 
       final pings = linked.sentByB.of<PingMessage>();
       expect(pings, isNotEmpty);
@@ -804,11 +866,11 @@ void main() {
       expect(linked.sentByA.of<PeerStateMessage>(), hasLength(1));
 
       // b caught up: its next pings get only a pong.
-      await _settle(80);
+      await _elapse(const Duration(milliseconds: 100));
       expect(linked.sentByA.of<PeerStateMessage>(), hasLength(1));
     });
 
-    test('a change with a gap waits for the ping that closes it', () async {
+    linkTest('a change with a gap waits for the ping that closes it', () async {
       final a = doc(1);
       final b = doc(2);
       final c = doc(3);
@@ -816,7 +878,7 @@ void main() {
       final textB = text(b);
       text(c).insert(0, 'c');
 
-      await connect(
+      final linked = await connect(
         a,
         b,
         pingIntervalB: const Duration(milliseconds: 40),
@@ -825,10 +887,17 @@ void main() {
       // a writes on top of a change b does not have.
       a.importChanges(c.exportChanges());
       textA.insert(1, 'a');
-      await _waitUntil(() => textB.value == 'ca');
+
+      await _elapse(const Duration(milliseconds: 30));
+      expect(linked.sentByA.of<PeerChangeMessage>(), hasLength(1));
+      expect(linked.sentByB.of<PingMessage>(), isEmpty);
+      expect(textB.value, isEmpty);
+
+      await reachesText(textB, 'ca');
+      expect(faults[linked.b], isEmpty);
     });
 
-    test('the hello of the peer that never comes times out', () async {
+    linkTest('the hello of the peer that never comes times out', () async {
       final pipe = InMemoryLink();
       final raw = _RawPeer(pipe.remote);
       final peer = link(
@@ -840,7 +909,7 @@ void main() {
       expect(await peer.open(), isFalse);
       expect(peer.state, PeerLinkState.closed);
       final hello = raw.received.whereType<PeerHelloMessage>().single;
-      expect(hello.author, _peerId(1));
+      expect(hello.author, testPeerId(1));
       expect(hello.capabilities!.complete, isFalse);
       final fault = await onlyFault(peer);
       expect(fault.kind, SyncFaultKind.connection);
@@ -848,8 +917,8 @@ void main() {
       expect(fault.stackTrace, isNotNull);
     });
 
-    test('a hello whose send never completes still times out', () async {
-      final connection = _StuckConnection();
+    linkTest('a hello whose send never completes still times out', () async {
+      final connection = FakeTransportConnection()..gate = Completer<void>();
       final peer = PeerLink(
         connection: connection,
         document: doc(1),
@@ -858,17 +927,15 @@ void main() {
       links.add(peer);
 
       expect(
-        await peer.open().timeout(
-              const Duration(seconds: 2),
-              onTimeout: () => fail('open() never returned'),
-            ),
+        await peer.open(),
         isFalse,
       );
       expect(peer.state, PeerLinkState.closed);
       expect(connection.sent, hasLength(1));
     });
 
-    test('a peer that stops answering is closed by the ping timeout', () async {
+    linkTest('a peer that stops answering is closed by the ping timeout',
+        () async {
       final pipe = InMemoryLink();
       final raw = _RawPeer(pipe.remote);
       final peer = link(
@@ -882,16 +949,16 @@ void main() {
       await raw.hello();
       expect(await opened, isTrue);
 
-      await peer.done.timeout(const Duration(seconds: 2));
+      await peer.done;
       expect(raw.received.whereType<PingMessage>(), isNotEmpty);
       expect(peer.refusal, isNull);
       final fault = await onlyFault(peer);
       expect(fault.kind, SyncFaultKind.connection);
       expect(fault.error, isA<TimeoutException>());
-      expect(fault.reason, contains('${_peerId(99)}'));
+      expect(fault.reason, contains('${testPeerId(99)}'));
     });
 
-    test('a newer protocol version makes this peer incompatible', () async {
+    linkTest('a newer protocol version makes this peer incompatible', () async {
       final pipe = InMemoryLink();
       final raw = _RawPeer(pipe.remote);
       final peer = link(pipe.local, doc(1));
@@ -901,13 +968,13 @@ void main() {
 
       expect(await opened, isFalse);
       expect(peer.incompatibility!.isProtocolVersionMismatch, isTrue);
-      expect(raw.received.whereType<ErrorMessage>(), isEmpty);
       final fault = await onlyFault(peer);
       expect(fault.kind, SyncFaultKind.refusal);
       expect(fault.error, same(peer.incompatibility));
+      expect(raw.received.single, isA<PeerHelloMessage>());
     });
 
-    test('an older protocol version is refused, this peer stays compatible',
+    linkTest('an older protocol version is refused, this peer stays compatible',
         () async {
       final pipe = InMemoryLink();
       final raw = _RawPeer(pipe.remote);
@@ -919,10 +986,11 @@ void main() {
       expect(await opened, isFalse);
       expect(peer.incompatibility, isNull);
       expect(peer.refusal!.code, Protocol.errorUnsupportedProtocolVersion);
-      await _waitUntil(() => raw.received.whereType<ErrorMessage>().isNotEmpty);
+      final reply = await raw.first<ErrorMessage>();
+      expect(reply.code, Protocol.errorUnsupportedProtocolVersion);
     });
 
-    test('a terminal error from the peer makes this peer incompatible',
+    linkTest('a terminal error from the peer makes this peer incompatible',
         () async {
       final pipe = InMemoryLink();
       final raw = _RawPeer(pipe.remote);
@@ -942,7 +1010,7 @@ void main() {
       expect(peer.refusal!.message, 'update');
     });
 
-    test('a hello for another document is refused', () async {
+    linkTest('a hello for another document is refused', () async {
       final pipe = InMemoryLink();
       final raw = _RawPeer(pipe.remote);
       final peer = link(pipe.local, doc(1));
@@ -950,42 +1018,41 @@ void main() {
       final opened = peer.open();
       await raw.hello(documentId: 'other');
 
-      expect(await opened, isFalse);
+      expect(await opened.timeout(_atOnce), isFalse);
       expect(peer.refusal!.code, Protocol.errorDocumentNotFound);
       expect(peer.incompatibility, isNull);
     });
 
-    test('a hello of an unexpected peer is refused before any state', () async {
+    linkTest('a hello of an unexpected peer is refused before any state',
+        () async {
       final pipe = InMemoryLink();
       final raw = _RawPeer(pipe.remote);
       final document = doc(1);
       text(document).insert(0, 'private');
-      final peer = link(pipe.local, document, expectedPeer: _peerId(2));
+      final peer = link(pipe.local, document, expectedPeer: testPeerId(2));
 
       final opened = peer.open();
-      await raw.hello(author: _peerId(3));
+      await raw.hello(author: testPeerId(3));
 
       expect(await opened, isFalse);
       expect(peer.refusal!.code, PeerProtocol.errorPeerRefused);
       final fault = await onlyFault(peer);
       expect(fault.reason, 'check the peer of a link');
       expect(fault.kind, SyncFaultKind.refusal);
-      await _settle();
       expect(raw.received.whereType<PeerStateMessage>(), isEmpty);
     });
 
-    test('an unreadable frame or error is a fault, the link stays open',
+    linkTest('an unreadable frame or error is a fault, the link stays open',
         () async {
       final pipe = InMemoryLink();
       final raw = _RawPeer(pipe.remote);
       final peer = link(pipe.local, doc(1));
-      final faults = <SyncFault>[];
-      peer.faults.listen(faults.add);
 
       final opened = peer.open();
       await raw.hello();
       expect(await opened, isTrue);
 
+      final reported = peer.faults.take(3).toList();
       await pipe.remote.send(utf8.encode('not json'));
       await pipe.remote.send(utf8.encode('{"type": 59, "documentId": ""}'));
       await raw.send(
@@ -996,8 +1063,11 @@ void main() {
         ),
       );
 
-      await _waitUntil(() => faults.length == 3);
-      expect(faults.last.error, isA<ErrorMessage>());
+      expect(
+        (await reported).map((fault) => fault.reason),
+        [PeerStrings.readFrame, PeerStrings.readFrame, PeerStrings.peerError],
+      );
+      expect(faults[peer]!.last.error, isA<ErrorMessage>());
       expect(peer.state, PeerLinkState.open);
     });
 
@@ -1011,37 +1081,52 @@ void main() {
       );
     }
 
-    for (final (label, plugins, expectedFaults) in [
-      ('no plugin', <ClientSyncPlugin>[], 1),
-      // The error of the plugin's codec, then the protocol frame.
-      ('a plugin that cannot read it', [RecordingPlugin()], 2),
-    ]) {
-      test('an unreadable plugin frame is ignored, with $label', () async {
-        final pipe = InMemoryLink();
-        final raw = _RawPeer(pipe.remote);
-        final peer = link(pipe.local, doc(1), plugins: plugins);
-        final faults = <SyncFault>[];
-        peer.faults.listen(faults.add);
+    final pluginFrame =
+        utf8.encode('{"type": 100, "documentId": "$_documentId"}');
 
-        final opened = peer.open();
-        await raw.hello();
-        expect(await opened, isTrue);
+    linkTest('a plugin frame that no plugin reads is ignored', () async {
+      final pipe = InMemoryLink();
+      final raw = _RawPeer(pipe.remote);
+      final peer = link(pipe.local, doc(1));
 
-        await pipe.remote
-            .send(utf8.encode('{"type": 100, "documentId": "$_documentId"}'));
-        // The fault of a protocol frame shows that the first one is done.
-        await pipe.remote.send(utf8.encode('{"type": 59, "documentId": ""}'));
-        await _waitUntil(() => faults.length >= expectedFaults);
-        expect(faults, hasLength(expectedFaults));
-        expect(peer.state, PeerLinkState.open);
-      });
-    }
+      final opened = peer.open();
+      await raw.hello();
+      expect(await opened, isTrue);
 
-    test('a plugin gets the messages of its document, on an open link',
-        () async {
+      final reported = peer.faults.first;
+      await pipe.remote.send(pluginFrame);
+      // Its fault shows that the frame before it is done.
+      await pipe.remote.send(utf8.encode('not json'));
+
+      expect((await reported).error, isA<FormatException>());
+      expect(peer.state, PeerLinkState.open);
+    });
+
+    linkTest('a plugin frame that its plugin cannot read is a fault', () async {
       final pipe = InMemoryLink();
       final raw = _RawPeer(pipe.remote);
       final plugin = RecordingPlugin();
+      final peer = link(pipe.local, doc(1), plugins: [plugin]);
+
+      final opened = peer.open();
+      await raw.hello();
+      expect(await opened, isTrue);
+
+      await pipe.remote.send(pluginFrame);
+
+      final fault = await onlyFault(peer);
+      expect(fault.reason, PeerStrings.readFrame);
+      expect(fault.error, isA<TypeError>());
+      expect(plugin.received, isEmpty);
+      expect(peer.state, PeerLinkState.open);
+    });
+
+    linkTest('a plugin gets the messages of its document, on an open link',
+        () async {
+      final pipe = InMemoryLink();
+      final raw = _RawPeer(pipe.remote);
+      final gotOne = Completer<void>();
+      final plugin = RecordingPlugin()..onReceived = gotOne.complete;
       final peer = link(pipe.local, doc(1), plugins: [plugin]);
 
       final opened = peer.open();
@@ -1051,12 +1136,12 @@ void main() {
       await raw.send(presence('open'));
       expect(await opened, isTrue);
 
-      await _waitUntil(() => plugin.received.isNotEmpty);
+      await gotOne.future;
       final message = plugin.received.single as AwarenessUpdateMessage;
       expect(message.state.metadata, {'name': 'open'});
     });
 
-    test('a message no plugin can encode throws, the link stays open',
+    linkTest('a message no plugin can encode throws, the link stays open',
         () async {
       final pipe = InMemoryLink();
       final raw = _RawPeer(pipe.remote);
@@ -1072,7 +1157,7 @@ void main() {
       expect('$fault', isNot(contains('lost')));
     });
 
-    test('closes when the connection closes', () async {
+    linkTest('closes when the connection closes', () async {
       final pipe = InMemoryLink();
       final raw = _RawPeer(pipe.remote);
       final peer = link(pipe.local, doc(1));
@@ -1082,16 +1167,17 @@ void main() {
       expect(await opened, isTrue);
 
       await pipe.remote.close();
-      await peer.done.timeout(const Duration(seconds: 2));
+      await peer.done;
       expect(peer.state, PeerLinkState.closed);
       await pumpEventQueue();
       expect(faults[peer], isEmpty);
     });
 
-    test('a connection that closes before the link opens is a failed attempt',
+    linkTest(
+        'a connection that closes before the link opens is a failed attempt',
         () async {
       final pipe = InMemoryLink();
-      final peer = link(pipe.local, doc(1), expectedPeer: _peerId(2));
+      final peer = link(pipe.local, doc(1), expectedPeer: testPeerId(2));
 
       final opened = peer.open();
       await pipe.remote.close();
@@ -1100,10 +1186,10 @@ void main() {
       final fault = await onlyFault(peer);
       expect(fault.kind, SyncFaultKind.connection);
       expect(fault.error, isA<TransportClosedException>());
-      expect(fault.reason, contains('${_peerId(2)}'));
+      expect(fault.reason, contains('${testPeerId(2)}'));
     });
 
-    test('closes on a transport error', () async {
+    linkTest('closes on a transport error', () async {
       final pipe = InMemoryLink();
       final raw = _RawPeer(pipe.remote);
       final peer = link(pipe.local, doc(1));
@@ -1115,41 +1201,43 @@ void main() {
       final cause = StateError('ice failed');
       final trace = StackTrace.current;
       pipe.breakLink(cause, trace);
-      await peer.done.timeout(const Duration(seconds: 2));
+      await peer.done;
       final fault = await onlyFault(peer);
       expect(fault.kind, SyncFaultKind.connection);
       expect(fault.error, same(cause));
       expect(fault.stackTrace, same(trace));
     });
 
-    test('a send that fails on a live connection closes the link, one fault',
+    linkTest(
+        'a send that fails on a live connection closes the link, one fault',
         () async {
-      final connection = _GatedConnection();
+      final connection = FakeTransportConnection();
       final document = doc(1);
       final peer = link(connection, document);
       final opened = peer.open();
-      connection.receive(_hello());
+      connection.receive(wireCodec.encode(_hello())!);
       expect(await opened, isTrue);
 
       final cause = StateError('broken pipe');
-      connection.sendError = cause;
+      connection.sendFault = OriginalFault(cause);
       text(document).insert(0, 'x');
 
-      await peer.done.timeout(const Duration(seconds: 2));
+      await peer.done;
       final fault = await onlyFault(peer);
       expect(fault.kind, SyncFaultKind.connection);
       expect(fault.error, same(cause));
       expect(fault.stackTrace, isNotNull);
     });
 
-    test('a refusal whose send fails is one fault', () async {
-      final connection = _GatedConnection();
+    linkTest('a refusal whose send fails is one fault', () async {
+      final connection = FakeTransportConnection();
       final peer = link(connection, doc(1));
+      final helloSent = connection.sends.first;
       final opened = peer.open();
-      await pumpEventQueue();
+      await helloSent;
       connection
-        ..sendError = StateError('broken pipe')
-        ..receive(_hello(documentId: 'other'));
+        ..sendFault = OriginalFault(StateError('broken pipe'))
+        ..receive(wireCodec.encode(_hello(documentId: 'other'))!);
 
       expect(await opened, isFalse);
       final fault = await onlyFault(peer);
@@ -1157,17 +1245,18 @@ void main() {
       expect(fault.error, same(peer.refusal));
     });
 
-    test('a link that ends with a send pending is no fault', () async {
-      final connection = _GatedConnection();
+    linkTest('a link that ends with a send pending is no fault', () async {
+      final connection = FakeTransportConnection();
       final document = doc(1);
       final peer = link(connection, document);
       final opened = peer.open();
-      connection.receive(_hello());
+      connection.receive(wireCodec.encode(_hello())!);
       expect(await opened, isTrue);
 
       connection.gate = Completer<void>();
+      final changeSent = connection.sends.first;
       text(document).insert(0, 'x');
-      await pumpEventQueue();
+      await changeSent;
       // The peer goes: the send fails before `incoming` ends.
       connection.isConnected = false;
       connection.gate!.completeError(StateError('the channel is closed'));
@@ -1175,12 +1264,12 @@ void main() {
       expect(peer.state, PeerLinkState.open);
 
       await connection.close();
-      await peer.done.timeout(const Duration(seconds: 2));
+      await peer.done;
       await pumpEventQueue();
       expect(faults[peer], isEmpty);
     });
 
-    test('a message whose encoding throws is a fault, the link stays open',
+    linkTest('a message whose encoding throws is a fault, the link stays open',
         () async {
       final pipe = InMemoryLink();
       final raw = _RawPeer(pipe.remote);
@@ -1203,7 +1292,7 @@ void main() {
       expect(peer.state, PeerLinkState.open);
     });
 
-    test('a plugin that throws on a message is a fault, the others get it',
+    linkTest('a plugin that throws on a message is a fault, the others get it',
         () async {
       final pipe = InMemoryLink();
       final raw = _RawPeer(pipe.remote);
@@ -1223,15 +1312,37 @@ void main() {
       expect(peer.state, PeerLinkState.open);
     });
 
+    linkTest('an onOpen that throws is a fault, the link keeps syncing',
+        () async {
+      final pipe = InMemoryLink();
+      final raw = _RawPeer(pipe.remote);
+      final error = StateError('onOpen');
+      final peer = track(
+        PeerLink(
+          connection: pipe.local,
+          document: doc(1),
+          onOpen: (_) => throw error,
+        ),
+      );
+      final opened = peer.open();
+      await raw.hello();
+      expect(await opened, isTrue);
+
+      await raw.send(Message.ping(documentId: _documentId, timestamp: 7));
+
+      expect((await onlyFault(peer)).error, same(error));
+      expect(raw.received.whereType<PongMessage>(), hasLength(1));
+    });
+
     for (final step in ['credentials', 'accept']) {
-      test('$step that throws after the link closed is no fault', () async {
+      linkTest('$step that throws after the link closed is no fault', () async {
         final pipe = InMemoryLink();
         final raw = _RawPeer(pipe.remote);
         final authenticator = _LateThrowingAuthenticator(step);
         final peer = link(pipe.local, doc(1), authenticator: authenticator);
         final opened = peer.open();
         await raw.hello();
-        await pumpEventQueue();
+        await authenticator.reached.future;
 
         await peer.close();
         authenticator.fail.complete();
@@ -1243,9 +1354,9 @@ void main() {
       });
     }
 
-    test('messages that overflow a queue that does not move close the link',
+    linkTest('messages that overflow a queue that does not move close the link',
         () async {
-      final connection = _StuckConnection();
+      final connection = FakeTransportConnection()..gate = Completer<void>();
       final a = doc(1);
       final textA = text(a);
       final peer = PeerLink(
@@ -1256,27 +1367,289 @@ void main() {
       track(peer);
 
       final opened = peer.open();
-      connection.receive(
-        PeerHelloMessage(
-          documentId: _documentId,
-          author: _peerId(99),
-          versionVector: VersionVector({}),
-        ),
-      );
+      connection.receive(wireCodec.encode(_hello())!);
       expect(await opened, isTrue);
 
       for (var i = 0; i < 100; i++) {
         textA.insert(0, 'x');
       }
 
-      await peer.done.timeout(const Duration(seconds: 2));
+      await peer.done;
       expect(connection.sent, hasLength(1));
       final fault = await onlyFault(peer);
       expect(fault.kind, SyncFaultKind.connection);
       expect(fault.error, isA<OutboundBufferOverflow>());
     });
 
-    test('open runs once', () async {
+    linkTest('a change it cannot encode closes the link, a data fault',
+        () async {
+      final pipe = InMemoryLink();
+      final raw = _RawPeer(pipe.remote);
+      final document = doc(1);
+      final compressor = _BreakableCompressor();
+      final peer = link(pipe.local, document, compressor: compressor);
+      final opened = peer.open();
+      await raw.hello();
+      expect(await opened, isTrue);
+
+      compressor.isBroken = true;
+      text(document).insert(0, 'x');
+
+      await peer.done;
+      expect(raw.received.whereType<PeerChangeMessage>(), isEmpty);
+      final fault = await onlyFault(peer);
+      expect(fault.kind, SyncFaultKind.data);
+      expect(fault.error, same(compressor.error));
+      expect(fault.reason, contains('${testPeerId(99)}'));
+    });
+
+    linkTest('a link that ends as it sends its first state never opened',
+        () async {
+      final pipe = InMemoryLink();
+      final raw = _RawPeer(pipe.remote);
+      final document = doc(1);
+      text(document).insert(0, 'x');
+      final compressor = _BreakableCompressor();
+      final openedWith = <PeerId>[];
+      final peer = track(
+        PeerLink(
+          connection: pipe.local,
+          document: document,
+          compressor: compressor,
+          onOpen: openedWith.add,
+        ),
+      );
+      final opened = peer.open();
+      await raw.first<PeerHelloMessage>();
+      compressor.isBroken = true;
+      await raw.hello();
+
+      expect(await opened, isFalse);
+      expect((await onlyFault(peer)).error, same(compressor.error));
+      expect(openedWith, isEmpty);
+    });
+
+    linkTest('a state or a change of another document is ignored', () async {
+      final pipe = InMemoryLink();
+      final raw = _RawPeer(pipe.remote);
+      final document = doc(1);
+      final value = text(document);
+      final peer = link(pipe.local, document);
+      final opened = peer.open();
+      await raw.hello();
+      expect(await opened, isTrue);
+
+      final other = doc(2, peerId: testPeerId(99));
+      final otherText = text(other)..insert(0, 'a');
+      final state = other.exportChanges();
+      final before = other.getVersionVector();
+      otherText.insert(1, 'b');
+      final change = other.exportChangesNewerThan(before).single;
+      Future<void> sendAs(String documentId) async {
+        await raw.send(
+          PeerStateMessage(documentId: documentId, changes: state),
+        );
+        await raw.send(
+          PeerChangeMessage(documentId: documentId, change: change),
+        );
+      }
+
+      await sendAs('doc-2');
+      await pumpEventQueue();
+      expect(value.value, isEmpty);
+      expect(faults[peer], isEmpty);
+
+      await sendAs(_documentId);
+      await reachesText(value, 'ab');
+    });
+
+    linkTest('a second hello on an open link is ignored', () async {
+      final pipe = InMemoryLink();
+      final raw = _RawPeer(pipe.remote);
+      final document = doc(1);
+      text(document).insert(0, 'hello');
+      final authenticator = _SecretAuthenticator();
+      final peer = link(pipe.local, document, authenticator: authenticator);
+      final opened = peer.open();
+      await raw.hello();
+      expect(await opened, isTrue);
+
+      await raw.hello(author: testPeerId(3));
+      await raw.hello(documentId: 'other');
+      await pumpEventQueue();
+
+      expect(peer.state, PeerLinkState.open);
+      expect(peer.remotePeer, testPeerId(99));
+      expect(authenticator.seen, hasLength(1));
+      expect(raw.received.whereType<PeerStateMessage>(), hasLength(1));
+      expect(faults[peer], isEmpty);
+    });
+
+    linkTest('a hello that comes before the credentials waits for this one',
+        () async {
+      final pipe = InMemoryLink();
+      final raw = _RawPeer(pipe.remote);
+      final document = doc(1);
+      text(document).insert(0, 'hello');
+      final authenticator = _SlowCredentials();
+      final peer = link(pipe.local, document, authenticator: authenticator);
+
+      final opened = peer.open();
+      await raw.hello();
+      await pumpEventQueue();
+      expect(authenticator.seen, isEmpty);
+
+      authenticator.ready.complete();
+      expect(await opened, isTrue);
+      await raw.first<PeerStateMessage>();
+      expect(raw.received.first, isA<PeerHelloMessage>());
+    });
+
+    linkTest('a link that closes before its credentials are ready ends at once',
+        () async {
+      final pipe = InMemoryLink();
+      final raw = _RawPeer(pipe.remote);
+      final authenticator = _SlowCredentials();
+      final peer = link(pipe.local, doc(1), authenticator: authenticator);
+
+      final opened = peer.open();
+      await peer.close();
+      authenticator.ready.complete();
+
+      expect(await opened.timeout(_atOnce), isFalse);
+      expect(raw.received, isEmpty);
+    });
+
+    linkTest('a hello too large after another message is refused too',
+        () async {
+      final pipe = InMemoryLink();
+      final raw = _RawPeer(pipe.remote);
+      final peer = link(pipe.local, doc(1), maxMessageSize: 4096);
+      final hello = wireCodec.encode(
+        PeerHelloMessage(
+          documentId: _documentId,
+          author: testPeerId(99),
+          versionVector: VersionVector({}),
+          auth: {'secret': 'x' * 8000},
+        ),
+      )!;
+
+      final opened = peer.open();
+      await raw.send(Message.ping(documentId: _documentId, timestamp: 7));
+      final fragmenter =
+          FrameFragmenter(maxFrameSize: FrameFragmenter.minFrameSize);
+      for (final fragment in fragmenter.split(hello)) {
+        await pipe.remote.send(fragment);
+      }
+
+      expect(await opened, isFalse);
+      expect(peer.refusal?.code, PeerProtocol.errorHelloTooLarge);
+    });
+
+    linkTest('sendMessage sends nothing unless the link is open', () async {
+      final connection = FakeTransportConnection();
+      final peer = link(connection, doc(1), plugins: [RecordingPlugin()]);
+
+      final helloSent = connection.sends.first;
+      final opened = peer.open();
+      await helloSent;
+      await peer.sendMessage(presence('early'));
+      expect(connection.sent, hasLength(1));
+
+      connection.receive(wireCodec.encode(_hello())!);
+      expect(await opened, isTrue);
+      await peer.sendMessage(presence('open'));
+      expect(connection.sent, hasLength(2));
+
+      await peer.close();
+      await peer.sendMessage(presence('late'));
+      expect(connection.sent, hasLength(2));
+    });
+
+    linkTest('a refusal that comes once the link closed is not kept', () async {
+      final connection = FakeTransportConnection(sync: true);
+      final peer = link(connection, doc(1));
+      final opened = peer.open();
+      connection.receive(wireCodec.encode(_hello())!);
+      expect(await opened, isTrue);
+
+      final closed = peer.close();
+      connection.receive(
+        wireCodec.encode(
+          const ErrorMessage(
+            documentId: _documentId,
+            code: PeerProtocol.errorPeerRefused,
+            message: 'no',
+          ),
+        )!,
+      );
+      await closed;
+
+      expect(peer.refusal, isNull);
+    });
+
+    linkTest('close drops the messages that wait', () async {
+      final connection = FakeTransportConnection();
+      final document = doc(1);
+      final value = text(document);
+      final peer = link(connection, document);
+      final opened = peer.open();
+      connection.receive(wireCodec.encode(_hello())!);
+      expect(await opened, isTrue);
+
+      connection.gate = Completer<void>();
+      final firstSent = connection.sends.first;
+      value
+        ..insert(0, 'a')
+        ..insert(1, 'b');
+      await firstSent;
+      final closed = peer.close();
+      connection.gate!.complete();
+      await closed;
+
+      expect(
+        connection.sent.messages(wireCodec).whereType<PeerChangeMessage>(),
+        hasLength(1),
+      );
+    });
+
+    for (final isOpen in [true, false]) {
+      final name = isOpen ? 'an open link' : 'a link still opening';
+      test('$name that closes leaves no timer and no listener', () {
+        return fakeTime((time) async {
+          final document = _ListenedDocument();
+          final connection = FakeTransportConnection();
+          late final PeerLink peer;
+          late final Future<bool> opened;
+          var faultsEnded = false;
+          await time.complete(() async {
+            peer = PeerLink(connection: connection, document: document);
+            peer.faults.listen(null, onDone: () => faultsEnded = true);
+            final helloSent = connection.sends.first;
+            opened = peer.open();
+            await helloSent;
+            if (isOpen) {
+              connection.receive(wireCodec.encode(_hello())!);
+              await opened;
+            }
+          });
+          expect(peer.state == PeerLinkState.open, isOpen);
+          expect(time.async.pendingTimers, hasLength(1));
+          expect(document.changes.hasListener, isTrue);
+
+          await time.complete(peer.close);
+          expect(await time.complete(() => opened), isOpen);
+          await time.flush();
+
+          expect(time.async.pendingTimers, isEmpty);
+          expect(document.changes.hasListener, isFalse);
+          expect(faultsEnded, isTrue);
+          document.dispose();
+        });
+      });
+    }
+
+    linkTest('open runs once', () async {
       final peer = link(InMemoryLink().local, doc(1));
       unawaited(peer.open());
 
@@ -1286,53 +1659,26 @@ void main() {
   });
 }
 
-/// A connection whose sends never complete.
-class _StuckConnection implements TransportConnection {
-  final StreamController<List<int>> _incoming = StreamController.broadcast();
-  final List<List<int>> sent = [];
+/// A document that tells whether something listens to its [changes].
+class _ListenedDocument extends CRDTDocument {
+  _ListenedDocument() : super(peerId: testPeerId(1), documentId: _documentId);
+
+  final StreamController<Change> changes = StreamController.broadcast();
 
   @override
-  Stream<List<int>> get incoming => _incoming.stream;
-
-  @override
-  bool get isConnected => !_incoming.isClosed;
-
-  @override
-  Future<void> send(List<int> data) {
-    sent.add(data);
-    return Completer<void>().future;
-  }
-
-  void receive(Message message) => _incoming.add(_codec.encode(message)!);
-
-  @override
-  Future<void> close() => _incoming.close();
+  Stream<Change> get localChanges => changes.stream;
 }
 
-/// A connection whose sends wait for [gate] and throw [sendError], when set.
-class _GatedConnection implements TransportConnection {
-  final StreamController<List<int>> _incoming = StreamController.broadcast();
-  Completer<void>? gate;
-  Error? sendError;
+/// Leaves the data as it is, until it [isBroken]: then it throws [error].
+class _BreakableCompressor implements Compressor {
+  final Error error = StateError('broken compressor');
+  bool isBroken = false;
 
   @override
-  bool isConnected = true;
+  List<int> compress(List<int> data) => isBroken ? throw error : data;
 
   @override
-  Stream<List<int>> get incoming => _incoming.stream;
-
-  @override
-  Future<void> send(List<int> data) async {
-    await gate?.future;
-    if (sendError case final error?) {
-      throw error;
-    }
-  }
-
-  void receive(Message message) => _incoming.add(_codec.encode(message)!);
-
-  @override
-  Future<void> close() => _incoming.close();
+  List<int> decompress(List<int> data) => data;
 }
 
 /// Throws from [step] once [fail] completes.
@@ -1340,10 +1686,12 @@ class _LateThrowingAuthenticator implements PeerAuthenticator {
   _LateThrowingAuthenticator(this.step);
 
   final String step;
+  final Completer<void> reached = Completer<void>();
   final Completer<void> fail = Completer<void>();
 
   Future<void> _run(String current) async {
     if (current == step) {
+      reached.complete();
       await fail.future;
       throw StateError('late');
     }
@@ -1368,15 +1716,26 @@ class _LateThrowingAuthenticator implements PeerAuthenticator {
 /// Accepts a peer once [answer] completes.
 class _SlowAuthenticator extends _SecretAuthenticator {
   final Completer<bool> answer = Completer<bool>();
-  bool asked = false;
+  final Completer<void> asked = Completer<void>();
 
   @override
   Future<bool> accept(
     PeerAuthContext context,
     Map<String, dynamic>? credentials,
   ) {
-    asked = true;
+    asked.complete();
     return answer.future;
+  }
+}
+
+/// Has its credentials once [ready] completes.
+class _SlowCredentials extends _SecretAuthenticator {
+  final Completer<void> ready = Completer<void>();
+
+  @override
+  Future<Map<String, dynamic>?> credentials(PeerAuthContext context) async {
+    await ready.future;
+    return null;
   }
 }
 

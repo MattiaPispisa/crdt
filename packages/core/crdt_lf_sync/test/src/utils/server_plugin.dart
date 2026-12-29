@@ -3,6 +3,7 @@
 
 import 'package:crdt_lf_sync/session_host.dart';
 
+import 'null_codec.dart';
 import 'original_fault.dart';
 
 /// Logs each hook, and raises [fault] in the hook named [failsIn].
@@ -24,7 +25,7 @@ class TestServerPlugin extends ServerSyncPlugin {
   }
 
   @override
-  MessageCodec<Message> get messageCodec => const _NoMessages();
+  MessageCodec<Message> get messageCodec => const NullCodec();
 
   @override
   void onNewSession(ClientSession session) => _log('onNewSession');
@@ -41,14 +42,4 @@ class TestServerPlugin extends ServerSyncPlugin {
 
   @override
   void dispose() => _log('dispose');
-}
-
-class _NoMessages implements MessageCodec<Message> {
-  const _NoMessages();
-
-  @override
-  List<int>? encode(Message message) => null;
-
-  @override
-  Message? decode(List<int> data) => null;
 }

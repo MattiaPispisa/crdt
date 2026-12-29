@@ -4,6 +4,8 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:meta/meta.dart';
+
 /// {@template outbound_buffer_overflow}
 /// Thrown when an [OutboundQueue] would exceed its byte bound.
 ///
@@ -98,7 +100,12 @@ class OutboundQueue {
   ///
   /// An [urgent] message goes before every message that waits, right after
   /// the frame in flight.
-  Future<void> add(List<int> data, {bool urgent = false}) {
+  Future<void> add(List<int> data, {bool urgent = false}) =>
+      offer(data, urgent: urgent).then<void>((_) {});
+
+  /// Like [add]; the result is `false` when a [close] dropped the message.
+  @internal
+  Future<bool> offer(List<int> data, {bool urgent = false}) {
     _checkOpen();
     _checkBound(data.length);
     _waitingBytes += data.length;
@@ -114,7 +121,13 @@ class OutboundQueue {
   /// than `maxBufferSize` passes. An urgent [add] can go between two frames.
   /// The future completes after the last frame is sent, or fails with the
   /// first frame or send that fails. Throws like [add].
-  Future<void> addAll(Iterable<List<int>> frames, {required int size}) {
+  Future<void> addAll(Iterable<List<int>> frames, {required int size}) =>
+      offerAll(frames, size: size).then<void>((_) {});
+
+  /// Like [addAll]; the result is `false` when a [close] dropped the message,
+  /// or the rest of it.
+  @internal
+  Future<bool> offerAll(Iterable<List<int>> frames, {required int size}) {
     _checkOpen();
     final entry = _Outbound.many(frames.iterator, size);
     if (_uncounted.length < _uncountedLimit) {
@@ -150,7 +163,7 @@ class OutboundQueue {
     }
   }
 
-  Future<void> _enqueue(Queue<_Outbound> queue, _Outbound entry) {
+  Future<bool> _enqueue(Queue<_Outbound> queue, _Outbound entry) {
     queue.add(entry);
     if (!_pumping) {
       _pumping = true;
@@ -207,7 +220,7 @@ class OutboundQueue {
 
       // A close while this frame was in flight skipped the rest of it.
       if (_closed) {
-        entry.finish();
+        entry.finish(sent: false);
       }
     }
 
@@ -223,9 +236,7 @@ class OutboundQueue {
       _waitingBytes -= entry.size;
       return;
     }
-    if (!_uncounted.remove(entry)) {
-      return;
-    }
+    _uncounted.remove(entry);
 
     // The first counted message behind it stops counting.
     for (final next in _ordered) {
@@ -243,7 +254,7 @@ class OutboundQueue {
       if (identical(entry, _inFlight)) {
         continue;
       }
-      entry.finish();
+      entry.finish(sent: false);
     }
     _urgent.clear();
     _ordered.clear();
@@ -257,20 +268,20 @@ class _Outbound {
       : _single = data,
         _frames = null,
         size = data.length,
-        done = Completer<void>();
+        done = Completer<bool>();
 
   _Outbound.many(Iterator<List<int>> frames, this.size)
       : _single = null,
         _frames = frames,
-        done = Completer<void>();
+        done = Completer<bool>();
 
-  List<int>? _single;
+  final List<int>? _single;
   final Iterator<List<int>>? _frames;
 
   /// The bytes counted while it waits.
   final int size;
 
-  final Completer<void> done;
+  final Completer<bool> done;
 
   bool get isSingle => _frames == null;
 
@@ -278,16 +289,14 @@ class _Outbound {
   List<int>? next() {
     final frames = _frames;
     if (frames == null) {
-      final single = _single;
-      _single = null;
-      return single;
+      return _single;
     }
     return frames.moveNext() ? frames.current : null;
   }
 
-  void finish() {
+  void finish({bool sent = true}) {
     if (!done.isCompleted) {
-      done.complete();
+      done.complete(sent);
     }
   }
 

@@ -22,6 +22,7 @@ jobs:
       crdt_lf_persistence: ${{ steps.filter.outputs.crdt_lf_persistence }}
       persistence_conformance: ${{ steps.filter.outputs.persistence_conformance }}
       crdt_lf_sync: ${{ steps.filter.outputs.crdt_lf_sync }}
+      sync_test_infrastructure: ${{ steps.filter.outputs.sync_test_infrastructure }}
       crdt_socket_sync: ${{ steps.filter.outputs.crdt_socket_sync }}
       crdt_webrtc_sync: ${{ steps.filter.outputs.crdt_webrtc_sync }}
       editor_conformance: ${{ steps.filter.outputs.editor_conformance }}
@@ -32,6 +33,7 @@ jobs:
       crdt_socket_sync_serverpod: ${{ steps.filter.outputs.crdt_socket_sync_serverpod }}
       crdt_lf_recipes: ${{ steps.filter.outputs.crdt_lf_recipes }}
       ninja_greyhound: ${{ steps.filter.outputs.ninja_greyhound }}
+      greyhound_workers: ${{ steps.filter.outputs.greyhound_workers }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
@@ -65,6 +67,8 @@ jobs:
               - 'packages/adapters/persistence/crdt_lf_drift/**'
             crdt_lf_sync:
               - 'packages/core/crdt_lf_sync/**'
+            sync_test_infrastructure:
+              - 'packages/_internal/sync_test_infrastructure/**'
             crdt_socket_sync:
               - 'packages/adapters/sync/socket/**'
             crdt_webrtc_sync:
@@ -87,6 +91,9 @@ jobs:
               - 'apps/greyhound_core/**'
               - 'apps/ninja_greyhound/client/**'
               - 'assets/images/ninja_greyhound_logo.png'
+            greyhound_workers:
+              - 'apps/greyhound_markdown/server/**'
+              - 'apps/ninja_greyhound/server/**'
 
   hlc:
     needs: changes
@@ -209,12 +216,30 @@ jobs:
        || needs.changes.outputs.crdt_lf == 'true'
        || needs.changes.outputs.crdt_lf_persistence == 'true'
        || needs.changes.outputs.persistence_conformance == 'true'
+       || needs.changes.outputs.sync_test_infrastructure == 'true'
        || needs.changes.outputs.crdt_lf_sync == 'true' }}
     uses: ./.github/workflows/dart_package.yaml
     with:
       working_directory: ./packages/core/crdt_lf_sync
-      min_coverage: 90
+      min_coverage: 97
       package_name: crdt_lf_sync
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  sync_test_infrastructure:
+    needs: changes
+    if: >-
+      ${{ needs.changes.outputs.global == 'true'
+       || needs.changes.outputs.hlc == 'true'
+       || needs.changes.outputs.crdt_lf == 'true'
+       || needs.changes.outputs.crdt_lf_persistence == 'true'
+       || needs.changes.outputs.crdt_lf_sync == 'true'
+       || needs.changes.outputs.sync_test_infrastructure == 'true' }}
+    uses: ./.github/workflows/dart_package.yaml
+    with:
+      working_directory: ./packages/_internal/sync_test_infrastructure
+      min_coverage: 100
+      package_name: sync_test_infrastructure
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
@@ -226,11 +251,12 @@ jobs:
        || needs.changes.outputs.crdt_lf == 'true'
        || needs.changes.outputs.crdt_lf_persistence == 'true'
        || needs.changes.outputs.crdt_lf_sync == 'true'
+       || needs.changes.outputs.sync_test_infrastructure == 'true'
        || needs.changes.outputs.crdt_socket_sync == 'true' }}
     uses: ./.github/workflows/dart_package.yaml
     with:
       working_directory: ./packages/adapters/sync/socket
-      min_coverage: 85
+      min_coverage: 96
       package_name: crdt_socket_sync
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -244,11 +270,12 @@ jobs:
        || needs.changes.outputs.crdt_lf == 'true'
        || needs.changes.outputs.crdt_lf_persistence == 'true'
        || needs.changes.outputs.crdt_lf_sync == 'true'
+       || needs.changes.outputs.sync_test_infrastructure == 'true'
        || needs.changes.outputs.crdt_webrtc_sync == 'true' }}
     uses: ./.github/workflows/dart_package.yaml
     with:
       working_directory: ./packages/adapters/sync/webrtc
-      min_coverage: 90
+      min_coverage: 99
       package_name: crdt_webrtc_sync
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -262,11 +289,12 @@ jobs:
        || needs.changes.outputs.crdt_lf_persistence == 'true'
        || needs.changes.outputs.crdt_lf_sync == 'true'
        || needs.changes.outputs.crdt_socket_sync == 'true'
+       || needs.changes.outputs.sync_test_infrastructure == 'true'
        || needs.changes.outputs.crdt_socket_sync_dart_frog == 'true' }}
     uses: ./.github/workflows/dart_package.yaml
     with:
       working_directory: ./packages/adapters/sync/dart_frog
-      min_coverage: 90
+      min_coverage: 100
       package_name: crdt_socket_sync_dart_frog
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -280,11 +308,12 @@ jobs:
        || needs.changes.outputs.crdt_lf_persistence == 'true'
        || needs.changes.outputs.crdt_lf_sync == 'true'
        || needs.changes.outputs.crdt_socket_sync == 'true'
+       || needs.changes.outputs.sync_test_infrastructure == 'true'
        || needs.changes.outputs.crdt_socket_sync_serverpod == 'true' }}
     uses: ./.github/workflows/dart_package.yaml
     with:
       working_directory: ./packages/adapters/sync/serverpod
-      min_coverage: 90
+      min_coverage: 100
       package_name: crdt_socket_sync_serverpod
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -503,6 +532,38 @@ jobs:
        || needs.changes.outputs.ninja_greyhound == 'true' }}
     uses: ./.github/workflows/ninja_checks.yaml
 
+  # The Cloudflare Workers of the two apps. They are Node projects.
+  greyhound_workers:
+    needs: changes
+    if: >-
+      ${{ needs.changes.outputs.global == 'true'
+       || needs.changes.outputs.greyhound_workers == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        app:
+          - greyhound_markdown
+          - ninja_greyhound
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/${{ matrix.app }}/server
+    steps:
+      - name: 📚 Git Checkout
+        uses: actions/checkout@v7
+      - name: ⚙️ Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/${{ matrix.app }}/server/package-lock.json
+      - name: 📦 Install dependencies
+        run: npm ci
+      - name: 🕵️ Typecheck
+        run: npm run typecheck
+      - name: 🧪 Run Tests
+        run: npm test
+
   # The README quick starts, the package examples and the snippets of the
   # docs pages come from the recipe regions.
   recipes_check:
@@ -561,6 +622,7 @@ jobs:
       - crdt_lf_sqlite
       - crdt_lf_drift
       - crdt_lf_sync
+      - sync_test_infrastructure
       - crdt_socket_sync
       - crdt_webrtc_sync
       - crdt_socket_sync_dart_frog
@@ -575,6 +637,7 @@ jobs:
       - crdt_lf_quill
       - crdt_lf_recipes
       - ninja_greyhound
+      - greyhound_workers
     steps:
       - name: Verify no job failed
         run: |

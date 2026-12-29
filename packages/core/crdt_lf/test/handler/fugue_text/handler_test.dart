@@ -56,6 +56,24 @@ void main() {
       expect(handler.handlerType, 'CRDTFugueTextHandler');
     });
 
+    test('a handler already read takes a batch with a compaction inside', () {
+      final author = CRDTDocument();
+      final written = CRDTFugueTextHandler(author, 'text')
+        ..insert(0, 'A')
+        ..insert(1, 'B');
+      final changes = author.exportChanges();
+      author.takeSnapshot();
+      written.insert(2, 'C');
+      changes.addAll(author.exportChanges());
+
+      final reader = CRDTDocument();
+      final text = CRDTFugueTextHandler(reader, 'text');
+      expect(text.value, isEmpty);
+      reader.importChanges(changes);
+
+      expect(text.value, 'ABC');
+    });
+
     test('should insert text', () {
       final doc = CRDTDocument();
       final handler = CRDTFugueTextHandler(doc, 'text1')..insert(0, 'Hello');

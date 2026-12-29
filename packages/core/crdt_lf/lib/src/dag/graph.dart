@@ -133,7 +133,9 @@ class DAG {
       _nodes.remove(id);
     }
 
-    _versionVector.remove(operations.map((e) => e.peerId));
+    final emptied = {for (final id in operations) id.peerId}
+      ..removeAll(_nodes.keys.map((id) => id.peerId));
+    _versionVector.remove(emptied);
   }
 
   /// Adds a new node to the [DAG]

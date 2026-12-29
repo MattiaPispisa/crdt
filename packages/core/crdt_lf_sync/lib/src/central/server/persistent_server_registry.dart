@@ -8,6 +8,7 @@ import 'package:crdt_lf_persistence/crdt_lf_persistence.dart';
 import 'package:crdt_lf_sync/src/central/server/'
     'document_catalog.dart';
 import 'package:crdt_lf_sync/src/central/server/registry.dart';
+import 'package:crdt_lf_sync/src/common/common/utils.dart';
 
 /// A [CRDTServerRegistry] that keeps every document it serves on disk.
 ///
@@ -231,7 +232,8 @@ class PersistentServerRegistry
   /// not in memory. That is what separates this from [removeDocument]. The
   /// next [getDocument] reads it back from the storage.
   ///
-  /// Nothing here is lost: the persistence flushes before the storage closes.
+  /// What waits is written before the storage closes. A write that fails then
+  /// is lost, and `onError` hears of it.
   ///
   /// One rule: **the document must not be in use.** This disposes it, and a
   /// caller holding the [CRDTDocument] a previous [getDocument] handed back
@@ -282,7 +284,6 @@ class PersistentServerRegistry
     for (final timer in _idleTimers.values) {
       timer.cancel();
     }
-    _idleTimers.clear();
 
     // A loop, not one pass: an open started before `_closed` was set is still
     // in flight, and it installs its entry when it lands. A single pass over
@@ -325,7 +326,8 @@ class PersistentServerRegistry
     // the very document it is about to dispose, so wait and open a fresh one.
     final releasing = _releasing[documentId];
     if (releasing != null) {
-      return releasing.then((_) => _openDocument(documentId, author: author));
+      return tryCatchIgnore(() => releasing)
+          .then((_) => _openDocument(documentId, author: author));
     }
 
     _touch(documentId);
@@ -393,9 +395,13 @@ class _OpenDocument {
   /// Writes what is waiting, then lets go of everything.
   ///
   /// The storage is closed here because this registry opened it.
-  Future<void> dispose() async {
-    await persistence.dispose();
-    await persistence.storage.close();
-    document.dispose();
+  ///
+  /// Everything is closed even when a step fails. The first error is thrown.
+  Future<void> dispose() {
+    return closeAll([
+      persistence.dispose,
+      persistence.storage.close,
+      document.dispose,
+    ]);
   }
 }

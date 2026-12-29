@@ -39,6 +39,26 @@ build.
 `ConnectionStatus.unsupported` is the one status the client of a server never
 leaves: see [Refusals are permanent](./compatibility.mdx#refusals-are-permanent).
 
+## A first state that cannot be read
+
+The client may fail to import the first state the server sends. `connect()`
+still returns `true`, because the connection is open. The status stays `error`,
+and a [fault](#faults-every-error-of-a-client) of kind `data` says why. The
+client does not reconnect for this: the server would send the same state.
+
+| Mode | What still works |
+| --- | --- |
+| Server–client | Nothing is sent or applied. Local edits stay in the document, and are sent once a state goes in. |
+| Relay | Incoming changes are applied when possible. Local edits wait in a queue. |
+
+With a relay, the status can show `connected` for a moment before `error`.
+
+To get out of it, fix what the fault reports. The status returns to `connected`
+once a full state goes in:
+
+- `requestSync()` asks for the state again on the same connection;
+- `connect()` opens a new connection.
+
 ## Faults: every error of a client
 
 The status says whether the client is connected. **`client.faults` says what
@@ -58,6 +78,10 @@ with the close code and reason.
 What the sync handles on its own is not a fault: a send while offline, a missing
 change that the next sync brings, a peer that leaves. Nothing is retried because
 of a fault, so the app decides whether to re-sync or to tell the user.
+
+Do not call `connect()` on every fault. In the two server modes, on a client
+that is not connected it opens a connection at once, with no wait, so a failure
+that comes back makes a tight loop. The client reconnects on its own.
 
 ## Large messages
 

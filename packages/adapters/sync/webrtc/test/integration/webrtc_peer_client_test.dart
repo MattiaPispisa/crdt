@@ -7,6 +7,7 @@ library;
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_webrtc_sync/crdt_webrtc_sync.dart';
 import 'package:dart_webrtc/dart_webrtc.dart' as webrtc;
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
 /// No ICE servers, so the test runs offline (see `dart_test.yaml`).
@@ -16,19 +17,6 @@ const _room = 'doc';
 
 PeerId _peerId(int n) =>
     PeerId.parse('00000000-0000-4000-8000-${'$n'.padLeft(12, '0')}');
-
-Future<void> _waitUntil(
-  bool Function() condition, {
-  Duration timeout = const Duration(seconds: 20),
-}) async {
-  final deadline = DateTime.now().add(timeout);
-  while (!condition()) {
-    if (DateTime.now().isAfter(deadline)) {
-      fail('Condition not met within $timeout');
-    }
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-  }
-}
 
 CRDTFugueTextHandler _textOf(CRDTDocument document) =>
     document.handler(CRDTFugueTextHandler.spec, 'text');
@@ -82,15 +70,16 @@ void main() {
       _textOf(replica.document).insert(0, 'r ');
 
       final everyone = [...clients, replica.client!];
-      await _waitUntil(
-        () => everyone.every((client) => client.peersValue.length == 2),
-      );
+      for (final client in everyone) {
+        await waitFor(client.peers, () => client.peersValue.length == 2);
+      }
       const length = 'p1 p2 r '.length;
-      await _waitUntil(
-        () => everyone.every(
-          (client) => _textOf(client.document).value.length == length,
-        ),
-      );
+      for (final client in everyone) {
+        await waitFor(
+          client.document.updates,
+          () => _textOf(client.document).value.length == length,
+        );
+      }
       expect(
         everyone.map((client) => _textOf(client.document).value).toSet(),
         hasLength(1),
@@ -123,17 +112,20 @@ void main() {
         expect(await client.connect(), isTrue);
       }
 
-      Object? nameSeen(int by, int of) =>
-          plugins[by].awareness.states['${_peerId(of + 1)}']?.metadata['name'];
-      await _waitUntil(() => nameSeen(0, 1) == 'b' && nameSeen(1, 0) == 'a');
+      Future<void> sees(int by, int of, String key, Object value) => waitFor(
+            plugins[by].awarenessStream,
+            () =>
+                plugins[by]
+                    .awareness
+                    .states['${_peerId(of + 1)}']
+                    ?.metadata[key] ==
+                value,
+          );
+      await sees(0, 1, 'name', 'b');
+      await sees(1, 0, 'name', 'a');
 
       plugins.last.updateLocalState({'cursor': 7});
-      await _waitUntil(
-        () =>
-            plugins
-                .first.awareness.states['${_peerId(2)}']?.metadata['cursor'] ==
-            7,
-      );
+      await sees(0, 1, 'cursor', 7);
     },
     timeout: const Timeout(Duration(minutes: 1)),
   );

@@ -11,7 +11,6 @@ import 'package:crdt_lf_sync/src/common/client/client_strings.dart';
 import 'package:crdt_lf_sync/src/common/client/connection_lifecycle.dart';
 import 'package:crdt_lf_sync/src/common/client/plugin_guard.dart';
 import 'package:crdt_lf_sync/src/common/client/session_client.dart';
-import 'package:crdt_lf_sync/src/common/client/status.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
@@ -242,13 +241,7 @@ class TransportCentralClient extends CRDTSessionClient {
 
   @override
   Future<void> sendChange(Change change) async {
-    await tryCatchIgnore(() async {
-      final message = CentralMessage.change(
-        documentId: document.documentId,
-        change: change,
-      );
-      await sendMessage(message);
-    });
+    await _syncManager.sendChange(change);
   }
 
   @override
@@ -278,6 +271,7 @@ class TransportCentralClient extends CRDTSessionClient {
   ///
   /// Handshake is not attempted to reconnect
   Future<bool> _performHandshake() {
+    _syncManager.onOpening();
     final handshakeRequest = HandshakeRequestMessage(
       versionVector: document.getVersionVector(),
       documentId: document.documentId,
@@ -335,13 +329,13 @@ class TransportCentralClient extends CRDTSessionClient {
 
     switch (message.type) {
       case CentralMessageType.handshakeResponse:
-        _handleHandshakeResponse(message as HandshakeResponseMessage);
+        await _handleHandshakeResponse(message as HandshakeResponseMessage);
 
       case CentralMessageType.change:
         _handleChangeMessage(message as ChangeMessage);
 
       case CentralMessageType.documentStatus:
-        _handleDocumentStatusMessage(message as DocumentStatusMessage);
+        await _handleDocumentStatusMessage(message as DocumentStatusMessage);
 
       case MessageType.ping:
         await _handlePingMessage(message as PingMessage);
@@ -360,7 +354,9 @@ class TransportCentralClient extends CRDTSessionClient {
   ///
   /// Completes the handshake and merges the changes
   /// and snapshot into the document
-  void _handleHandshakeResponse(HandshakeResponseMessage message) {
+  Future<void> _handleHandshakeResponse(
+    HandshakeResponseMessage message,
+  ) async {
     if (refuseServerProtocolMismatch(message.protocolVersion)) {
       return;
     }
@@ -370,27 +366,41 @@ class TransportCentralClient extends CRDTSessionClient {
     // Complete the handshake first so that merge can send messages
     handshake.succeed();
 
-    final imported = _syncManager.import(
+    // The handshake is already done, so nothing else would report a failed
+    // import: the client would look connected while holding none of the
+    // server's state. Reconnecting re-serves the same state, so the status
+    // stays `error` instead of starting a loop. Read `lastFault` for the
+    // reason.
+    _syncManager.onHandshake();
+    await _importServedState(
       changes: message.changes,
       snapshot: message.snapshot,
       serverVersionVector: message.versionVector,
     );
-
-    // The handshake is already done, so nothing else would report this: the
-    // client would look connected while holding none of the server's state.
-    // Reconnecting re-serves the same state, so the status stays `error`
-    // instead of starting a loop. Read `lastFault` for the reason.
-    if (!imported) {
-      updateConnectionStatus(ConnectionStatus.error);
-    }
   }
+
+  Future<void> _importServedState({
+    required List<Change>? changes,
+    required Snapshot? snapshot,
+    required VersionVector serverVersionVector,
+  }) =>
+      _lifecycle.importServedState(
+        () => _syncManager.import(
+          changes: changes,
+          snapshot: snapshot,
+          serverVersionVector: serverVersionVector,
+        ),
+        holdsError: () => _syncManager.isStopped,
+      );
 
   void _handleChangeMessage(ChangeMessage message) {
     _syncManager.applyChange(message.change);
   }
 
-  void _handleDocumentStatusMessage(DocumentStatusMessage message) {
-    _syncManager.import(
+  Future<void> _handleDocumentStatusMessage(
+    DocumentStatusMessage message,
+  ) async {
+    await _importServedState(
       changes: message.changes,
       snapshot: message.snapshot,
       serverVersionVector: message.versionVector,

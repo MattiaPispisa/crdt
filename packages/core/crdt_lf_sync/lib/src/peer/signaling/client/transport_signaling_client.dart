@@ -112,6 +112,7 @@ class TransportSignalingClient implements SignalingChannel {
   bool _stopped = false;
   bool _closed = false;
   Future<void>? _leaving;
+  int _leaveGeneration = 0;
 
   @override
   String? get room => _room;
@@ -153,7 +154,12 @@ class TransportSignalingClient implements SignalingChannel {
     // The leave would clear the room this join is entering.
     final leaving = _leaving;
     if (leaving != null) {
-      return leaving.then((_) => join(room: room, peerId: peerId));
+      final generation = _leaveGeneration;
+      return leaving.then(
+        (_) async =>
+            generation == _leaveGeneration &&
+            await join(room: room, peerId: peerId),
+      );
     }
     final current = _room;
     if (current != null && (current != room || _peerId != peerId)) {
@@ -188,12 +194,12 @@ class TransportSignalingClient implements SignalingChannel {
 
   @override
   Future<void> leave() {
+    _leaveGeneration++;
     return _leaving ??= _leave().whenComplete(() => _leaving = null);
   }
 
   Future<void> _leave() async {
     _stopped = false;
-    _handshake.reset();
     await _lifecycle.disconnect();
     _room = null;
     _peerId = null;

@@ -9,146 +9,22 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/central_client.dart';
 import 'package:crdt_lf_sync/central_server.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
-import 'utils/awareness.dart';
 import 'utils/in_memory_transport.dart';
+import 'utils/scripted_connector.dart';
 import 'utils/wire.dart';
 
+final _reconnectTime = CentralProtocol.reconnectInterval + FakeTime.defaultStep;
+
 void main() {
-  /// This test verifies that the client and server
-  /// can communicate with each other
-  /// and is used to validate the infrastructure before the next group.
-  ///
-  /// The next group assumes communication works
-  /// and focuses solely on message exchange logic.
-  group('Transport Integration Tests', () {
-    test(
-        'should setup a communication between '
-        'the client and the server', () async {
-      const documentId = 'test-document-1';
-      final clientPeerId = PeerId.generate();
-
-      final codec = JsonMessageCodec<Message>(
-        toJson: (message) => message.toJson(),
-        fromJson: (json) =>
-            CentralMessage.fromJson(json) ?? Message.fromJson(json),
-      );
-
-      final registry = InMemoryCRDTServerRegistry();
-
-      final serverMessagesSent = <Message>[];
-      final clientMessagesSent = <Message>[];
-
-      void Function(List<int>) collect(List<Message> messages) {
-        return (data) {
-          final message = codec.decode(data);
-          if (message != null) {
-            messages.add(message);
-          }
-        };
-      }
-
-      final server = CentralSessionHost(serverRegistry: registry);
-
-      await registry.addDocument(documentId);
-      final registryDoc = (await registry.getDocument(documentId))!;
-      CRDTListHandler<String>(
-        registryDoc,
-        'test-list',
-        handlerType: 'test-list',
-      );
-
-      await server.start();
-
-      final connector = InMemoryConnector(
-        accept: server.acceptConnection,
-        onLocalSend: collect(clientMessagesSent),
-        onRemoteSend: collect(serverMessagesSent),
-      );
-
-      final clientDoc =
-          CRDTDocument(peerId: clientPeerId, documentId: documentId);
-
-      final client = TransportCentralClient(
-        document: clientDoc,
-        author: clientPeerId,
-        connector: connector,
-        messageCodec: codec,
-      );
-
-      expect(client.sessionId, isNull);
-
-      final clientConnected = await client.connect();
-      expect(clientConnected, isTrue);
-      expect(client.sessionId, isNotNull);
-
-      expect(
-        connector.links,
-        hasLength(1),
-        reason: 'After connect, the client should have opened '
-            'one connection to the server',
-      );
-
-      await Future<void>.delayed(Duration.zero);
-
-      // Verify handshake messages were exchanged
-      final handshakeRequests = clientMessagesSent
-          .where((m) => m.type == CentralMessageType.handshakeRequest)
-          .toList();
-      final handshakeResponses = serverMessagesSent
-          .where((m) => m.type == CentralMessageType.handshakeResponse)
-          .toList();
-
-      expect(
-        handshakeRequests.length,
-        1,
-        reason: 'Client should send handshake request',
-      );
-      expect(
-        handshakeResponses.length,
-        1,
-        reason: 'Server should respond to handshake request',
-      );
-
-      // Verify handshake request properties
-      for (final request in handshakeRequests) {
-        final handshakeRequest = request as HandshakeRequestMessage;
-        expect(handshakeRequest.documentId, documentId);
-        expect(handshakeRequest.versionVector, isNotNull);
-      }
-
-      // Verify handshake response properties
-      for (final response in handshakeResponses) {
-        final handshakeResponse = response as HandshakeResponseMessage;
-        expect(handshakeResponse.documentId, documentId);
-        expect(handshakeResponse.sessionId, isNotNull);
-        expect(handshakeResponse.versionVector, isNotNull);
-      }
-
-      await expectLater(client.disconnect, returnsNormally);
-      expect(client.dispose, returnsNormally);
-      await expectLater(server.dispose, returnsNormally);
-
-      await Future<void>.delayed(Duration.zero);
-
-      expect(client.connectionStatusValue, ConnectionStatus.disconnected);
-      expect(client.sessionId, isNull);
-    });
-  });
-
   group(
       'Transport integration test -'
       ' already connected', () {
     // document
     const documentId = 'd77712cf-ec51-4448-bc2e-bd8e6d72d741';
     const todoList = 'todo-list';
-
-    final codec = JsonMessageCodec<Message>(
-      toJson: (message) => message.toJson(),
-      fromJson: (json) =>
-          CentralMessage.fromJson(json) ?? Message.fromJson(json),
-    );
 
     // registry
     late InMemoryCRDTServerRegistry registry;
@@ -157,28 +33,25 @@ void main() {
     late CentralSessionHost server;
     late List<Message> serverMessagesSent;
     late CRDTListHandler<Map<String, dynamic>> serverTodoListHandler;
-    late _TestPluginServer testPluginServer;
+    late List<ServerSyncPlugin> serverPlugins;
 
     // clients
     late TransportCentralClient client1;
     late InMemoryConnector client1Connector;
     late List<Message> client1MessagesSent;
+    late List<Message> client1MessagesReceived;
     late CRDTListHandler<Map<String, dynamic>> client1TodoListHandler;
-    late _TestPluginClient testPluginClient1;
+    late List<ClientSyncPlugin> client1Plugins;
 
     late TransportCentralClient client2;
     late List<Message> client2MessagesSent;
+    late List<Message> client2MessagesReceived;
     late CRDTListHandler<Map<String, dynamic>> client2TodoListHandler;
-    late _TestPluginClient testPluginClient2;
-
-    Future<void> waitForClient1Status(ConnectionStatus expectedStatus) {
-      return client1.connectionStatus
-          .firstWhere((status) => status == expectedStatus);
-    }
+    late List<ClientSyncPlugin> client2Plugins;
 
     void Function(List<int>) collect(List<Message> messages) {
       return (data) {
-        final message = codec.decode(data);
+        final message = wireCodec.decode(data);
         if (message != null) {
           messages.add(message);
         }
@@ -191,18 +64,23 @@ void main() {
     /// Every [TransportCentralClient.connect] opens a new connection; the
     /// returned connector can make the server unreachable and reachable again.
     ///
-    /// Returns a [_ClientSetup] with:
-    /// - client: the TransportCentralClient instance
-    /// - connector: the connector the client opens its connections with
-    Future<_ClientSetup> setupClient({
+    /// Returns the client, and the connector it opens its connections with.
+    Future<({TransportCentralClient client, InMemoryConnector connector})>
+        setupClient({
       required PeerId peerId,
       required List<Message> messagesSent,
+      required List<Message> messagesReceived,
       required List<ClientSyncPlugin> clientPlugins,
     }) async {
+      final collectReceived = collect(messagesReceived);
+      final collectFromServer = collect(serverMessagesSent);
       final connector = InMemoryConnector(
         accept: server.acceptConnection,
         onLocalSend: collect(messagesSent),
-        onRemoteSend: collect(serverMessagesSent),
+        onRemoteSend: (data) {
+          collectReceived(data);
+          collectFromServer(data);
+        },
       );
 
       final clientDoc = CRDTDocument(
@@ -215,11 +93,12 @@ void main() {
         author: peerId,
         plugins: clientPlugins,
         connector: connector,
-        messageCodec: codec,
       );
 
+      expect(client.sessionId, isNull);
       final clientConnected = await client.connect();
       expect(clientConnected, isTrue);
+      expect(client.sessionId, isNotNull);
 
       expect(
         connector.links,
@@ -228,7 +107,7 @@ void main() {
             'one connection to the server',
       );
 
-      return _ClientSetup(client, connector);
+      return (client: client, connector: connector);
     }
 
     List<_Todo> getTodoList(CRDTListHandler<Map<String, dynamic>> listHandler) {
@@ -272,103 +151,126 @@ void main() {
       expect(client1Changes, hasLength(count));
     }
 
+    /// Starts the server, then connects both clients.
+    Future<void> openRoom() async {
+      serverMessagesSent = [];
+      client1MessagesSent = [];
+      client1MessagesReceived = [];
+      client2MessagesSent = [];
+      client2MessagesReceived = [];
+
+      registry = InMemoryCRDTServerRegistry();
+      server = CentralSessionHost(
+        serverRegistry: registry,
+        plugins: serverPlugins,
+      );
+
+      await registry.addDocument(documentId);
+      final registryDoc = (await registry.getDocument(documentId))!;
+      serverTodoListHandler = CRDTListHandler(
+        registryDoc,
+        todoList,
+        handlerType: todoList,
+      );
+
+      await server.start();
+
+      final client1Setup = await setupClient(
+        peerId: PeerId.generate(),
+        messagesSent: client1MessagesSent,
+        messagesReceived: client1MessagesReceived,
+        clientPlugins: client1Plugins,
+      );
+      client1 = client1Setup.client;
+      client1Connector = client1Setup.connector;
+      client1TodoListHandler = CRDTListHandler(
+        client1.document,
+        todoList,
+        handlerType: todoList,
+      );
+
+      client2 = (await setupClient(
+        peerId: PeerId.generate(),
+        messagesSent: client2MessagesSent,
+        messagesReceived: client2MessagesReceived,
+        clientPlugins: client2Plugins,
+      ))
+          .client;
+      client2TodoListHandler = CRDTListHandler(
+        client2.document,
+        todoList,
+        handlerType: todoList,
+      );
+
+      for (final sent in [client1MessagesSent, client2MessagesSent]) {
+        expect(sent, [isA<HandshakeRequestMessage>()]);
+      }
+      for (final received in [
+        client1MessagesReceived,
+        client2MessagesReceived,
+      ]) {
+        expect(received.whereType<HandshakeResponseMessage>(), hasLength(1));
+      }
+    }
+
+    /// A test that runs in simulated time, on a server with two connected
+    /// clients.
+    void roomTest(
+      String description,
+      Future<void> Function(FakeTime time) body,
+    ) {
+      test(description, () {
+        return fakeTime((time) async {
+          await time.complete(openRoom);
+
+          await body(time);
+
+          await time.complete(() async {
+            client1.dispose();
+            client2.dispose();
+            await server.stop();
+            await registry.clear();
+          });
+        });
+      });
+    }
+
+    /// Breaks the connection of client1, which waits to reconnect.
+    Future<void> breakClient1(FakeTime time) async {
+      client1Connector.links.first.breakLink();
+      await time.flush();
+      expect(client1.connectionStatusValue, ConnectionStatus.reconnecting);
+    }
+
+    Future<void> reconnectClient1(FakeTime time) async {
+      await time.elapse(_reconnectTime);
+      expect(client1.connectionStatusValue, ConnectionStatus.connected);
+    }
+
+    /// Makes the server unreachable for client1 until it gives up.
+    Future<void> loseClient1(FakeTime time) async {
+      await time.complete(client1Connector.goOffline);
+      await time.elapse(const Duration(minutes: 1));
+      expect(client1.connectionStatusValue, ConnectionStatus.error);
+    }
+
     group('should handle communication between clients', () {
-      setUp(() async {
-        serverMessagesSent = [];
+      late _TestPluginServer testPluginServer;
+      late _TestPluginClient testPluginClient1;
+      late _TestPluginClient testPluginClient2;
 
-        final client1PeerId = PeerId.generate();
-        client1MessagesSent = [];
-
-        final client2PeerId = PeerId.generate();
-        client2MessagesSent = [];
-
-        registry = InMemoryCRDTServerRegistry();
-
-        testPluginServer = _TestPluginServer();
-        server = CentralSessionHost(
-          serverRegistry: registry,
-          plugins: [
-            testPluginServer,
-          ],
-        );
-
-        await registry.addDocument(documentId);
-        final registryDoc = (await registry.getDocument(documentId))!;
-        serverTodoListHandler = CRDTListHandler(
-          registryDoc,
-          todoList,
-          handlerType: todoList,
-        );
-
-        await server.start();
-
-        testPluginClient1 = _TestPluginClient();
-        final client1Setup = await setupClient(
-          peerId: client1PeerId,
-          messagesSent: client1MessagesSent,
-          clientPlugins: [
-            testPluginClient1,
-          ],
-        );
-        client1 = client1Setup.client;
-        client1Connector = client1Setup.connector;
-        client1TodoListHandler = CRDTListHandler(
-          client1.document,
-          todoList,
-          handlerType: todoList,
-        );
-
-        await Future<void>.delayed(Duration.zero);
-
-        testPluginClient2 = _TestPluginClient();
-        client2 = (await setupClient(
-          peerId: client2PeerId,
-          messagesSent: client2MessagesSent,
-          clientPlugins: [
-            testPluginClient2,
-          ],
-        ))
-            .client;
-        client2TodoListHandler = CRDTListHandler(
-          client2.document,
-          todoList,
-          handlerType: todoList,
-        );
-
-        await Future<void>.delayed(Duration.zero);
-
-        // await handshake messages to be exchanged
-        // Verify handshake messages were exchanged
-        final handshakeClient1Requests = client1MessagesSent
-            .where((m) => m.type == CentralMessageType.handshakeRequest)
-            .toList();
-        final handshakeClient2Requests = client2MessagesSent
-            .where((m) => m.type == CentralMessageType.handshakeRequest)
-            .toList();
-        final handshakeServerResponses = serverMessagesSent
-            .where((m) => m.type == CentralMessageType.handshakeResponse)
-            .toList();
-
-        expect(handshakeClient1Requests.length, 1);
-        expect(handshakeClient2Requests.length, 1);
-        expect(handshakeServerResponses.length, 2);
+      setUp(() {
+        serverPlugins = [testPluginServer = _TestPluginServer()];
+        client1Plugins = [testPluginClient1 = _TestPluginClient()];
+        client2Plugins = [testPluginClient2 = _TestPluginClient()];
       });
 
-      tearDown(() async {
-        client1.dispose();
-        client2.dispose();
-
-        await server.stop();
-
-        await registry.clear();
-      });
-
-      test('should handle communication between clients', () async {
+      roomTest('should handle communication between clients', (time) async {
         client1TodoListHandler.insert(
           0,
           const _Todo(text: 'Buy milk').toJson(),
         );
-        await Future<void>.delayed(Duration.zero);
+        await time.flush();
 
         final client1Changes = client1MessagesSent
             .where((m) => m.type == CentralMessageType.change)
@@ -400,98 +302,33 @@ void main() {
         expectSameChanges(1);
       });
 
-      test(
-        'should keep processing frames after an undecodable one '
-        '(no buffer poisoning)',
-        () async {
-          // Feed client1 a malformed frame that cannot be decoded.
-          // Regression: the client used to buffer this frame forever, so every
-          // subsequent (valid) frame failed to decode.
-          client1Connector.links.first.local.receive([0xff, 0xfe, 0x00, 0x01]);
-          await Future<void>.delayed(Duration.zero);
-
-          expect(client1.connectionStatusValue, ConnectionStatus.connected);
-
-          // A valid change from client2 is broadcast to client1 through the
-          // same channel that just carried the malformed frame.
-          client2TodoListHandler.insert(
-            0,
-            const _Todo(text: 'Buy milk').toJson(),
-          );
-          await Future<void>.delayed(Duration.zero);
-
-          // client1 still received and applied the valid change.
-          expectSameList(list: const [_Todo(text: 'Buy milk')]);
-        },
-      );
-
-      test('should be synced server and clients after a snapshot', () async {
+      roomTest('should be synced server and clients after a snapshot',
+          (time) async {
         client1TodoListHandler
           ..insert(0, const _Todo(text: 'Buy milk').toJson())
           ..insert(1, const _Todo(text: 'Buy apples').toJson());
 
-        await Future<void>.delayed(Duration.zero);
+        await time.flush();
 
         client2TodoListHandler
           ..insert(2, const _Todo(text: 'Buy cheese').toJson())
           ..insert(3, const _Todo(text: 'Buy bread').toJson());
 
-        await Future<void>.delayed(Duration.zero);
+        await time.flush();
 
         expectSameList();
 
-        final snap = await registry.createSnapshot(documentId);
-        final doc = (await registry.getDocument(documentId))!;
-        final changes = doc.exportChanges();
+        // The host broadcasts the state with it.
+        await time.complete(() => registry.createSnapshot(documentId));
 
-        await server.broadcastMessage(
-          CentralMessage.documentStatus(
-            documentId: documentId,
-            snapshot: snap,
-            changes: changes,
-            versionVector: doc.getVersionVector(),
-          ),
-        );
-
-        await Future<void>.delayed(Duration.zero);
+        await time.flush();
 
         expectSameList();
         expectSameChanges(0);
       });
 
-      test('should handshake when sync problems occurs', () async {
-        client1Connector.links.first.breakLink();
-
-        await waitForClient1Status(ConnectionStatus.reconnecting);
-        await waitForClient1Status(ConnectionStatus.connected);
-
-        await Future<void>.delayed(Duration.zero);
-
-        // After reconnection, handshake should be sent
-        final client1Handshake = client1MessagesSent
-            .where((m) => m.type == CentralMessageType.handshakeRequest)
-            .toList();
-        expect(
-          client1Handshake.length,
-          2,
-          reason: 'a handshake request should be sent after sync problems',
-        );
-        final serverHandshake = serverMessagesSent
-            .where((m) => m.type == CentralMessageType.handshakeResponse)
-            .toList();
-        expect(
-          serverHandshake.length,
-          3,
-          reason: 'one handshake per client and one'
-              ' after sync problems with client1',
-        );
-      });
-
-      test('should send changes when sync problems occurs', () async {
-        // add error to client1 connection
-        client1Connector.links.first.breakLink();
-
-        await waitForClient1Status(ConnectionStatus.reconnecting);
+      roomTest('should send changes when sync problems occurs', (time) async {
+        await breakClient1(time);
 
         // client1 makes changes during sync problems
         // (none is sent to the server)
@@ -499,9 +336,6 @@ void main() {
           ..insert(0, const _Todo(text: 'Buy milk').toJson())
           ..insert(1, const _Todo(text: 'Buy apples').toJson());
 
-        var client1Changes = client1MessagesSent
-            .where((m) => m.type == CentralMessageType.change)
-            .toList();
         var serverChanges = serverMessagesSent
             .where((m) => m.type == CentralMessageType.change)
             .toList();
@@ -513,13 +347,24 @@ void main() {
         );
         expect(serverChanges.length, 0);
 
-        await waitForClient1Status(ConnectionStatus.connected);
+        await reconnectClient1(time);
 
-        // wait client 1 messages after reconnection
-        await Future<void>.delayed(Duration.zero);
+        // client1 opened a new session, with a handshake of its own
+        expect(
+          client1MessagesSent.whereType<HandshakeRequestMessage>(),
+          hasLength(2),
+        );
+        expect(
+          client1MessagesReceived.whereType<HandshakeResponseMessage>(),
+          hasLength(2),
+        );
+        expect(
+          client2MessagesReceived.whereType<HandshakeResponseMessage>(),
+          hasLength(1),
+        );
 
         // After reconnection, changes should be sent
-        client1Changes = client1MessagesSent
+        final client1Changes = client1MessagesSent
             .where((m) => m.type == CentralMessageType.changes)
             .toList();
 
@@ -542,39 +387,11 @@ void main() {
         );
       });
 
-      test(
-          'should align clients - '
-          'client1 after sync problems should import client2 changes',
-          () async {
-        // add error to client1 connection
-        client1Connector.links.first.breakLink();
-
-        await waitForClient1Status(ConnectionStatus.reconnecting);
-
-        client1TodoListHandler
-          ..insert(0, const _Todo(text: 'Buy milk').toJson())
-          ..insert(1, const _Todo(text: 'Buy apples').toJson());
-
-        await waitForClient1Status(ConnectionStatus.connected);
-
-        await Future<void>.delayed(Duration.zero);
-
-        expectSameList(
-          list: const [
-            _Todo(text: 'Buy milk'),
-            _Todo(text: 'Buy apples'),
-          ],
-        );
-      });
-
-      test(
+      roomTest(
           'should align clients - '
           'client1 after sync problems should import client2 changes '
-          'and send it unsent changes to the server', () async {
-        // add error to client1 connection
-        client1Connector.links.first.breakLink();
-
-        await waitForClient1Status(ConnectionStatus.reconnecting);
+          'and send it unsent changes to the server', (time) async {
+        await breakClient1(time);
 
         // client1 makes changes during sync problems
         // (none is sent to the server)
@@ -587,21 +404,17 @@ void main() {
           ..insert(0, const _Todo(text: 'Buy bread').toJson())
           ..insert(1, const _Todo(text: 'Buy cheese').toJson());
 
-        await waitForClient1Status(ConnectionStatus.connected);
+        await reconnectClient1(time);
 
-        await Future<void>.delayed(Duration.zero);
-
+        expect(getTodoList(client1TodoListHandler), hasLength(4));
         expectSameList();
       });
 
-      test(
+      roomTest(
           'should align clients -'
           ' client1 after sync occurs must align also with a server snapshot',
-          () async {
-        // add error to client1 connection
-        client1Connector.links.first.breakLink();
-
-        await waitForClient1Status(ConnectionStatus.reconnecting);
+          (time) async {
+        await breakClient1(time);
 
         // client1 makes changes during sync problems
         // (none is sent to the server)
@@ -614,7 +427,7 @@ void main() {
           ..insert(0, const _Todo(text: 'Buy bread').toJson())
           ..insert(1, const _Todo(text: 'Buy cheese').toJson());
 
-        await Future<void>.delayed(Duration.zero);
+        await time.flush();
 
         // ensure server has client2 changes
         expect(
@@ -625,21 +438,10 @@ void main() {
           ]),
         );
 
-        // create a server snapshot and broadcast it to clients
-        final snapshot = await registry.createSnapshot(documentId);
-        final document = (await registry.getDocument(documentId))!;
-        final changes = document.exportChanges();
+        // The host broadcasts a server snapshot to the clients.
+        await time.complete(() => registry.createSnapshot(documentId));
 
-        await server.broadcastMessage(
-          CentralMessage.documentStatus(
-            documentId: documentId,
-            versionVector: document.getVersionVector(),
-            changes: changes,
-            snapshot: snapshot,
-          ),
-        );
-
-        await Future<void>.delayed(Duration.zero);
+        await time.flush();
 
         // ensure status correctness
         expect(
@@ -667,9 +469,7 @@ void main() {
           2,
         );
 
-        await waitForClient1Status(ConnectionStatus.connected);
-
-        await Future<void>.delayed(Duration.zero);
+        await reconnectClient1(time);
 
         expect(
           getTodoList(client1TodoListHandler),
@@ -687,22 +487,9 @@ void main() {
         expect(client1.document.exportChanges().length, 2);
       });
 
-      test('should handle explicit client disconnection', () async {
-        expect(client1.connectionStatusValue, ConnectionStatus.connected);
-        expect(client1.sessionId, isNotNull);
-
-        // Explicitly disconnect the client
-        unawaited(client1.disconnect());
-
-        await waitForClient1Status(ConnectionStatus.disconnected);
-
-        expect(client1.connectionStatusValue, ConnectionStatus.disconnected);
-        expect(client1.sessionId, isNull);
-      });
-
-      test(
+      roomTest(
         'should handle simulated disconnection and reconnect with new session',
-        () async {
+        (time) async {
           // Use client1 which already has dynamic transport factory
           // Store initial session ID
           final initialSessionId = client1.sessionId!;
@@ -710,16 +497,7 @@ void main() {
           expect(client1.connectionStatusValue, ConnectionStatus.connected);
 
           // Simulate a permanent client1 disconnection
-          unawaited(client1Connector.goOffline());
-
-          // Wait for the client to detect disconnection and try to reconnect
-          await Future<void>.delayed(Duration.zero);
-
-          // Wait for error state after reconnection attempts fail
-          // This may take several seconds (5 attempts * 1 second interval)
-          await waitForClient1Status(ConnectionStatus.error);
-
-          expect(client1.connectionStatusValue, ConnectionStatus.error);
+          await loseClient1(time);
 
           // Make the server reachable again for the reconnection
           final linkCountBefore = client1Connector.links.length;
@@ -732,7 +510,7 @@ void main() {
 
           // Client1 reconnects - this will call transportFactory again
           // which will now open a new connection
-          final reconnected = await client1.connect();
+          final reconnected = await time.complete(client1.connect);
           expect(reconnected, isTrue);
 
           // Verify that a new connection was opened to the server
@@ -751,7 +529,7 @@ void main() {
             reason: 'A new sessionId should be assigned after reconnection',
           );
 
-          await Future<void>.delayed(Duration.zero);
+          await time.flush();
           expect(
             serverMessagesSent,
             isNot(contains(isA<DocumentStatusMessage>())),
@@ -760,11 +538,8 @@ void main() {
         },
       );
 
-      test('should client1 from error state to connected', () async {
-        unawaited(client1Connector.goOffline());
-        await Future<void>.delayed(Duration.zero);
-        await waitForClient1Status(ConnectionStatus.error);
-        // now client1 should be in error
+      roomTest('should client1 from error state to connected', (time) async {
+        await loseClient1(time);
 
         client2TodoListHandler
           ..insert(
@@ -776,7 +551,7 @@ void main() {
             const _Todo(text: 'Buy milk').toJson(),
           );
 
-        await Future<void>.delayed(Duration.zero);
+        await time.flush();
 
         var serverDoc = (await registry.getDocument(documentId))!;
 
@@ -792,26 +567,17 @@ void main() {
           const _Todo(text: 'Buy cheese').toJson(),
         );
 
-        await Future<void>.delayed(Duration.zero);
+        await time.flush();
 
         expect(client1.document.exportChanges().length, 1);
         expect(client2.document.exportChanges().length, 2);
         expect(serverDoc.exportChanges().length, 2);
 
-        // take a snapshot of the server and broadcast it to clients
-        final snap = await registry.createSnapshot(documentId);
+        // take a snapshot of the server, which broadcasts it to the clients
+        await time.complete(() => registry.createSnapshot(documentId));
         serverDoc = (await registry.getDocument(documentId))!;
 
-        await server.broadcastMessage(
-          CentralMessage.documentStatus(
-            documentId: documentId,
-            snapshot: snap,
-            changes: serverDoc.exportChanges(),
-            versionVector: serverDoc.getVersionVector(),
-          ),
-        );
-
-        await Future<void>.delayed(Duration.zero);
+        await time.flush();
 
         expect(client1.document.exportChanges().length, 1);
         expect(client2.document.exportChanges().length, 0);
@@ -819,10 +585,8 @@ void main() {
 
         // reconnect client1
         client1Connector.reachable = true;
-        unawaited(client1.connect());
-        await waitForClient1Status(ConnectionStatus.connected);
-
-        await Future<void>.delayed(Duration.zero);
+        expect(await time.complete(client1.connect), isTrue);
+        await time.flush();
 
         // now client1 should be sync with server and client2
         expect(client1.document.exportChanges().length, 1);
@@ -831,284 +595,280 @@ void main() {
         expectSameList();
       });
 
-      test('should send message to client', () async {
-        final clientId = client1.sessionId!;
-        final timestamp = DateTime(1997, 11, 12).millisecondsSinceEpoch;
-
-        final initialPongCount =
-            serverMessagesSent.where((m) => m.type == MessageType.pong).length;
-
-        await server.sendMessageToClient(
-          clientId,
-          Message.pong(
-            documentId: documentId,
-            originalTimestamp: timestamp,
-            responseTimestamp: timestamp,
-          ),
-        );
-
-        await Future<void>.delayed(Duration.zero);
-
-        final pongCount =
-            serverMessagesSent.where((m) => m.type == MessageType.pong).length;
-        expect(pongCount, initialPongCount + 1);
-      });
-
       group('plugins system', () {
-        test('should setup plugins correctly', () {
-          expect(testPluginServer.sessionDocumentRegisteredCount, 2);
-          expect(testPluginServer.sessionNewSessionCount, 2);
+        roomTest('should communicate with plugins', (time) async {
+          await time.complete(() => testPluginServer.sendCount(documentId));
 
-          expect(testPluginClient1.connectedCount, 1);
-          expect(testPluginClient2.connectedCount, 1);
-
-          expect(testPluginServer.sessionMessageCount, 0);
-          expect(testPluginClient1.messageCount, 0);
-          expect(testPluginClient2.messageCount, 0);
-        });
-
-        test('should communicate with plugins', () async {
-          await testPluginServer.sendCount(documentId);
-
-          await Future<void>.delayed(Duration.zero);
+          await time.flush();
 
           expect(testPluginClient1.count, equals(1));
           expect(testPluginClient2.count, equals(1));
 
-          await testPluginClient1.sendCount();
+          await time.complete(testPluginClient1.sendCount);
 
-          await Future<void>.delayed(Duration.zero);
+          await time.flush();
 
           expect(testPluginServer.count, equals(2));
         });
-
-        test('should dispose plugins correctly', () async {
-          await client1.disconnect();
-          await client2.disconnect();
-          client1.dispose();
-          client2.dispose();
-
-          await server.dispose();
-
-          expect(testPluginServer.disposeCount, equals(1));
-          expect(testPluginClient1.disposeCount, equals(1));
-          expect(testPluginClient2.disposeCount, equals(1));
-        });
       });
     });
+  });
 
-    group('awareness plugin', () {
-      late ClientAwarenessPlugin client1AwarenessPlugin;
-      late ClientAwarenessPlugin client2AwarenessPlugin;
-      late ServerAwarenessPlugin serverAwarenessPlugin;
+  group('A client with a snapshot of its own', () {
+    const documentId = 'doc';
 
-      setUp(() async {
-        serverMessagesSent = [];
+    late FakeTime time;
+    late InMemoryCRDTServerRegistry registry;
+    late CentralSessionHost server;
+    late List<_TextClient> clients;
 
-        final client1PeerId = PeerId.generate();
-        client1MessagesSent = [];
-
-        final client2PeerId = PeerId.generate();
-        client2MessagesSent = [];
-
-        registry = InMemoryCRDTServerRegistry();
-
-        serverAwarenessPlugin = ServerAwarenessPlugin();
-        server = CentralSessionHost(
+    Future<void> startServer({int? alignedCompactAfter}) async {
+      registry = InMemoryCRDTServerRegistry();
+      await registry.addDocument(documentId);
+      server = time.run(
+        () => CentralSessionHost(
           serverRegistry: registry,
-          plugins: [
-            serverAwarenessPlugin,
-          ],
+          alignedCompactAfter: alignedCompactAfter,
+        ),
+      );
+      await time.complete(server.start);
+    }
+
+    /// Replaces the server with an empty one.
+    Future<void> restartServer({int? alignedCompactAfter}) async {
+      await time.complete(server.dispose);
+      await startServer(alignedCompactAfter: alignedCompactAfter);
+    }
+
+    /// The text on the server, which opens no handler.
+    Future<String> served() async {
+      final document = (await registry.getDocument(documentId))!;
+      final copy = CRDTDocument()
+        ..import(
+          snapshot: document.snapshot,
+          changes: document.exportChanges(),
         );
+      return CRDTFugueTextHandler(copy, 'text').value;
+    }
 
-        await registry.addDocument(documentId);
-        final registryDoc = (await registry.getDocument(documentId))!;
-        serverTodoListHandler = CRDTListHandler(
-          registryDoc,
-          todoList,
-          handlerType: todoList,
-        );
+    /// A client that has not connected yet.
+    _TextClient build([Snapshot? restored]) => time.run(() {
+          final document = CRDTDocument(documentId: documentId);
+          if (restored != null) {
+            document.importSnapshot(restored);
+          }
+          final connector = InMemoryConnector(
+            accept: (connection) => server.acceptConnection(connection),
+          );
+          final client = TransportCentralClient(
+            document: document,
+            author: document.peerId,
+            connector: connector,
+          );
+          final faults = <SyncFault>[];
+          client.faults.listen(faults.add);
+          final setup = _TextClient(
+            client,
+            connector,
+            CRDTFugueTextHandler(document, 'text'),
+            faults,
+          );
+          clients.add(setup);
+          return setup;
+        });
 
-        await server.start();
+    Future<void> connect(_TextClient client) async =>
+        expect(await time.complete(client.client.connect), isTrue);
 
-        client1AwarenessPlugin = ClientAwarenessPlugin(
-          throttleDuration: const Duration(milliseconds: 10),
-        );
-        client1 = (await setupClient(
-          peerId: client1PeerId,
-          messagesSent: client1MessagesSent,
-          clientPlugins: [
-            client1AwarenessPlugin,
-          ],
-        ))
-            .client;
+    Future<void> insert(_TextClient client, String text) async {
+      time.run(() => client.text.insert(client.text.length, text));
+      await time.flush();
+    }
 
-        client1TodoListHandler = CRDTListHandler(
-          client1.document,
-          todoList,
-          handlerType: todoList,
-        );
+    void clientTest(String description, Future<void> Function() body) =>
+        test(description, () {
+          return fakeTime((fakeTime) async {
+            time = fakeTime;
+            clients = [];
+            await body();
+            await time.complete(() async {
+              for (final client in clients) {
+                client.client.dispose();
+              }
+              await server.dispose();
+            });
+          });
+        });
 
-        await Future<void>.delayed(Duration.zero);
+    clientTest('gets what the others wrote', () async {
+      await startServer();
+      final writer = build();
+      final other = build();
+      await connect(writer);
+      await connect(other);
+      await insert(writer, 'a');
+      await time.complete(() => registry.createSnapshot(documentId));
+      await time.flush();
+      await insert(writer, 'b');
+      time.run(writer.client.document.takeSnapshot);
+      await time.complete(writer.client.disconnect);
+      await insert(other, 'c');
 
-        client2AwarenessPlugin = ClientAwarenessPlugin(
-          throttleDuration: const Duration(milliseconds: 10),
-        );
-        client2 = (await setupClient(
-          peerId: client2PeerId,
-          messagesSent: client2MessagesSent,
-          clientPlugins: [
-            client2AwarenessPlugin,
-          ],
-        ))
-            .client;
-        client2TodoListHandler = CRDTListHandler(
-          client2.document,
-          todoList,
-          handlerType: todoList,
-        );
+      await connect(writer);
 
-        await Future<void>.delayed(Duration.zero);
+      expect(writer.text.value, 'abc');
+      expect(writer.status, ConnectionStatus.connected);
+      expect(writer.faults, isEmpty);
+      await insert(writer, 'd');
+      expect(await served(), 'abcd');
+      expect(other.text.value, 'abcd');
+    });
+
+    clientTest('sends its edits again after a send that failed', () async {
+      await startServer();
+      final writer = build();
+      await insert(writer, 'off');
+      time.run(() {
+        writer.client.document.takeSnapshot(pruneHistory: false);
       });
+      await insert(writer, 'line');
+      final other = build();
+      await connect(other);
+      time.run(
+        () => CRDTFugueTextHandler(other.client.document, 'title')
+            .insert(0, 'title'),
+      );
+      await time.flush();
+      await time.complete(() => registry.createSnapshot(documentId));
+      writer.connector.onLocalSend = (data) {
+        if (wireCodec.decode(data) is ChangesMessage) {
+          throw StateError('broken');
+        }
+      };
+      time.run(() => unawaited(writer.client.connect()));
+      await time.flush();
+      expect(await served(), isEmpty);
 
-      test('should communicate correctly', () async {
-        // update client awareness
-        client1AwarenessPlugin.updateLocalState({
-          'positionX': 0,
-          'positionY': 0,
-        });
-        await Future<void>.delayed(Duration.zero);
+      writer.connector.onLocalSend = null;
+      await time.elapse(_reconnectTime);
 
-        final client1Id = client1.sessionId!;
-        final client2Id = client2.sessionId!;
+      expect(await served(), 'offline');
+      expect(other.text.value, 'offline');
+      expect(writer.faults.single.kind, SyncFaultKind.connection);
+      expect(writer.status, ConnectionStatus.connected);
+    });
 
-        var client1Awareness = ClientAwareness(
-          clientId: client1Id,
-          metadata: {
-            'positionX': 0,
-            'positionY': 0,
-          },
-        );
-        expect(
-          client1AwarenessPlugin.awareness.states[client1Id],
-          ClientAwarenessMatcher(clientAwareness: client1Awareness),
-        );
-        expect(
-          client2AwarenessPlugin.awareness.states[client1Id],
-          ClientAwarenessMatcher(clientAwareness: client1Awareness),
-        );
+    clientTest('keeps the edits that no message can carry', () async {
+      await startServer(alignedCompactAfter: 1);
+      final writer = build();
+      await insert(writer, 'offline');
+      time.run(writer.client.document.takeSnapshot);
 
-        expect(
-          client1AwarenessPlugin.myState,
-          ClientAwarenessMatcher(clientAwareness: client1Awareness),
-        );
-        expect(
-          client2AwarenessPlugin.myState,
-          ClientAwarenessMatcher(
-            clientAwareness: ClientAwareness(
-              clientId: client2Id,
-              metadata: {},
-            ),
-          ),
-        );
+      await connect(writer);
+      final other = build();
+      await connect(other);
+      for (var i = 0; i < 3; i++) {
+        await insert(writer, '!');
+        await insert(other, '$i');
+        await time.elapse(const Duration(minutes: 1));
+      }
+      await time.complete(writer.client.requestSync);
 
-        // wait throttle duration
-        await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(writer.status, ConnectionStatus.error);
+      expect(writer.faults.single.kind, SyncFaultKind.data);
+      expect(
+        writer.text.value.replaceAll(RegExp(r'\d'), ''),
+        'offline!!!',
+      );
+      expect(writer.text.value, hasLength(13));
+      expect(await served(), '012');
+      expect(other.status, ConnectionStatus.connected);
+      expect(other.text.value, '012');
+    });
 
-        client1AwarenessPlugin.requestState(documentId);
+    clientTest('keeps its text when the server restarts empty', () async {
+      await startServer(alignedCompactAfter: 1);
+      final writer = build();
+      await connect(writer);
+      await insert(writer, 'hel');
+      await insert(writer, 'lo');
+      await time.elapse(const Duration(minutes: 1));
+      expect(writer.client.document.exportChanges(), isEmpty);
 
-        // wait throttle duration
-        await Future<void>.delayed(const Duration(milliseconds: 20));
+      await restartServer(alignedCompactAfter: 1);
+      await time.elapse(_reconnectTime);
+      await insert(writer, '!');
+      await insert(writer, '!');
+      await time.elapse(const Duration(minutes: 1));
 
-        // update clients awareness after client1 throttle duration
-        client2AwarenessPlugin.updateLocalState({
-          'positionX': 1,
-          'positionY': 1,
-        });
+      expect(writer.text.value, 'hello!!');
+      expect(await served(), isEmpty);
+      expect(writer.status, ConnectionStatus.error);
+      expect(
+        writer.faults.map((fault) => fault.kind),
+        [SyncFaultKind.connection, SyncFaultKind.data],
+      );
+    });
 
-        client1AwarenessPlugin.updateLocalState({
-          'positionX': 10,
-          'positionY': 10,
-        });
+    clientTest('goes on once another client brings back the rest', () async {
+      await startServer();
+      final writer = build();
+      final keeper = build();
+      await connect(writer);
+      await connect(keeper);
+      for (final char in 'hello'.split('')) {
+        await insert(writer, char);
+      }
+      time.run(writer.client.document.takeSnapshot);
+      keeper.connector.reachable = false;
+      await restartServer();
+      await time.elapse(_reconnectTime);
+      await insert(writer, '!');
+      expect(writer.status, ConnectionStatus.error);
+      expect(await served(), isEmpty);
 
-        // wait throttle duration
-        await Future<void>.delayed(const Duration(milliseconds: 20));
+      keeper.connector.reachable = true;
+      await time.elapse(_reconnectTime);
 
-        client1Awareness = ClientAwareness(
-          clientId: client1Id,
-          metadata: {
-            'positionX': 10,
-            'positionY': 10,
-          },
-        );
-        final client2Awareness = ClientAwareness(
-          clientId: client2Id,
-          metadata: {
-            'positionX': 1,
-            'positionY': 1,
-          },
-        );
+      expect(writer.status, ConnectionStatus.connected);
+      expect(await served(), 'hello!');
+      expect(writer.text.value, 'hello!');
+      expect(keeper.text.value, 'hello!');
+      expect(keeper.status, ConnectionStatus.connected);
+      expect(writer.faults, hasLength(2));
+    });
 
-        expect(
-          client1AwarenessPlugin.myState,
-          ClientAwarenessMatcher(
-            clientAwareness: client1Awareness,
-          ),
-        );
-        expect(
-          client2AwarenessPlugin.myState,
-          ClientAwarenessMatcher(clientAwareness: client2Awareness),
-        );
+    clientTest('is not stopped after an aligned snapshot', () async {
+      await startServer(alignedCompactAfter: 1);
+      final writer = build();
+      final other = build();
+      await connect(writer);
+      await connect(other);
+      for (var i = 0; i < 3; i++) {
+        await insert(writer, 'a');
+        await insert(other, 'b');
+        await time.elapse(const Duration(minutes: 1));
+        expect(writer.client.document.exportChanges(), isEmpty);
+        expect(other.client.document.exportChanges(), isEmpty);
+        writer.connector.lastLink.breakLink();
+        await time.elapse(_reconnectTime);
+        expect(writer.status, ConnectionStatus.connected);
+      }
 
-        await Future<void>.delayed(Duration.zero);
-
-        expect(
-          client1AwarenessPlugin.awareness,
-          DocumentAwarenessMatcher(
-            documentAwareness: DocumentAwareness(
-              documentId: documentId,
-              states: {
-                client1Id: client1Awareness,
-                client2Id: client2Awareness,
-              },
-            ),
-          ),
-        );
-
-        expect(
-          client2AwarenessPlugin.awareness,
-          DocumentAwarenessMatcher(
-            documentAwareness: DocumentAwareness(
-              documentId: documentId,
-              states: {
-                client1Id: client1Awareness,
-                client2Id: client2Awareness,
-              },
-            ),
-          ),
-        );
-
-        expect(
-          () => client1AwarenessPlugin.dispose(),
-          returnsNormally,
-        );
-        expect(
-          () => serverAwarenessPlugin.dispose(),
-          returnsNormally,
-        );
-      });
+      expect(
+        writer.faults.map((fault) => fault.kind).toSet(),
+        {SyncFaultKind.connection},
+      );
+      expect(other.faults, isEmpty);
+      expect(await served(), 'ababab');
+      expect(writer.text.value, 'ababab');
+      expect(other.text.value, 'ababab');
     });
   });
 
   group('Large messages', () {
     const documentId = 'large-messages';
     const textId = 'content';
-
-    final codec = JsonMessageCodec<Message>(
-      toJson: (message) => message.toJson(),
-      fromJson: (json) =>
-          CentralMessage.fromJson(json) ?? Message.fromJson(json),
-    );
 
     // A server from before fragments: it neither declares nor reads the field.
     final oldServerCodec = JsonMessageCodec<Message>(
@@ -1119,17 +879,20 @@ void main() {
       },
     );
 
-    late CentralSessionHost server;
+    late FakeTime time;
+    CentralSessionHost? server;
     late List<TransportCentralClient> clients;
     late Map<TransportCentralClient, CRDTFugueTextHandler> texts;
     late Map<TransportCentralClient, InMemoryConnector> connectors;
 
-    tearDown(() async {
+    Future<void> close() async {
       for (final client in clients) {
         client.dispose();
       }
-      await server.dispose();
-    });
+      clients.clear();
+      await server?.dispose();
+      server = null;
+    }
 
     Future<void> startServer({
       int? maxBufferSize,
@@ -1143,14 +906,14 @@ void main() {
       final registry = InMemoryCRDTServerRegistry();
       await registry.addDocument(documentId);
       CRDTFugueTextHandler((await registry.getDocument(documentId))!, textId);
-      server = CentralSessionHost(
+      final host = server = CentralSessionHost(
         serverRegistry: registry,
         maxBufferSize: maxBufferSize,
         maxFrameSize: maxFrameSize,
         maxMessageSize: maxMessageSize,
         messageCodec: messageCodec,
       );
-      await server.start();
+      await host.start();
     }
 
     Future<TransportCentralClient> connectClient({
@@ -1168,7 +931,7 @@ void main() {
       final document = CRDTDocument(documentId: documentId);
       final text = CRDTFugueTextHandler(document, textId);
       final connector = InMemoryConnector(
-        accept: server.acceptConnection,
+        accept: server!.acceptConnection,
         onLocalSend: sent?.add,
         onRemoteSend: received?.add,
         sendDelay: sendDelay,
@@ -1193,43 +956,54 @@ void main() {
 
     String textOf(TransportCentralClient client) => texts[client]!.value;
 
-    void insert(TransportCentralClient client, String text) =>
-        texts[client]!.insert(0, text);
-
-    Future<void> waitUntil(bool Function() condition) async {
-      final deadline = DateTime.now().add(const Duration(seconds: 5));
-      while (!condition()) {
-        if (DateTime.now().isAfter(deadline)) {
-          fail('condition not met within 5 s');
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 5));
-      }
+    Future<void> insert(TransportCentralClient client, String text) async {
+      time.run(() => texts[client]!.insert(0, text));
+      await time.flush();
     }
 
-    test(
+    /// A test that runs in simulated time, and closes what it opened.
+    void largeTest(String description, Future<void> Function() body) =>
+        test(description, () {
+          return fakeTime((fakeTime) async {
+            time = fakeTime;
+            try {
+              await body();
+            } finally {
+              await time.complete(close);
+            }
+          });
+        });
+
+    largeTest(
         'a message larger than maxBufferSize arrives, both ways and from a '
         'late joiner', () async {
       const limits = (buffer: 8 * 1024, frame: 2048);
-      await startServer(
-        maxBufferSize: limits.buffer,
-        maxFrameSize: limits.frame,
+      await time.complete(
+        () => startServer(
+          maxBufferSize: limits.buffer,
+          maxFrameSize: limits.frame,
+        ),
       );
       final sent = <List<int>>[];
       final received = <List<int>>[];
-      final writer = await connectClient(
-        sent: sent,
-        maxBufferSize: limits.buffer,
-        maxFrameSize: limits.frame,
+      final writer = await time.complete(
+        () => connectClient(
+          sent: sent,
+          maxBufferSize: limits.buffer,
+          maxFrameSize: limits.frame,
+        ),
       );
-      final reader = await connectClient(
-        received: received,
-        maxBufferSize: limits.buffer,
-        maxFrameSize: limits.frame,
+      final reader = await time.complete(
+        () => connectClient(
+          received: received,
+          maxBufferSize: limits.buffer,
+          maxFrameSize: limits.frame,
+        ),
       );
 
       final text = 'x' * 5000;
-      insert(writer, text);
-      await waitUntil(() => textOf(reader) == text);
+      await insert(writer, text);
+      expect(textOf(reader), text);
 
       expect(sent.fragments, isNotEmpty);
       expect(received.fragments, isNotEmpty);
@@ -1237,95 +1011,113 @@ void main() {
       // A late joiner gets the whole document in a fragmented handshake, and
       // then fragments its own large messages.
       final lateSent = <List<int>>[];
-      final late = await connectClient(
-        sent: lateSent,
-        maxBufferSize: limits.buffer,
-        maxFrameSize: limits.frame,
+      final late = await time.complete(
+        () => connectClient(
+          sent: lateSent,
+          maxBufferSize: limits.buffer,
+          maxFrameSize: limits.frame,
+        ),
       );
       expect(textOf(late), text);
 
       final lateText = 'y' * 5000;
-      insert(late, lateText);
-      await waitUntil(() => textOf(reader) == lateText + text);
+      await insert(late, lateText);
+      expect(textOf(reader), lateText + text);
 
       expect(lateSent.fragments, isNotEmpty);
       // One handshake: the large change needed no reconnect.
       expect(
-        lateSent.messages(codec).whereType<HandshakeRequestMessage>(),
+        lateSent.messages(wireCodec).whereType<HandshakeRequestMessage>(),
         hasLength(1),
       );
     });
 
-    test('a server that does not declare fragments gets whole frames',
+    largeTest('a server that does not declare fragments gets whole frames',
         () async {
-      await startServer(messageCodec: oldServerCodec);
+      await time.complete(
+        () => startServer(messageCodec: oldServerCodec),
+      );
       final sent = <List<int>>[];
       final received = <List<int>>[];
-      final writer = await connectClient(sent: sent, maxFrameSize: 2048);
-      final reader = await connectClient(received: received);
+      final writer = await time.complete(
+        () => connectClient(sent: sent, maxFrameSize: 2048),
+      );
+      final reader = await time.complete(
+        () => connectClient(received: received),
+      );
 
       final text = 'x' * 5000;
-      insert(writer, text);
-      await waitUntil(() => textOf(reader) == text);
+      await insert(writer, text);
+      expect(textOf(reader), text);
 
       expect(sent.fragments, isEmpty);
-      expect(sent.messages(codec).whereType<ChangeMessage>(), hasLength(1));
+      expect(sent.messages(wireCodec).whereType<ChangeMessage>(), hasLength(1));
       expect(received.fragments, isEmpty);
     });
 
-    test('a ping goes between the fragments of a large message', () async {
-      await startServer();
+    largeTest('a ping goes between the fragments of a large message', () async {
+      await time.complete(startServer);
       final sent = <List<int>>[];
-      final writer = await connectClient(
-        sent: sent,
-        maxFrameSize: FrameFragmenter.minFrameSize,
-        sendDelay: const Duration(milliseconds: 2),
-        pingInterval: const Duration(milliseconds: 10),
+      final writer = await time.complete(
+        () => connectClient(
+          sent: sent,
+          maxFrameSize: FrameFragmenter.minFrameSize,
+          sendDelay: const Duration(milliseconds: 2),
+          pingInterval: const Duration(milliseconds: 10),
+        ),
       );
-      final reader = await connectClient();
+      final reader = await time.complete(connectClient);
 
       final text = 'x' * 2000;
-      insert(writer, text);
-      await waitUntil(() => textOf(reader) == text);
+      await insert(writer, text);
+      await time.elapse(const Duration(seconds: 1));
 
+      expect(textOf(reader), text);
       expect(
-        sent.duringFragments.messages(codec).whereType<PingMessage>(),
+        sent.duringFragments.messages(wireCodec).whereType<PingMessage>(),
         isNotEmpty,
       );
       expect(writer.connectionStatusValue, ConnectionStatus.connected);
     });
 
-    test('a long upload on a buffering transport keeps the connection',
+    largeTest('a long upload on a buffering transport keeps the connection',
         () async {
-      await startServer();
-      final writer = await connectClient(
-        // About one second for the change below.
-        uploadBandwidth: 256 * 1024,
-        pingInterval: const Duration(milliseconds: 20),
-        pingTimeout: const Duration(milliseconds: 300),
+      await time.complete(startServer);
+      final writer = await time.complete(
+        () => connectClient(
+          // About one second for the change below.
+          uploadBandwidth: 256 * 1024,
+          pingInterval: const Duration(milliseconds: 20),
+          pingTimeout: const Duration(milliseconds: 300),
+        ),
       );
-      final reader = await connectClient();
+      final reader = await time.complete(connectClient);
       final statuses = <ConnectionStatus>[];
       writer.connectionStatus.listen(statuses.add);
 
       final text = 'x' * 10000;
-      insert(writer, text);
-      await waitUntil(() => textOf(reader) == text);
+      await insert(writer, text);
+      // Longer than the ping timeout, and the upload still goes on.
+      await time.elapse(const Duration(milliseconds: 500));
+      expect(textOf(reader), isEmpty);
+      await time.elapse(const Duration(seconds: 2));
 
+      expect(textOf(reader), text);
       expect(statuses, isNot(contains(ConnectionStatus.reconnecting)));
       expect(connectors[writer]!.links, hasLength(1));
     });
 
-    test('a message over the server maxMessageSize is refused with a fault',
+    largeTest(
+        'a message over the server maxMessageSize is refused with a fault',
         () async {
-      await startServer(maxMessageSize: 4096);
-      final writer = await connectClient();
+      await time.complete(
+        () => startServer(maxMessageSize: 4096),
+      );
+      final writer = await time.complete(connectClient);
       final faults = <SyncFault>[];
       writer.faults.listen(faults.add);
 
-      insert(writer, 'x' * 5000);
-      await waitUntil(() => faults.isNotEmpty);
-
+      await insert(writer, 'x' * 5000);
       expect(
         faults.single.error,
         isA<ErrorMessage>().having(
@@ -1337,17 +1129,18 @@ void main() {
       expect(writer.connectionStatusValue, ConnectionStatus.connected);
     });
 
-    test('a fragmented message over maxMessageSize is dropped with a fault',
+    largeTest(
+        'a fragmented message over maxMessageSize is dropped with a fault',
         () async {
-      await startServer();
-      final writer = await connectClient();
-      final reader = await connectClient(maxMessageSize: 4096);
+      await time.complete(startServer);
+      final writer = await time.complete(connectClient);
+      final reader = await time.complete(
+        () => connectClient(maxMessageSize: 4096),
+      );
       final faults = <SyncFault>[];
       reader.faults.listen(faults.add);
 
-      insert(writer, 'x' * 5000);
-      await waitUntil(() => faults.isNotEmpty);
-
+      await insert(writer, 'x' * 5000);
       expect(
         faults.single.error,
         isA<FragmentReassemblyException>().having(
@@ -1360,20 +1153,26 @@ void main() {
       expect(reader.connectionStatusValue, ConnectionStatus.connected);
     });
 
-    test('a handshake response over the client maxMessageSize stops it',
+    largeTest('a handshake response over the client maxMessageSize stops it',
         () async {
-      await startServer(maxFrameSize: 2048);
-      final writer = await connectClient();
-      final reader = await connectClient();
-      insert(writer, 'x' * 5000);
-      await waitUntil(() => textOf(reader).isNotEmpty);
+      await time.complete(
+        () => startServer(maxFrameSize: 2048),
+      );
+      final writer = await time.complete(connectClient);
+      final reader = await time.complete(connectClient);
+      await insert(writer, 'x' * 5000);
+      expect(textOf(reader), isNotEmpty);
 
-      final late = await connectClient(maxMessageSize: 4096, connects: false);
+      final late = await time.complete(
+        () => connectClient(maxMessageSize: 4096, connects: false),
+      );
 
       expect(late.connectionStatusValue, ConnectionStatus.error);
       expect(late.lastFault!.reason, contains('maxMessageSize'));
       expect(late.lastFault!.error, isA<FragmentReassemblyException>());
-      await waitUntil(() => !connectors[late]!.lastLink.local.isConnected);
+      // Past the wait of a reconnect.
+      await time.elapse(_reconnectTime);
+      expect(connectors[late]!.lastLink.local.isConnected, isFalse);
       expect(connectors[late]!.links, hasLength(1));
     });
   });
@@ -1395,18 +1194,7 @@ class _TestPluginClient extends ClientSyncPlugin {
           fromJson: _TestPluginMessage.fromJson,
         );
 
-  int disposeCount = 0;
-  int connectedCount = 0;
-  int disconnectedCount = 0;
-  int messageCount = 0;
-
   int count = 0;
-
-  @override
-  void dispose() {
-    disposeCount++;
-    return;
-  }
 
   Future<void> sendCount() async {
     await client.sendMessage(
@@ -1424,25 +1212,19 @@ class _TestPluginClient extends ClientSyncPlugin {
   String get name => 'test-plugin';
 
   @override
-  void onConnected() {
-    connectedCount++;
-    return;
-  }
+  void onConnected() {}
 
   @override
-  void onDisconnected() {
-    disconnectedCount++;
-    return;
-  }
+  void onDisconnected() {}
+
+  @override
+  void dispose() {}
 
   @override
   void onMessage(Message message) {
     if (message is _TestPluginMessage) {
-      messageCount++;
       count = message.count;
     }
-
-    return;
   }
 }
 
@@ -1453,19 +1235,7 @@ class _TestPluginServer extends ServerSyncPlugin {
           fromJson: _TestPluginMessage.fromJson,
         );
 
-  int sessionClosedCount = 0;
-  int sessionMessageCount = 0;
-  int sessionNewSessionCount = 0;
-  int sessionDocumentRegisteredCount = 0;
-  int disposeCount = 0;
-
   int count = 0;
-
-  @override
-  void dispose() {
-    disposeCount++;
-    return;
-  }
 
   @override
   final MessageCodec<Message> messageCodec;
@@ -1474,9 +1244,16 @@ class _TestPluginServer extends ServerSyncPlugin {
   String get name => 'test-plugin';
 
   @override
-  void onDocumentRegistered(ClientSession session, String documentId) {
-    sessionDocumentRegisteredCount++;
-  }
+  void onDocumentRegistered(ClientSession session, String documentId) {}
+
+  @override
+  void onNewSession(ClientSession session) {}
+
+  @override
+  void onSessionClosed(ClientSession session) {}
+
+  @override
+  void dispose() {}
 
   Future<void> sendCount(String documentId) async {
     await server.broadcastMessage(
@@ -1490,23 +1267,8 @@ class _TestPluginServer extends ServerSyncPlugin {
   @override
   void onMessage(ClientSession session, Message message) {
     if (message is _TestPluginMessage) {
-      sessionMessageCount++;
       count = message.count;
     }
-
-    return;
-  }
-
-  @override
-  void onNewSession(ClientSession session) {
-    sessionNewSessionCount++;
-    return;
-  }
-
-  @override
-  void onSessionClosed(ClientSession session) {
-    sessionClosedCount++;
-    return;
   }
 }
 
@@ -1558,13 +1320,6 @@ class _Todo {
     return 'Todo(text: $text, isDone: $isDone)';
   }
 
-  _Todo copyWith({String? text, bool? isDone}) {
-    return _Todo(
-      text: text ?? this.text,
-      isDone: isDone ?? this.isDone,
-    );
-  }
-
   @override
   bool operator ==(Object other) {
     if (other is _Todo) {
@@ -1578,9 +1333,13 @@ class _Todo {
 }
 
 /// Helper class to hold a client and its connector
-class _ClientSetup {
-  _ClientSetup(this.client, this.connector);
+class _TextClient {
+  _TextClient(this.client, this.connector, this.text, this.faults);
 
   final TransportCentralClient client;
   final InMemoryConnector connector;
+  final CRDTFugueTextHandler text;
+  final List<SyncFault> faults;
+
+  ConnectionStatus get status => client.connectionStatusValue;
 }

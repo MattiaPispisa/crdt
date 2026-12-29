@@ -19,6 +19,8 @@ import 'package:meta/meta.dart';
 class WebSocketServer extends CentralSessionHost
     with IoWebSocketHost<CentralClientSession> {
   /// Constructor
+  ///
+  /// The parameters are those of [CentralSessionHost.new].
   WebSocketServer({
     required Future<HttpServer> Function() serverFactory,
     required super.serverRegistry,
@@ -28,6 +30,7 @@ class WebSocketServer extends CentralSessionHost
     super.maxFrameSize,
     super.maxMessageSize,
     super.plugins,
+    super.alignedCompactAfter,
   })  : _serverFactory = serverFactory,
         _serverTransformer = DefaultWebSocketServerTransformer();
 
@@ -42,6 +45,7 @@ class WebSocketServer extends CentralSessionHost
     super.maxFrameSize,
     super.maxMessageSize,
     super.plugins,
+    super.alignedCompactAfter,
   })  : _serverFactory = serverFactory,
         _serverTransformer =
             serverTransformer ?? DefaultWebSocketServerTransformer();

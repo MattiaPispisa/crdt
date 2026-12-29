@@ -22,6 +22,7 @@ class InMemoryConnection implements TransportConnection {
   Future<void> _delivered;
   late final InMemoryConnection _peer;
   bool _isConnected = true;
+  Future<void>? _closing;
 
   @override
   Stream<List<int>> get incoming => _incoming.stream;
@@ -66,9 +67,16 @@ class InMemoryConnection implements TransportConnection {
   }
 
   @override
-  Future<void> close() async {
-    _end();
+  Future<void> close() => _closing ??= _close();
+
+  Future<void> _close() async {
+    if (_incoming.isClosed) {
+      return;
+    }
+    _isConnected = false;
+    await Future<void>.delayed(Duration.zero);
     _peer._end();
+    _end();
   }
 
   void _end() {
@@ -125,7 +133,7 @@ class InMemoryConnector implements TransportConnector {
         reachable = true;
 
   final void Function(TransportConnection connection) _accept;
-  final void Function(List<int> data)? onLocalSend;
+  void Function(List<int> data)? onLocalSend;
   final void Function(List<int> data)? onRemoteSend;
   final Duration? sendDelay;
 

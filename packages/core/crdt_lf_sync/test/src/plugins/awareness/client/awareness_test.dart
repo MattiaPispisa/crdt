@@ -4,11 +4,19 @@
 import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_sync/central_client.dart'
+    show CentralProtocol, TransportCentralClient;
+import 'package:crdt_lf_sync/central_server.dart'
+    show CentralSessionHost, InMemoryCRDTServerRegistry, ServerAwarenessPlugin;
 import 'package:crdt_lf_sync/src/plugins/awareness/client/awareness.dart';
 import 'package:crdt_lf_sync/src/plugins/awareness/common/message.dart';
 import 'package:crdt_lf_sync/src/plugins/awareness/common/model.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
+import '../../../utils/awareness.dart';
+import '../../../utils/in_memory_transport.dart';
 import '../../../utils/mock_session_client.dart';
 
 void main() {
@@ -110,8 +118,23 @@ void main() {
         ..onPeerDisconnected(peer)
         ..onPeerDisconnected(peer);
       expect(plugin.awareness.states, isEmpty);
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
       expect(published, [1, 0]);
+    });
+
+    test('a query is not answered, and changes nothing', () async {
+      plugin.updateLocalState({'cursor': 5});
+      client.clearSentMessages();
+      final published = <DocumentAwareness>[];
+      plugin.awarenessStream.listen(published.add);
+      await pumpEventQueue();
+      published.clear();
+
+      plugin.onMessage(const AwarenessQueryMessage(documentId: 'doc'));
+      await pumpEventQueue();
+
+      expect(client.sentMessages, isEmpty);
+      expect(published, isEmpty);
     });
 
     test('sends the whole local state to each peer that connects', () {
@@ -137,13 +160,275 @@ void main() {
             ..updateLocalState({'cursor': 5})
             ..onPeerConnected(PeerId.generate())
             ..requestState('doc');
-          await Future<void>.delayed(Duration.zero);
+          await pumpEventQueue();
         },
         (error, _) => zoneErrors.add(error),
       );
 
+      expect(client.sendAttempts, 3);
       expect(zoneErrors, isEmpty);
       expect(plugin.awareness.states[sessionId]?.metadata['cursor'], 5);
     });
+
+    test('publishes its own update and the full state it receives', () async {
+      final published = <Iterable<String>>[];
+      plugin.awarenessStream.listen((a) => published.add(a.states.keys));
+
+      plugin
+        ..updateLocalState({'cursor': 5})
+        ..onMessage(
+          serverState({
+            'other': const ClientAwareness(clientId: 'other', metadata: {}),
+          }),
+        );
+      await pumpEventQueue();
+
+      expect(published, [
+        [sessionId],
+        ['other', sessionId],
+      ]);
+    });
+
+    Iterable<Map<String, dynamic>> sentMetadata() => client.sentMessages
+        .cast<AwarenessUpdateMessage>()
+        .map((message) => message.state.metadata);
+
+    const window = Duration(milliseconds: 50);
+
+    test('sends the first update at once, then the last one of a burst', () {
+      fakeAsync((async) {
+        plugin
+          ..updateLocalState({'cursor': 1})
+          ..updateLocalState({'cursor': 2})
+          ..updateLocalState({'cursor': 3});
+
+        expect(sentMetadata(), [
+          {'cursor': 1},
+        ]);
+
+        async.elapse(window);
+
+        expect(sentMetadata(), [
+          {'cursor': 1},
+          {'cursor': 3},
+        ]);
+      });
+    });
+
+    test('sends the initial metadata at once, after an update just sent', () {
+      fakeAsync((async) {
+        final named = ClientAwarenessPlugin(initialMetadata: {'name': 'Ada'});
+        MockCRDTSessionClient(
+          document: doc,
+          author: doc.peerId,
+          plugins: [named],
+        );
+
+        named
+          ..updateLocalState({'cursor': 1})
+          ..onConnected();
+
+        final sent = (named.client as MockCRDTSessionClient).sentMessages;
+        expect(sent, hasLength(2));
+        expect(
+          (sent.last as AwarenessUpdateMessage).state.metadata,
+          {'cursor': 1, 'name': 'Ada'},
+        );
+        named.dispose();
+      });
+    });
+
+    test('an update held back does not go under the id of an old session', () {
+      fakeAsync((async) {
+        plugin
+          ..updateLocalState({'cursor': 1})
+          ..updateLocalState({'cursor': 2});
+        client.sessionId = 'new-session-id';
+
+        async.elapse(window);
+
+        expect(sentMetadata(), [
+          {'cursor': 1},
+        ]);
+      });
+    });
+
+    test('dispose ends the stream and drops the update held back', () {
+      fakeAsync((async) {
+        var done = false;
+        plugin.awarenessStream.listen(null, onDone: () => done = true);
+        plugin
+          ..updateLocalState({'cursor': 1})
+          ..updateLocalState({'cursor': 2})
+          ..dispose();
+
+        async.flushMicrotasks();
+        expect(done, isTrue);
+        expect(async.pendingTimers, isEmpty);
+        async.elapse(window);
+        expect(client.sentMessages, hasLength(1));
+      });
+    });
   });
+
+  group('ClientAwarenessPlugin with a server', () {
+    test('the clients of a document see each other', () {
+      return inFakeTime(() async {
+        final room = await _Room.open();
+        final a = await room.join();
+        final b = await room.join();
+
+        a.plugin.updateLocalState({'x': 0});
+        await _settle();
+
+        expect(
+          b.plugin.awareness.states[a.id],
+          isClientAwareness(
+            ClientAwareness(clientId: a.id, metadata: {'x': 0}),
+          ),
+        );
+
+        b.plugin.updateLocalState({'x': 1});
+        a.plugin.updateLocalState({'x': 10});
+        await _settle();
+
+        final both = isDocumentAwareness(
+          DocumentAwareness(
+            documentId: _Room.documentId,
+            states: {
+              a.id: ClientAwareness(clientId: a.id, metadata: {'x': 10}),
+              b.id: ClientAwareness(clientId: b.id, metadata: {'x': 1}),
+            },
+          ),
+        );
+        expect(a.plugin.awareness, both);
+        expect(b.plugin.awareness, both);
+
+        final answers = <DocumentAwareness>[];
+        a.plugin.awarenessStream.listen(answers.add);
+        a.plugin.requestState(_Room.documentId);
+        await _settle();
+
+        expect(answers.single, both);
+        await room.close();
+      });
+    });
+
+    test('a new session starts again from the initial metadata', () {
+      return inFakeTime(() async {
+        final room = await _Room.open();
+        final b = await room.join();
+        final a = await room.join(initialMetadata: {'name': 'Ada'});
+        final oldId = a.id;
+
+        expect(b.plugin.awareness.states[oldId]?.metadata, {'name': 'Ada'});
+
+        a.plugin.updateLocalState({'cursor': 5});
+        await _settle();
+        await a.reconnect();
+
+        expect(a.id, isNot(oldId));
+        expect(b.plugin.awareness.states.keys, unorderedEquals([a.id, b.id]));
+        expect(b.plugin.awareness.states[a.id]?.metadata, {'name': 'Ada'});
+        await room.close();
+      });
+    });
+
+    const longWindow = Duration(seconds: 3);
+
+    test('an update of the new session goes when the old window ends', () {
+      return inFakeTime(() async {
+        final room = await _Room.open();
+        final a = await room.join(throttle: longWindow);
+        final b = await room.join();
+
+        a.plugin.updateLocalState({'cursor': 1});
+        await a.reconnect();
+        a.plugin.updateLocalState({'cursor': 2});
+        await Future<void>.delayed(longWindow);
+
+        expect(b.plugin.awareness.states[a.id]?.metadata, {'cursor': 2});
+        await room.close();
+      });
+    });
+  });
+}
+
+/// Longer than the default throttle window.
+Future<void> _settle() =>
+    Future<void>.delayed(const Duration(milliseconds: 100));
+
+/// A server and the clients of one of its documents.
+class _Room {
+  _Room._(this._server) : _members = [];
+
+  static const documentId = 'doc';
+
+  static Future<_Room> open() async {
+    final registry = InMemoryCRDTServerRegistry();
+    await registry.addDocument(documentId);
+    final server = CentralSessionHost(
+      serverRegistry: registry,
+      plugins: [ServerAwarenessPlugin()],
+    );
+    await server.start();
+    return _Room._(server);
+  }
+
+  final CentralSessionHost _server;
+  final List<_Member> _members;
+
+  Future<_Member> join({
+    Map<String, dynamic>? initialMetadata,
+    Duration throttle = const Duration(milliseconds: 50),
+  }) async {
+    final document = CRDTDocument(
+      peerId: PeerId.generate(),
+      documentId: documentId,
+    );
+    final connector = InMemoryConnector(accept: _server.acceptConnection);
+    final plugin = ClientAwarenessPlugin(
+      initialMetadata: initialMetadata,
+      throttleDuration: throttle,
+    );
+    final member = _Member(
+      TransportCentralClient(
+        document: document,
+        author: document.peerId,
+        plugins: [plugin],
+        connector: connector,
+      ),
+      plugin,
+      connector,
+    );
+    _members.add(member);
+    expect(await member.client.connect(), isTrue);
+    await _settle();
+    return member;
+  }
+
+  Future<void> close() async {
+    for (final member in _members) {
+      member.client.dispose();
+    }
+    await _server.dispose();
+  }
+}
+
+class _Member {
+  _Member(this.client, this.plugin, this.connector);
+
+  final TransportCentralClient client;
+  final ClientAwarenessPlugin plugin;
+  final InMemoryConnector connector;
+
+  String get id => client.sessionId!;
+
+  Future<void> reconnect() async {
+    connector.lastLink.breakLink();
+    await Future<void>.delayed(
+      CentralProtocol.reconnectInterval + const Duration(milliseconds: 100),
+    );
+    expect(client.connectionStatusValue.isConnected, isTrue);
+  }
 }

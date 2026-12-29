@@ -12,6 +12,8 @@ typedef ServerSnapshot = ({String documentId, Snapshot snapshot});
 /// Class managing the CRDT document registry on the server.
 abstract class CRDTServerRegistry {
   /// Register a document
+  ///
+  /// Does nothing when the registry already has it.
   Future<void> addDocument(
     String documentId, {
     PeerId? author,
@@ -97,6 +99,10 @@ mixin CRDTServerRegistryDocuments implements CRDTServerRegistry {
   @override
   Future<bool> applyChange(String documentId, Change change) async {
     final document = await requireDocument(documentId);
+    final covered = document.snapshot?.versionVector;
+    if (covered != null && covered.hasSeen(change.author, change.hlc)) {
+      return false;
+    }
     return document.applyChange(change);
   }
 

@@ -10,6 +10,7 @@ import 'package:crdt_lf_sync/src/central/server/central_server_strings.dart';
 import 'package:crdt_lf_sync/src/central/server/registry.dart';
 import 'package:crdt_lf_sync/src/central/server/server_event.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
 import 'package:crdt_lf_sync/src/common/server/event.dart';
 import 'package:crdt_lf_sync/src/common/server/session_host.dart';
@@ -23,9 +24,9 @@ import 'package:meta/meta.dart';
 /// the document and merges it.
 ///
 /// It keeps the [CRDTServerRegistry], turns accepted connections into
-/// [CentralClientSession]s, rebroadcasts applied changes, and takes an
-/// aligned snapshot once every subscribed client has confirmed the server's
-/// state.
+/// [CentralClientSession]s and rebroadcasts applied changes. With
+/// `alignedCompactAfter`, it also takes an aligned snapshot once every
+/// subscribed client has confirmed the server's state.
 ///
 /// Once running, it also sends each snapshot a document of the registry takes
 /// to the clients of that document.
@@ -36,6 +37,11 @@ import 'package:meta/meta.dart';
 /// {@endtemplate}
 class CentralSessionHost extends SessionHostServer<CentralClientSession> {
   /// {@macro central_session_host}
+  ///
+  /// [alignedCompactAfter] turns aligned snapshots on. The host takes one when
+  /// the clients of a document are aligned and its log holds more changes than
+  /// this. The snapshot prunes the history, and the clients lose their undo.
+  /// `null` takes none. Throws an [ArgumentError] when it is not positive.
   CentralSessionHost({
     required CRDTServerRegistry serverRegistry,
     super.compressor,
@@ -44,11 +50,27 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
     super.maxFrameSize,
     super.maxMessageSize,
     super.plugins,
-  }) : _serverRegistry = serverRegistry;
+    int? alignedCompactAfter,
+  })  : _serverRegistry = serverRegistry,
+        _alignedCompactAfter = alignedCompactAfter,
+        _aligning = <String, Future<void>>{} {
+    if (alignedCompactAfter != null && alignedCompactAfter <= 0) {
+      throw ArgumentError.value(
+        alignedCompactAfter,
+        'alignedCompactAfter',
+        'must be positive, or null to take no aligned snapshot',
+      );
+    }
+  }
 
   final CRDTServerRegistry _serverRegistry;
 
+  final int? _alignedCompactAfter;
+
   StreamSubscription<ServerSnapshot>? _registrySnapshots;
+
+  // The last run of each document being aligned, so the next one waits.
+  final Map<String, Future<void>> _aligning;
 
   /// The registry holding the documents this host serves.
   CRDTServerRegistry get serverRegistry => _serverRegistry;
@@ -93,7 +115,6 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
   @override
   Future<void> onDispose() async {
     await _registrySnapshots?.cancel();
-    _registrySnapshots = null;
 
     // The registry closes what it holds open, and a durable one writes what
     // is still waiting first. Walking `documentIds` here instead would read
@@ -156,18 +177,30 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
         data: event.data,
       ),
     );
-    await maybeTakeAlignedSnapshotForSession(event.sessionId);
+    await _compactAligned(event.sessionId);
+  }
+
+  Future<void> _compactAligned(String sessionId) async {
+    final compactAfter = _alignedCompactAfter;
+    if (compactAfter != null) {
+      await _alignSession(sessionId, compactAfter: compactAfter);
+    }
   }
 
   /// Run the snapshot coordinator for every document [sessionId] is subscribed
   /// to.
-  Future<void> maybeTakeAlignedSnapshotForSession(String sessionId) async {
+  ///
+  /// A direct call ignores `alignedCompactAfter`.
+  Future<void> maybeTakeAlignedSnapshotForSession(String sessionId) =>
+      _alignSession(sessionId);
+
+  Future<void> _alignSession(String sessionId, {int? compactAfter}) async {
     final session = sessionById(sessionId);
     if (session == null) {
       return;
     }
     for (final documentId in session.subscribedDocuments) {
-      await maybeTakeAlignedSnapshot(documentId);
+      await _alignDocument(documentId, compactAfter: compactAfter);
     }
   }
 
@@ -181,7 +214,27 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
   /// covers the server's current version guarantees pruning never drops
   /// history a client has not yet confirmed — a lagging client still re-syncs
   /// from the stored snapshot on its next handshake.
-  Future<void> maybeTakeAlignedSnapshot(String documentId) async {
+  ///
+  /// A direct call ignores `alignedCompactAfter`.
+  Future<void> maybeTakeAlignedSnapshot(String documentId) =>
+      _alignDocument(documentId);
+
+  Future<void> _alignDocument(String documentId, {int? compactAfter}) {
+    Future<void> align() => _alignNow(documentId, compactAfter: compactAfter);
+    final previous = _aligning[documentId];
+    final run = previous == null ? align() : previous.then((_) => align());
+    final settled = tryCatchIgnore(() => run);
+    _aligning[documentId] = settled;
+    unawaited(
+      settled.then((_) {
+        // `removeWhere`: `remove` hands back a future nobody awaits.
+        _aligning.removeWhere((_, last) => identical(last, settled));
+      }),
+    );
+    return run;
+  }
+
+  Future<void> _alignNow(String documentId, {int? compactAfter}) async {
     if (!isRunning) {
       return;
     }
@@ -211,6 +264,11 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
       return;
     }
 
+    if (compactAfter != null &&
+        document.exportChanges().length <= compactAfter) {
+      return;
+    }
+
     final serverVersion = document.getVersionVector();
     if (serverVersion.isEmpty) {
       return;
@@ -224,7 +282,7 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
     // Avoid redundant work: skip if a snapshot already covers this state.
     final existing = await _serverRegistry.getLatestSnapshot(documentId);
     if (existing != null &&
-        !serverVersion.isStrictlyNewerThan(existing.versionVector)) {
+        existing.versionVector.isStrictlyNewerOrEqualThan(serverVersion)) {
       return;
     }
 
@@ -322,8 +380,8 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
     SessionEventGeneric event,
   ) async {
     await super.handleSessionEventPingReceived(event);
-    // Clients piggy-back their version vector on pings; a ping may complete a
-    // fleet-wide alignment and let the server snapshot + prune.
-    await maybeTakeAlignedSnapshotForSession(event.sessionId);
+    // Clients piggy-back their version vector on pings; a ping may complete an
+    // alignment and, past the threshold, let the server snapshot and prune.
+    await _compactAligned(event.sessionId);
   }
 }

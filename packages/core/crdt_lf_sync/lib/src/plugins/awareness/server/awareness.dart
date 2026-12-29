@@ -15,6 +15,9 @@ import 'package:crdt_lf_sync/src/plugins/awareness/server/event.dart';
 ///
 /// This plugin is used to manage the awareness of the clients
 /// connected to the same document.
+///
+/// A query or an update for a document the session has not joined is ignored,
+/// and so is an update that names another client.
 /// {@endtemplate}
 class ServerAwarenessPlugin extends ServerSyncPlugin {
   /// {@macro server_awareness_plugin}
@@ -43,7 +46,8 @@ class ServerAwarenessPlugin extends ServerSyncPlugin {
 
   @override
   void onMessage(ClientSession session, Message message) {
-    if (message is! AwarenessMessage) {
+    if (message is! AwarenessMessage ||
+        !session.isSubscribedTo(message.documentId)) {
       return;
     }
 
@@ -77,7 +81,7 @@ class ServerAwarenessPlugin extends ServerSyncPlugin {
     AwarenessUpdateMessage message,
   ) async {
     final awareness = _documentAwareness[message.documentId];
-    if (awareness == null) {
+    if (awareness == null || message.state.clientId != session.id) {
       return;
     }
 
@@ -121,8 +125,12 @@ class ServerAwarenessPlugin extends ServerSyncPlugin {
     for (final documentId in documentIds) {
       final awareness = _documentAwareness[documentId]!;
       if (awareness.states.containsKey(session.id)) {
-        _documentAwareness[documentId] =
-            awareness.copyWithRemovedClient(session.id);
+        final remaining = awareness.copyWithRemovedClient(session.id);
+        if (remaining.states.isEmpty) {
+          _documentAwareness.remove(documentId);
+        } else {
+          _documentAwareness[documentId] = remaining;
+        }
 
         unawaited(
           tryCatchIgnore(() => _broadcastAwarenessState(documentId)),

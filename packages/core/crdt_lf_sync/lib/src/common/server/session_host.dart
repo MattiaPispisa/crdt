@@ -104,6 +104,14 @@ abstract class SessionHostServer<S extends ClientSession>
 
   SessionHostState _state = SessionHostState.idle;
 
+  // The latest `start` or `stop` still running: at most one of the two is set.
+  Future<bool>? _starting;
+  Future<void>? _stopping;
+
+  Future<void>? _disposing;
+
+  bool get _disposeCalled => _disposing != null;
+
   /// Where this host is in its lifecycle.
   SessionHostState get state => _state;
 
@@ -191,6 +199,11 @@ abstract class SessionHostServer<S extends ClientSession>
   ///
   /// Throws [UnimplementedError] unless overridden: a host that claims its
   /// transport must also drive it.
+  ///
+  /// {@template session_host_hook}
+  /// Do not await [start], [stop] or [dispose] here: they can wait for this
+  /// hook.
+  /// {@endtemplate}
   @protected
   Future<void> onStart() async => throw _missingHook('onStart');
 
@@ -200,12 +213,16 @@ abstract class SessionHostServer<S extends ClientSession>
   /// synchronously finds a host that is already up.
   ///
   /// Throws [UnimplementedError] unless overridden.
+  ///
+  /// {@macro session_host_hook}
   @protected
   Future<void> onStarted() async => throw _missingHook('onStarted');
 
   /// Tear down the transport this host owns. Only called when [ownsTransport].
   ///
   /// Throws [UnimplementedError] unless overridden.
+  ///
+  /// {@macro session_host_hook}
   @protected
   Future<void> onStop() async => throw _missingHook('onStop');
 
@@ -225,14 +242,14 @@ abstract class SessionHostServer<S extends ClientSession>
   /// Release what this host holds beyond its sessions and plugins.
   ///
   /// Runs while the event stream is still open, so a failure here can still
-  /// be reported.
+  /// be reported. Do not await [dispose] here: it waits for this hook.
   @protected
   Future<void> onDispose() async {}
 
   /// Register [connection] as a new session and return it.
   ///
   /// Returns `null` — after closing [connection] — when this host cannot take
-  /// it: it was disposed, it was stopped, or [sessionId] is already in use.
+  /// it: [dispose] was called, it was stopped, or [sessionId] is taken.
   /// Closing is the point: the caller handed over a live connection, and a
   /// refusal that left it open would leak it for the lifetime of the process.
   ///
@@ -243,10 +260,10 @@ abstract class SessionHostServer<S extends ClientSession>
     TransportConnection connection, {
     String? sessionId,
   }) {
-    if (_state == SessionHostState.disposed) {
-      // Refused without an event: `dispose` closed `serverEvents`, so there
-      // is nobody left to tell. Closing the connection is the part that
-      // matters — the caller handed over a live connection.
+    if (_disposeCalled) {
+      // Refused without an event: there may be nobody left to tell. Closing
+      // the connection is the part that matters — the caller handed over a
+      // live connection.
       unawaited(tryCatchIgnore(connection.close));
       return null;
     }
@@ -293,7 +310,11 @@ abstract class SessionHostServer<S extends ClientSession>
     session.events.listen(
       _runSessionEvent,
       onDone: () {
-        handleSessionClosed(id);
+        // A new session may hold the id by now: leave that one alone.
+        final current = _sessions[id];
+        if (current == null || identical(current, session)) {
+          handleSessionClosed(id);
+        }
       },
       onError: (dynamic error) => handleSessionError(id, error),
     );
@@ -332,29 +353,73 @@ abstract class SessionHostServer<S extends ClientSession>
   }
 
   @override
-  Future<bool> start() async {
+  Future<bool> start() {
+    if (_disposeCalled) {
+      // Terminal, and silent for the same reason as a refused connection:
+      // there may be nobody left to tell.
+      return Future.value(false);
+    }
+
+    final stopping = _stopping;
+    _stopping = null;
+
+    // Nothing to share: this host is running before `start` returns.
+    if (!ownsTransport) {
+      return _start(null);
+    }
+
+    final pending = _starting;
+    if (pending != null) {
+      return pending;
+    }
+
+    late final Future<bool> starting;
+    starting = _start(stopping).whenComplete(() {
+      if (identical(_starting, starting)) {
+        _starting = null;
+      }
+    });
+    return _starting = starting;
+  }
+
+  Future<bool> _start(Future<void>? stopping) async {
+    if (stopping != null) {
+      await tryCatchIgnore(() => stopping);
+      if (_disposeCalled) {
+        return false;
+      }
+    }
+
     if (_state == SessionHostState.running) {
       return true;
     }
 
-    if (_state == SessionHostState.disposed) {
-      // Terminal, and silent for the same reason as a refused connection:
-      // `dispose` already closed `serverEvents`.
-      return false;
-    }
-
     try {
+      final previous = _state;
+
       if (ownsTransport) {
         await onStart();
+        if (_disposeCalled) {
+          await onStop();
+          return false;
+        }
       }
 
       _markRunning();
 
       if (ownsTransport) {
-        await onStarted();
+        try {
+          await onStarted();
+        } catch (_) {
+          // Not running after all, so that the next `start` tries again.
+          _state = previous;
+          await closeAllSessions();
+          await tryCatchIgnore(onStop);
+          rethrow;
+        }
       }
 
-      return true;
+      return !_disposeCalled;
     } on Exception catch (e, stackTrace) {
       // Only exceptions: a failed bind is reported as an event, a programming
       // error (a missing transport hook, say) must surface.
@@ -364,7 +429,33 @@ abstract class SessionHostServer<S extends ClientSession>
   }
 
   @override
-  Future<void> stop() async {
+  Future<void> stop() {
+    final pending = _stopping;
+    if (pending != null) {
+      return pending;
+    }
+
+    final starting = _starting;
+    _starting = null;
+
+    final completer = Completer<void>();
+    final stopping = _stopping = completer.future;
+    completer.complete(
+      _stop(starting).whenComplete(() {
+        if (identical(_stopping, stopping)) {
+          _stopping = null;
+        }
+      }),
+    );
+    return stopping;
+  }
+
+  Future<void> _stop(Future<bool>? starting) async {
+    // With no start under way, the state changes before `stop` returns.
+    if (starting != null) {
+      await tryCatchIgnore(() => starting);
+    }
+
     if (_state != SessionHostState.running) {
       return;
     }
@@ -377,7 +468,7 @@ abstract class SessionHostServer<S extends ClientSession>
       await onStop();
     }
 
-    addServerEvent(
+    _addLateEvent(
       ServerEvent(
         type: ServerEventType.stopped,
         message: stoppedMessage,
@@ -386,8 +477,23 @@ abstract class SessionHostServer<S extends ClientSession>
   }
 
   @override
-  Future<void> dispose() async {
-    await stop();
+  Future<void> dispose() {
+    if (_disposing case final disposing?) {
+      return disposing;
+    }
+
+    final completer = Completer<void>();
+    final disposing = _disposing = completer.future;
+    completer.complete(_dispose());
+    return disposing;
+  }
+
+  Future<void> _dispose() async {
+    try {
+      await stop();
+    } catch (e, stackTrace) {
+      reportServerError(SessionHostStrings.stopFailed(e), e, stackTrace);
+    }
 
     for (final plugin in plugins) {
       try {
@@ -420,7 +526,7 @@ abstract class SessionHostServer<S extends ClientSession>
     final session = _sessions[clientId];
     if (session != null) {
       await session.sendMessage(message);
-      addServerEvent(
+      _addLateEvent(
         ServerEvent(
           type: ServerEventType.messageSent,
           message: SessionHostStrings.messageSent(clientId),
@@ -438,39 +544,21 @@ abstract class SessionHostServer<S extends ClientSession>
     List<String>? excludeClientIds,
   }) async {
     final documentId = message.documentId;
-    final sessions = List.of(_sessions.values);
+    final receivers = _sessions.values
+        .where(
+          (session) =>
+              !(excludeClientIds?.contains(session.id) ?? false) &&
+              session.isSubscribedTo(documentId),
+        )
+        .toList();
 
-    final sessionsReached = <String>[];
-
-    for (final session in sessions) {
-      final isExcluded = excludeClientIds?.contains(session.id) ?? false;
-      final isSubscribed = session.isSubscribedTo(documentId);
-
-      if (isExcluded || !isSubscribed) {
-        continue;
-      }
-
-      try {
-        await session.sendMessage(message);
-        sessionsReached.add(session.id);
-      } catch (e, stackTrace) {
-        // A failing client must not prevent the broadcast from reaching the
-        // remaining healthy clients. `sendMessage` already closed the failing
-        // session; just record the error and continue.
-        reportServerError(
-          SessionHostStrings.broadcastFailed(session.id, e),
-          e,
-          stackTrace,
-          data: {
-            'clientId': session.id,
-            'documentId': documentId,
-          },
-        );
-      }
-    }
+    final sent = await Future.wait([
+      for (final session in receivers) _sendBroadcast(session, message),
+    ]);
+    final sessionsReached = sent.nonNulls.toList();
 
     if (sessionsReached.isNotEmpty) {
-      addServerEvent(
+      _addLateEvent(
         ServerEvent(
           type: ServerEventType.messageBroadcasted,
           message: SessionHostStrings.broadcasted(sessionsReached.length),
@@ -484,18 +572,40 @@ abstract class SessionHostServer<S extends ClientSession>
     }
   }
 
-  /// Gracefully close every session.
+  Future<String?> _sendBroadcast(S session, Message message) async {
+    try {
+      return await session.deliver(message) ? session.id : null;
+    } catch (e, stackTrace) {
+      // A failing client must not prevent the broadcast from reaching the
+      // remaining healthy clients. `sendMessage` already closed the failing
+      // session; just record the error.
+      reportServerError(
+        SessionHostStrings.broadcastFailed(session.id, e),
+        e,
+        stackTrace,
+        data: {
+          'clientId': session.id,
+          'documentId': message.documentId,
+        },
+      );
+      return null;
+    }
+  }
+
+  /// Gracefully close every session the host holds when this is called.
   ///
   /// Each close is guarded so one failing session does not prevent the others
   /// (and the transport under them) from being torn down.
   @protected
   Future<void> closeAllSessions() async {
-    await Future.forEach(
-      List.of(_sessions.values),
-      (S session) => tryCatchIgnore(session.close),
-    );
+    final closing = Set.of(_sessions.values);
 
-    _sessions.clear();
+    await Future.wait([
+      for (final session in closing) tryCatchIgnore(session.close),
+    ]);
+
+    // Not `clear`: an embedded host may have started again in the meantime.
+    _sessions.removeWhere((_, session) => closing.contains(session));
   }
 
   /// Report a session-level error.
@@ -595,6 +705,13 @@ abstract class SessionHostServer<S extends ClientSession>
     _serverEventController.add(event);
   }
 
+  /// Emits [event], or drops it once the host is disposed.
+  void _addLateEvent(ServerEvent event) {
+    if (!_serverEventController.isClosed) {
+      addServerEvent(event);
+    }
+  }
+
   /// Emits a [ServerEventType.error] event that carries [error] and
   /// [stackTrace]; does nothing once the host is disposed.
   @protected
@@ -604,10 +721,7 @@ abstract class SessionHostServer<S extends ClientSession>
     StackTrace stackTrace, {
     Map<String, dynamic>? data,
   }) {
-    if (_serverEventController.isClosed) {
-      return;
-    }
-    addServerEvent(
+    _addLateEvent(
       ServerEvent(
         type: ServerEventType.error,
         message: message,

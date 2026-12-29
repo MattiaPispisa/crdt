@@ -21,16 +21,19 @@ void main() {
       handler = MockHandler(document);
     });
 
-    /// A change identified by [clock], so a test can name it back.
-    Change change(String clock) {
+    /// A change written at [time].
+    Change changeAt(int time) {
       final peerId = PeerId.generate();
       return Change(
-        id: OperationId(peerId, HybridLogicalClock(l: clock.hashCode, c: 1)),
+        id: OperationId(peerId, HybridLogicalClock(l: time, c: 1)),
         operation: MockOperation(handler),
         deps: const {},
         author: peerId,
       );
     }
+
+    /// A change identified by [clock], so a test can name it back.
+    Change change(String clock) => changeAt(clock.hashCode);
 
     test('takeInFlight marks the whole queue as one window', () {
       final a = change('a');
@@ -117,6 +120,28 @@ void main() {
         ..add(a);
 
       expect(queue.pending, [a], reason: 'the ack released the id');
+    });
+
+    test('ack returns what it drops', () {
+      final a = change('a');
+      queue
+        ..add(a)
+        ..add(change('b'))
+        ..takeInFlight(1);
+
+      expect(queue.ack(1), [a]);
+    });
+
+    test('addAll puts the older changes first, but for those in flight', () {
+      final [first, second, third, fourth] =
+          [1, 2, 3, 4].map(changeAt).toList();
+      queue
+        ..add(third)
+        ..takeInFlight()
+        ..add(fourth)
+        ..addAll([first, second, fourth]);
+
+      expect(queue.pending, [third, first, second, fourth]);
     });
 
     test('pending is a read-only view', () {

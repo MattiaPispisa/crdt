@@ -8,6 +8,8 @@
 
 - `relay.dart` no longer reaches `isClientOutOfSync` and `isClientDocumentStatusCreated`, which were
   always `false` there.
+- A server no longer prunes on its own: set `alignedCompactAfter` on `CentralSessionHost`. See
+  [History pruning](https://mattiapispisa.it/crdt/docs/migrations/crdt_socket_sync/v0-11#history-pruning).
 
 ### Changed
 
