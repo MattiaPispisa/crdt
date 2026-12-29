@@ -100,12 +100,13 @@ class TransportClosedException implements Exception {
 
 /// Internal implementation of the transport
 class _TransportImpl implements Transport {
-  _TransportImpl(this._connector);
+  _TransportImpl(this._connector) : _isClosing = false;
 
   final TransportConnector _connector;
   TransportConnection? _connection;
   StreamSubscription<List<int>>? _incomingSubscription;
   bool _closeReported = false;
+  bool _isClosing;
 
   final _incomingController = StreamController<List<int>>.broadcast();
 
@@ -132,6 +133,7 @@ class _TransportImpl implements Transport {
 
   @override
   Future<void> close() async {
+    _isClosing = true;
     await _incomingSubscription?.cancel();
     await _connection?.close();
     _connection = null;
@@ -143,7 +145,7 @@ class _TransportImpl implements Transport {
 
   Future<void> _connect() async {
     final connection = await _connector.connect();
-    if (_incomingController.isClosed) {
+    if (_isClosing) {
       // [close] ran during the dial: this connection is not wanted.
       await tryCatchIgnore(connection.close);
       throw StateError('This transport was closed while it was connecting.');

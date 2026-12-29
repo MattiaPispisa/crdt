@@ -85,6 +85,8 @@
 - `disconnect()` cancels the pending handshake, so the next `connect()` opens a new connection.
 - Overlapping `connect()` calls share one connection and one result: a second connection no longer
   opens and stays open after `disconnect()`.
+- A `disconnect()` or `dispose()` at the moment a connection opens closes it: it no longer stays open, nor
+  ends in an uncaught error.
 - A send that ends after its connection is lost no longer sets the status back to `connected`.
 - A send on a lost connection fails: it no longer opens a second connection with no handshake.
 - A relay server ignores a snapshot older than the stored one, or past its last `seq`: log entries are
