@@ -205,7 +205,7 @@ class TransportPeerClient implements PluginClient {
     if (leaving != null) {
       await leaving;
     }
-    if (_disposed || !_wantsConnection) {
+    if (!_wantsConnection) {
       return false;
     }
 
@@ -220,9 +220,7 @@ class TransportPeerClient implements PluginClient {
     if (!_wantsConnection) {
       return false;
     }
-    if (joined) {
-      _signaling.peers.forEach(_onPeerJoined);
-    }
+    _signaling.peers.forEach(_onPeerJoined);
     return joined;
   }
 
@@ -265,9 +263,7 @@ class TransportPeerClient implements PluginClient {
         _leaving = null;
       }
     }
-    if (!_wantsConnection) {
-      _setStatus(_signaling.connectionStatusValue);
-    }
+    _setStatus(_signaling.connectionStatusValue);
   }
 
   /// Closes the links, then the plugins, the connector, the signaling channel
@@ -295,13 +291,13 @@ class TransportPeerClient implements PluginClient {
   }
 
   Future<void> _shutDown(List<PeerLink> links) async {
+    unawaited(_peerEventsSubscription?.cancel());
+    unawaited(_statusSubscription?.cancel());
+    unawaited(_faultsSubscription?.cancel());
+    unawaited(_connectorFaultsSubscription?.cancel());
     await Future.wait(links.map((link) => link.done));
     await _incomingSubscription?.cancel();
     await tryCatchIgnore(_connector.close);
-    await _peerEventsSubscription?.cancel();
-    await _statusSubscription?.cancel();
-    await _faultsSubscription?.cancel();
-    await _connectorFaultsSubscription?.cancel();
     await tryCatchIgnore(_signaling.close);
     _emitPeers();
     _setStatus(ConnectionStatus.disconnected);
@@ -327,7 +323,7 @@ class TransportPeerClient implements PluginClient {
   bool _dials(PeerId peer) => document.peerId.compareTo(peer) < 0;
 
   void _onPeerJoined(PeerId peer) {
-    if (!_wantsConnection || peer == document.peerId || !_present.add(peer)) {
+    if (!_wantsConnection || !_present.add(peer)) {
       return;
     }
     if (!_dials(peer)) {
@@ -338,7 +334,9 @@ class TransportPeerClient implements PluginClient {
     // may be dead on the other side.
     final slot = _slots.putIfAbsent(peer, _PeerSlot.new)..attempts = 0;
     _replaceLink(slot);
-    unawaited(_dial(peer, slot));
+    if (_present.contains(peer)) {
+      unawaited(_dial(peer, slot));
+    }
   }
 
   void _onPeerLeft(PeerId peer) {
@@ -367,7 +365,6 @@ class TransportPeerClient implements PluginClient {
     // healthy link.
     final slot = _slots.putIfAbsent(peer, _PeerSlot.new);
     final previous = slot.incoming;
-    slot.incoming = null;
     if (previous != null) {
       unawaited(previous.close());
     }
@@ -413,8 +410,7 @@ class TransportPeerClient implements PluginClient {
     } catch (error, stackTrace) {
       if (generation == slot.generation) {
         // With the signaling down every dial fails, for a cause already told.
-        if (_present.contains(peer) &&
-            _signaling.connectionStatusValue.isConnected) {
+        if (_signaling.connectionStatusValue.isConnected) {
           _reportFault(
             SyncFault(
               reason: PeerStrings.dialFailed(peer),
@@ -425,12 +421,11 @@ class TransportPeerClient implements PluginClient {
           );
         }
         _scheduleRedial(peer, slot);
-        _dropIfIdle(peer, slot);
       }
       return;
     }
 
-    if (generation != slot.generation || !_wantsConnection) {
+    if (generation != slot.generation) {
       await tryCatchIgnore(connection.close);
       return;
     }
@@ -624,23 +619,19 @@ class TransportPeerClient implements PluginClient {
       return;
     }
     _linked = linked;
-    if (!_peers.isClosed) {
-      _peers.add(Set.unmodifiable(linked));
-    }
+    _peers.add(Set.unmodifiable(linked));
   }
 
   /// Reports a [fault] of a link, of the signaling or of the connector, unless
   /// this client is leaving.
   void _forwardFault(SyncFault fault) {
-    if (_wantsConnection && !_disposed) {
+    if (_wantsConnection) {
       _reportFault(fault);
     }
   }
 
   void _reportFault(SyncFault fault) {
     _lastFault = fault;
-    if (!_faults.isClosed) {
-      _faults.add(fault);
-    }
+    _faults.add(fault);
   }
 }

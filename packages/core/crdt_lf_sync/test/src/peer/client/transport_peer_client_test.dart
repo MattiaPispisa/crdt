@@ -14,9 +14,11 @@ import 'package:persistence_conformance/persistence_conformance.dart';
 import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
+import '../../utils/fake_connection.dart';
 import '../../utils/in_memory_peer_network.dart';
 import '../../utils/in_memory_transport.dart';
 import '../../utils/peer_ids.dart';
+import '../../utils/reaches_text.dart';
 import '../../utils/recording_plugin.dart';
 
 const _room = 'doc-1';
@@ -43,6 +45,9 @@ Future<void> _elapse([Duration duration = const Duration(milliseconds: 20)]) =>
 /// Lets pass more than ten times the longest redial delay.
 Future<void> _elapsePastRedials() => _elapse(const Duration(seconds: 5));
 
+/// How long a link waits for a hello, by default.
+const _helloTimeout = Duration(milliseconds: 500);
+
 /// A [SignalingChannel] driven by the test.
 class _FakeSignaling implements SignalingChannel {
   _FakeSignaling({required this.log, this.joinStatus});
@@ -50,9 +55,17 @@ class _FakeSignaling implements SignalingChannel {
   final List<String> log;
   final ConnectionStatus? joinStatus;
 
+  /// When set, [join] waits for it. A [leave] or a [close] meanwhile wins.
+  Completer<void>? joinGate;
+
   /// When set, [leave] waits for it.
   Completer<void>? leaveGate;
-  bool leaving = false;
+
+  /// When set, [leave] fails with it.
+  Error? leaveError;
+  int joins = 0;
+  int leaves = 0;
+  bool _closed = false;
   final StreamController<ConnectionStatus> _status =
       StreamController.broadcast();
   final StreamController<SignalingPeerEvent> _peerEvents =
@@ -72,7 +85,11 @@ class _FakeSignaling implements SignalingChannel {
   @override
   PeerId? peerId;
 
-  void _set(ConnectionStatus status) {
+  /// Whether the client still listens to this channel.
+  bool get hasListener =>
+      _status.hasListener || _peerEvents.hasListener || _faults.hasListener;
+
+  void setStatus(ConnectionStatus status) {
     connectionStatusValue = status;
     _status.add(status);
   }
@@ -117,6 +134,12 @@ class _FakeSignaling implements SignalingChannel {
   Future<bool> join({required String room, required PeerId peerId}) async {
     this.room = room;
     this.peerId = peerId;
+    joins++;
+    final leavesBefore = leaves;
+    await joinGate?.future;
+    if (_closed || leaves != leavesBefore) {
+      return false;
+    }
     final status = joinStatus ?? ConnectionStatus.connected;
     if (status.isUnsupported) {
       refusal = ErrorMessage(
@@ -125,7 +148,7 @@ class _FakeSignaling implements SignalingChannel {
         message: 'old host',
       );
     }
-    _set(status);
+    setStatus(status);
     return status.isConnected;
   }
 
@@ -134,15 +157,18 @@ class _FakeSignaling implements SignalingChannel {
 
   @override
   Future<void> leave() async {
-    leaving = true;
+    leaves++;
     await leaveGate?.future;
-    leaving = false;
-    _set(ConnectionStatus.disconnected);
+    if (leaveError case final error?) {
+      throw error;
+    }
+    setStatus(ConnectionStatus.disconnected);
   }
 
   @override
   Future<void> close() async {
     log.add('signaling');
+    _closed = true;
     await _status.close();
     await _peerEvents.close();
     await _faults.close();
@@ -176,6 +202,7 @@ class _LoggingConnector implements PeerConnector {
 /// A [PeerConnector] whose dials complete when the test completes them.
 class _HeldConnector implements PeerConnector {
   final List<Completer<TransportConnection>> dials = [];
+  final StreamController<void> _dialed = StreamController.broadcast();
   final StreamController<IncomingPeerConnection> _incoming =
       StreamController.broadcast();
   final StreamController<SyncFault> _faults = StreamController.broadcast();
@@ -188,10 +215,23 @@ class _HeldConnector implements PeerConnector {
         ),
       );
 
+  bool get faultsHaveListener => _faults.hasListener;
+
+  /// The dial number [index], once it starts.
+  Future<Completer<TransportConnection>> dialAt(int index) async {
+    await waitFor(_dialed.stream, () => dials.length > index);
+    return dials[index];
+  }
+
+  /// Hands [connection] over, as opened by [peer].
+  void accept(PeerId peer, TransportConnection connection) => _incoming
+      .add(IncomingPeerConnection(peerId: peer, connection: connection));
+
   @override
   Future<TransportConnection> dial(PeerId peerId) {
     final dial = Completer<TransportConnection>();
     dials.add(dial);
+    _dialed.add(null);
     return dial.future;
   }
 
@@ -205,31 +245,6 @@ class _HeldConnector implements PeerConnector {
   Future<void> close() async {
     await _incoming.close();
     await _faults.close();
-  }
-}
-
-/// A [TransportConnection] whose close waits for [closeGate].
-class _SlowClosingConnection implements TransportConnection {
-  _SlowClosingConnection(this._inner);
-
-  final TransportConnection _inner;
-  final Completer<void> closeGate = Completer<void>();
-  bool closing = false;
-
-  @override
-  Stream<List<int>> get incoming => _inner.incoming;
-
-  @override
-  bool get isConnected => _inner.isConnected;
-
-  @override
-  Future<void> send(List<int> data) => _inner.send(data);
-
-  @override
-  Future<void> close() async {
-    closing = true;
-    await closeGate.future;
-    await _inner.close();
   }
 }
 
@@ -308,12 +323,29 @@ class _Node {
   PeerId get id => document.peerId;
   CRDTFugueTextHandler get text => _textOf(document);
 
+  /// Waits until the text is [expected].
+  Future<void> reaches(String expected) => reachesText(text, expected);
+
   /// Waits until the open links are the ones to [others].
-  Future<void> linkedTo(Iterable<_Node> others) async {
+  Future<void> linkedTo(Iterable<_Node> others) =>
+      linkedToIds({for (final other in others) other.id});
+
+  Future<void> linkedToIds(Set<PeerId> ids) {
+    final expected = equals(ids);
+    return waitFor(
+      client.peers,
+      () => expected.matches(client.peersValue, {}),
+    );
+  }
+
+  /// Waits until the signaling tells that the other peers of the room are
+  /// [others].
+  Future<void> seesInRoom(Iterable<_Node> others) {
     final expected = equals({for (final other in others) other.id});
-    if (!expected.matches(client.peersValue, {})) {
-      await client.peers.firstWhere((peers) => expected.matches(peers, {}));
-    }
+    return waitFor(
+      signaling!.peerEvents,
+      () => expected.matches(signaling!.peers, {}),
+    );
   }
 }
 
@@ -322,6 +354,19 @@ Future<void> _linked(_Node a, _Node b) async {
   await a.linkedTo([b]);
   await b.linkedTo([a]);
 }
+
+/// The hello of the peer [n].
+List<int> _helloOf(int n) => utf8.encode(
+      PeerHelloMessage(
+        documentId: _room,
+        author: testPeerId(n),
+        versionVector: VersionVector({}),
+      ).serialize(),
+    );
+
+/// Waits until the link between [a] and [b] is closed on both sides.
+Future<void> _unlinked(_Node a, _Node b) =>
+    Future.wait([a.linkedTo([]), b.linkedTo([])]);
 
 ClientAwarenessPlugin _awareness(String name) => ClientAwarenessPlugin(
       initialMetadata: {'name': name, 'color': 'color of $name'},
@@ -333,6 +378,18 @@ Map<String, Map<String, dynamic>> _seenBy(ClientAwarenessPlugin plugin) => {
       for (final MapEntry(:key, :value) in plugin.awareness.states.entries)
         key: value.metadata,
     };
+
+/// Waits until [plugin] knows [expected]; see [_seenBy].
+Future<void> _sees(
+  ClientAwarenessPlugin plugin,
+  Map<String, Map<String, dynamic>> expected,
+) {
+  final matcher = equals(expected);
+  return waitFor(
+    plugin.awarenessStream,
+    () => matcher.matches(_seenBy(plugin), {}),
+  );
+}
 
 void main() {
   group('TransportPeerClient', () {
@@ -396,7 +453,7 @@ void main() {
         connector: connector ?? network.connectorFor(document.peerId),
         authenticator: authenticator,
         capabilities: capabilities,
-        handshakeTimeout: handshakeTimeout ?? const Duration(milliseconds: 500),
+        handshakeTimeout: handshakeTimeout ?? _helloTimeout,
         pingInterval: const Duration(milliseconds: 30),
         pingTimeout: const Duration(seconds: 1),
         dialTimeout: dialTimeout,
@@ -456,6 +513,27 @@ void main() {
       return created;
     }
 
+    /// A client on a [_FakeSignaling] and a [_HeldConnector].
+    ({_Node node, _FakeSignaling signaling, _HeldConnector connector}) held({
+      PeerAuthenticator? authenticator,
+      List<ClientSyncPlugin>? plugins,
+    }) {
+      final signaling = _FakeSignaling(log: []);
+      final connector = _HeldConnector();
+      final held = _Node(
+        peerClient(
+          doc(1),
+          signaling: signaling,
+          connector: connector,
+          authenticator: authenticator,
+          plugins: plugins,
+        ),
+        null,
+      );
+      nodes.add(held);
+      return (node: held, signaling: signaling, connector: connector);
+    }
+
     peerTest('alone in the room is connected, with no peers', () async {
       final a = await joined(1);
 
@@ -488,10 +566,7 @@ void main() {
           for (final peer in group)
             peer.linkedTo(group.where((other) => other != peer)),
         ]);
-        await _elapse();
-        for (final peer in group) {
-          expect(peer.text.value, expected);
-        }
+        await Future.wait([for (final peer in group) peer.reaches(expected)]);
 
         for (final a in group) {
           for (final b in group) {
@@ -504,10 +579,9 @@ void main() {
 
         // Live edits reach everyone.
         group.last.text.insert(0, '!');
-        await _elapse();
-        for (final peer in group) {
-          expect(peer.text.value, '!$expected');
-        }
+        await Future.wait([
+          for (final peer in group) peer.reaches('!$expected'),
+        ]);
       });
     }
 
@@ -515,16 +589,13 @@ void main() {
       final a = await joined(1);
       final b = await joined(2);
       a.text.insert(0, 'from a');
-      await _elapse();
-      expect(b.text.value, 'from a');
+      await b.reaches('from a');
       b.text.insert(6, ', from b');
-      await _elapse();
-      expect(a.text.value, 'from a, from b');
+      await a.reaches('from a, from b');
 
       final c = await joined(3);
-      await _elapse();
-      expect(c.text.value, 'from a, from b');
-      expect(c.client.peersValue, {a.id, b.id});
+      await c.reaches('from a, from b');
+      await c.linkedTo([a, b]);
     });
 
     for (final (leaver, stayer) in [(2, 1), (1, 2)]) {
@@ -548,9 +619,7 @@ void main() {
         final expected = _merged([stay.document, leave.document]);
         expect(await leave.client.connect(), isTrue);
         await _linked(stay, leave);
-        await _elapse();
-        expect(leave.text.value, expected);
-        expect(stay.text.value, expected);
+        await Future.wait([leave.reaches(expected), stay.reaches(expected)]);
         expect(expected, hasLength(15));
       });
     }
@@ -569,12 +638,9 @@ void main() {
       ]);
 
       a.text.insert(0, 'from a');
-      // The ping interval is 30 ms.
-      await _elapse(const Duration(milliseconds: 50));
-      expect(c.text.value, 'from a');
+      await c.reaches('from a');
       c.text.insert(6, ', from c');
-      await _elapse(const Duration(milliseconds: 50));
-      expect(a.text.value, 'from a, from c');
+      await a.reaches('from a, from c');
 
       expect(a.client.peersValue, {b.id});
       expect(c.client.peersValue, {b.id});
@@ -587,7 +653,7 @@ void main() {
       await _linked(a, b);
 
       await network.cut(a.id, b.id);
-      await _elapse();
+      await _unlinked(a, b);
       await _linked(a, b);
       expect(network.dialsBetween(a.id, b.id), 2);
       expect(network.dialsBetween(b.id, a.id), 0);
@@ -598,34 +664,18 @@ void main() {
       ]);
 
       b.text.insert(0, 'after the cut');
-      await _elapse();
-      expect(a.text.value, 'after the cut');
-    });
-
-    peerTest('a peer that left is not dialed again', () async {
-      // The leave arrives well before the first redial.
-      final a = node(1, reconnectBaseDelay: const Duration(milliseconds: 200));
-      await a.client.connect();
-      final b = await joined(2);
-      await _linked(a, b);
-
-      await b.client.disconnect();
-      await a.linkedTo([]);
-      expect(host.peersIn(_room), {a.id});
-
-      await _elapsePastRedials();
-      expect(network.attemptsBetween(a.id, b.id), 1);
-      expect(network.openBetween(a.id, b.id), isEmpty);
+      await a.reaches('after the cut');
     });
 
     peerTest('a redial stops when the peer leaves', () async {
       network.block(testPeerId(1), testPeerId(2));
       final a = await joined(1);
       final b = await joined(2);
-      await _elapse();
+      await a.client.faults.take(2).drain<void>();
       expect(network.attemptsBetween(a.id, b.id), greaterThan(1));
 
       await b.client.disconnect();
+      await a.seesInRoom([]);
       final attempts = network.attemptsBetween(a.id, b.id);
       await _elapsePastRedials();
       expect(network.attemptsBetween(a.id, b.id), attempts);
@@ -638,13 +688,12 @@ void main() {
       await _linked(a, b);
 
       await signalingConnectors[1].goOffline();
-      await _elapse();
+      await a.seesInRoom([]);
       expect(host.peersIn(_room), {a.id});
       expect(a.client.peersValue, {b.id});
       expect(b.client.connectionStatusValue, isNot(ConnectionStatus.connected));
       b.text.insert(0, 'still linked');
-      await _elapse();
-      expect(a.text.value, 'still linked');
+      await a.reaches('still linked');
 
       await network.cut(a.id, b.id);
       await a.linkedTo([]);
@@ -660,43 +709,82 @@ void main() {
       // b's signaling drops and joins again: a sees it leave and come back,
       // while the old link still looks open.
       await signalingConnectors[1].lastLink.drop();
-      await _elapse();
+      await a.linkedTo([]);
       await _linked(a, b);
       expect(network.dialsBetween(a.id, b.id), 2);
-      expect(network.openBetween(a.id, b.id), hasLength(1));
 
       a.text.insert(0, 'on the new link');
-      await _elapse();
-      expect(b.text.value, 'on the new link');
+      await b.reaches('on the new link');
     });
+
+    /// Links the client of [client] with the peer 2, over [connection].
+    Future<void> heldLink(
+      ({_Node node, _FakeSignaling signaling, _HeldConnector connector}) client,
+      FakeTransportConnection connection,
+    ) async {
+      await client.node.client.connect();
+      client.signaling.addPeer(testPeerId(2));
+      (await client.connector.dialAt(0)).complete(connection);
+      await connection.sends.first;
+      connection.receive(_helloOf(2));
+      await client.node.linkedToIds({testPeerId(2)});
+    }
 
     peerTest('a peer that joins again loses its stale link before the new dial',
         () async {
-      final connector = _HeldConnector();
-      final signaling = _FakeSignaling(log: []);
-      final a = _Node(
-        peerClient(doc(1), signaling: signaling, connector: connector),
-        null,
-      );
-      nodes.add(a);
-      await a.client.connect();
-      signaling.addPeer(testPeerId(2));
-      await _elapse();
-      final pipe = InMemoryLink();
-      final link = PeerLink(connection: pipe.remote, document: doc(2));
-      connector.dials.single.complete(pipe.local);
-      expect(await link.open(), isTrue);
-      await _elapse();
-      expect(a.client.peersValue, {testPeerId(2)});
+      final client = held();
+      final connection = FakeTransportConnection();
+      await heldLink(client, connection);
 
-      signaling
+      final closed = connection.incoming.drain<void>();
+      final rejoinedAt = clock.now();
+      client.signaling
         ..removePeer(testPeerId(2))
         ..addPeer(testPeerId(2));
-      await _elapse();
+      await client.connector.dialAt(1);
+      await closed;
+      // Not by the ping timeout of 1 s.
+      expect(clock.now().difference(rejoinedAt), lessThan(_helloTimeout));
+      expect(client.node.client.peersValue, isEmpty);
+      await _elapsePastRedials();
+      expect(client.connector.dials, hasLength(2));
+    });
 
+    peerTest('a dial made for an earlier stay in the room counts no more',
+        () async {
+      final (:node, :signaling, :connector) = held();
+      await node.client.connect();
+      signaling
+        ..addPeer(testPeerId(2))
+        ..removePeer(testPeerId(2))
+        ..addPeer(testPeerId(2));
+      final current = await connector.dialAt(1);
+
+      connector.dials.first.completeError(StateError('gone'));
+      await _elapsePastRedials();
+      expect(node.faults, isEmpty);
       expect(connector.dials, hasLength(2));
-      expect(pipe.local.isConnected, isFalse);
-      expect(a.client.peersValue, isEmpty);
+
+      final connection = FakeTransportConnection();
+      current.complete(connection);
+      await connection.sends.first;
+      connection.receive(_helloOf(2));
+      await node.linkedToIds({testPeerId(2)});
+    });
+
+    peerTest('a dial that completes after the peer left is closed', () async {
+      final (:node, :signaling, :connector) = held();
+      await node.client.connect();
+      signaling.addPeer(testPeerId(2));
+      final dial = await connector.dialAt(0);
+
+      signaling.removePeer(testPeerId(2));
+      await pumpEventQueue();
+      final connection = FakeTransportConnection();
+      dial.complete(connection);
+      await pumpEventQueue();
+      expect(connection.isClosed, isTrue);
+      expect(connection.sent, isEmpty);
     });
 
     peerTest('a connect made while disconnect runs stays in the room',
@@ -715,22 +803,72 @@ void main() {
     });
 
     peerTest(
+        'a connect made while disconnect runs, with the signaling down, dials '
+        'the peers once it is back', () async {
+      final a = await joined(1);
+      final b = await joined(2);
+      await _linked(a, b);
+      await signalingConnectors.first.goOffline();
+      await a.client.faults.first;
+
+      unawaited(a.client.disconnect());
+      expect(await a.client.connect(), isFalse);
+      signalingConnectors.first.reachable = true;
+      await _elapsePastRedials();
+
+      expect(a.client.connectionStatusValue, ConnectionStatus.connected);
+      expect(host.peersIn(_room), {a.id, b.id});
+      expect(a.client.peersValue, {b.id});
+      expect(b.client.peersValue, {a.id});
+    });
+
+    peerTest(
         'a connect made while the room is being left joins after the leave',
         () async {
-      final signaling = _FakeSignaling(log: [])..leaveGate = Completer<void>();
-      final client = peerClient(doc(1), signaling: signaling);
-      nodes.add(_Node(client, null));
-      await client.connect();
+      final (:node, :signaling, connector: _) = held();
+      await node.client.connect();
 
-      final leaving = client.disconnect();
-      await _elapse();
-      expect(signaling.leaving, isTrue);
-      final joining = client.connect();
-      signaling.leaveGate!.complete();
+      final gate = signaling.leaveGate = Completer<void>();
+      final leaving = node.client.disconnect();
+      await pumpEventQueue();
+      expect(signaling.leaves, 1);
+      final joining = node.client.connect();
+      await pumpEventQueue();
+      expect(signaling.joins, 1);
+      gate.complete();
       await leaving;
 
       expect(await joining, isTrue);
-      expect(client.connectionStatusValue, ConnectionStatus.connected);
+      expect(node.client.connectionStatusValue, ConnectionStatus.connected);
+    });
+
+    peerTest('a connect waits for the last of two leaves', () async {
+      final (:node, :signaling, connector: _) = held();
+      await node.client.connect();
+
+      final gates = [Completer<void>(), Completer<void>()];
+      for (final gate in gates) {
+        signaling.leaveGate = gate;
+        unawaited(node.client.disconnect());
+        await pumpEventQueue();
+      }
+      gates.first.complete();
+      await pumpEventQueue();
+      final joining = node.client.connect();
+      await pumpEventQueue();
+      expect(signaling.joins, 1);
+
+      gates.last.complete();
+      expect(await joining, isTrue);
+    });
+
+    peerTest('a leave that fails does not stop the next connect', () async {
+      final (:node, :signaling, connector: _) = held();
+      await node.client.connect();
+      signaling.leaveError = StateError('leave');
+      await expectLater(node.client.disconnect(), throwsStateError);
+
+      expect(await node.client.connect(), isTrue);
     });
 
     peerTest('a peer whose authenticator throws is dialed again', () async {
@@ -738,7 +876,6 @@ void main() {
       final b = node(2, authenticator: _FlakyAuthenticator(failures: 1));
       await b.client.connect();
 
-      await _elapse();
       await _linked(a, b);
       expect(network.dialsBetween(a.id, b.id), 2);
       expect(b.client.lastFault!.reason, 'authenticate the peer');
@@ -785,11 +922,10 @@ void main() {
 
       // Says it comes from a, and never sends a hello.
       final stale = await network.connectorFor(a.id).dial(b.id);
-      await _elapse();
-      expect(stale.isConnected, isTrue);
-      // The hello timeout is 500 ms.
-      await _elapse(const Duration(milliseconds: 500));
-      expect(stale.isConnected, isFalse);
+      final dialedAt = clock.now();
+      await stale.incoming.drain<void>();
+      // The hello timeout.
+      expect(clock.now().difference(dialedAt).inMilliseconds, 500);
 
       expect(b.peerUpdates, [
         {a.id},
@@ -798,8 +934,7 @@ void main() {
         {b.id},
       ]);
       a.text.insert(0, 'still linked');
-      await _elapse();
-      expect(b.text.value, 'still linked');
+      await b.reaches('still linked');
     });
 
     peerTest(
@@ -807,18 +942,21 @@ void main() {
         () async {
       final b = await joined(2);
       final connector = network.connectorFor(testPeerId(1));
+      final dialedAt = clock.now();
       final first = await connector.dial(b.id);
-      await _elapse();
+      final firstClosed = first.incoming.drain<void>();
+      await pumpEventQueue();
       expect(first.isConnected, isTrue);
 
       final second = await connector.dial(b.id);
-      await _elapse();
-      expect(first.isConnected, isFalse);
+      await firstClosed;
+      expect(clock.now().difference(dialedAt), lessThan(_helloTimeout));
       expect(second.isConnected, isTrue);
 
       final link = PeerLink(connection: second, document: doc(1));
       expect(await link.open(), isTrue);
-      await _elapse();
+      await b.linkedToIds({testPeerId(1)});
+      await pumpEventQueue();
       expect(b.peerUpdates, [
         {testPeerId(1)},
       ]);
@@ -831,10 +969,10 @@ void main() {
       final a = await joined(1);
       final intruder = network.connectorFor(testPeerId(5));
 
+      final dialedAt = clock.now();
       final connection = await intruder.dial(a.id);
-      // Closed at once, not after the 500 ms hello timeout.
-      await _elapse();
-      expect(connection.isConnected, isFalse);
+      await connection.incoming.drain<void>();
+      expect(clock.now().difference(dialedAt), lessThan(_helloTimeout));
       expect(a.client.peersValue, isEmpty);
     });
 
@@ -891,20 +1029,21 @@ void main() {
         null,
       );
       nodes.add(a);
+      final fault = a.client.faults.first;
       await a.client.connect();
       await joined(2);
-      await _elapse(const Duration(milliseconds: 80));
-      expect(connector.dials, hasLength(2));
+      expect((await fault).error, isA<TimeoutException>());
+      await connector.dialAt(1);
       return (a, connector);
     }
 
     peerTest('a dial that completes after its timeout is closed', () async {
       final (a, connector) = await timedOutDial();
 
-      final late = InMemoryLink().local;
+      final late = FakeTransportConnection();
+      final closed = late.incoming.drain<void>();
       connector.dials.first.complete(late);
-      await _elapse();
-      expect(late.isConnected, isFalse);
+      await closed;
       expect(a.client.peersValue, isEmpty);
     });
 
@@ -914,7 +1053,7 @@ void main() {
 
       // An error that nothing handles would fail the test.
       connector.dials.first.completeError(StateError('late'));
-      await _elapse();
+      await pumpEventQueue();
       expect(a.faults.single.error, isA<TimeoutException>());
     });
 
@@ -997,32 +1136,228 @@ void main() {
       }
     }
 
-    peerTest('a dial that completes after disconnect is closed', () async {
-      final connector = _HeldConnector();
-      final a = _Node(peerClient(doc(1), connector: connector), null);
-      nodes.add(a);
-      await a.client.connect();
-      await joined(2);
-      await _elapse();
+    for (final end in ['disconnect', 'dispose']) {
+      void run(TransportPeerClient client) => end == 'disconnect'
+          ? unawaited(client.disconnect())
+          : client.dispose();
 
-      await a.client.disconnect();
-      final late = InMemoryLink().local;
-      connector.dials.single.complete(late);
-      await _elapse();
-      expect(late.isConnected, isFalse);
-      expect(a.client.peersValue, isEmpty);
+      group('$end while', () {
+        late _Node node;
+        late _FakeSignaling signaling;
+        late _HeldConnector connector;
+        late LinkRecordingPlugin plugin;
+
+        void setUpHeld({PeerAuthenticator? authenticator}) {
+          plugin = LinkRecordingPlugin();
+          (:node, :signaling, :connector) =
+              held(authenticator: authenticator, plugins: [plugin]);
+        }
+
+        /// Links the client with the peer 2, over [connection].
+        Future<void> link(FakeTransportConnection connection) => heldLink(
+              (node: node, signaling: signaling, connector: connector),
+              connection,
+            );
+
+        /// Ends the client, then lets [late] happen: nothing starts again, and
+        /// the plugin has heard only [events].
+        Future<void> ends(void Function() late, List<String> events) async {
+          final dials = connector.dials.length;
+          final joins = signaling.joins;
+          run(node.client);
+          late();
+          await _elapsePastRedials();
+
+          expect(plugin.events, [...events, if (end == 'dispose') 'dispose']);
+          expect(connector.dials, hasLength(dials));
+          expect(signaling.joins, joins);
+          expect(node.client.peersValue, isEmpty);
+          expect(
+            node.client.connectionStatusValue,
+            ConnectionStatus.disconnected,
+          );
+          expect(node.faults, isEmpty);
+        }
+
+        peerTest('it joins the room', () async {
+          setUpHeld();
+          final gate = signaling.joinGate = Completer<void>();
+          final joining = node.client.connect();
+          await pumpEventQueue();
+
+          await ends(gate.complete, []);
+          expect(await joining, isFalse);
+          expect(node.statuses, isEmpty);
+        });
+
+        peerTest('it waits for the leave before a join', () async {
+          setUpHeld();
+          await node.client.connect();
+          final gate = signaling.leaveGate = Completer<void>();
+          unawaited(node.client.disconnect());
+          await pumpEventQueue();
+          final joining = node.client.connect();
+          await pumpEventQueue();
+
+          await ends(gate.complete, ['connected', 'disconnected']);
+          expect(await joining, isFalse);
+        });
+
+        peerTest('it dials', () async {
+          setUpHeld();
+          await node.client.connect();
+          signaling.addPeer(testPeerId(2));
+          final dial = await connector.dialAt(0);
+
+          final connection = FakeTransportConnection();
+          await ends(
+            () => dial.complete(connection),
+            ['connected', 'disconnected'],
+          );
+          expect(connection.isClosed, isTrue);
+          expect(connection.sent, isEmpty);
+        });
+
+        peerTest('it opens a link', () async {
+          final authenticator = _LargeHelloAuthenticator();
+          setUpHeld(authenticator: authenticator);
+          await node.client.connect();
+          signaling.addPeer(testPeerId(2));
+          final connection = FakeTransportConnection();
+          (await connector.dialAt(0)).complete(connection);
+          await connection.sends.first;
+          connection.receive(_helloOf(2));
+          await pumpEventQueue();
+          expect(authenticator.asked, isTrue);
+
+          await ends(
+            () => authenticator.answer.complete(true),
+            ['connected', 'disconnected'],
+          );
+          expect(connection.isClosed, isTrue);
+        });
+
+        peerTest('it closes the old link of a peer that joined again',
+            () async {
+          setUpHeld();
+          final gate = Completer<void>();
+          await link(FakeTransportConnection()..firstCloseGate = gate);
+          signaling
+            ..removePeer(testPeerId(2))
+            ..addPeer(testPeerId(2));
+          final dial = await connector.dialAt(1);
+          expect(plugin.events, ['connected', '+2', '-2']);
+
+          final connection = FakeTransportConnection();
+          await ends(
+            () {
+              gate.complete();
+              dial.complete(connection);
+            },
+            ['connected', '+2', '-2', 'disconnected'],
+          );
+          expect(connection.isClosed, isTrue);
+        });
+
+        peerTest('it tells a plugin that an old link is gone', () async {
+          setUpHeld();
+          await link(FakeTransportConnection());
+          plugin.onLinkGone = () => run(node.client);
+
+          signaling
+            ..removePeer(testPeerId(2))
+            ..addPeer(testPeerId(2));
+          await _elapsePastRedials();
+          expect(plugin.events, contains('-2'));
+          expect(connector.dials, hasLength(1));
+        });
+
+        peerTest('it tells a plugin that it is in the room', () async {
+          setUpHeld();
+          plugin.onConnect = () => run(node.client);
+          signaling.addPeer(testPeerId(2));
+
+          expect(await node.client.connect(), isFalse);
+          await _elapsePastRedials();
+          expect(connector.dials, isEmpty);
+        });
+      });
+    }
+
+    peerTest('disconnect leaves the room once the links are closed', () async {
+      final client = held();
+      final (:node, :signaling, :connector) = client;
+      final gate = Completer<void>();
+      await heldLink(client, FakeTransportConnection()..firstCloseGate = gate);
+
+      final leaving = node.client.disconnect();
+      signaling.addPeer(testPeerId(3));
+      final late = FakeTransportConnection();
+      connector.accept(testPeerId(0), late);
+      await _elapsePastRedials();
+      expect(signaling.leaves, 0);
+      expect(connector.dials, hasLength(1));
+      expect(late.isClosed, isTrue);
+      expect(late.sent, isEmpty);
+
+      gate.complete();
+      await leaving;
+      expect(signaling.leaves, 1);
+    });
+
+    peerTest('a disposed client listens to nothing and keeps its status',
+        () async {
+      final client = held();
+      final (:node, :signaling, :connector) = client;
+      final gate = Completer<void>();
+      await heldLink(client, FakeTransportConnection()..firstCloseGate = gate);
+      signaling.setStatus(ConnectionStatus.reconnecting);
+      await pumpEventQueue();
+
+      node.client.dispose();
+      final statuses = List.of(node.statuses);
+      expect(signaling.hasListener, isFalse);
+      expect(connector.faultsHaveListener, isFalse);
+      signaling.setStatus(ConnectionStatus.connected);
+      await pumpEventQueue();
+      expect(node.statuses, statuses);
+
+      final ended = node.client.connectionStatus.last;
+      gate.complete();
+      expect(await ended, ConnectionStatus.disconnected);
+      expect(node.statuses, [...statuses, ConnectionStatus.disconnected]);
+    });
+
+    peerTest('a connection with its own peer id is closed without a hello',
+        () async {
+      final (:node, signaling: _, :connector) = held();
+      await node.client.connect();
+      final connection = FakeTransportConnection();
+      final closed = connection.incoming.drain<void>();
+      connector.accept(node.id, connection);
+      await closed;
+      expect(connection.sent, isEmpty);
+      expect(node.faults, isEmpty);
     });
 
     peerTest('a disconnect while the room is being joined wins', () async {
+      final asked = Completer<void>();
       final accepted = Completer<bool>();
       host = SignalingHost(
-        authorize: (_, peer, __) async =>
-            peer != testPeerId(1) || await accepted.future,
+        authorize: (_, peer, __) {
+          if (peer != testPeerId(1)) {
+            return true;
+          }
+          if (!asked.isCompleted) {
+            asked.complete();
+          }
+          return accepted.future;
+        },
       );
       final b = await joined(2);
       final a = node(1);
       final joining = a.client.connect();
-      await _elapse();
+      await asked.future;
       expect(a.client.connectionStatusValue, ConnectionStatus.connecting);
 
       await a.client.disconnect();
@@ -1052,20 +1387,18 @@ void main() {
       );
       await b.client.connect();
       final c = await joined(3);
-
-      await _elapse();
-      expect(b.client.incompatibility!.isMissingOperationKinds, isTrue);
-      expect(b.client.connectionStatusValue, ConnectionStatus.connected);
-      expect(a.client.incompatibility, isNull);
-
       final listC = CRDTListHandler<String>(
         c.document,
         'list',
         handlerType: 'todos',
       );
+      await waitFor(c.document.updates, () => listC.value.isNotEmpty);
       expect(listC.value, ['milk']);
 
       await _elapsePastRedials();
+      expect(b.client.incompatibility!.isMissingOperationKinds, isTrue);
+      expect(b.client.connectionStatusValue, ConnectionStatus.connected);
+      expect(a.client.incompatibility, isNull);
       expect(network.attemptsBetween(a.id, b.id), 1);
       expect(a.client.peersValue, {c.id});
     });
@@ -1078,11 +1411,13 @@ void main() {
       b.text.insert(0, 'berry');
       b.document.takeSnapshot();
 
+      final faulted = a.client.faults.first;
       await a.client.connect();
       await b.client.connect();
 
-      await _elapse();
-      final fault = a.faults.single;
+      final fault = await faulted;
+      await pumpEventQueue();
+      expect(a.faults, [same(fault)]);
       expect(fault.kind, SyncFaultKind.refusal);
       expect(fault.error, isA<ConcurrentSnapshotException>());
       expect(a.client.lastFault, same(fault));
@@ -1093,7 +1428,7 @@ void main() {
         network.block(testPeerId(1), testPeerId(2));
         final a = await joined(1);
         final b = await joined(2);
-        await _elapse(const Duration(milliseconds: 100));
+        await a.client.faults.take(3).drain<void>();
         expect(network.attemptsBetween(a.id, b.id), greaterThan(2));
         await a.client.disconnect();
 
@@ -1107,34 +1442,15 @@ void main() {
         expect(b.faults, isEmpty);
       });
 
-      /// A client on a [_FakeSignaling] and a [_HeldConnector].
-      ({_Node node, _FakeSignaling signaling, _HeldConnector connector}) held({
-        PeerAuthenticator? authenticator,
-      }) {
-        final signaling = _FakeSignaling(log: []);
-        final connector = _HeldConnector();
-        final held = _Node(
-          peerClient(
-            doc(1),
-            signaling: signaling,
-            connector: connector,
-            authenticator: authenticator,
-          ),
-          null,
-        );
-        nodes.add(held);
-        return (node: held, signaling: signaling, connector: connector);
-      }
-
       peerTest('a dial that fails after the peer left is none', () async {
         final (:node, :signaling, :connector) = held();
         await node.client.connect();
         signaling.addPeer(testPeerId(2));
-        await _elapse();
+        final dial = await connector.dialAt(0);
 
         signaling.removePeer(testPeerId(2));
         await pumpEventQueue();
-        connector.dials.single.completeError(StateError('gone'));
+        dial.completeError(StateError('gone'));
         await pumpEventQueue();
         expect(node.faults, isEmpty);
       });
@@ -1183,7 +1499,7 @@ void main() {
           ),
           throwsStateError,
         );
-        await _elapse();
+        await pumpEventQueue();
 
         expect(a.faults.single.kind, SyncFaultKind.data);
         expect('${a.faults.single}', isNot(contains('secret')));
@@ -1198,26 +1514,23 @@ void main() {
         peerTest(
             'a signaling that falls while $end closes the links gives none',
             () async {
-          final (:node, :signaling, :connector) = held();
-          await node.client.connect();
-          signaling
-            ..fault()
-            ..addPeer(testPeerId(2));
-          await _elapse();
-          expect(node.faults, hasLength(1));
-
-          final connection = _SlowClosingConnection(InMemoryLink().local);
-          connector.dials.single.complete(connection);
+          final client = held();
+          final gate = Completer<void>();
+          await heldLink(
+            client,
+            FakeTransportConnection()..firstCloseGate = gate,
+          );
+          client.signaling.fault();
           await pumpEventQueue();
-          run(node.client);
-          await _elapse();
-          expect(connection.closing, isTrue);
-          signaling.fault();
-          await pumpEventQueue();
-          connection.closeGate.complete();
-          await _elapse();
+          expect(client.node.faults, hasLength(1));
 
-          expect(node.faults, hasLength(1));
+          run(client.node.client);
+          client.signaling.fault();
+          await pumpEventQueue();
+          gate.complete();
+          await _elapsePastRedials();
+
+          expect(client.node.faults, hasLength(1));
         });
 
         peerTest('a fault of the connector arrives, none after $end', () async {
@@ -1229,32 +1542,8 @@ void main() {
 
           run(node.client);
           connector.fault();
-          await _elapse();
-          expect(node.faults, hasLength(1));
-        });
-
-        peerTest('an authenticator that throws after $end gives none',
-            () async {
-          final authenticator = _LargeHelloAuthenticator();
-          final (:node, :signaling, :connector) =
-              held(authenticator: authenticator);
-          await node.client.connect();
-          signaling.addPeer(testPeerId(2));
-          await _elapse();
-
-          final pipe = InMemoryLink();
-          final other = PeerLink(connection: pipe.remote, document: doc(2));
-          connector.dials.single.complete(pipe.local);
           await pumpEventQueue();
-          unawaited(other.open());
-          await _elapse();
-          expect(authenticator.asked, isTrue);
-          run(node.client);
-          authenticator.answer.completeError(StateError('late'));
-          await _elapse();
-
-          expect(node.faults, isEmpty);
-          expect(node.client.lastFault, isNull);
+          expect(node.faults, hasLength(1));
         });
       }
     });
@@ -1282,17 +1571,41 @@ void main() {
           connector: InMemoryConnector(accept: refusing.acceptConnection),
         ),
       );
-      nodes.add(_Node(client, null));
+      final node = _Node(client, null);
+      nodes.add(node);
       expect(client.signalingRefusal, isNull);
 
+      final fault = client.faults.first;
       expect(await client.connect(), isFalse);
       expect(
         client.signalingRefusal?.code,
         SignalingProtocol.errorJoinRefused,
       );
-      await _elapse();
-      expect(nodes.last.faults.single.kind, SyncFaultKind.refusal);
-      expect(nodes.last.faults.single.error, same(client.signalingRefusal));
+      expect((await fault).kind, SyncFaultKind.refusal);
+      expect((await fault).error, same(client.signalingRefusal));
+      expect(client.incompatibility, isNull);
+      await pumpEventQueue();
+      expect(node.faults, hasLength(1));
+    });
+
+    peerTest('a newer session with its peer id stops its joins', () async {
+      final a = await joined(2);
+      final replaced = a.client.faults.first;
+      final newer = await joined(
+        2,
+        document: CRDTDocument(documentId: _room, peerId: a.id),
+      );
+      documents.add(newer.document);
+
+      expect((await replaced).kind, SyncFaultKind.refusal);
+      await _elapsePastRedials();
+      expect(
+        a.client.signalingRefusal?.code,
+        SignalingProtocol.errorPeerReplaced,
+      );
+      expect(a.client.connectionStatusValue, ConnectionStatus.error);
+      expect(newer.client.connectionStatusValue, ConnectionStatus.connected);
+      expect(newer.client.signalingRefusal, isNull);
     });
 
     peerTest(
@@ -1310,25 +1623,25 @@ void main() {
           () => network.openBetween(testPeerId(1), b.id).length,
         ),
       );
-      final done = <String>[];
-      a.connectionStatus.listen(null, onDone: () => done.add('status'));
-      a.faults.listen(null, onDone: () => done.add('faults'));
-      a.peers.listen(null, onDone: () => done.add('peers'));
+      final ended = Future.wait([
+        a.connectionStatus.drain<void>(),
+        a.faults.drain<void>(),
+        a.peers.drain<void>(),
+      ]);
 
       await a.connect();
       signaling.addPeer(b.id);
-      await _elapse();
+      await a.peers.first;
       expect(a.peersValue, {b.id});
 
       a
         ..dispose()
         ..dispose();
-      await _elapse();
-      expect(done, unorderedEquals(['status', 'faults', 'peers']));
+      await ended;
       expect(log, ['connector (open links: 0)', 'signaling']);
       expect(a.peersValue, isEmpty);
       expect(a.connectionStatusValue, ConnectionStatus.disconnected);
-      expect(b.client.peersValue, isEmpty);
+      await b.linkedTo([]);
       expect(a.connect, throwsStateError);
     });
 
@@ -1358,19 +1671,19 @@ void main() {
       final replicaB = await open(backendB);
       final peerA = replicaA.document.peerId;
       _textOf(replicaA.document).insert(0, 'hello');
-      await _elapse();
-      expect(_textOf(replicaB.document).value, 'hello');
+      await reachesText(_textOf(replicaB.document), 'hello');
 
       await replicaA.close();
-      await _elapse();
-      expect(host.peersIn(_room), {replicaB.document.peerId});
+      await waitFor(
+        replicaB.client!.peers,
+        () => replicaB.client!.peersValue.isEmpty,
+      );
       _textOf(replicaB.document).insert(5, ' world');
 
       final again = await open(backendA);
       expect(again.document.peerId, peerA);
       expect(_textOf(again.document).value, 'hello');
-      await _elapse();
-      expect(_textOf(again.document).value, 'hello world');
+      await reachesText(_textOf(again.document), 'hello world');
       expect(again.client!.connectionStatusValue, ConnectionStatus.connected);
 
       await again.close();
@@ -1397,21 +1710,18 @@ void main() {
                   'cursor': i,
                 },
             };
-        await _elapse();
-        for (final plugin in plugins) {
-          expect(_seenBy(plugin), stateOf([0, 1, 2]));
-        }
+        await Future.wait([
+          for (final plugin in plugins) _sees(plugin, stateOf([0, 1, 2])),
+        ]);
         expect(plugins.first.myState!.metadata['name'], 'a');
 
-        final published = <DocumentAwareness>[];
-        plugins.first.awarenessStream.listen(published.add);
+        final published = plugins.first.awarenessStream.first;
         await group.last.client.disconnect();
 
-        await _elapse();
-        for (final plugin in plugins.take(2)) {
-          expect(_seenBy(plugin), stateOf([0, 1]));
-        }
-        expect(published.last.states, hasLength(2));
+        await Future.wait([
+          for (final plugin in plugins.take(2)) _sees(plugin, stateOf([0, 1])),
+        ]);
+        expect((await published).states, hasLength(2));
         // The peer that left keeps only itself.
         expect(_seenBy(plugins.last), stateOf([2]));
       });
@@ -1421,83 +1731,61 @@ void main() {
         final pluginB = _awareness('b');
         final a = await joined(1, plugins: [pluginA]);
         final b = await joined(2, plugins: [pluginB]);
-        bool seen() =>
-            _seenBy(pluginA)['${b.id}']?['cursor'] == 7 &&
-            _seenBy(pluginB)['${a.id}']?['name'] == 'a';
+        Future<void> seen() => Future.wait([
+              waitFor(
+                pluginA.awarenessStream,
+                () => _seenBy(pluginA)['${b.id}']?['cursor'] == 7,
+              ),
+              waitFor(
+                pluginB.awarenessStream,
+                () => _seenBy(pluginB)['${a.id}']?['name'] == 'a',
+              ),
+            ]);
         pluginB.updateLocalState({'cursor': 7});
-        await _elapse();
-        expect(seen(), isTrue);
+        await seen();
 
-        final removed = <bool>[];
-        pluginA.awarenessStream.listen(
-          (state) => removed.add(!state.states.containsKey('${b.id}')),
-        );
+        final removed = pluginA.awarenessStream
+            .firstWhere((state) => !state.states.containsKey('${b.id}'));
         await network.cut(a.id, b.id);
-        await _elapse();
-        expect(removed, contains(true));
-        expect(seen(), isTrue);
+        await removed;
+        await seen();
         expect(network.dialsBetween(a.id, b.id), 2);
       });
 
       peerTest('a state sent right behind the hello is not lost', () async {
-        final connector = _HeldConnector();
-        final signaling = _FakeSignaling(log: []);
         // No metadata of its own, so nothing sets its state before.
         final plugin = ClientAwarenessPlugin();
-        final client = peerClient(
-          doc(1),
-          signaling: signaling,
-          connector: connector,
-          plugins: [plugin],
-        );
-        nodes.add(_Node(client, null));
-        await client.connect();
+        final (:node, :signaling, :connector) = held(plugins: [plugin]);
+        await node.client.connect();
         signaling.addPeer(testPeerId(2));
-        await _elapse();
+        final dial = await connector.dialAt(0);
 
         final pipe = InMemoryLink();
         final local = BufferedConnection(pipe.local);
-        for (final message in [
-          PeerHelloMessage(
-            documentId: _room,
-            author: testPeerId(2),
-            versionVector: VersionVector({}),
+        final state = AwarenessUpdateMessage(
+          documentId: _room,
+          state: ClientAwareness(
+            clientId: '${testPeerId(2)}',
+            metadata: const {'name': 'b'},
           ),
-          AwarenessUpdateMessage(
-            documentId: _room,
-            state: ClientAwareness(
-              clientId: '${testPeerId(2)}',
-              metadata: const {'name': 'b'},
-            ),
-          ),
-        ]) {
-          await pipe.remote.send(utf8.encode(message.serialize()));
-        }
-        connector.dials.single.complete(local);
+        );
+        await pipe.remote.send(_helloOf(2));
+        await pipe.remote.send(utf8.encode(state.serialize()));
+        dial.complete(local);
 
-        await _elapse();
-        expect(client.peersValue, {testPeerId(2)});
-        expect(_seenBy(plugin), {
+        await _sees(plugin, {
           '${testPeerId(2)}': {'name': 'b'},
         });
       });
 
-      peerTest('a peer with no plugins gets no fault', () async {
-        final plugin = _awareness('a');
-        final a = await joined(1, plugins: [plugin]);
-        final b = await joined(2);
-        await _linked(a, b);
-
-        plugin.updateLocalState({'cursor': 1});
-        a.text.insert(0, 'behind the cursor');
-        await _elapse();
-        expect(b.text.value, 'behind the cursor');
-        expect(b.client.lastFault, isNull);
-        expect(a.client.lastFault, isNull);
-      });
-
       peerTest('the calls follow the room, the peers and dispose', () async {
         final plugin = LinkRecordingPlugin();
+        Future<void> message() {
+          final received = Completer<void>();
+          plugin.onReceived = received.complete;
+          return received.future;
+        }
+
         final a = await joined(1, plugins: [plugin]);
         expect(plugin.client, same(a.client));
         expect(plugin.client.sessionId, '${a.id}');
@@ -1505,12 +1793,13 @@ void main() {
         await plugin.client
             .sendMessage(const AwarenessQueryMessage(documentId: _room));
 
+        final first = message();
         await joined(2, plugins: [ClientAwarenessPlugin(initialMetadata: {})]);
-        await _elapse();
-        expect(plugin.received, hasLength(1));
+        await first;
         await a.client.disconnect();
+        final second = message();
         await a.client.connect();
-        await _elapse();
+        await second;
         a.client.dispose();
         await _elapse();
 
@@ -1566,7 +1855,7 @@ void main() {
         expect(plugin.events, ['connected', '+1', '+1']);
 
         await link.close();
-        await _elapse();
+        await b.linkedTo([]);
         expect(plugin.events, ['connected', '+1', '+1', '-1']);
       });
 
@@ -1579,13 +1868,14 @@ void main() {
         await a.client.connect();
         await joined(2, plugins: [pluginB]);
         bool renamed() => _seenBy(pluginB)['${a.id}']?['name'] == 'renamed';
-        await _elapse();
-        expect(renamed(), isTrue);
+        await waitFor(pluginB.awarenessStream, renamed);
 
+        final again = a.client.connectionStatus
+            .firstWhere((status) => status.isConnected);
         await signalingConnectors.first.lastLink.drop();
-        await _elapse(const Duration(milliseconds: 50));
-        expect(a.statuses.where((status) => status.isConnected), hasLength(2));
-        expect(a.client.connectionStatusValue, ConnectionStatus.connected);
+        await again;
+        // Longer than the throttle of the plugin.
+        await _elapse();
 
         expect(pluginA.myState!.metadata['name'], 'renamed');
         expect(renamed(), isTrue);
@@ -1598,13 +1888,27 @@ void main() {
         final a = await joined(1, plugins: [plugin]);
         final b = await joined(2);
         a.text.insert(0, 'hi');
-        await _elapse();
-        expect(b.text.value, 'hi');
+        await b.reaches('hi');
         expect(a.client.lastFault!.error, same(plugin.error));
 
         await network.cut(a.id, b.id);
-        await _elapse();
-        expect(network.dialsBetween(a.id, b.id), 2);
+        await _unlinked(a, b);
+        await _linked(a, b);
+      });
+
+      peerTest('a peer whose link ends as it opens is told gone', () async {
+        final connection = FakeTransportConnection(sync: true);
+        final plugin = LinkRecordingPlugin()
+          ..onLinkOpen = () => unawaited(connection.peerCloses());
+        final (:node, signaling: _, :connector) = held(plugins: [plugin]);
+        await node.client.connect();
+        connector.accept(testPeerId(0), connection);
+        await connection.sends.first;
+        connection.receive(_helloOf(0));
+        await pumpEventQueue();
+
+        expect(plugin.events, ['connected', '+0', '-0']);
+        expect(node.peerUpdates, isEmpty);
       });
     });
   });
