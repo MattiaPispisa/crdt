@@ -13,6 +13,7 @@ import 'package:test/test.dart';
 
 import '../../utils/list_of.dart';
 import '../../utils/original_fault.dart';
+import '../../utils/slow_storage.dart';
 
 /// No delay, so a test never waits on a timer it does not care about.
 const Duration _now = Duration.zero;
@@ -328,6 +329,33 @@ void main() {
       backend.snapshots['doc']!.saveSnapshot(older);
 
       expect(await registry.getLatestSnapshot('doc'), newest);
+    });
+
+    test(
+        'getLatestSnapshot holds what the document pruned, while it is written',
+        () async {
+      final slow = SlowStorageBackend();
+      final written = Completer<void>();
+      final registry = PersistentServerRegistry(
+        backend: slow,
+        writeDelay: _now,
+      );
+      addTearDown(() {
+        written.complete();
+        return registry.close();
+      });
+      await registry.addDocument('doc');
+      for (final change in _authored((list) => list.insert(0, 'a'))) {
+        await registry.applyChange('doc', change);
+      }
+
+      await pumpEventQueue();
+      slow.before[StorageCall.saveSnapshot] = () => written.future;
+      final document = (await registry.getDocument('doc'))!;
+      final snapshot = document.takeSnapshot();
+
+      expect(document.exportChanges(), isEmpty);
+      expect((await registry.getLatestSnapshot('doc'))?.id, snapshot.id);
     });
 
     test('compactAfter snapshots and prunes on its own', () async {

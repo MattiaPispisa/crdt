@@ -197,17 +197,27 @@ class PersistentServerRegistry
         .flush(throwOnError: true);
   }
 
-  /// The newest snapshot stored for [documentId].
+  /// The newest snapshot of [documentId], once the storage can bring back its
+  /// version.
   ///
   /// `null` when this registry does not serve [documentId], and `null` when it
-  /// serves it but no snapshot has been stored yet.
+  /// serves it but no snapshot has been taken yet.
   @override
   Future<Snapshot?> getLatestSnapshot(String documentId) async {
     if (!await hasDocument(documentId)) {
       return null;
     }
-    final open = await _openDocument(documentId);
-    return open.persistence.storage.snapshots.getLatestSnapshot();
+    final _OpenDocument(:document, :persistence) =
+        await _openDocument(documentId);
+    var snapshot = await persistence.storage.snapshots.getLatestSnapshot();
+    // It can be older than the history the document already pruned.
+    for (var newest = document.snapshot;
+        newest != null && newest.id != snapshot?.id;
+        newest = document.snapshot) {
+      await persistence.whenStored(newest.versionVector);
+      snapshot = newest;
+    }
+    return snapshot;
   }
 
   /// Forgets [documentId]: flushes it, closes it, and drops it from the

@@ -91,6 +91,8 @@
 - `CRDTReplica.close` closes the backend even when the storage fails to close.
 - `CRDTReplica.open` rethrows the error of `sync` also when the clean-up fails.
 - `PersistentServerRegistry` opens a document again after its release failed.
+- A client that joins while `PersistentServerRegistry` writes a snapshot gets that snapshot: it no longer
+  misses the changes the snapshot pruned.
 - `InMemoryCRDTServerRegistry.addDocument` keeps a document it already has.
 - With `alignedCompactAfter`, the aligned snapshot is taken again when only some authors wrote, and
   once when two pings align together.
