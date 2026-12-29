@@ -30,6 +30,33 @@ void main() {
     }
   });
 
+  test('every language has the sections and the points of the English', () {
+    final about = greyhoundConfig.about;
+    List<int> shape(AboutText text) => [
+      text.intro.length,
+      for (final section in text.sections) section.points.length,
+    ];
+
+    for (final (language, text) in [('it', about.it)]) {
+      expect(text, isNotNull, reason: language);
+      expect(shape(text!), shape(about.en), reason: language);
+    }
+  });
+
+  test('the name of crdt_lf links its site', () {
+    for (final locale in AppL10n.supportedLocales) {
+      final links = [
+        for (final line in _lines(greyhoundConfig.about.of(locale)))
+          for (final item in tryGetRichTextSync(line)!)
+            if (item.link != null) (item.text, item.link),
+      ];
+
+      expect(links, [
+        ('crdt_lf', 'https://mattiapispisa.it/crdt/'),
+      ], reason: locale.languageCode);
+    }
+  });
+
   testWidgets('the page shows the text of the app', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
