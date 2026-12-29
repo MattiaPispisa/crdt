@@ -3,6 +3,7 @@
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_flutter/crdt_lf_flutter.dart';
+import 'package:crdt_lf_sync/plugins.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -69,8 +70,16 @@ Widget _app({
 /// The (never connected) sync client is what attaches the awareness plugin;
 /// without it every cursor publication throws, since the plugin reads its
 /// client as soon as the selection moves.
-({CRDTDocument document, AwarenessService awareness, CRDTUndoManager undo})
-_room() {
+///
+/// With a [sessionId] the client counts as connected, and what the service
+/// publishes lands in `sent`.
+({
+  CRDTDocument document,
+  AwarenessService awareness,
+  CRDTUndoManager undo,
+  FakeSyncClient sync,
+})
+_room({String? sessionId}) {
   final document = CRDTDocument(peerId: PeerId.generate());
   final text = CRDTFugueTextHandler(document, kHandlerId);
   final undo = CRDTUndoManager(document)..track(text);
@@ -78,12 +87,12 @@ _room() {
   final sync = FakeSyncClient(
     document: document,
     plugins: [awareness.plugin],
-    sessionId: null,
+    sessionId: sessionId,
   );
   addTearDown(sync.dispose);
   addTearDown(awareness.dispose);
   addTearDown(document.dispose);
-  return (document: document, awareness: awareness, undo: undo);
+  return (document: document, awareness: awareness, undo: undo, sync: sync);
 }
 
 void main() {
@@ -425,6 +434,88 @@ void main() {
       find.byType(CrdtTextCursorsOverlay),
     );
     expect(overlay.cursors.map((cursor) => cursor.label), ['Anonimo', 'Ada']);
+
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets('the cursors of the others can be hidden without touching the '
+      'field or the published cursor', (tester) async {
+    final room = _room(sessionId: 'me');
+    final text =
+        room.document.registeredHandlers[kHandlerId]! as CRDTFugueTextHandler;
+    final settings = UserSettingsCubit(
+      config: testConfig,
+      storage: MemoryStorage(),
+    );
+
+    await tester.pumpWidget(
+      _app(
+        document: room.document,
+        awareness: room.awareness,
+        undo: room.undo,
+        settings: settings,
+      ),
+    );
+    await tester.showKeyboard(find.byType(TextField));
+    await tester.enterText(find.byType(TextField), 'hello');
+    await tester.pump(const Duration(milliseconds: 100));
+    // Through the plugin, so the peer survives the local cursor moves below.
+    room.awareness.plugin.onMessage(
+      AwarenessUpdateMessage(
+        documentId: room.document.documentId,
+        state: ClientAwareness(
+          clientId: 'a',
+          metadata: PeerState(
+            name: 'Ada',
+            color: Colors.blue,
+            base: text.stablePositionAt(2),
+          ).toJson(),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    List<Object> shownCursors() => tester
+        .widget<CrdtTextCursorsOverlay>(find.byType(CrdtTextCursorsOverlay))
+        .cursors
+        .map((cursor) => cursor.id)
+        .toList();
+    final editorState = tester.state<EditableTextState>(
+      find.byType(EditableText),
+    );
+    final controller = editorState.widget.controller
+      ..selection = const TextSelection(baseOffset: 1, extentOffset: 3);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(shownCursors(), ['a']);
+
+    settings.setShowOthersCursors(value: false);
+    await tester.pump();
+
+    expect(shownCursors(), isEmpty);
+    expect(
+      tester.state<EditableTextState>(find.byType(EditableText)),
+      same(editorState),
+    );
+    expect(editorState.widget.focusNode.hasFocus, isTrue);
+    expect(
+      controller.selection,
+      const TextSelection(baseOffset: 1, extentOffset: 3),
+    );
+
+    // The others still learn where this peer is.
+    room.sync.sent.clear();
+    controller.selection = const TextSelection.collapsed(offset: 4);
+    await tester.pump(const Duration(milliseconds: 100));
+    final published = room.sync.sent.whereType<AwarenessUpdateMessage>();
+    expect(published, isNotEmpty);
+    expect(published.last.state.metadata['cursor'], isNotNull);
+
+    settings.setShowOthersCursors(value: true);
+    await tester.pump();
+
+    expect(shownCursors(), ['a']);
+    expect(editorState.widget.focusNode.hasFocus, isTrue);
+    expect(controller.selection, const TextSelection.collapsed(offset: 4));
 
     await tester.pump(const Duration(milliseconds: 100));
   });

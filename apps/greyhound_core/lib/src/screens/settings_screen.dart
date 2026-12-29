@@ -224,6 +224,15 @@ class _EditorOptions extends StatelessWidget {
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
+            title: Text(context.l10n.othersCursors),
+            subtitle: Text(context.l10n.othersCursorsSubtitle),
+            value: settings.showOthersCursors,
+            onChanged: (value) => context
+                .read<UserSettingsCubit>()
+                .setShowOthersCursors(value: value),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
             title: Text(context.l10n.markdownPreview),
             subtitle: Text(context.l10n.markdownPreviewSubtitle),
             value: settings.showPlaceholder,

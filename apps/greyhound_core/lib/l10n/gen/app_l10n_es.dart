@@ -49,6 +49,13 @@ class AppL10nEs extends AppL10n {
       'Ajusta las líneas largas al ancho del editor, sin desplazamiento horizontal';
 
   @override
+  String get othersCursors => 'Cursores de los demás';
+
+  @override
+  String get othersCursorsSubtitle =>
+      'Muestra en qué punto del documento están los demás';
+
+  @override
   String get markdownPreview => 'Documento de ejemplo';
 
   @override

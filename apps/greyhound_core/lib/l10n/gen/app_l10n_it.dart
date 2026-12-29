@@ -49,6 +49,13 @@ class AppL10nIt extends AppL10n {
       'Manda a capo le righe lunghe, senza scorrimento orizzontale';
 
   @override
+  String get othersCursors => 'Cursori degli altri';
+
+  @override
+  String get othersCursorsSubtitle =>
+      'Mostra in che punto del documento si trovano gli altri';
+
+  @override
   String get markdownPreview => 'Documento di esempio';
 
   @override

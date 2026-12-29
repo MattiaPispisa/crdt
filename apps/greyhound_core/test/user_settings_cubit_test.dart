@@ -12,6 +12,14 @@ import 'helpers/test_config.dart';
 
 void main() {
   group('UserSettingsCubit', () {
+    test('shows the cursors of the others on a first visit', () {
+      final cubit = UserSettingsCubit(
+        config: testConfig,
+        storage: MemoryStorage(),
+      );
+      expect(cubit.state.showOthersCursors, isTrue);
+    });
+
     test('restores every setting from the previous session', () {
       final storage = MemoryStorage();
       UserSettingsCubit(config: testConfig, storage: storage)
@@ -21,7 +29,8 @@ void main() {
         ..setLanguage(AppLanguage.italian)
         ..setShowLineNumbers(value: true)
         ..setWordWrap(value: false)
-        ..setShowPlaceholder(value: false);
+        ..setShowPlaceholder(value: false)
+        ..setShowOthersCursors(value: false);
 
       // A fresh cubit over the same storage is what a relaunch looks like.
       final restored = UserSettingsCubit(
@@ -35,6 +44,7 @@ void main() {
       expect(restored.showLineNumbers, isTrue);
       expect(restored.wordWrap, isFalse);
       expect(restored.showPlaceholder, isFalse);
+      expect(restored.showOthersCursors, isFalse);
     });
 
     test('falls back per field on a payload it does not recognize', () {
@@ -62,6 +72,7 @@ void main() {
       expect(cubit.state.showLineNumbers, isFalse);
       expect(cubit.state.wordWrap, isTrue);
       expect(cubit.state.showPlaceholder, isTrue);
+      expect(cubit.state.showOthersCursors, isTrue);
     });
 
     test('stores under the settings key of the app', () {

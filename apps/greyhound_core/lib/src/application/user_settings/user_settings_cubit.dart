@@ -82,6 +82,12 @@ class UserSettingsCubit extends HydratedCubit<UserSettingsState> {
     emit(state.copyWith(showPlaceholder: value));
   }
 
+  /// Sets whether the editor draws the cursors of the other peers.
+  void setShowOthersCursors({required bool value}) {
+    _logger.info('Cursors of the others: $value');
+    emit(state.copyWith(showOthersCursors: value));
+  }
+
   @override
   UserSettingsState fromJson(Map<String, dynamic> json) =>
       SavedUserSettings.fromJson(json).toState(UserSettingsState.initial());

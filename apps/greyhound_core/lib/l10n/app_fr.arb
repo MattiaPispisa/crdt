@@ -14,6 +14,8 @@
   "lineNumbersSubtitle": "Affiche le numéro de chaque ligne dans la marge",
   "wordWrap": "Retour à la ligne automatique",
   "wordWrapSubtitle": "Adapte les longues lignes à la largeur de l’éditeur, sans défilement horizontal",
+  "othersCursors": "Curseurs des autres",
+  "othersCursorsSubtitle": "Affiche où se trouvent les autres dans le document",
   "markdownPreview": "Document d’exemple",
   "markdownPreviewSubtitle": "Affiche un exemple de document tant que le salon est vide",
   "viewChangelog": "Nouveautés",

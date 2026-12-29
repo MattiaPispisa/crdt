@@ -49,6 +49,7 @@ void main() {
     expect(cubit.state.showLineNumbers, isFalse);
     expect(cubit.state.wordWrap, isTrue);
     expect(cubit.state.showPlaceholder, isTrue);
+    expect(cubit.state.showOthersCursors, isTrue);
 
     // The switches sit below the fold of the test surface, far enough down
     // that the ListView has not built them yet.
@@ -60,11 +61,13 @@ void main() {
 
     await toggle('Line numbers');
     await toggle('Word wrap');
+    await toggle('Other people’s cursors');
     await toggle('Sample document');
 
     expect(cubit.state.showLineNumbers, isTrue);
     expect(cubit.state.wordWrap, isFalse);
     expect(cubit.state.showPlaceholder, isFalse);
+    expect(cubit.state.showOthersCursors, isFalse);
   });
 
   testWidgets('SettingsScreen stores the picked language', (tester) async {

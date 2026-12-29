@@ -183,6 +183,18 @@ abstract class AppL10n {
   /// **'Wrap long lines instead of scrolling sideways'**
   String get wordWrapSubtitle;
 
+  /// Editor option: show the cursors of the other people.
+  ///
+  /// In en, this message translates to:
+  /// **'Other people’s cursors'**
+  String get othersCursors;
+
+  /// Subtitle of the other people’s cursors option.
+  ///
+  /// In en, this message translates to:
+  /// **'Show where the others are in the document'**
+  String get othersCursorsSubtitle;
+
   /// Editor option: show the sample document in an empty room.
   ///
   /// In en, this message translates to:

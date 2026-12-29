@@ -113,17 +113,22 @@ class _EditorPaneState extends State<EditorPane> {
             ),
             const Divider(height: 1),
             Expanded(
-              child: ValueListenableBuilder<Map<String, PeerState>>(
-                valueListenable: widget.awareness.peers,
-                builder: (context, peers, child) => CrdtTextCursorsOverlay(
-                  id: kHandlerId,
-                  cursors: _toCursors(peers),
-                  child: child!,
-                ),
-                child: EditorSurface(
-                  controller: controller,
-                  focusNode: _focusNode,
-                ),
+              child: BlocSelector<UserSettingsCubit, UserSettingsState, bool>(
+                selector: (settings) => settings.showOthersCursors,
+                builder: (context, showCursors) =>
+                    ValueListenableBuilder<Map<String, PeerState>>(
+                      valueListenable: widget.awareness.peers,
+                      builder: (context, peers, child) =>
+                          CrdtTextCursorsOverlay(
+                            id: kHandlerId,
+                            cursors: showCursors ? _toCursors(peers) : const [],
+                            child: child!,
+                          ),
+                      child: EditorSurface(
+                        controller: controller,
+                        focusNode: _focusNode,
+                      ),
+                    ),
               ),
             ),
           ],

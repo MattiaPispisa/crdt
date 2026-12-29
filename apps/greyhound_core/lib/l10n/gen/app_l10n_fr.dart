@@ -50,6 +50,13 @@ class AppL10nFr extends AppL10n {
       'Adapte les longues lignes à la largeur de l’éditeur, sans défilement horizontal';
 
   @override
+  String get othersCursors => 'Curseurs des autres';
+
+  @override
+  String get othersCursorsSubtitle =>
+      'Affiche où se trouvent les autres dans le document';
+
+  @override
   String get markdownPreview => 'Document d’exemple';
 
   @override

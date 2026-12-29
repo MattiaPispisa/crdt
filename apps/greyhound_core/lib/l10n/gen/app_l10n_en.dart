@@ -49,6 +49,13 @@ class AppL10nEn extends AppL10n {
       'Wrap long lines instead of scrolling sideways';
 
   @override
+  String get othersCursors => 'Other people’s cursors';
+
+  @override
+  String get othersCursorsSubtitle =>
+      'Show where the others are in the document';
+
+  @override
   String get markdownPreview => 'Sample document';
 
   @override

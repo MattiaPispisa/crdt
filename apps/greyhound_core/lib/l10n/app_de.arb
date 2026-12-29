@@ -14,6 +14,8 @@
   "lineNumbersSubtitle": "Zeigt vor jeder Zeile die Nummer an",
   "wordWrap": "Zeilenumbruch",
   "wordWrapSubtitle": "Bricht lange Zeilen um, statt horizontal zu scrollen",
+  "othersCursors": "Cursor der anderen",
+  "othersCursorsSubtitle": "Zeigt an, wo sich die anderen im Dokument befinden",
   "markdownPreview": "Beispieldokument",
   "markdownPreviewSubtitle": "Zeigt ein Beispieldokument an, solange der Raum leer ist",
   "viewChangelog": "Neuerungen",
