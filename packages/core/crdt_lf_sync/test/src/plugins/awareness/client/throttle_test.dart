@@ -37,6 +37,10 @@ void main() {
 
         // Regression: the trailing call used to be dropped entirely.
         expect(calls, ['a', 'c']);
+
+        // It runs once.
+        async.elapse(window * 3);
+        expect(calls, ['a', 'c']);
         throttler.dispose();
       });
     });
@@ -87,6 +91,7 @@ void main() {
         throttler(() => calls.add(2)); // pending trailing
         throttler.dispose();
 
+        expect(async.pendingTimers, isEmpty);
         async.elapse(window * 2);
         expect(calls, [1]);
       });

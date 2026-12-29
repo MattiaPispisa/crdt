@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_sync/central_server.dart';
 import 'package:crdt_lf_sync/relay_server.dart';
 import 'package:test/test.dart';
 
@@ -141,6 +142,78 @@ void main() {
       expect(errors, isEmpty);
     });
 
+    test('no state goes out once the last client of a document has left',
+        () async {
+      final registry = InMemoryCRDTServerRegistry();
+      await registry.addDocument('doc');
+      final plugin = ServerAwarenessPlugin();
+      final server =
+          CentralSessionHost(serverRegistry: registry, plugins: [plugin]);
+      addTearDown(server.dispose);
+      // Asks for the status and never joins: it gets what is broadcast.
+      final watcher = FakeTransportConnection();
+      server.acceptConnection(watcher, sessionId: 'watcher');
+      await say(watcher, const DocumentStatusRequestMessage(documentId: 'doc'));
+      final a = FakeTransportConnection();
+      server.acceptConnection(a, sessionId: 'a');
+      await say(
+        a,
+        HandshakeRequestMessage(
+          documentId: 'doc',
+          author: PeerId.generate(),
+          versionVector: VersionVector({}),
+        ),
+      );
+      watcher.sent.clear();
+
+      await a.peerCloses();
+      await pumpEventQueue();
+      await say(watcher, const AwarenessQueryMessage(documentId: 'doc'));
+
+      expect(watcher.sent.messages(plugin.messageCodec), isEmpty);
+    });
+
+    test('an update that names another client changes nothing', () async {
+      final a = await join('a');
+      final b = await join('b');
+      await say(b, update('b', {'name': 'Bob'}));
+      final gone = await join('gone');
+      await gone.peerCloses();
+      await pumpEventQueue();
+      final all = [a, b]..forEach(takeSent);
+
+      await say(a, update('b', {'name': 'forged'}));
+      await say(a, update('gone', {'name': 'forged'}));
+
+      expect(all.map(takeSent), everyElement(isEmpty));
+      final c = await join('c');
+      expect(takeSent(c), [
+        state({
+          'a': {},
+          'b': {'name': 'Bob'},
+          'c': {},
+        }).toJson(),
+      ]);
+      expect(errors, isEmpty);
+    });
+
+    test('a document keeps the state while one of its clients stays', () async {
+      final a = await join('a');
+      final b = await join('b');
+      await say(b, update('b', {'name': 'Bob'}));
+      await a.peerCloses();
+      await pumpEventQueue();
+
+      final c = await join('c');
+
+      expect(takeSent(c), [
+        state({
+          'b': {'name': 'Bob'},
+          'c': {},
+        }).toJson(),
+      ]);
+    });
+
     test('a query is answered to its sender alone', () async {
       final a = await join('a');
       final b = await join('b');
@@ -189,7 +262,7 @@ void main() {
         final s = await stranger();
         takeSent(a);
 
-        await say(s, update('a', {'name': 'forged'}));
+        await say(s, update('s', {'name': 'uninvited'}));
         expect(takeSent(a), isEmpty);
 
         await say(a, const AwarenessQueryMessage(documentId: 'doc'));

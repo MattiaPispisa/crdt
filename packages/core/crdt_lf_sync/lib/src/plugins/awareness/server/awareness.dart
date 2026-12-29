@@ -80,7 +80,7 @@ class ServerAwarenessPlugin extends ServerSyncPlugin {
     AwarenessUpdateMessage message,
   ) async {
     final awareness = _documentAwareness[message.documentId];
-    if (awareness == null) {
+    if (awareness == null || message.state.clientId != session.id) {
       return;
     }
 
@@ -124,8 +124,12 @@ class ServerAwarenessPlugin extends ServerSyncPlugin {
     for (final documentId in documentIds) {
       final awareness = _documentAwareness[documentId]!;
       if (awareness.states.containsKey(session.id)) {
-        _documentAwareness[documentId] =
-            awareness.copyWithRemovedClient(session.id);
+        final remaining = awareness.copyWithRemovedClient(session.id);
+        if (remaining.states.isEmpty) {
+          _documentAwareness.remove(documentId);
+        } else {
+          _documentAwareness[documentId] = remaining;
+        }
 
         unawaited(
           tryCatchIgnore(() => _broadcastAwarenessState(documentId)),

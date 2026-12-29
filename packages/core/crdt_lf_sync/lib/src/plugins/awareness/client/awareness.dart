@@ -160,12 +160,18 @@ class ClientAwarenessPlugin extends ClientSyncPlugin
 
     _updateController(_awareness!);
 
-    void send() => _send(
-          AwarenessUpdateMessage(
-            state: state,
-            documentId: client.document.documentId,
-          ),
-        );
+    void send() {
+      // Held back past a reconnection: it names the session that ended.
+      if (client.sessionId != sessionId) {
+        return;
+      }
+      _send(
+        AwarenessUpdateMessage(
+          state: state,
+          documentId: client.document.documentId,
+        ),
+      );
+    }
 
     if (throttle) {
       _throttler(send);
