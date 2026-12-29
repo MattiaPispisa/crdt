@@ -212,6 +212,20 @@ void main() {
       expect(dag.containsNode(id2), isFalse);
     });
 
+    test('prune keeps in the version an author with newer nodes', () {
+      final gone = OperationId(
+        PeerId.generate(),
+        HybridLogicalClock(l: 1, c: 1),
+      );
+      dag
+        ..addNode(gone, {})
+        ..addNode(id1, {gone})
+        ..addNode(id2, {id1})
+        ..prune(VersionVector({gone.peerId: gone.hlc, author: id1.hlc}));
+
+      expect(Map.fromEntries(dag.versionVector.entries), {author: id2.hlc});
+    });
+
     test('prune removes a child while keeping the parent', () {
       // Build a small DAG where a child belongs to a different peer than its
       // parent, so we can prune the child without pruning the parent.
