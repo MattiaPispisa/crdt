@@ -261,7 +261,12 @@ class _RandomRun {
   List<RandomAction> get _hostileActions => [
         if (_system.compactClient is Supported)
           RandomAction('client snapshot', () {
-            final member = _anyone..compact();
+            final member = _anyone;
+            final whyNot = _system.whyNoSnapshotOf(member._client);
+            if (whyNot != null) {
+              return '$member ${_leaveOut('client snapshot', whyNot)}';
+            }
+            member.compact();
             return '$member';
           }),
         if (_system.server case Supported(value: final server)) ...[
@@ -274,11 +279,19 @@ class _RandomRun {
             return null;
           }),
           RandomAction('server restarts empty', () async {
+            if (server.whyNotEmpty case final whyNot?) {
+              return _leaveOut('server restarts empty', whyNot);
+            }
             await server.restartEmpty();
             return null;
           }),
         ],
       ];
+
+  String _leaveOut(String action, String whyNot) {
+    _count('left out "$action": $whyNot');
+    return 'left out, $whyNot';
+  }
 
   Member _join() => _start(
         _room._add(
@@ -420,7 +433,11 @@ class _RandomRun {
         contains(SyncFaultKind.data),
         reason: '${RandomChecks.fault}: $member',
       );
-      final excuse = _excuseOf(member.document, served);
+      final excuse = _excuseOf(
+        member.document,
+        served,
+        finalSnapshot: _system.finalSnapshotFor(member._client),
+      );
       expect(
         excuse,
         isNotNull,
@@ -433,8 +450,13 @@ class _RandomRun {
 
   /// What keeps [client] and [served] apart for good, or `null` when an
   /// exchange of messages can bring them together. A client sends its changes,
-  /// never its snapshot.
-  String? _excuseOf(CRDTDocument client, CRDTDocument served) {
+  /// never its snapshot. [finalSnapshot] is what [client] got last, if it
+  /// never asks again.
+  String? _excuseOf(
+    CRDTDocument client,
+    CRDTDocument served, {
+    required Snapshot? finalSnapshot,
+  }) {
     final sent = {for (final change in client.exportChanges()) change.id};
     final (known, stored) =
         (client.getVersionVector(), served.getVersionVector());
@@ -445,18 +467,29 @@ class _RandomRun {
       }
     }
 
-    final snapshot = served.snapshot;
+    if (_isConcurrent(client, served.snapshot)) {
+      return 'concurrent snapshots';
+    }
+    return _isConcurrent(client, finalSnapshot)
+        ? 'concurrent snapshots in the last state it got'
+        : null;
+  }
+
+  /// Whether [snapshot] has something that [client] lacks, and cannot merge.
+  static bool _isConcurrent(CRDTDocument client, Snapshot? snapshot) {
     if (snapshot == null ||
-        known.isStrictlyNewerOrEqualThan(snapshot.versionVector)) {
-      return null;
+        client
+            .getVersionVector()
+            .isStrictlyNewerOrEqualThan(snapshot.versionVector)) {
+      return false;
     }
     try {
       CRDTDocument()
         ..import(snapshot: client.snapshot, changes: client.exportChanges())
         ..import(snapshot: snapshot, merge: true, pruneHistory: false);
     } on ConcurrentSnapshotException {
-      return 'concurrent snapshots';
+      return true;
     }
-    return null;
+    return false;
   }
 }

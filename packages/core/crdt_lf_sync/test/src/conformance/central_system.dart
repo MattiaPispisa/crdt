@@ -9,36 +9,20 @@ import 'package:crdt_lf_sync/central_client.dart';
 import 'package:crdt_lf_sync/central_server.dart';
 import 'package:test/test.dart';
 
-import '../utils/in_memory_transport.dart';
-import '../utils/slow_calls.dart';
 import '../utils/slow_registry.dart';
 import '../utils/slow_storage.dart';
+import 'server_system.dart';
 import 'sync_conformance.dart';
 
 /// The server–client mode, on an in-memory transport.
-abstract class CentralSystem<R extends SlowRegistryCalls> extends SyncSystem
-    implements SyncServer {
-  CentralSystem()
-      : connectors = {},
-        _setup = const ServerSetup();
-
-  /// The connector of each client still open.
-  final Map<SystemClient, InMemoryConnector> connectors;
-  ServerSetup _setup;
+abstract class CentralSystem<R extends SlowRegistryCalls>
+    extends ServerSystem<CentralTestHost> {
   int? _alignedCompactAfter;
 
   late R registry;
-  late CentralTestHost host;
 
   /// A registry that holds nothing.
   R emptyRegistry();
-
-  /// Replaces the server with one that holds what this one held.
-  Future<void> restart();
-
-  /// What [document] is synced through: a broken system changes it.
-  TransportConnector wire(CRDTDocument document, InMemoryConnector connector) =>
-      connector;
 
   @override
   Future<void> open() => start(emptyRegistry());
@@ -47,76 +31,37 @@ abstract class CentralSystem<R extends SlowRegistryCalls> extends SyncSystem
   Future<void> start(R registry) async {
     this.registry = registry;
     await registry.addDocument(Room.documentId);
-    host = CentralTestHost(
-      serverRegistry: registry,
-      maxMessageSize: _setup.maxMessageSize,
-      messageCodec: _setup.joinsFragments ? null : _codecWithoutFragments,
-      plugins: [ServerAwarenessPlugin()],
-      alignedCompactAfter: _alignedCompactAfter,
+    await startHost(
+      CentralTestHost(
+        serverRegistry: registry,
+        maxMessageSize: setup.maxMessageSize,
+        messageCodec: setup.joinsFragments ? null : _codecWithoutFragments,
+        plugins: [ServerAwarenessPlugin()],
+        alignedCompactAfter: _alignedCompactAfter,
+      ),
     );
-    await host.start();
   }
 
   @override
-  SystemClient addClient(CRDTDocument document, ClientSetup setup) {
-    final sent = FrameLog();
-    final received = FrameLog();
-    final connector = InMemoryConnector(
-      accept: (connection) => host.acceptConnection(connection),
-      onLocalSend: sent.add,
-      onRemoteSend: received.add,
-      sendDelay: setup.sendDelay,
-    );
-    final awareness = ClientAwarenessPlugin();
-    final client = SystemClient(
+  CRDTSessionClient createClient(
+    CRDTDocument document,
+    ClientSetup setup,
+    TransportConnector connector,
+    ClientAwarenessPlugin awareness,
+  ) =>
       TransportCentralClient(
         document: document,
         author: document.peerId,
-        connector: wire(document, connector),
+        connector: connector,
         maxFrameSize: setup.maxFrameSize,
         maxMessageSize: setup.maxMessageSize,
         pingInterval: setup.pingInterval,
         plugins: [awareness],
-      ),
-      awareness: awareness,
-      sent: sent,
-      received: received,
-    );
-    connectors[client] = connector;
-    return client;
-  }
-
-  @override
-  Future<void> goOffline(SystemClient client) {
-    connectors[client]!.reachable = false;
-    return _drop(client);
-  }
-
-  @override
-  void goOnline(SystemClient client) => connectors[client]!.reachable = true;
-
-  @override
-  Future<void> cut(SystemClient client) => _drop(client);
-
-  Future<void> _drop(SystemClient client) async =>
-      connectors[client]!.links.lastOrNull?.drop();
-
-  @override
-  void close(SystemClient client) {
-    connectors.remove(client);
-    client.client.dispose();
-  }
+      );
 
   @override
   Future<void> settle() =>
       Future.delayed(CentralProtocol.reconnectInterval * 3);
-
-  @override
-  SyncPart<SyncServer> get server => Supported(this);
-
-  @override
-  SyncPart<void Function(SystemClient client)> get compactClient =>
-      Supported((client) => client.client.document.takeSnapshot());
 
   @override
   Map<String, Future<void> Function()> get extras => {
@@ -129,85 +74,32 @@ abstract class CentralSystem<R extends SlowRegistryCalls> extends SyncSystem
       };
 
   @override
-  Map<String, void Function()> get extraChecks => {
-        'the server has one session per client': () => expect(
-              host.sessionIds,
-              unorderedEquals([
-                for (final SystemClient(:client) in connectors.keys)
-                  if ((client as TransportCentralClient).sessionId
-                      case final id?)
-                    id,
-              ]),
-            ),
-      };
-
-  @override
   List<RandomAction> randomActions(RandomProfile profile, Random random) {
-    T pick<T>(List<T> choices) => choices[random.nextInt(choices.length)];
     if (profile == RandomProfile.hostile) {
-      _alignedCompactAfter = pick([null, 1, 4]);
+      _alignedCompactAfter = [null, 1, 4][random.nextInt(3)];
     }
     return [
-      RandomAction('sync request', () {
-        final client = pick(connectors.keys.toList()).client;
-        unawaited((client as TransportCentralClient).requestSync());
-        return '${client.author}';
-      }),
-      RandomAction('server restart', () async {
-        await restart();
-        return null;
-      }),
+      ...super.randomActions(profile, random),
       if (profile == RandomProfile.hostile)
         ...hostileCalls(
           () => registry,
           random,
           slow: RegistryCall.values,
           failing: RegistryCall.values,
+          // A registry that throws did not apply the change.
+          failingBefore: {RegistryCall.applyChange},
         ),
     ];
   }
 
-  /// Makes a [slow] call of [calls] take time, or the next [failing] one fail.
-  List<RandomAction> hostileCalls<C extends Enum>(
-    SlowCalls<C> Function() calls,
-    Random random, {
-    required List<C> slow,
-    required List<C> failing,
-  }) =>
-      [
-        RandomAction('slow $C', () {
-          final call = slow[random.nextInt(slow.length)];
-          final delay = Duration(milliseconds: 20 << random.nextInt(5));
-          final hooks = random.nextBool() ? calls().before : calls().after;
-          hooks[call] = () => Future<void>.delayed(delay);
-          return '${call.name} $delay';
-        }),
-        RandomAction('failing $C', () {
-          final call = failing[random.nextInt(failing.length)];
-          // A registry that throws did not apply the change.
-          final before = random.nextBool() || call == RegistryCall.applyChange;
-          final hooks = before ? calls().before : calls().after;
-          SlowCalls.once(hooks, call, () => throw const PlannedFailure());
-          return '${call.name} ${before ? 'before' : 'after'}';
-        }),
-      ];
-
   @override
-  Future<bool> recover() async {
+  Future<bool> recover() {
     registry.endSlowCalls();
-    // The server closes a session 10 s after a failure.
-    await Future<void>.delayed(const Duration(seconds: 11));
-    return false;
+    return super.recover();
   }
 
   @override
   String toString() => 'alignedCompactAfter: $_alignedCompactAfter';
-
-  @override
-  Future<void> dispose() => host.dispose();
-
-  @override
-  void setUp(ServerSetup setup) => _setup = setup;
 
   @override
   Future<CRDTDocument> read() async {
@@ -227,7 +119,7 @@ abstract class CentralSystem<R extends SlowRegistryCalls> extends SyncSystem
 }
 
 /// A host that tells which sessions it has.
-class CentralTestHost extends CentralSessionHost {
+class CentralTestHost extends CentralSessionHost implements TestHost {
   CentralTestHost({
     required super.serverRegistry,
     required super.maxMessageSize,
@@ -236,6 +128,7 @@ class CentralTestHost extends CentralSessionHost {
     super.alignedCompactAfter,
   });
 
+  @override
   Iterable<String> get sessionIds => sessions.keys;
 }
 

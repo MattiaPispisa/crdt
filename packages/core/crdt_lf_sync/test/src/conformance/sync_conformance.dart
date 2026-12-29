@@ -64,6 +64,14 @@ abstract class SyncSystem {
   /// settings of the system, which `toString` tells.
   List<RandomAction> randomActions(RandomProfile profile, Random random);
 
+  /// Why a random run must not take a snapshot of [client] now: the mode does
+  /// not support it. `null` when it does.
+  String? whyNoSnapshotOf(SystemClient client);
+
+  /// The snapshot in the last state that the server sent to [client], when a
+  /// client that cannot merge it never asks for another.
+  Snapshot? finalSnapshotFor(SystemClient client);
+
   /// Ends what the [randomActions] made slow or made fail, and waits until the
   /// system has reacted to every failure. Returns whether something is still
   /// lost, so that only a new connection of the clients brings it back.
@@ -86,6 +94,10 @@ abstract class SyncServer {
 
   /// Replaces the server with one that holds nothing.
   Future<void> restartEmpty();
+
+  /// Why a random run must not call [restartEmpty] now: the mode does not
+  /// support it. `null` when it does.
+  String? get whyNotEmpty;
 }
 
 /// A part of a [SyncSystem] that a mode can lack.
@@ -768,8 +780,8 @@ final _scenarios = [
       await _wait(60 * 1000);
 
       await room.server.compact();
-      expect((await room.server.read()).snapshot, isNotNull);
       await room.settle();
+      expect((await room.server.read()).snapshot, isNotNull);
       online.write('e');
       await room.join();
       await offline.goOnline();

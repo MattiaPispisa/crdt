@@ -36,6 +36,8 @@ const _serverLimit =
 const _clientLimit = 'a first state over the limit of the client stops it';
 const _aligned = 'nothing is lost when the server takes an aligned snapshot';
 const _restart = 'nothing is lost when the server restarts on what it stored';
+const _relayRestart =
+    'nothing is lost when the relay restarts on what it stored';
 const _release =
     'nothing is lost when the server releases the document from memory';
 
@@ -105,6 +107,13 @@ const _failures = <String, Map<String, String>>{
   'stays down after a restart': {_restart: FinalChecks.connected},
   'deletes a document it releases': {_release: FinalChecks.edits},
   'has no server': {},
+  'loses an ack of the relay': {
+    _transaction:
+        'a connected client waits only for the ack of a refused change',
+  },
+  'has a relay that stays down after a restart': {
+    _relayRestart: FinalChecks.connected,
+  },
 };
 
 /// What the random runs of a profile must report on each system of
@@ -151,6 +160,16 @@ const _randomFailures = <String, Map<RandomProfile, String>>{
     RandomProfile.hostile: RandomChecks.excuse,
   },
   'has no server': {},
+  'has a relay that keeps the session of a client that left': {
+    RandomProfile.quiet: 'the server has one session per client',
+    RandomProfile.hostile: 'the server has one session per client',
+  },
+  'has a relay that forgets what it holds': {
+    RandomProfile.hostile: RandomChecks.excuse,
+  },
+  'has a relay that makes up a concurrent snapshot': {
+    RandomProfile.hostile: RandomChecks.excuse,
+  },
 };
 
 void main() {

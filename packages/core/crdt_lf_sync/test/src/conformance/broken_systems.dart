@@ -16,11 +16,14 @@ import 'dart:typed_data';
 import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/central_client.dart';
+import 'package:crdt_lf_sync/relay_client.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 
 import '../utils/in_memory_transport.dart';
 import '../utils/slow_registry.dart';
 import 'central_system.dart';
+import 'relay_system.dart';
+import 'server_system.dart';
 import 'sync_conformance.dart';
 
 /// Every broken system, by what is wrong with it.
@@ -53,6 +56,8 @@ final brokenSystems = <String, SyncSystem Function()>{
   'stays down after a restart': _StaysDown.new,
   'deletes a document it releases': _DeletesReleased.new,
   'has no server': _HasNoServer.new,
+  'loses an ack of the relay': _LosesAck.new,
+  'has a relay that stays down after a restart': _RelayStaysDown.new,
 };
 
 /// Every system that is broken in the random runs, by what is wrong with it.
@@ -70,6 +75,10 @@ final brokenInRandomRuns = <String, SyncSystem Function()>{
   'forgets what it holds': _ForgetsHeld.new,
   'makes up a concurrent snapshot': _MakesUpSnapshot.new,
   'has no server': _HasNoServer.new,
+  'has a relay that keeps the session of a client that left': () =>
+      _RelayKeepsSessions(after: 1),
+  'has a relay that forgets what it holds': _RelayForgetsHeld.new,
+  'has a relay that makes up a concurrent snapshot': _RelayMakesUpSnapshot.new,
 };
 
 void main() {
@@ -80,7 +89,7 @@ void main() {
 }
 
 /// Changes the messages between the clients and the server.
-class _Tampered extends InMemoryCentralSystem {
+mixin _Tampering<H extends TestHost> on ServerSystem<H> {
   /// What arrives of [message], [sent] by [client] or for it.
   Message? change(_Wire client, Message message, {required bool sent}) =>
       message;
@@ -93,12 +102,17 @@ class _Tampered extends InMemoryCentralSystem {
       _Wire(document, connector, change);
 }
 
-/// Reads and writes the messages of the central mode and of the awareness.
+class _Tampered extends InMemoryCentralSystem with _Tampering {}
+
+class _TamperedRelay extends RelaySystem with _Tampering {}
+
+/// Reads and writes the messages of the server modes and of the awareness.
 final _codec = JsonMessageCodec<Message>(
   toJson: (message) => message.toJson(),
   fromJson: (json) =>
       AwarenessMessage.fromJson(json) ??
       CentralMessage.fromJson(json) ??
+      RelayMessage.fromJson(json) ??
       Message.fromJson(json),
 );
 
@@ -287,11 +301,9 @@ class _FragmentLosingWire extends _Wire {
           : super.pass(data, sent: sent);
 }
 
-/// The connection number [after] of a client is never closed.
-class _KeepsSessions extends InMemoryCentralSystem {
-  _KeepsSessions({this.after = 5});
-
-  final int after;
+/// The connections of a client are never closed, from number [after] on.
+mixin _KeepingSessions<H extends TestHost> on ServerSystem<H> {
+  int get after;
 
   @override
   TransportConnector wire(
@@ -299,6 +311,20 @@ class _KeepsSessions extends InMemoryCentralSystem {
     InMemoryConnector connector,
   ) =>
       _SessionKeepingWire(document, connector, after);
+}
+
+class _KeepsSessions extends InMemoryCentralSystem with _KeepingSessions {
+  _KeepsSessions({this.after = 5});
+
+  @override
+  final int after;
+}
+
+class _RelayKeepsSessions extends RelaySystem with _KeepingSessions {
+  _RelayKeepsSessions({required this.after});
+
+  @override
+  final int after;
 }
 
 class _SessionKeepingWire extends _Wire {
@@ -313,7 +339,7 @@ class _SessionKeepingWire extends _Wire {
   @override
   Future<TransportConnection> connect() async {
     final connection = await super.connect();
-    return connector.links.length == after
+    return connector.links.length >= after
         ? _UnclosedConnection(connection, this)
         : connection;
   }
@@ -638,18 +664,81 @@ class _ForgetsHeld extends _Tampered {
           : message;
 }
 
+Snapshot _snapshotOfAnother() {
+  final document = CRDTDocument();
+  CRDTFugueTextHandler(document, Room.textId).insert(0, '?');
+  return document.takeSnapshot();
+}
+
 class _MakesUpSnapshot extends _Tampered {
   late final Snapshot _made = _snapshotOfAnother();
-
-  static Snapshot _snapshotOfAnother() {
-    final document = CRDTDocument();
-    CRDTFugueTextHandler(document, Room.textId).insert(0, '?');
-    return document.takeSnapshot();
-  }
 
   @override
   Message? change(_Wire client, Message message, {required bool sent}) =>
       client.document.snapshot != null
           ? _served(message, snapshot: (_) => _made)
+          : message;
+}
+
+/// Only the ack of the title, so that no other scenario fails.
+class _LosesAck extends _TamperedRelay {
+  final Set<_Wire> _waiting = {};
+
+  @override
+  Message? change(_Wire client, Message message, {required bool sent}) {
+    if (message is RelayPushMessage && _hasTitle(message)) {
+      _waiting.add(client);
+    }
+    return message is RelayAckMessage && _waiting.remove(client)
+        ? null
+        : message;
+  }
+
+  static bool _hasTitle(RelayPushMessage message) => message.changes.any(
+        (blob) =>
+            _operationOf(Change.fromBytes(base64Decode(blob))).handlerId ==
+            'title',
+      );
+}
+
+class _RelayStaysDown extends RelaySystem {
+  @override
+  Future<void> restart() async {
+    await super.restart();
+    await host.stop();
+  }
+}
+
+/// [message] with another state of the room.
+Message _welcomed(Message message, {String? snapshot, List<String>? changes}) =>
+    message is RelayWelcomeMessage
+        ? RelayWelcomeMessage(
+            documentId: message.documentId,
+            sessionId: message.sessionId,
+            snapshot: snapshot,
+            changes: changes ?? message.changes,
+            seq: message.seq,
+            logLength: message.logLength,
+            compact: false,
+            acceptsFragments: message.acceptsFragments,
+          )
+        : message;
+
+/// A client with a snapshot stops, as if only it held the changes.
+class _RelayForgetsHeld extends _TamperedRelay {
+  @override
+  Message? change(_Wire client, Message message, {required bool sent}) =>
+      client.document.snapshot != null
+          ? _welcomed(message, changes: const [])
+          : message;
+}
+
+class _RelayMakesUpSnapshot extends _TamperedRelay {
+  late final String _made = base64Encode(_snapshotOfAnother().toBytes());
+
+  @override
+  Message? change(_Wire client, Message message, {required bool sent}) =>
+      client.document.snapshot != null
+          ? _welcomed(message, snapshot: _made)
           : message;
 }
