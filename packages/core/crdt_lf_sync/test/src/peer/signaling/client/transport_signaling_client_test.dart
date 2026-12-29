@@ -27,14 +27,23 @@ void main() {
     late List<TransportConnection> hostSides;
     late List<SyncFault> faults;
 
+    /// One event for each frame the host gets.
+    late StreamController<void> frames;
+
     /// A test in fake time, on a new [client].
     void clientTest(String description, Future<void> Function() body) {
       test(description, () {
         return inFakeTime(() async {
           hostSides = [];
           faults = [];
+          frames = StreamController<void>.broadcast();
           self = PeerId.generate();
-          connector = InMemoryConnector(accept: hostSides.add);
+          connector = InMemoryConnector(
+            accept: (hostSide) {
+              hostSides.add(hostSide);
+              hostSide.incoming.listen((_) => frames.add(null));
+            },
+          );
           client = TransportSignalingClient(
             connector: connector,
             handshakeTimeout: const Duration(milliseconds: 200),
@@ -53,8 +62,9 @@ void main() {
 
     /// Starts a join; the host answers the join frame with [answer].
     Future<bool> joinAnswered(Message answer) async {
+      final joinArrives = frames.stream.first;
       final joining = client.join(room: room, peerId: self);
-      await pumpEventQueue();
+      await joinArrives;
       final hostSide = hostSides.last;
       await hostSide.send(wireCodec.encode(answer)!);
       return joining;
@@ -81,7 +91,9 @@ void main() {
         Protocol.errorUnsupportedProtocolVersion,
       );
 
-      // Terminal: one fault, and no other connection.
+      // Terminal: the connection is closed, one fault, and no other one.
+      await pumpEventQueue();
+      expect(connector.lastLink.remote.isConnected, isFalse);
       await _elapsePastReconnects();
       expect(client.connectionStatusValue, ConnectionStatus.unsupported);
       expect(connector.links, hasLength(1));
@@ -117,10 +129,75 @@ void main() {
       await hostSends(
         SignalingSignalMessage(documentId: room, to: self, payload: 'x'),
       );
+      // Read after the others, so they are all handled once these are.
+      final joined = client.peerEvents.first;
+      final signal = client.payloads.first;
+      await hostSends(
+        SignalingPeerJoinedMessage(documentId: room, peerId: other),
+      );
+      await hostSends(
+        SignalingSignalMessage(
+          documentId: room,
+          to: self,
+          from: other,
+          payload: 'y',
+        ),
+      );
+      await Future.wait([joined, signal]);
 
-      expect(events, isEmpty);
-      expect(payloads, isEmpty);
-      expect(client.peers, isEmpty);
+      expect(events, [SignalingPeerEvent.joined(other)]);
+      expect(payloads.map((payload) => payload.payload), ['y']);
+    });
+
+    clientTest('the status is told once for each change', () async {
+      final statuses = <ConnectionStatus>[];
+      client.connectionStatus.listen(statuses.add);
+      await joinAnswered(
+        const SignalingJoinedMessage(documentId: room, peers: []),
+      );
+
+      // Each send that goes through reports the connection as up.
+      await client.send(PeerId.generate(), 'x');
+      await client.send(PeerId.generate(), 'x');
+      await pumpEventQueue();
+
+      expect(statuses, [
+        ConnectionStatus.connecting,
+        ConnectionStatus.connected,
+      ]);
+    });
+
+    clientTest('leave after a terminal refusal is disconnected', () async {
+      await joinAnswered(
+        const ErrorMessage(
+          documentId: room,
+          code: SignalingProtocol.errorJoinRefused,
+          message: 'no',
+        ),
+      );
+      expect(client.connectionStatusValue, ConnectionStatus.error);
+
+      await client.leave();
+
+      expect(client.connectionStatusValue, ConnectionStatus.disconnected);
+      expect(client.room, isNull);
+      expect(client.peerId, isNull);
+    });
+
+    clientTest('a refusal ends the join before its timeout', () async {
+      final joining = joinAnswered(
+        const ErrorMessage(
+          documentId: room,
+          code: SignalingProtocol.errorRoomFull,
+          message: 'full',
+        ),
+      );
+
+      // The handshake timeout is 200 ms.
+      expect(
+        await joining.timeout(const Duration(milliseconds: 100)),
+        isFalse,
+      );
     });
 
     clientTest('a join the host never answers retries on a new connection',
@@ -198,10 +275,11 @@ void main() {
         const SignalingJoinedMessage(documentId: room, peers: []),
       );
 
+      final joinArrives = frames.stream.first;
       final leaving = client.leave();
       final rejoining = client.join(room: room, peerId: self);
       await leaving;
-      await pumpEventQueue();
+      await joinArrives;
       await hostSends(
         const SignalingJoinedMessage(documentId: room, peers: []),
       );
@@ -351,19 +429,48 @@ void main() {
         );
       });
 
-      clientTest('an error that arrives during leave is no fault', () async {
+      clientTest('an error left for after a leave is no fault', () async {
+        final errors = <ErrorMessage>[];
+        client.errors.listen(errors.add);
+        final seen = <(int, int)>[];
+
+        // No event tells that a frame is queued in the client: leave one turn
+        // later each time, until the error is read with the leave started.
+        for (var turns = 0; turns < 10; turns++) {
+          errors.clear();
+          faults.clear();
+          await joinAnswered(
+            const SignalingJoinedMessage(documentId: room, peers: []),
+          );
+          unawaited(
+            hostSides.last.send(
+              wireCodec.encode(error(SignalingProtocol.errorPeerBusy))!,
+            ),
+          );
+          for (var i = 0; i < turns; i++) {
+            await Future<void>.microtask(() {});
+          }
+          await client.leave();
+          await pumpEventQueue();
+          seen.add((errors.length, faults.length));
+        }
+
+        expect(seen, contains((1, 0)));
+      });
+
+      clientTest('a connection lost after an error in the room is a fault too',
+          () async {
         await joinAnswered(
           const SignalingJoinedMessage(documentId: room, peers: []),
         );
+        await hostSends(error(SignalingProtocol.errorPeerBusy));
+        final lost = client.faults.first;
 
-        unawaited(
-          hostSides.last.send(
-            wireCodec.encode(error(SignalingProtocol.errorPeerBusy))!,
-          ),
-        );
-        await client.leave();
-        await pumpEventQueue();
-        expect(faults, isEmpty);
+        await connector.lastLink.drop();
+
+        // Before the next join can time out, after 200 ms.
+        final fault = await lost.timeout(const Duration(milliseconds: 100));
+        expect(fault.kind, SyncFaultKind.connection);
       });
 
       clientTest('close ends the stream', () async {

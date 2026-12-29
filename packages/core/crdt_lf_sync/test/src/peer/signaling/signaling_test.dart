@@ -11,9 +11,7 @@ import 'package:test/test.dart';
 
 import '../../utils/in_memory_transport.dart';
 
-/// Lets [duration] of fake time pass; by default, enough for a round trip.
-Future<void> _elapse([Duration duration = const Duration(milliseconds: 5)]) =>
-    Future<void>.delayed(duration);
+Future<void> _elapse(Duration duration) => Future<void>.delayed(duration);
 
 /// Lets pass more than a hundred times the longest reconnect delay.
 Future<void> _elapsePastReconnects() => _elapse(const Duration(seconds: 5));
@@ -21,36 +19,40 @@ Future<void> _elapsePastReconnects() => _elapse(const Duration(seconds: 5));
 /// A signaling client, its connector and what it observed.
 class _Peer {
   _Peer(this.client, this.connector, this.peerId) {
-    client.peerEvents.listen((event) {
-      events.add(event);
-      _recorded.add(event);
-    });
-    client.payloads.listen(payloads.add);
-    client.errors.listen(errors.add);
+    client.peerEvents.listen((event) => _record(events, event));
+    client.payloads.listen((payload) => _record(payloads, payload));
+    client.errors.listen((error) => _record(errors, error));
   }
 
   final TransportSignalingClient client;
   final InMemoryConnector connector;
   final PeerId peerId;
   final List<SignalingPeerEvent> events = [];
-  final StreamController<SignalingPeerEvent> _recorded =
-      StreamController.broadcast(sync: true);
   final List<SignalingPayload> payloads = [];
   final List<ErrorMessage> errors = [];
+  final StreamController<void> _recorded =
+      StreamController.broadcast(sync: true);
+
+  void _record<T>(List<T> list, T value) {
+    list.add(value);
+    _recorded.add(null);
+  }
+
+  /// Waits until [done] is true of what was recorded.
+  Future<void> until(bool Function() done) => waitFor(_recorded.stream, done);
 
   /// Waits until [events] holds [event].
-  Future<void> sees(SignalingPeerEvent event) async {
-    if (!events.contains(event)) {
-      await _recorded.stream.firstWhere((e) => e == event);
-    }
-  }
+  Future<void> sees(SignalingPeerEvent event) =>
+      until(() => events.contains(event));
 
   /// Waits until the client is in [status].
-  Future<void> reaches(ConnectionStatus status) async {
-    if (client.connectionStatusValue != status) {
-      await client.connectionStatus.firstWhere((s) => s == status);
-    }
-  }
+  Future<void> reaches(ConnectionStatus status) => waitFor(
+        client.connectionStatus,
+        () => client.connectionStatusValue == status,
+      );
+
+  /// Waits until a payload arrived.
+  Future<void> hears() => until(() => payloads.isNotEmpty);
 }
 
 void main() {
@@ -134,6 +136,7 @@ void main() {
       await b.client.leave();
       expect(b.client.peers, isEmpty);
       expect(b.client.room, isNull);
+      expect(b.client.peerId, isNull);
       expect(b.client.connectionStatusValue, ConnectionStatus.disconnected);
       // Its own leave takes the others away.
       await b.sees(SignalingPeerEvent.left(a.peerId));
@@ -144,8 +147,14 @@ void main() {
       expect(a.events.last, SignalingPeerEvent.left(b.peerId));
       expect(c.events.last, SignalingPeerEvent.left(b.peerId));
       expect(host.peersIn(room), {a.peerId, c.peerId});
+    });
 
-      // Another room is another presence.
+    signalingTest('another room is another presence', () async {
+      startHost();
+      final a = await joined();
+      final c = await joined();
+      await a.sees(SignalingPeerEvent.joined(c.peerId));
+
       final d = await joined(inRoom: 'room-2');
       expect(d.client.peers, isEmpty);
       expect(a.client.peers, {c.peerId});
@@ -212,7 +221,8 @@ void main() {
       c.connector.lastLink.local.incoming.listen(received.add);
 
       await a.client.send(b.peerId, 'offer');
-      await _elapse();
+      await b.hears();
+      await pumpEventQueue();
 
       expect(b.payloads.single.from, a.peerId);
       expect(b.payloads.single.payload, 'offer');
@@ -222,7 +232,7 @@ void main() {
 
       // A peer not in the room: an error, the connection stays up.
       await a.client.send(PeerId.generate(), 'lost');
-      await _elapse();
+      await a.until(() => a.errors.isNotEmpty);
       expect(a.errors.single.code, SignalingProtocol.errorPeerNotFound);
       expect(a.client.connectionStatusValue, ConnectionStatus.connected);
       expect(a.client.refusal, isNull);
@@ -245,7 +255,13 @@ void main() {
       expect(await host.start(), isTrue);
       await a.reaches(ConnectionStatus.connected);
       await b.reaches(ConnectionStatus.connected);
-      await _elapse();
+      // The first one back learns of the other once that one joins.
+      for (final (one, other) in [(a, b), (b, a)]) {
+        await waitFor(
+          one.client.peerEvents,
+          () => one.client.peers.contains(other.peerId),
+        );
+      }
       expect(host.peersIn(room), {a.peerId, b.peerId});
       expect(a.client.peers, {b.peerId});
       expect(b.client.peers, {a.peerId});
@@ -264,7 +280,8 @@ void main() {
 
       await a.reaches(ConnectionStatus.reconnecting);
       await a.reaches(ConnectionStatus.connected);
-      await _elapse();
+      await b.until(() => b.events.length >= 3);
+      await pumpEventQueue();
       expect(a.connector.links, hasLength(2));
       expect(b.events, [
         SignalingPeerEvent.joined(a.peerId),
@@ -277,7 +294,7 @@ void main() {
       expect(a.client.peers, {b.peerId});
 
       await a.client.send(b.peerId, 'after reconnect');
-      await _elapse();
+      await b.hears();
       expect(b.payloads.single.from, a.peerId);
     });
 
@@ -334,11 +351,20 @@ void main() {
 
       // A payload for the id reaches the newer connection.
       await other.client.send(id, 'hi');
-      await _elapse();
+      await second.hears();
+      await pumpEventQueue();
       expect(second.payloads.single.payload, 'hi');
       expect(first.payloads, isEmpty);
+    });
 
-      // join again clears the refusal and takes the id back.
+    signalingTest('join again clears the refusal and takes the id back',
+        () async {
+      startHost();
+      final id = PeerId.generate();
+      final first = await joined(peerId: id);
+      final second = await joined(peerId: id);
+      await first.reaches(ConnectionStatus.error);
+
       expect(await first.client.join(room: room, peerId: id), isTrue);
       expect(first.client.refusal, isNull);
       await second.reaches(ConnectionStatus.error);
@@ -409,10 +435,6 @@ void main() {
         () => a.client.join(room: room, peerId: a.peerId),
         throwsStateError,
       );
-    });
-
-    test('maxPeers below 1 throws', () {
-      expect(() => SignalingHost(maxPeers: 0), throwsArgumentError);
     });
   });
 }

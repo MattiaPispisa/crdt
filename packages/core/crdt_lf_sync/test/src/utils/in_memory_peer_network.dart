@@ -127,7 +127,7 @@ class InMemoryPeerNetwork {
 /// The [PeerConnector] of one peer of an [InMemoryPeerNetwork].
 class InMemoryPeerConnector implements PeerConnector {
   InMemoryPeerConnector._(this._network, this.peerId)
-      : _incoming = StreamController<IncomingPeerConnection>.broadcast();
+      : _incoming = StreamController<IncomingPeerConnection>();
 
   final InMemoryPeerNetwork _network;
   final StreamController<IncomingPeerConnection> _incoming;
@@ -155,6 +155,7 @@ class InMemoryPeerConnector implements PeerConnector {
   @override
   Future<void> close() async {
     _closed = true;
-    await _incoming.close();
+    // Not awaited: it completes only once a listener takes the done event.
+    unawaited(_incoming.close());
   }
 }

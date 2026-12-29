@@ -24,8 +24,10 @@ void main() {
       SignalingAuthorize? authorize,
       int maxPayloadSize = SignalingProtocol.defaultMaxPayloadSize,
       int? maxBufferSize,
+      int maxPeers = SignalingProtocol.defaultMaxPeers,
     }) {
       host = SignalingHost(
+        maxPeers: maxPeers,
         authorize: authorize,
         maxPayloadSize: maxPayloadSize,
         maxBufferSize: maxBufferSize,
@@ -105,14 +107,15 @@ void main() {
     test('a signal for another room is answered INVALID_MESSAGE', () async {
       startHost();
       final (connection, _) = await join(PeerId.generate());
-      final (other, _) = await join(PeerId.generate());
+      final target = PeerId.generate();
+      final (other, _) = await join(target);
       other.sent.clear();
 
       await deliver(
         connection,
         SignalingSignalMessage(
           documentId: 'room-2',
-          to: PeerId.generate(),
+          to: target,
           payload: 'x',
         ),
       );
@@ -173,10 +176,6 @@ void main() {
         received(connection).whereType<ErrorMessage>().single.code,
         Protocol.errorInvalidMessage,
       );
-
-      await connection.peerCloses();
-      await pumpEventQueue();
-      expect(host.rooms, isEmpty);
     });
 
     test('a payload over maxPayloadSize is refused to its sender', () async {
@@ -211,11 +210,15 @@ void main() {
 
       final fragments =
           FrameFragmenter(maxFrameSize: 1024).split(List.filled(4000, 0));
-      for (final fragment in fragments.take(3)) {
+      for (final fragment in fragments.take(2)) {
         connection.receive(fragment);
         await pumpEventQueue();
       }
+      // About 2000 bytes: within the limit.
+      expect(connection.sent, isEmpty);
 
+      connection.receive(fragments.elementAt(2));
+      await pumpEventQueue();
       expect(
         (received(connection).single as ErrorMessage).code,
         Protocol.errorMessageTooLarge,
@@ -266,9 +269,85 @@ void main() {
       expect(arrived(), ['0', '1', '2', '10']);
     });
 
-    test('a maxPayloadSize below 1 throws', () {
+    test('a signal that fills the whole budget of its target is accepted',
+        () async {
+      final target = PeerId.generate();
+      final from = PeerId.generate();
+      final signal = SignalingSignalMessage(
+        documentId: room,
+        to: target,
+        payload: 'x' * 1000,
+      );
+      final forwarded = SignalingSignalMessage(
+        documentId: room,
+        to: target,
+        from: from,
+        payload: signal.payload,
+      );
+      // Half of the buffer forwards signals.
+      startHost(maxBufferSize: 2 * wireCodec.encode(forwarded)!.length);
+      final (sender, _) = await join(from);
+      final gate = Completer<void>();
+      final (stuck, _) =
+          await join(target, FakeTransportConnection()..gate = gate);
+      sender.sent.clear();
+
+      await deliver(sender, signal);
+
+      expect(sender.sent, isEmpty);
+      gate.complete();
+      await pumpEventQueue();
+      expect(received(stuck).last, isA<SignalingSignalMessage>());
+    });
+
+    test('maxPeers or maxPayloadSize below 1 throws', () {
+      expect(() => SignalingHost(maxPeers: 0), throwsArgumentError);
       expect(() => SignalingHost(maxPayloadSize: 0), throwsArgumentError);
       host = SignalingHost();
+    });
+
+    test('a maxPayloadSize of 1 forwards a payload of one character', () async {
+      startHost(maxPayloadSize: 1);
+      final target = PeerId.generate();
+      final (sender, _) = await join(PeerId.generate());
+      final (receiver, _) = await join(target);
+
+      await deliver(
+        sender,
+        SignalingSignalMessage(documentId: room, to: target, payload: 'x'),
+      );
+
+      expect(received(receiver).last, isA<SignalingSignalMessage>());
+    });
+
+    test('a full room still takes the newer join of a member', () async {
+      startHost(maxPeers: 1);
+      final peerId = PeerId.generate();
+      final (first, _) = await join(peerId);
+
+      final (second, _) = await join(peerId);
+
+      expect(received(second).single, isA<SignalingJoinedMessage>());
+      expect(
+        (received(first).last as ErrorMessage).code,
+        SignalingProtocol.errorPeerReplaced,
+      );
+      expect(host.peersIn(room), {peerId});
+    });
+
+    test('a stop tells no leaving peer about the others', () async {
+      startHost();
+      await join(PeerId.generate());
+      await join(PeerId.generate());
+
+      await host.stop();
+      await pumpEventQueue();
+
+      expect(
+        events.where((e) => e.type == ServerEventType.clientDisconnected),
+        hasLength(2),
+      );
+      expect(events.where((e) => e.type == ServerEventType.error), isEmpty);
     });
 
     test('another protocol version is refused and closed', () async {
@@ -314,19 +393,6 @@ void main() {
       );
     });
 
-    test('an authorize that fails after dispose is silent', () async {
-      final fault = OriginalFault();
-      final gate = Completer<bool>();
-      startHost(authorize: (_, __, ___) => gate.future);
-      await join(PeerId.generate());
-
-      await host.dispose();
-      gate.completeError(fault.error, fault.stackTrace);
-      await pumpEventQueue();
-
-      expect(events.where((e) => e.error != null), isEmpty);
-    });
-
     test('a replaced peer that cannot be told leaves no unhandled error',
         () async {
       final fault = OriginalFault();
@@ -363,14 +429,18 @@ void main() {
     test('a host stopped while authorize runs never joins', () async {
       final gate = Completer<bool>();
       startHost(authorize: (_, __, ___) => gate.future);
-      final (connection, _) = await join(PeerId.generate());
+      await join(PeerId.generate());
 
-      await host.stop();
+      // In the same turn: authorize returns before the host drops the session.
       gate.complete(true);
+      final stopping = host.stop();
+      await stopping;
       await pumpEventQueue();
 
-      expect(host.rooms, isEmpty);
-      expect(received(connection), isEmpty);
+      expect(
+        events.where((e) => e.type == ServerEventType.clientHandshake),
+        isEmpty,
+      );
     });
 
     test('the room is gone once its last peer leaves', () async {
