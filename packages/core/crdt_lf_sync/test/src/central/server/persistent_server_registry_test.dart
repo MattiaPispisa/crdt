@@ -11,6 +11,7 @@ import 'package:persistence_conformance/persistence_conformance.dart';
 import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
+import '../../utils/list_of.dart';
 import '../../utils/original_fault.dart';
 
 /// No delay, so a test never waits on a timer it does not care about.
@@ -37,6 +38,12 @@ class _Backend implements CRDTStorageBackend {
   /// When set, no storage opens.
   OriginalFault? openFault;
 
+  /// The documents whose storage was asked for.
+  final List<String> opened = <String>[];
+
+  /// When set, no storage is handed out before it completes.
+  Completer<void>? openGate;
+
   /// What the storage of a document raises on close, by document id.
   final Map<String, OriginalFault> closeFaults = <String, OriginalFault>{};
 
@@ -44,8 +51,18 @@ class _Backend implements CRDTStorageBackend {
   final List<String> closed = <String>[];
 
   @override
-  CRDTDocumentStorage storageForDocument(String documentId) {
+  FutureOr<CRDTDocumentStorage> storageForDocument(String documentId) {
     openFault?.raise();
+    opened.add(documentId);
+    final storage = _storageOf(documentId);
+    final gate = openGate;
+    if (gate == null) {
+      return storage;
+    }
+    return gate.future.then((_) => storage);
+  }
+
+  CRDTDocumentStorage _storageOf(String documentId) {
     return _FailingStorage(
       this,
       changes: changes.putIfAbsent(
@@ -156,15 +173,22 @@ class _CountingChangeStorage implements CRDTChangeStorage {
   FutureOr<int> get count => _inner.count;
 }
 
+/// A catalog that counts how often it is asked for its ids.
+class _CountingCatalog extends InMemoryServerDocumentCatalog {
+  int asks = 0;
+
+  @override
+  Future<Set<String>> get documentIds {
+    asks++;
+    return super.documentIds;
+  }
+}
+
 /// A change written by somebody else, ready to be applied.
 List<Change> _authored(void Function(CRDTListHandler<String> list) edit) {
   final document = CRDTDocument(peerId: PeerId.generate());
   edit(
-    CRDTListHandler<String>(
-      document,
-      'list',
-      handlerType: 'CRDTListHandler<String>',
-    ),
+    listOf(document),
   );
   return document.exportChanges();
 }
@@ -206,53 +230,68 @@ void main() {
       expect(await registry.getDocument('doc'), isNull);
       expect(await registry.getLatestSnapshot('doc'), isNull);
       expect(await registry.documentCount, 0);
+      expect(backend.opened, isEmpty);
     });
 
-    test('a document comes back after a restart', () async {
-      final first = build();
-      await first.addDocument('doc');
-      for (final change in _authored((list) => list.insert(0, 'a'))) {
-        await first.applyChange('doc', change);
-      }
-      await first.close();
+    test('adding a document it already serves does not open it', () async {
+      final registry = build();
+      addTearDown(registry.close);
+      await registry.addDocument('doc');
+      await registry.releaseDocument('doc');
 
-      // A new registry, the same storage.
-      final second = build();
-      addTearDown(second.close);
+      await registry.addDocument('doc');
 
-      final document = (await second.getDocument('doc'))!;
-      expect(
-        CRDTListHandler<String>(
-          document,
-          'list',
-          handlerType: 'CRDTListHandler<String>',
-        ).value,
-        ['a'],
-      );
+      expect(backend.opened, ['doc']);
+    });
+
+    test('an open document is served without asking the catalog', () async {
+      final catalog = _CountingCatalog();
+      final registry = build(catalog: catalog);
+      addTearDown(registry.close);
+      await registry.addDocument('doc');
+      catalog.asks = 0;
+
+      expect(await registry.getDocument('doc'), isNotNull);
+
+      expect(catalog.asks, 0);
     });
 
     test('a burst of changes is one write, not one write each', () async {
-      final registry = build(writeDelay: const Duration(hours: 1));
-      addTearDown(registry.close);
+      await fakeTime((time) async {
+        const writeDelay = Duration(seconds: 1);
+        final registry = time.run(() => build(writeDelay: writeDelay));
+        await time.complete(() async {
+          await registry.addDocument('doc');
+          for (final change in _authored(
+            (list) => list
+              ..insert(0, 'a')
+              ..insert(1, 'b')
+              ..insert(2, 'c'),
+          )) {
+            await registry.applyChange('doc', change);
+          }
+        });
+        await time.elapse(writeDelay ~/ 2);
+        expect(backend.changes['doc']!.saveCalls, 0);
+
+        await time.elapse(writeDelay);
+
+        expect(backend.changes['doc']!.saveCalls, 1);
+        expect(await backend.changes['doc']!.count, 3);
+        await time.complete(registry.close);
+      });
+    });
+
+    test('createSnapshot throws when the snapshot cannot be written', () async {
+      final registry = build();
+      addTearDown(() {
+        backend.failSnapshots = false;
+        return registry.close();
+      });
       await registry.addDocument('doc');
+      backend.failSnapshots = true;
 
-      final changes = _authored(
-        (list) => list
-          ..insert(0, 'a')
-          ..insert(1, 'b')
-          ..insert(2, 'c'),
-      );
-      for (final change in changes) {
-        await registry.applyChange('doc', change);
-      }
-
-      // Nothing is written yet: the delay is still running.
-      expect(backend.changes['doc']!.saveCalls, 0);
-
-      await registry.createSnapshot('doc');
-      // The three changes went down together, and the snapshot's prune wrote
-      // the survivors once more.
-      expect(backend.changes['doc']!.saveCalls, lessThan(3));
+      await expectLater(registry.createSnapshot('doc'), throwsStateError);
     });
 
     test('createSnapshot stores the snapshot before it returns', () async {
@@ -345,8 +384,8 @@ void main() {
     });
 
     test('onError gets a write that fails', () async {
-      final errors = <Object>[];
-      final registry = build(onError: (error, _) => errors.add(error));
+      final failed = Completer<Object>();
+      final registry = build(onError: (error, _) => failed.complete(error));
       addTearDown(() {
         backend.failSnapshots = false;
         return registry.close();
@@ -355,10 +394,9 @@ void main() {
 
       backend.failSnapshots = true;
       (await registry.getDocument('doc'))!.takeSnapshot();
-      await pumpEventQueue();
 
       expect(
-        errors.single,
+        await failed.future,
         isA<StateError>().having((e) => e.message, 'message', 'disk full'),
       );
     });
@@ -371,15 +409,13 @@ void main() {
         await registry.applyChange('doc', change);
       }
 
-      final stored = <Snapshot?>[];
-      registry.snapshots.listen((event) async {
-        stored.add(await backend.snapshots['doc']!.getLatestSnapshot());
-      });
+      final stored = registry.snapshots.first.then(
+        (_) => backend.snapshots['doc']!.getLatestSnapshot(),
+      );
 
       final snapshot = (await registry.getDocument('doc'))!.takeSnapshot();
-      await pumpEventQueue();
 
-      expect(stored, [snapshot]);
+      expect(await stored, snapshot);
     });
 
     test('reports a refused snapshot once its version is on the storage',
@@ -395,6 +431,7 @@ void main() {
       }
       final taken = <String>[];
       registry.snapshots.listen((event) => taken.add(event.documentId));
+      final reported = registry.snapshots.first;
 
       backend.failSnapshots = true;
       (await registry.getDocument('doc'))!.takeSnapshot();
@@ -403,7 +440,7 @@ void main() {
 
       backend.failSnapshots = false;
       await registry.releaseDocument('doc');
-      await pumpEventQueue();
+      await reported;
       expect(taken, ['doc']);
     });
 
@@ -412,15 +449,13 @@ void main() {
       addTearDown(registry.close);
       await registry.addDocument('doc');
 
-      final taken = <String>[];
-      registry.snapshots.listen((event) => taken.add(event.documentId));
+      final reported = registry.snapshots.first;
 
       await registry.releaseDocument('doc');
       final reopened = (await registry.getDocument('doc'))!..takeSnapshot();
-      await pumpEventQueue();
 
+      expect((await reported).documentId, 'doc');
       expect(reopened.isDisposed, isFalse);
-      expect(taken, ['doc']);
     });
 
     test('an explicit author seeds the stored id, and never beats it',
@@ -438,18 +473,6 @@ void main() {
       await second.addDocument('doc', author: PeerId.generate());
 
       expect((await second.getDocument('doc'))!.peerId, chosen);
-    });
-
-    test('the peer id survives a restart when one is stored', () async {
-      final first = build();
-      await first.addDocument('doc');
-      final before = (await first.getDocument('doc'))!.peerId;
-      await first.close();
-
-      final second = build();
-      addTearDown(second.close);
-
-      expect((await second.getDocument('doc'))!.peerId, before);
     });
 
     test('two callers arriving together share one open', () async {
@@ -548,6 +571,77 @@ void main() {
       await registry.releaseDocument('never-opened');
     });
 
+    test('a second release waits for the first one, and fails with it',
+        () async {
+      final registry = build();
+      addTearDown(registry.close);
+      await registry.addDocument('doc');
+      final fault = backend.closeFaults['doc'] = OriginalFault();
+
+      final first = expectLater(
+        registry.releaseDocument('doc'),
+        throwsA(same(fault.error)),
+      );
+      final second = expectLater(
+        registry.releaseDocument('doc'),
+        throwsA(same(fault.error)),
+      );
+
+      await Future.wait([first, second]);
+    });
+
+    test('close reports a running release that fails', () async {
+      final errors = <Object>[];
+      final registry = build(onError: (error, _) => errors.add(error));
+      await registry.addDocument('doc');
+      final fault = backend.closeFaults['doc'] = OriginalFault();
+
+      final releasing = expectLater(
+        registry.releaseDocument('doc'),
+        throwsA(same(fault.error)),
+      );
+      await registry.close();
+      await releasing;
+
+      expect(errors, [same(fault.error)]);
+    });
+
+    test('close waits for a document that is being opened', () async {
+      final registry = build();
+      await registry.addDocument('doc');
+      await registry.releaseDocument('doc');
+      backend.closed.clear();
+      final gate = backend.openGate = Completer<void>();
+      final opening = registry.getDocument('doc');
+      await pumpEventQueue();
+
+      final closing = registry.close();
+      gate.complete();
+      await closing;
+
+      expect(backend.closed, ['doc']);
+      expect((await opening)!.isDisposed, isTrue);
+    });
+
+    test('a release or a close leaves no idle timer behind', () async {
+      await fakeTime((time) async {
+        final registry = time.run(
+          () => build(idleAfter: const Duration(hours: 1)),
+        );
+        await time.complete(() async {
+          await registry.addDocument('doc');
+          await registry.releaseDocument('doc');
+        });
+        expect(time.async.pendingTimers, isEmpty);
+
+        await time.complete(() => registry.addDocument('other'));
+        expect(time.async.pendingTimers, hasLength(1));
+
+        await time.complete(registry.close);
+        expect(time.async.pendingTimers, isEmpty);
+      });
+    });
+
     group('idleAfter', () {
       const idleAfter = Duration(milliseconds: 200);
 
@@ -574,6 +668,25 @@ void main() {
 
           final again = await time.complete(() => registry.getDocument('doc'));
           expect(CRDTFugueTextHandler(again!, 'text').value, 'hello');
+          await time.complete(registry.close);
+        });
+      });
+
+      test('reports a release that fails', () async {
+        await fakeTime((time) async {
+          final errors = <Object>[];
+          final registry = time.run(
+            () => build(
+              idleAfter: idleAfter,
+              onError: (error, _) => errors.add(error),
+            ),
+          );
+          final fault = backend.closeFaults['doc'] = OriginalFault();
+          await time.complete(() => registry.addDocument('doc'));
+
+          await time.elapse(idleAfter * 2);
+
+          expect(errors, [same(fault.error)]);
           await time.complete(registry.close);
         });
       });

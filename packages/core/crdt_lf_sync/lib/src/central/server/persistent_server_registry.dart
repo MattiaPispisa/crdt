@@ -283,7 +283,6 @@ class PersistentServerRegistry
     for (final timer in _idleTimers.values) {
       timer.cancel();
     }
-    _idleTimers.clear();
 
     // A loop, not one pass: an open started before `_closed` was set is still
     // in flight, and it installs its entry when it lands. A single pass over

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:crdt_lf_sync/src/central/server/document_catalog.dart';
+import 'package:persistence_conformance/persistence_conformance.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -48,6 +49,19 @@ void main() {
       seed.add('b');
 
       expect(await catalog.documentIds, {'a'});
+    });
+  });
+
+  group('BackendDocumentCatalog', () {
+    test('lists a document it added, until it removes it', () async {
+      final backend = InMemoryStorageBackend();
+      final catalog = BackendDocumentCatalog(backend);
+
+      await catalog.add('a');
+      expect(await catalog.documentIds, {'a'});
+
+      await catalog.remove('a');
+      expect(await catalog.documentIds, isEmpty);
     });
   });
 }

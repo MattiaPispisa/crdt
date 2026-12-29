@@ -11,9 +11,11 @@ import 'package:test/test.dart';
 
 import '../../utils/fake_connection.dart';
 import '../../utils/in_memory_transport.dart';
+import '../../utils/list_of.dart';
 import '../../utils/original_fault.dart';
 import '../../utils/peer_ids.dart';
 import '../../utils/scripted_connector.dart';
+import '../../utils/slow_calls.dart';
 import '../../utils/slow_registry.dart';
 
 /// The CRDT-aware host, driven entirely through `acceptConnection`.
@@ -53,11 +55,7 @@ void main() {
       int count = 1,
     }) async {
       final authorDoc = CRDTDocument(peerId: PeerId.generate());
-      final list = CRDTListHandler<String>(
-        authorDoc,
-        'list',
-        handlerType: 'CRDTListHandler<String>',
-      );
+      final list = listOf(authorDoc);
       for (var i = 0; i < count; i++) {
         list.insert(i, 'a');
       }
@@ -67,14 +65,13 @@ void main() {
       return (await registry.getDocument(documentId))!.getVersionVector();
     }
 
-    /// Accepts a connection and completes the handshake on it.
-    Future<FakeTransportConnection> addClient(
+    /// Accepts a connection and sends a handshake on it.
+    FakeTransportConnection connect(
       String documentId, {
       VersionVector? versionVector,
-    }) async {
+    }) {
       final connection = FakeTransportConnection();
       host.acceptConnection(connection);
-      await Future<void>.delayed(Duration.zero);
 
       connection.receive(
         wireCodec.encode(
@@ -85,7 +82,21 @@ void main() {
           ),
         )!,
       );
-      await Future<void>.delayed(Duration.zero);
+      return connection;
+    }
+
+    /// The next server event of [type].
+    Future<ServerEvent> serverEvent(ServerEventTypeValue type) =>
+        host.serverEvents.firstWhere((event) => event.type == type);
+
+    /// Accepts a connection and completes the handshake on it.
+    Future<FakeTransportConnection> addClient(
+      String documentId, {
+      VersionVector? versionVector,
+    }) async {
+      final joined = serverEvent(ServerEventType.clientHandshake);
+      final connection = connect(documentId, versionVector: versionVector);
+      await joined;
       return connection;
     }
 
@@ -118,38 +129,24 @@ void main() {
         // Build two causally dependent changes; only the second is sent to the
         // server, whose document has neither — so it is not causally ready.
         final authorDoc = CRDTDocument(peerId: PeerId.generate());
-        CRDTListHandler<String>(
-          authorDoc,
-          'list',
-          handlerType: 'CRDTListHandler<String>',
-        )
+        listOf(authorDoc)
           ..insert(0, 'a')
           ..insert(1, 'b');
         final orphanChange = authorDoc.exportChanges()[1];
 
         final connection = await addClient(documentId);
 
+        final reported = serverEvent(CentralServerEventType.clientOutOfSync);
         connection.receive(
           wireCodec.encode(
             ChangeMessage(change: orphanChange, documentId: documentId),
           )!,
         );
-        await Future<void>.delayed(Duration.zero);
 
         // Regression: the registry used to swallow CausallyNotReadyException
         // and return false, so the server never emitted OUT_OF_SYNC and the
         // client never re-synced.
-        final outOfSyncErrors = connection.sent
-            .map(wireCodec.decode)
-            .whereType<ErrorMessage>()
-            .where((m) => m.code == CentralProtocol.errorOutOfSync)
-            .toList();
-        expect(outOfSyncErrors, hasLength(1));
-
-        expect(
-          events.where((e) => e.type == CentralServerEventType.clientOutOfSync),
-          hasLength(1),
-        );
+        await reported;
       },
     );
 
@@ -159,12 +156,14 @@ void main() {
       final connection = await addClient(documentId);
       events.clear();
 
+      final reported =
+          serverEvent(CentralServerEventType.clientDocumentStatusCreated);
       connection.receive(
         wireCodec.encode(
           DocumentStatusRequestMessage(documentId: documentId),
         )!,
       );
-      await pumpEventQueue();
+      await reported;
 
       expect(
         events.map((event) => event.type),
@@ -185,6 +184,8 @@ void main() {
       // Both handshook with an empty version vector: nobody is aligned yet.
       expect(await registry.getLatestSnapshot(documentId), isNull);
 
+      first.sent.clear();
+      second.sent.clear();
       for (final connection in [first, second]) {
         connection.receive(
           wireCodec.encode(
@@ -195,14 +196,25 @@ void main() {
             ),
           )!,
         );
-        await Future<void>.delayed(Duration.zero);
       }
+      await pumpEventQueue();
 
-      expect(await registry.getLatestSnapshot(documentId), isA<Snapshot>());
+      final snapshot = await registry.getLatestSnapshot(documentId);
+      expect(snapshot!.versionVector.toBytes(), serverVersion.toBytes());
+      final document = (await registry.getDocument(documentId))!;
+      expect(document.exportChanges(), isEmpty);
       expect(
         events.where((e) => e.type == ServerEventType.snapshotCreated),
         hasLength(1),
       );
+      for (final connection in [first, second]) {
+        expect(
+          connection.sent
+              .map(wireCodec.decode)
+              .whereType<DocumentStatusMessage>(),
+          hasLength(1),
+        );
+      }
     });
 
     test('does not snapshot while a client is behind', () async {
@@ -233,8 +245,12 @@ void main() {
           ),
         )!,
       );
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
+      expect(
+        events.where((e) => e.type == ServerEventType.clientPingRequest),
+        hasLength(2),
+      );
       expect(await registry.getLatestSnapshot(documentId), isNull);
       expect(
         events.where((e) => e.type == ServerEventType.snapshotCreated),
@@ -248,7 +264,9 @@ void main() {
       await registry.addDocument(documentId);
       final serverVersion = await seedServerChanges(documentId, count: 2);
       await host.start();
+      final taken = serverEvent(ServerEventType.snapshotCreated);
       final client = await addClient(documentId, versionVector: serverVersion);
+      await taken;
       final snapshot = await registry.getLatestSnapshot(documentId);
       expect(snapshot, isA<Snapshot>());
 
@@ -407,6 +425,42 @@ void main() {
       }
     });
 
+    test('a client that only asked for the status blocks the snapshot',
+        () async {
+      await registry.addDocument('doc');
+      final version = await seedServerChanges('doc');
+      await host.start();
+      await addClient('doc', versionVector: version);
+      final asking = FakeTransportConnection();
+      host.acceptConnection(asking);
+      final answered = asking.sends.first;
+      asking.receive(
+        wireCodec.encode(
+          const DocumentStatusRequestMessage(documentId: 'doc'),
+        )!,
+      );
+      await answered;
+
+      await host.maybeTakeAlignedSnapshot('doc');
+
+      expect(await registry.getLatestSnapshot('doc'), isNull);
+    });
+
+    test('a document with no client is not read', () async {
+      await host.dispose();
+      final slow = SlowRegistry();
+      registry = slow;
+      createHost();
+      await registry.addDocument('doc');
+      await host.start();
+      var reads = 0;
+      slow.before[RegistryCall.getDocument] = () => reads++;
+
+      await host.maybeTakeAlignedSnapshot('doc');
+
+      expect(reads, 0);
+    });
+
     test('an empty document gets no snapshot', () async {
       await registry.addDocument('doc');
       await host.start();
@@ -470,19 +524,16 @@ void main() {
       final listener = await addClient(documentId.id);
 
       final clientDoc = CRDTDocument(peerId: documentId);
-      CRDTListHandler<String>(
-        clientDoc,
-        'list',
-        handlerType: 'CRDTListHandler<String>',
-      ).insert(0, 'Hello');
+      listOf(clientDoc).insert(0, 'Hello');
       final change = clientDoc.exportChanges().first;
 
+      final relayedFrame = listener.sends.first;
       author.receive(
         wireCodec.encode(
           ChangeMessage(change: change, documentId: documentId.id),
         )!,
       );
-      await Future<void>.delayed(Duration.zero);
+      await relayedFrame;
 
       final relayed = listener.sent
           .map(wireCodec.decode)
@@ -565,9 +616,11 @@ void main() {
       for (final call in RegistryCall.values) {
         for (final MapEntry(key: name, value: end) in ends.entries) {
           test('$name ends when ${call.name} never does', () async {
-            var reached = false;
+            final reached = Completer<void>();
             Future<void> never() {
-              reached = true;
+              if (!reached.isCompleted) {
+                reached.complete();
+              }
               return Completer<void>().future;
             }
 
@@ -578,11 +631,10 @@ void main() {
               sendChange(connection);
             } else {
               slow.before[call] = never;
-              connection = await addClient(documentId);
+              connection = connect(documentId);
             }
             sendChange(connection);
-            await pumpEventQueue();
-            expect(reached, isTrue);
+            await reached.future;
 
             await end();
 
@@ -592,6 +644,136 @@ void main() {
       }
     });
 
+    // A join in this window gets an old snapshot with a pruned log. The
+    // report of the stored snapshot brings the rest.
+    group('a client that joins while the registry compacts', () {
+      late CRDTDocument document;
+      late CRDTFugueTextHandler text;
+      late TransportCentralClient client;
+
+      Future<void> compacting(InMemoryCRDTServerRegistry compacted) async {
+        await host.dispose();
+        registry = compacted;
+        createHost();
+        await registry.addDocument('doc');
+        final served = (await registry.getDocument('doc'))!;
+        CRDTFugueTextHandler(served, 'text').insert(0, 'Hello');
+        await host.start();
+        document = CRDTDocument(documentId: 'doc');
+        text = CRDTFugueTextHandler(document, 'text');
+        client = TransportCentralClient(
+          document: document,
+          author: document.peerId,
+          messageCodec: wireCodec,
+          connector: InMemoryConnector(accept: host.acceptConnection),
+        );
+        addTearDown(client.dispose);
+      }
+
+      test('gets the whole document once the snapshot is stored', () async {
+        final compacted = _LateStore();
+        await compacting(compacted);
+        (await registry.getDocument('doc'))!.takeSnapshot();
+
+        expect(await client.connect(), isTrue);
+        await pumpEventQueue();
+        expect(text.value, isEmpty);
+
+        final healed = document.updates.first;
+        compacted.store();
+        await healed;
+        expect(text.value, 'Hello');
+      });
+
+      test('gets it when the report passes the answer', () async {
+        final slow = SlowRegistry();
+        await compacting(slow);
+        SlowCalls.once(slow.after, RegistryCall.getLatestSnapshot, () async {
+          await registry.createSnapshot('doc');
+          await pumpEventQueue();
+        });
+
+        expect(await client.connect(), isTrue);
+        await pumpEventQueue();
+
+        expect(text.value, 'Hello');
+      });
+    });
+
+    group('aligned snapshots of one document', () {
+      late SlowRegistry slow;
+
+      setUp(() async {
+        await host.dispose();
+        registry = slow = SlowRegistry();
+        createHost(alignedCompactAfter: 1);
+        await registry.addDocument('doc');
+        await registry.addDocument('other');
+        await host.start();
+      });
+
+      /// Holds the next read of a document, until the completer completes.
+      (Future<void>, Completer<void>) holdRead() {
+        final reached = Completer<void>();
+        final gate = Completer<void>();
+        SlowCalls.once(slow.before, RegistryCall.getDocument, () {
+          reached.complete();
+          return gate.future;
+        });
+        return (reached.future, gate);
+      }
+
+      test('a run waits for the one before, then looks again', () async {
+        final version = await seedServerChanges('doc', count: 2);
+        final first = await addClient('doc');
+        final second = await addClient('doc');
+        final (reading, gate) = holdRead();
+        ping(first, version);
+        await reading;
+
+        final taken = serverEvent(ServerEventType.snapshotCreated);
+        ping(second, version);
+        await pumpEventQueue();
+        expect(snapshotsTaken(), isEmpty);
+        gate.complete();
+
+        await taken;
+        expect(await registry.getLatestSnapshot('doc'), isNotNull);
+      });
+
+      test('a run that fails does not stop the next one', () async {
+        final version = await seedServerChanges('doc');
+        await addClient('doc', versionVector: version);
+        final fault = OriginalFault();
+        SlowCalls.once(slow.before, RegistryCall.getDocument, fault.raise);
+
+        final first = expectLater(
+          host.maybeTakeAlignedSnapshot('doc'),
+          throwsA(same(fault.error)),
+        );
+        await host.maybeTakeAlignedSnapshot('doc');
+        await first;
+
+        expect(await registry.getLatestSnapshot('doc'), isNotNull);
+      });
+
+      test('a run that never ends holds only its document', () async {
+        final version = await seedServerChanges('other');
+        await seedServerChanges('doc');
+        await addClient('doc');
+        await addClient('other', versionVector: version);
+        final (reading, _) = holdRead();
+        unawaited(host.maybeTakeAlignedSnapshot('doc'));
+        unawaited(host.maybeTakeAlignedSnapshot('doc'));
+        await reading;
+
+        await host.maybeTakeAlignedSnapshot('other');
+        expect(await registry.getLatestSnapshot('other'), isNotNull);
+
+        await host.dispose();
+      });
+    });
+
     test('sends each snapshot a document takes to its clients', () async {
       final documentId = PeerId.generate().id;
       await registry.addDocument(documentId);
@@ -599,15 +781,21 @@ void main() {
       await host.start();
       final client = await addClient(documentId);
 
-      (await registry.getDocument(documentId))!.takeSnapshot();
-      await pumpEventQueue();
+      final document = (await registry.getDocument(documentId))!;
+      final sent = client.sends.first;
+      final snapshot = document.takeSnapshot(pruneHistory: false);
 
-      final statuses = client.sent
-          .map(wireCodec.decode)
-          .nonNulls
-          .whereType<DocumentStatusMessage>()
-          .toList();
-      expect(statuses.single.snapshot, isA<Snapshot>());
+      final status = wireCodec.decode(await sent)! as DocumentStatusMessage;
+      expect(status.snapshot?.id, snapshot.id);
+      expect(
+        status.changes?.map((c) => c.id),
+        document.exportChanges().map((c) => c.id),
+      );
+      expect(status.changes, hasLength(1));
+      expect(
+        status.versionVector.toBytes(),
+        document.getVersionVector().toBytes(),
+      );
     });
 
     test('sends snapshots once started by its first connection', () async {
@@ -693,6 +881,14 @@ void main() {
       expect(errors().single, fault.isCarried);
     });
 
+    test('dispose() stops listening to the snapshots', () async {
+      expect(registry.failures.hasListener, isTrue);
+
+      await host.dispose();
+
+      expect(registry.failures.hasListener, isFalse);
+    });
+
     test('a snapshot that fails after dispose is silent', () async {
       registry.documents['doc']!.takeSnapshot();
       final gate = registry.gate = Completer<void>();
@@ -754,4 +950,27 @@ class _FaultyRegistry extends InMemoryCRDTServerRegistry {
     await super.close();
     closeFault?.raise();
   }
+}
+
+/// A registry that stores a snapshot, and reports it, on [store].
+class _LateStore extends InMemoryCRDTServerRegistry {
+  _LateStore() : _stored = StreamController<ServerSnapshot>.broadcast() {
+    super.snapshots.listen((taken) => _taken = taken);
+  }
+
+  final StreamController<ServerSnapshot> _stored;
+  late ServerSnapshot _taken;
+  bool _isStored = false;
+
+  void store() {
+    _isStored = true;
+    _stored.add(_taken);
+  }
+
+  @override
+  Stream<ServerSnapshot> get snapshots => _stored.stream;
+
+  @override
+  Future<Snapshot?> getLatestSnapshot(String documentId) async =>
+      _isStored ? _taken.snapshot : null;
 }

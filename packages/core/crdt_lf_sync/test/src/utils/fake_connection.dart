@@ -26,6 +26,12 @@ class FakeTransportConnection implements TransportConnection {
   /// Every frame the peer was sent, in order.
   final List<List<int>> sent = [];
 
+  final StreamController<List<int>> _sends =
+      StreamController<List<int>>.broadcast();
+
+  /// The frames of [sent], as they are sent.
+  Stream<List<int>> get sends => _sends.stream;
+
   /// When set, every send fails with it.
   OriginalFault? sendFault;
 
@@ -81,6 +87,7 @@ class FakeTransportConnection implements TransportConnection {
       throw StateError('The fake connection is closed.');
     }
     sent.add(data);
+    _sends.add(data);
     if (gate case final gate?) {
       await gate.future;
     }

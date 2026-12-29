@@ -14,6 +14,7 @@ import 'package:test/test.dart';
 
 import '../../utils/failing_document.dart';
 import '../../utils/fake_connection.dart';
+import '../../utils/list_of.dart';
 import '../../utils/original_fault.dart';
 import '../../utils/scripted_connector.dart';
 import '../../utils/server_plugin.dart';
@@ -45,22 +46,27 @@ void main() {
     List<Message> decodeSent() =>
         connection.sent.map(wireCodec.decode).whereType<Message>().toList();
 
-    CRDTListHandler<String> listOf(CRDTDocument document) =>
-        CRDTListHandler<String>(
-          document,
-          'list',
-          handlerType: 'CRDTListHandler<String>',
-        );
+    /// The next event of [type] of the session.
+    Future<SessionEvent> eventOf(SessionEventTypeValue type) =>
+        session.events.firstWhere((event) => event.type == type);
+
+    /// Delivers [data] and waits for the next frame the session sends.
+    Future<void> exchange(List<int> data) async {
+      final reply = connection.sends.first;
+      connection.receive(data);
+      await reply;
+    }
 
     Future<void> handshake({
       VersionVector? versionVector,
       int protocolVersion = Protocol.protocolVersion,
       SyncCapabilities? capabilities,
+      PeerId? author,
     }) async {
-      connection.receive(
+      await exchange(
         wireCodec.encode(
           HandshakeRequestMessage(
-            author: PeerId.generate(),
+            author: author ?? PeerId.generate(),
             documentId: documentId,
             versionVector: versionVector ?? VersionVector({}),
             protocolVersion: protocolVersion,
@@ -68,7 +74,6 @@ void main() {
           ),
         )!,
       );
-      await Future<void>.delayed(Duration.zero);
     }
 
     test('responds with an error for a handshake on a missing document',
@@ -80,22 +85,18 @@ void main() {
       expect(errors.single.code, Protocol.errorDocumentNotFound);
     });
 
-    test('completes the handshake for an existing document', () async {
-      await registry.addDocument(documentId);
+    /// Completes a handshake that the session accepts.
+    Future<void> join() async {
+      final completed = eventOf(CentralSessionEventType.handshakeCompleted);
       await handshake();
-
-      expect(decodeSent().whereType<HandshakeResponseMessage>(), hasLength(1));
-      expect(
-        events
-            .where((e) => e.type == CentralSessionEventType.handshakeCompleted),
-        hasLength(1),
-      );
-      expect(session.isSubscribedTo(documentId), isTrue);
-    });
+      await completed;
+    }
 
     test('refuses a client that speaks another protocol version', () async {
       await registry.addDocument(documentId);
+      final closed = eventOf(SessionEventType.disconnected);
       await handshake(protocolVersion: Protocol.protocolVersion + 1);
+      await closed;
 
       final errors = decodeSent().whereType<ErrorMessage>().toList();
       expect(errors, hasLength(1));
@@ -123,11 +124,7 @@ void main() {
     /// way a server that only stores and forwards holds one.
     Future<String> seedServerDocument() async {
       final author = CRDTDocument(peerId: PeerId.generate());
-      final list = CRDTListHandler<String>(
-        author,
-        'list',
-        handlerType: 'CRDTListHandler<String>',
-      )
+      final list = listOf(author)
         ..insert(0, 'x')
         ..delete(0, 1);
 
@@ -142,6 +139,7 @@ void main() {
         () async {
       await registry.addDocument(documentId);
       final type = await seedServerDocument();
+      final closed = eventOf(SessionEventType.disconnected);
 
       await handshake(
         capabilities: SyncCapabilities(
@@ -152,6 +150,7 @@ void main() {
           }),
         ),
       );
+      await closed;
 
       final errors = decodeSent().whereType<ErrorMessage>().toList();
       expect(errors, hasLength(1));
@@ -276,21 +275,20 @@ void main() {
       await registry.addDocument(documentId);
       // No handshake -> not subscribed.
       final authorDoc = CRDTDocument(peerId: PeerId.generate());
-      CRDTListHandler<String>(
-        authorDoc,
-        'list',
-        handlerType: 'CRDTListHandler<String>',
-      ).insert(0, 'x');
+      listOf(authorDoc).insert(0, 'x');
       final change = authorDoc.exportChanges().first;
 
+      final failed = eventOf(SessionEventType.error);
       connection.receive(
         wireCodec.encode(
           ChangeMessage(change: change, documentId: documentId),
         )!,
       );
-      await Future<void>.delayed(Duration.zero);
 
-      expect(events.where((e) => e.type == SessionEventType.error), isNotEmpty);
+      expect(
+        (await failed as SessionEventGeneric).message,
+        startsWith('Client is not subscribed to document: $documentId'),
+      );
       expect(
         events.where((e) => e.type == CentralSessionEventType.changeApplied),
         isEmpty,
@@ -300,17 +298,18 @@ void main() {
     test('applies a change from a subscribed client and reports it', () async {
       await registry.addDocument(documentId);
       final serverList = listOf((await registry.getDocument(documentId))!);
-      await handshake();
+      await join();
 
       final author = CRDTDocument(peerId: PeerId.generate());
       listOf(author).insert(0, 'x');
       final change = author.exportChanges().single;
+      final done = eventOf(CentralSessionEventType.changeApplied);
       connection.receive(
         wireCodec.encode(
           ChangeMessage(change: change, documentId: documentId),
         )!,
       );
-      await pumpEventQueue();
+      await done;
 
       expect(serverList.value, ['x']);
       final applied =
@@ -322,7 +321,7 @@ void main() {
     test('a batch goes on past a change it cannot apply', () async {
       await registry.addDocument(documentId);
       final serverList = listOf((await registry.getDocument(documentId))!);
-      await handshake();
+      await join();
       connection.sent.clear();
 
       Change lastChangeOf(List<String> values) {
@@ -338,6 +337,10 @@ void main() {
       // Its first change never arrives.
       final orphan = lastChangeOf(['missing', 'orphan']);
       final last = lastChangeOf(['b']);
+      final done = session.events
+          .where((e) => e.type == CentralSessionEventType.changeApplied)
+          .take(2)
+          .drain<void>();
       connection.receive(
         wireCodec.encode(
           ChangesMessage(
@@ -346,7 +349,7 @@ void main() {
           ),
         )!,
       );
-      await pumpEventQueue();
+      await done;
 
       expect(
         events
@@ -363,7 +366,7 @@ void main() {
 
     test('a change for a document the server lost is an error', () async {
       await registry.addDocument(documentId);
-      await handshake();
+      await join();
       connection.sent.clear();
       events.clear();
       await registry.removeDocument(documentId);
@@ -371,12 +374,13 @@ void main() {
       final author = CRDTDocument(peerId: PeerId.generate());
       listOf(author).insert(0, 'x');
       final change = author.exportChanges().single;
+      final failed = eventOf(SessionEventType.error);
       connection.receive(
         wireCodec.encode(
           ChangeMessage(change: change, documentId: documentId),
         )!,
       );
-      await pumpEventQueue();
+      await failed;
 
       final error = events.single as SessionEventGeneric;
       expect(error.type, SessionEventType.error);
@@ -415,7 +419,7 @@ void main() {
       Future<DocumentStatusMessage> requestStatus(
         VersionVector? versionVector,
       ) async {
-        connection.receive(
+        await exchange(
           wireCodec.encode(
             DocumentStatusRequestMessage(
               documentId: documentId,
@@ -423,12 +427,19 @@ void main() {
             ),
           )!,
         );
-        await pumpEventQueue();
         return decodeSent().whereType<DocumentStatusMessage>().single;
       }
 
       test('on a handshake is the snapshot and the newer changes', () async {
-        await handshake(versionVector: clientVersion);
+        final author = PeerId.generate();
+        final completed = eventOf(CentralSessionEventType.handshakeCompleted);
+        await handshake(versionVector: clientVersion, author: author);
+
+        expect((await completed as CentralSessionEventGeneric).data, {
+          'documentId': documentId,
+          'peerId': author.toString(),
+        });
+        expect(session.isSubscribedTo(documentId), isTrue);
 
         final response =
             decodeSent().whereType<HandshakeResponseMessage>().single;
@@ -442,8 +453,11 @@ void main() {
 
       test('on a status request is the snapshot and the newer changes',
           () async {
+        final created = eventOf(CentralSessionEventType.documentStatusCreated);
         final status = await requestStatus(clientVersion);
 
+        await created;
+        expect(session.isSubscribedTo(documentId), isTrue);
         expect(status.snapshot?.id, snapshot.id);
         expect(status.changes?.map((c) => c.id), [newer.id]);
         expect(
@@ -466,39 +480,14 @@ void main() {
     group('a change', () {
       late Change change;
 
-      Future<void> receiveChange() async {
-        connection.receive(
-          wireCodec.encode(
-            ChangeMessage(change: change, documentId: documentId),
-          )!,
-        );
-        await pumpEventQueue();
-      }
+      void receiveChange() => connection.receive(
+            wireCodec.encode(
+              ChangeMessage(change: change, documentId: documentId),
+            )!,
+          );
 
-      setUp(() {
-        final author = CRDTDocument(peerId: PeerId.generate());
-        CRDTListHandler<String>(
-          author,
-          'list',
-          handlerType: 'CRDTListHandler<String>',
-        ).insert(0, 'x');
-        change = author.exportChanges().single;
-      });
-
-      test('already known emits no event', () async {
-        await registry.addDocument(documentId);
-        await handshake();
-        await receiveChange();
-        events.clear();
-
-        await receiveChange();
-
-        expect(events, isEmpty);
-      });
-
-      test('the registry fails on is an event with its cause', () async {
-        final fault = OriginalFault();
-        final document = FailingDocument(fault);
+      /// Serves [document] with a new session.
+      void serve(CRDTDocument document) {
         registry = InMemoryCRDTServerRegistry(
           documents: {documentId: document},
         );
@@ -510,9 +499,45 @@ void main() {
           serverRegistry: registry,
         );
         session.events.listen(events.add);
-        await handshake();
+      }
 
-        await receiveChange();
+      setUp(() {
+        final author = CRDTDocument(peerId: PeerId.generate());
+        listOf(author).insert(0, 'x');
+        change = author.exportChanges().single;
+      });
+
+      test('already known emits no event', () async {
+        await registry.addDocument(documentId);
+        await join();
+        final applied = eventOf(CentralSessionEventType.changeApplied);
+        receiveChange();
+        await applied;
+        events.clear();
+
+        receiveChange();
+        // The answer comes after the change before it.
+        await exchange(
+          wireCodec.encode(
+            const DocumentStatusRequestMessage(documentId: documentId),
+          )!,
+        );
+        await pumpEventQueue();
+
+        expect(
+          events.map((e) => e.type),
+          [CentralSessionEventType.documentStatusCreated],
+        );
+      });
+
+      test('the registry fails on is an event with its cause', () async {
+        final fault = OriginalFault();
+        serve(FailingDocument(fault));
+        await join();
+        final failed = eventOf(SessionEventType.error);
+
+        receiveChange();
+        await failed;
 
         final error = events
             .whereType<SessionEventGeneric>()
@@ -522,24 +547,16 @@ void main() {
       });
 
       test('with a missing dependency asks for a re-sync', () async {
-        final document = FailingDocument(
-          OriginalFault(const MissingDependencyException('gap')),
+        serve(
+          FailingDocument(
+            OriginalFault(const MissingDependencyException('gap')),
+          ),
         );
-        registry = InMemoryCRDTServerRegistry(
-          documents: {documentId: document},
-        );
-        session.dispose();
-        connection = FakeTransportConnection();
-        session = CentralClientSession(
-          id: 'session-1',
-          connection: connection,
-          serverRegistry: registry,
-        );
-        events.clear();
-        session.events.listen(events.add);
-        await handshake();
+        await join();
+        final asked = eventOf(CentralSessionEventType.clientOutOfSync);
 
-        await receiveChange();
+        receiveChange();
+        await asked;
 
         expect(
           decodeSent().whereType<ErrorMessage>().single.code,
@@ -591,9 +608,8 @@ void main() {
       ChangeMessage changeMessage(int index) =>
           ChangeMessage(documentId: documentId, change: changes[index]);
 
-      Future<void> join() async {
-        await handshake();
-        await pumpEventQueue();
+      Future<void> joinAndClear() async {
+        await join();
         connection.sent.clear();
         events.clear();
       }
@@ -615,8 +631,22 @@ void main() {
       Iterable<SessionEvent> errors() =>
           events.where((e) => e.type == SessionEventType.error);
 
+      test('a status request subscribes with no registration of plugins',
+          () async {
+        final created = session.events.firstWhere(
+          (e) => e.type == CentralSessionEventType.documentStatusCreated,
+        );
+
+        receive(const DocumentStatusRequestMessage(documentId: documentId));
+        await created;
+
+        expect(session.isSubscribedTo(documentId), isTrue);
+        expect(plugin.calls, contains('onMessage'));
+        expect(plugin.calls, isNot(contains('onDocumentRegistered')));
+      });
+
       test('applies the changes in the order they arrive', () async {
-        await join();
+        await joinAndClear();
 
         receive(
           ChangesMessage(
@@ -632,7 +662,7 @@ void main() {
       });
 
       test('a state asked for after a change holds the change', () async {
-        await join();
+        await joinAndClear();
         final gate = holdUp(RegistryCall.applyChange);
         receive(changeMessage(0));
         receive(const DocumentStatusRequestMessage(documentId: documentId));
@@ -647,7 +677,7 @@ void main() {
       });
 
       test('a ping and a plugin do not wait for the changes', () async {
-        await join();
+        await joinAndClear();
         final gate = holdUp(RegistryCall.applyChange);
         receive(changeMessage(0));
         await pumpEventQueue();
@@ -667,7 +697,7 @@ void main() {
       });
 
       test('a message that fails does not stop the next ones', () async {
-        await join();
+        await joinAndClear();
         final fault = OriginalFault();
         SlowCalls.once(slow.before, RegistryCall.hasDocument, fault.raise);
 
@@ -681,7 +711,7 @@ void main() {
 
       test('a reply the client never takes does not hold up its changes',
           () async {
-        await join();
+        await joinAndClear();
         connection.gate = Completer<void>();
 
         receive(const DocumentStatusRequestMessage(documentId: documentId));
@@ -693,7 +723,7 @@ void main() {
       });
 
       test('a reply that cannot be sent does not stop the batch', () async {
-        await join();
+        await joinAndClear();
         final fault = connection.sendFault = OriginalFault();
         final other = CRDTDocument(peerId: PeerId.generate());
         listOf(other).insert(0, 'x');
@@ -716,7 +746,7 @@ void main() {
       for (final MapEntry(key: name, value: end) in ends.entries) {
         test('the changes of a session that is $name are applied, the rest not',
             () async {
-          await join();
+          await joinAndClear();
           final gate = holdUp(RegistryCall.applyChange);
           receive(changeMessage(0));
           receive(const DocumentStatusRequestMessage(documentId: documentId));
@@ -757,7 +787,7 @@ void main() {
       }
 
       test('a change out of order after the end is only an event', () async {
-        await join();
+        await joinAndClear();
         final gate = holdUp(RegistryCall.applyChange);
         receive(changeMessage(1));
         await pumpEventQueue();
@@ -825,60 +855,37 @@ void main() {
       }
     });
 
-    test('serves a document status request and subscribes the client',
-        () async {
-      await registry.addDocument(documentId);
-
-      connection.receive(
-        wireCodec.encode(
-          DocumentStatusRequestMessage(
-            documentId: documentId,
-            versionVector: VersionVector({}),
-          ),
-        )!,
-      );
-      await Future<void>.delayed(Duration.zero);
-
-      expect(decodeSent().whereType<DocumentStatusMessage>(), hasLength(1));
-      expect(session.isSubscribedTo(documentId), isTrue);
-      expect(
-        events.where(
-          (e) => e.type == CentralSessionEventType.documentStatusCreated,
-        ),
-        hasLength(1),
-      );
-    });
-
     test('errors on a document status request for a missing document',
         () async {
-      connection.receive(
+      final failed = eventOf(SessionEventType.error);
+      await exchange(
         wireCodec.encode(
           const DocumentStatusRequestMessage(documentId: documentId),
         )!,
       );
-      await Future<void>.delayed(Duration.zero);
 
       final errors = decodeSent().whereType<ErrorMessage>().toList();
       expect(errors, hasLength(1));
       expect(errors.single.code, Protocol.errorDocumentNotFound);
+      expect(
+        (await failed as SessionEventGeneric).message,
+        startsWith('Document not found: $documentId'),
+      );
     });
 
     test('replies to a ping with a pong and records the version vector',
         () async {
       final doc = CRDTDocument(peerId: PeerId.generate());
-      CRDTListHandler<String>(
-        doc,
-        'list',
-        handlerType: 'CRDTListHandler<String>',
-      ).insert(0, 'x');
+      listOf(doc).insert(0, 'x');
       final vv = doc.getVersionVector();
 
+      final received = eventOf(SessionEventType.pingReceived);
       connection.receive(
         wireCodec.encode(
           PingMessage(documentId: documentId, timestamp: 7, versionVector: vv),
         )!,
       );
-      await Future<void>.delayed(Duration.zero);
+      await received;
 
       final pongs = decodeSent().whereType<PongMessage>().toList();
       expect(pongs, hasLength(1));
@@ -897,7 +904,7 @@ void main() {
       // that never came.
       await registry.addDocument(documentId);
 
-      connection.receive(
+      await exchange(
         utf8.encode(
           jsonEncode({
             'type': CentralMessageType.handshakeRequest.value,
@@ -908,7 +915,6 @@ void main() {
           }),
         ),
       );
-      await Future<void>.delayed(Duration.zero);
 
       final errors = decodeSent().whereType<ErrorMessage>().toList();
       expect(errors, hasLength(1));

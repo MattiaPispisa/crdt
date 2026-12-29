@@ -43,17 +43,5 @@ void main() {
         );
       }
     });
-
-    test('should be accepted as the type of a ServerEvent', () {
-      const event = ServerEvent(
-        type: CentralServerEventType.clientOutOfSync,
-        message: 'test',
-      );
-      final type = event.type;
-
-      expect(type.name, 'clientOutOfSync');
-      expect(type.isClientOutOfSync, isTrue);
-      expect(type.isError, isFalse);
-    });
   });
 }

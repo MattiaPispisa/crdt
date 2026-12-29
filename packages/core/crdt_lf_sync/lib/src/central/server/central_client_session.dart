@@ -330,9 +330,7 @@ class CentralClientSession extends ClientSession {
       return _replyNotFound(documentId);
     }
 
-    if (!isSubscribedTo(documentId)) {
-      registerDocument(documentId, notifyPlugins: false);
-    }
+    registerDocument(documentId, notifyPlugins: false);
 
     final snapshot = await _serverRegistry.getLatestSnapshot(documentId);
     if (isClosed) {

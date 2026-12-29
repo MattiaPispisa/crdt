@@ -10,6 +10,7 @@ import 'package:crdt_lf_sync/src/central/server/central_server_strings.dart';
 import 'package:crdt_lf_sync/src/central/server/registry.dart';
 import 'package:crdt_lf_sync/src/central/server/server_event.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
 import 'package:crdt_lf_sync/src/common/server/event.dart';
 import 'package:crdt_lf_sync/src/common/server/session_host.dart';
@@ -46,7 +47,8 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
     super.plugins,
     int? alignedCompactAfter,
   })  : _serverRegistry = serverRegistry,
-        _alignedCompactAfter = alignedCompactAfter {
+        _alignedCompactAfter = alignedCompactAfter,
+        _aligning = <String, Future<void>>{} {
     if (alignedCompactAfter != null && alignedCompactAfter <= 0) {
       throw ArgumentError.value(
         alignedCompactAfter,
@@ -61,6 +63,9 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
   final int? _alignedCompactAfter;
 
   StreamSubscription<ServerSnapshot>? _registrySnapshots;
+
+  // The last run of each document being aligned, so the next one waits.
+  final Map<String, Future<void>> _aligning;
 
   /// The registry holding the documents this host serves.
   CRDTServerRegistry get serverRegistry => _serverRegistry;
@@ -105,7 +110,6 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
   @override
   Future<void> onDispose() async {
     await _registrySnapshots?.cancel();
-    _registrySnapshots = null;
 
     // The registry closes what it holds open, and a durable one writes what
     // is still waiting first. Walking `documentIds` here instead would read
@@ -206,7 +210,22 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
   Future<void> maybeTakeAlignedSnapshot(String documentId) =>
       _alignDocument(documentId);
 
-  Future<void> _alignDocument(String documentId, {int? compactAfter}) async {
+  Future<void> _alignDocument(String documentId, {int? compactAfter}) {
+    Future<void> align() => _alignNow(documentId, compactAfter: compactAfter);
+    final previous = _aligning[documentId];
+    final run = previous == null ? align() : previous.then((_) => align());
+    final settled = tryCatchIgnore(() => run);
+    _aligning[documentId] = settled;
+    unawaited(
+      settled.then((_) {
+        // `removeWhere`: `remove` hands back a future nobody awaits.
+        _aligning.removeWhere((_, last) => identical(last, settled));
+      }),
+    );
+    return run;
+  }
+
+  Future<void> _alignNow(String documentId, {int? compactAfter}) async {
     if (!isRunning) {
       return;
     }

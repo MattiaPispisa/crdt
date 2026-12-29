@@ -97,6 +97,10 @@ mixin CRDTServerRegistryDocuments implements CRDTServerRegistry {
   @override
   Future<bool> applyChange(String documentId, Change change) async {
     final document = await requireDocument(documentId);
+    final covered = document.snapshot?.versionVector;
+    if (covered != null && covered.hasSeen(change.author, change.hlc)) {
+      return false;
+    }
     return document.applyChange(change);
   }
 
