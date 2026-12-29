@@ -14,10 +14,11 @@ including serverless hosts such as Cloudflare Workers with Durable Objects.
 
 The [Greyhound Markdown](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown)
 app is a concrete example: its client uses `WebSocketRelayClient` from
-`crdt_socket_sync`, while its server is a **Cloudflare Worker in TypeScript**
-([`server/`](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown/server),
-run with `wrangler`): a TypeScript reference implementation of the contract
-below. How the relay fits with the clients is in
+`crdt_socket_sync`, and its server is a Cloudflare Worker that runs
+`RelaySessionHost`, compiled from Dart to JavaScript
+([`server/`](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown/server)).
+A server in another language follows the contract below. How the relay fits with
+the clients is in
 [Sync architecture](../../deep-dive/sync-architecture.mdx#the-server-side).
 
 ## Messages
@@ -76,7 +77,7 @@ A relay can skip this part and keep working. The Dart client always sends
 `acceptsFragments: true` on hello, but it splits a large frame only for a relay
 that sends `acceptsFragments: true` on the welcome too. Without the field, every
 frame travels whole, and the frame limit of your runtime caps the size of a
-message. The Greyhound relay works this way.
+message.
 
 The pieces are **binary** frames. Their format, and the rules to join them, are
 in [Fragments](./compatibility.mdx#fragments).
@@ -127,10 +128,10 @@ default `NoCompression`, no compression handling is needed. To keep serverless
 costs down, lengthen `pingInterval` / `pingTimeout` on the client, so idle rooms
 are probed less often.
 
-:::note[Keep the copies in step]
-The relay protocol is versioned with the package. A change to it in
-`crdt_socket_sync` has to reach every relay implementation, the TypeScript one
-of Greyhound included. The relay checks the protocol version only: see
+:::note[Keep your relay in step]
+The relay protocol is versioned with the package. A relay written in another
+language has to follow each change to it. The handshake checks the protocol
+version only: see
 [Versions and compatibility](./compatibility.mdx#what-the-handshake-does-not-cover).
 :::
 

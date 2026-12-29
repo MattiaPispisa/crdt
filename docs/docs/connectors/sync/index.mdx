@@ -55,7 +55,7 @@ data**:
 | **The server** | understands `crdt_lf`: holds the documents, applies and merges changes | stores and rebroadcasts **opaque** change blobs; never parses CRDT data | only introduces the peers; no server keeps or forwards the data |
 | **Merging** | on the server and on the clients | on the clients only | on the peers |
 | **History pruning** | off by default; the server can take a snapshot once every client is aligned | the relay asks one client to upload a snapshot | none: do not prune |
-| **Server code** | Dart, with `crdt_lf` | any runtime: Dart, a Cloudflare Worker in TypeScript, … | a signaling server in Dart, included in the package |
+| **Server code** | Dart, with `crdt_lf` | any runtime: Dart, or your own in another language | a signaling server in Dart, included in the package |
 | **Pick it when** | one authoritative backend should understand the documents | you want a cheap, CRDT-agnostic backend, easy to port and to scale | the data must stay on the devices, and peers are online together |
 
 ```mermaid
@@ -110,8 +110,8 @@ A server that stores and forwards opaque blobs. The clients do all the merging.
   on any runtime.
 - Example: [Greyhound Markdown](https://mattiapispisa.it/crdt/greyhound_markdown/)
   syncs through a relay, live and on your machine. The live app talks to a
-  Cloudflare Worker written in TypeScript. Locally, the same client talks to a
-  Dart Frog or Serverpod relay from the repository: see
+  Cloudflare Worker that runs `RelaySessionHost`. Locally, the same client
+  talks to a Dart Frog or Serverpod relay from the repository: see
   [Greyhound Markdown on a relay](./relay.mdx#greyhound-markdown-on-a-relay).
 
 ### Peer-to-peer mode
@@ -119,8 +119,8 @@ A server that stores and forwards opaque blobs. The clients do all the merging.
 - [Peer-to-peer](./peer-to-peer.mdx): the setup with `crdt_webrtc_sync`, and
   what to know about presence, rooms, pruning and limits.
 - Example: [Ninja Greyhound](https://mattiapispisa.it/crdt/ninja_greyhound/) syncs
-  peer to peer. Its signaling server is a Cloudflare Worker written in
-  TypeScript.
+  peer to peer. Its signaling server is a Cloudflare Worker that runs
+  `SignalingHost`.
 
 ### Shared topics
 

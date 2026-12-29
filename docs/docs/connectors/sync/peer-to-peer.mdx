@@ -141,10 +141,10 @@ return WebRtcPeerClient(
 );
 ```
 
-The signaling server is a Cloudflare Worker written in TypeScript. The first
-peer in an empty room sets the code, and the others must send the same one. The
-Worker holds its hash while someone is connected. So a stranger who enters an
-empty room first sets the password. See
+The signaling server is a Cloudflare Worker that runs `SignalingHost`, compiled
+to JavaScript. The first peer in an empty room sets the code, and the others
+must send the same one. The Worker holds its hash while someone is connected.
+So a stranger who enters an empty room first sets the password. See
 [Before you use it](https://github.com/MattiaPispisa/crdt/blob/main/apps/ninja_greyhound/README.md#before-you-use-it).
 
 </Greyhound>

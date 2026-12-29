@@ -117,7 +117,7 @@ cd apps/ninja_greyhound/server
 npm install
 npx wrangler dev
 
-# or Dart: it accepts every password
+# or a local Dart server: it accepts every password
 cd apps/ninja_greyhound/client
 fvm dart run tool/signaling_server.dart
 ```

@@ -1,7 +1,11 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "greyhound-markdown-server",
-  "main": "src/index.ts",
+  "main": "index.mjs",
+  "build": {
+    "command": "npm run build",
+    "watch_dir": ["bin", "lib", "../../greyhound_worker/lib"]
+  },
   "compatibility_date": "2025-07-01",
   "vars": {
     // Browser origins allowed to open rooms (comma-separated).
@@ -24,5 +28,24 @@
       "tag": "v1",
       "new_sqlite_classes": ["RoomDO"]
     }
-  ]
+  ],
+  // A second Worker with its own rooms, to try a release before production.
+  // An environment inherits the other keys, but not `vars` and
+  // `durable_objects`: keep these two copies equal to the ones above.
+  "env": {
+    "staging": {
+      "name": "greyhound-markdown-server-staging",
+      "vars": {
+        "ALLOWED_ORIGINS": "https://mattiapispisa.it"
+      },
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "ROOM",
+            "class_name": "RoomDO"
+          }
+        ]
+      }
+    }
+  }
 }
