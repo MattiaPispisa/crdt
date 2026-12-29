@@ -85,8 +85,11 @@ void main() {
       );
     }
 
-    _Peer peer({PeerId? peerId, String? token}) {
-      final connector = InMemoryConnector(accept: host.acceptConnection);
+    _Peer peer({PeerId? peerId, String? token, Duration? sendDelay}) {
+      final connector = InMemoryConnector(
+        accept: host.acceptConnection,
+        sendDelay: sendDelay,
+      );
       final client = TransportSignalingClient(
         connector: connector,
         token: token,
@@ -356,6 +359,41 @@ void main() {
       expect(second.payloads.single.payload, 'hi');
       expect(first.payloads, isEmpty);
     });
+
+    for (final (name, sendDelay, authorizeDelay) in [
+      ('arrives', const Duration(milliseconds: 50), Duration.zero),
+      ('is authorized', null, const Duration(milliseconds: 50)),
+    ]) {
+      signalingTest(
+          'the same peer id twice: the newer connection stays when the join of '
+          'the older one $name later', () async {
+        startHost(
+          authorize: (room, peerId, token) async {
+            if (token == 'older') {
+              await _elapse(authorizeDelay);
+            }
+            return true;
+          },
+        );
+        final id = PeerId.generate();
+        final other = await joined();
+        final older = peer(peerId: id, token: 'older', sendDelay: sendDelay);
+        final olderJoined = older.client.join(room: room, peerId: id);
+        await _elapse(const Duration(milliseconds: 10));
+        final newer = await joined(peerId: id);
+
+        expect(await olderJoined, isFalse);
+        expect(older.client.refusal?.code, SignalingProtocol.errorPeerReplaced);
+        await _elapsePastReconnects();
+        expect(older.connector.links, hasLength(1));
+        expect(newer.client.connectionStatusValue, ConnectionStatus.connected);
+        expect(newer.errors, isEmpty);
+        expect(other.events, [SignalingPeerEvent.joined(id)]);
+
+        await other.client.send(id, 'hi');
+        await newer.hears();
+      });
+    }
 
     signalingTest('join again clears the refusal and takes the id back',
         () async {

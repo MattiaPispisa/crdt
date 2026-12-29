@@ -19,8 +19,8 @@ import 'package:meta/meta.dart';
 /// Decides whether [peerId] may join [room] with [token]; `false`, or a
 /// throw, refuses the join.
 ///
-/// The newer join of a peer id replaces the older one in the room. To stop a
-/// member from taking another member's peer id, bind the token to the
+/// The newer connection of a peer id replaces the older one in the room. To
+/// stop a member from taking another member's peer id, bind the token to the
 /// `peerId`: accept a token only with the peer id it was issued for.
 typedef SignalingAuthorize = FutureOr<bool> Function(
   String room,
@@ -46,7 +46,8 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
     super.compressor,
     super.maxBufferSize,
   })  : _authorize = authorize,
-        _rooms = {} {
+        _rooms = {},
+        _accepted = 0 {
     if (maxPeers < 1) {
       throw ArgumentError.value(
         maxPeers,
@@ -74,6 +75,9 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
 
   final SignalingAuthorize? _authorize;
   final Map<String, Map<PeerId, SignalingSession>> _rooms;
+
+  // How many connections became a session so far.
+  int _accepted;
 
   /// The rooms with at least one peer.
   Set<String> get rooms => Set.unmodifiable(_rooms.keys);
@@ -109,6 +113,7 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
       id: id,
       connection: connection,
       host: this,
+      order: _accepted++,
       compressor: compressor,
       maxBufferSize: maxBufferSize,
     );
@@ -178,6 +183,15 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
         room,
         SignalingProtocol.errorRoomFull,
         SignalingServerStrings.roomFull(room, maxPeers),
+      );
+    }
+
+    if (replaced != null && replaced._order > session._order) {
+      // The join of an older connection can arrive, or be authorized, later.
+      return session._refuse(
+        room,
+        SignalingProtocol.errorPeerReplaced,
+        SignalingServerStrings.replaced(room, peerId),
       );
     }
 
@@ -342,9 +356,11 @@ class SignalingSession extends ClientSession {
     required super.id,
     required super.connection,
     required SignalingHost host,
+    required int order,
     super.compressor,
     super.maxBufferSize,
   })  : _host = host,
+        _order = order,
         _forwardBudget = (maxBufferSize ?? Protocol.maxBufferSize) ~/ 2,
         super.base(
           messageCodec: _signalingCodec,
@@ -352,6 +368,9 @@ class SignalingSession extends ClientSession {
         );
 
   final SignalingHost _host;
+
+  // A connection accepted later has a greater one.
+  final int _order;
 
   // Forwarded signals hold at most half of the outbound buffer, so the
   // signals of other peers can never overflow it and close this session.

@@ -148,12 +148,6 @@ class PeerSystem extends SyncSystem {
   @override
   void close(SystemClient client) {
     final signaling = nodes.remove(client)!;
-    if (!client.client.connectionStatusValue.isConnected) {
-      // A join on its way could reach the host after the one of the client
-      // that takes its place, and the host keeps the last to arrive.
-      signaling.reachable = false;
-      unawaited(signaling.links.lastOrNull?.drop());
-    }
     if (_crashesNext) {
       _crashesNext = false;
       signaling.links.lastOrNull?.freeze();
