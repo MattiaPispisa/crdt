@@ -49,6 +49,7 @@ GoRouter createAppRouter({
   final logger = loggerFor(LogScope.router);
   final router = GoRouter(
     initialLocation: initialLocation,
+    redirect: _redirectSystemLink,
     onException: (_, state, router) {
       logger.warning(
         'Unknown location ${_loggable('${state.uri}')}, going home',
@@ -144,6 +145,14 @@ Widget _roomShell(String roomId, Widget child) =>
 Widget _editorScreen(String roomId) => EditorScreen(roomId: roomId);
 
 Widget _historyScreen(String roomId) => const HistoryScreen();
+
+String? _redirectSystemLink(BuildContext context, GoRouterState state) {
+  final uri = state.uri;
+  if (uri.host.isEmpty) {
+    return null;
+  }
+  return uri.fragment.isEmpty ? '/' : uri.fragment;
+}
 
 String? _redirectRoom(
   BuildContext context,
