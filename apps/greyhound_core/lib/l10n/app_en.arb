@@ -57,7 +57,7 @@
   "@markdownPreview": {
     "description": "Editor option: show the sample document in an empty room."
   },
-  "markdownPreviewSubtitle": "Show a sample Markdown document while the room is empty",
+  "markdownPreviewSubtitle": "Show a sample document while the room is empty",
   "@markdownPreviewSubtitle": {
     "description": "Subtitle of the sample document option."
   },
@@ -88,6 +88,10 @@
   "linkDocs": "crdt_lf docs",
   "@linkDocs": {
     "description": "Link to the crdt_lf documentation site."
+  },
+  "linkPrivacy": "Privacy policy",
+  "@linkPrivacy": {
+    "description": "Link to the privacy policy of the app."
   },
 
   "yourName": "Your name",

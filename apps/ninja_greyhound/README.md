@@ -48,6 +48,9 @@ a code from the password, and sends only that code to the signaling server.
 
 ## Before you use it
 
+The [privacy policy](client/web/privacy.html) is published at
+<https://mattiapispisa.it/crdt/ninja_greyhound/privacy.html>.
+
 What others see:
 
 - The peers of a room see each other's IP address.

@@ -192,7 +192,7 @@ abstract class AppL10n {
   /// Subtitle of the sample document option.
   ///
   /// In en, this message translates to:
-  /// **'Show a sample Markdown document while the room is empty'**
+  /// **'Show a sample document while the room is empty'**
   String get markdownPreviewSubtitle;
 
   /// Button opening the page titled `changelog`.
@@ -236,6 +236,12 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'crdt_lf docs'**
   String get linkDocs;
+
+  /// Link to the privacy policy of the app.
+  ///
+  /// In en, this message translates to:
+  /// **'Privacy policy'**
+  String get linkPrivacy;
 
   /// Home screen field for the name shown to the other people in a room.
   ///

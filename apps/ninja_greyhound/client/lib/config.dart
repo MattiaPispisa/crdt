@@ -24,20 +24,22 @@ final GreyhoundConfig ninjaConfig = GreyhoundConfig(
   exportLinkColor: const Color(0xFF485D92),
   exportDarkLinkColor: const Color(0xFFB2C5FF),
   tagline: const LocalizedText(
-    en: 'A real-time peer-to-peer Markdown editor built on crdt_lf.',
+    en: 'Write documents together, device to device. Built on crdt_lf.',
     de:
-        'Ein Peer-to-Peer-Markdown-Editor für die Zusammenarbeit in '
-        'Echtzeit, auf Basis von crdt_lf.',
+        'Schreibt gemeinsam an Dokumenten, direkt von Gerät zu Gerät. '
+        'Auf Basis von crdt_lf.',
     es:
-        'Un editor de Markdown peer-to-peer en tiempo real, creado con '
+        'Escribe documentos con otras personas, de dispositivo a '
+        'dispositivo. Creado con crdt_lf.',
+    fr:
+        'Écrivez des documents à plusieurs, d’appareil à appareil. Basé sur '
         'crdt_lf.',
-    fr: 'Un éditeur Markdown pair à pair en temps réel, basé sur crdt_lf.',
     it:
-        'Un editor Markdown peer-to-peer in tempo reale, basato su '
-        'crdt_lf.',
+        'Scrivi documenti con altri, da dispositivo a dispositivo. Basato '
+        'su crdt_lf.',
     pt:
-        'Um editor de Markdown peer-to-peer em tempo real, feito com '
-        'crdt_lf.',
+        'Escreva documentos com outras pessoas, de dispositivo para '
+        'dispositivo. Feito com crdt_lf.',
   ),
   welcomeIntro: const LocalizedText(
     en: '''
@@ -144,6 +146,7 @@ senha. O servidor STUN vê o seu endereço IP.''',
   access: _access,
   onRoomDeleted: _access.forgetKey,
   serverDescription: 'signaling server at $kSignalingUrl',
+  privacyUrl: '${kAppUrl}privacy.html',
 );
 
 // Every name is its own: on the web both greyhound apps share one origin.

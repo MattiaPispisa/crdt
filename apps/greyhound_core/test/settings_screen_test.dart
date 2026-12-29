@@ -129,5 +129,10 @@ void main() {
     expect(find.text("Un'altra app."), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Codice sorgente dell’app'), 100);
     expect(find.text('https://example.com/other'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Informativa sulla privacy'),
+      100,
+    );
+    expect(find.text('https://example.com/privacy'), findsOneWidget);
   });
 }

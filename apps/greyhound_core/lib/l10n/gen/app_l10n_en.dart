@@ -53,7 +53,7 @@ class AppL10nEn extends AppL10n {
 
   @override
   String get markdownPreviewSubtitle =>
-      'Show a sample Markdown document while the room is empty';
+      'Show a sample document while the room is empty';
 
   @override
   String get viewChangelog => 'What’s new';
@@ -75,6 +75,9 @@ class AppL10nEn extends AppL10n {
 
   @override
   String get linkDocs => 'crdt_lf docs';
+
+  @override
+  String get linkPrivacy => 'Privacy policy';
 
   @override
   String get yourName => 'Your name';

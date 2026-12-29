@@ -57,6 +57,7 @@ GreyhoundConfig _otherConfig(
   createClient: testConfig.createClient,
   onRoomDeleted: testConfig.onRoomDeleted,
   serverDescription: 'other server',
+  privacyUrl: 'https://example.com/privacy',
 );
 
 /// Registers [otherConfig] until the end of the current test, with its storage

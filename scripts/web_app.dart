@@ -133,18 +133,18 @@ const webApps = [
     name: 'Ninja Greyhound',
     shortName: 'Ninja',
     url: 'https://mattiapispisa.it/crdt/ninja_greyhound/',
-    title: 'Ninja Greyhound — peer-to-peer collaborative markdown editor',
-    description: 'Ninja Greyhound is a peer-to-peer markdown editor: write '
-        'together with no account and no document on a server. The people in '
-        "a room see each other's IP address. Built on crdt_lf, in Dart and "
-        'Flutter.',
-    socialDescription: 'Write markdown together, peer to peer: no account, '
-        'and no document on a server. A demo app for crdt_lf, the CRDT '
-        'library for Dart.',
-    jsonLdDescription: 'A peer-to-peer collaborative markdown editor built '
+    title: 'Ninja Greyhound — write documents together, device to device',
+    description: 'Write documents together, live, with no account and no '
+        'document on a server: they go straight from one device to another. '
+        "The people in a room see each other's IP address. Built on crdt_lf, "
+        'in Dart and Flutter.',
+    socialDescription: 'Write documents together, device to device: no '
+        'account, and no document on a server. A demo app for crdt_lf, the '
+        'CRDT library for Dart.',
+    jsonLdDescription: 'A peer-to-peer collaborative document editor built '
         'on crdt_lf. The browsers in a room send the document to each other '
         'over WebRTC.',
-    manifestDescription: 'Peer-to-peer collaborative markdown editor built '
+    manifestDescription: 'Write documents together, device to device. Built '
         'on crdt_lf.',
     seed: 'Color(0xFF2C3E6B)',
     light: WebColors(

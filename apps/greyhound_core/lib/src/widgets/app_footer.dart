@@ -35,11 +35,12 @@ class AppFooter extends StatelessWidget {
           children: [
             const CreditLine(),
             for (final link in ProjectLink.values)
-              FooterLink(
-                label: projectLinkLabel(context, link),
-                url: link.urlIn(config),
-                style: linkStyle,
-              ),
+              if (link.urlIn(config) case final url?)
+                FooterLink(
+                  label: projectLinkLabel(context, link),
+                  url: url,
+                  style: linkStyle,
+                ),
             InkWell(
               onTap: context.goSettings,
               child: Row(

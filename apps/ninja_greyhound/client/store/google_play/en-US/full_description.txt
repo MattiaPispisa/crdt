@@ -1,0 +1,37 @@
+Write documents with the people you choose, without handing them to a server.
+
+With Ninja Greyhound you create a room, send the invite, and everyone writes in the same document, live. Documents go straight from one device to another and stay only there: on yours, and on those of the people who joined the room.
+
+Your documents stay yours
+• No document is stored on a server
+• No account: pick a name and start writing
+• No advertising and no tracking
+
+Write together, live
+• See right away what the others write, and where they are in the document
+• Everyone can write at the same time: the changes merge on their own
+• Up to 8 people in a room
+
+Only people with the invite get in
+• Every room has a password: the app proposes one, or you choose your own
+• Send a link, and whoever receives it can join from the app or a web browser
+
+It works offline too
+• Keep writing without a connection
+• Your changes reach the others when you are online together again
+
+For notes, lists and travel plans
+• Headings, bold text, lists, tables and images
+• Buttons for the most common formatting, and a preview of the finished document
+• Version history: see the document as it was after each change
+• Export as a PDF, a web page or a text file
+• Light and dark theme
+
+Good to know
+• To receive changes, you need to be online at the same time
+• A server helps the devices find each other, but it does not receive the documents
+• The devices connect directly, so the people in a room can see each other’s IP address. Some networks block these connections
+• Whoever joins receives the whole history, deleted text included: invite only people you trust
+• Documents and passwords are saved on the device without encryption
+
+The app is in English, German, Spanish, French, Italian and Portuguese.

@@ -15,7 +15,7 @@
   "wordWrap": "A capo automatico",
   "wordWrapSubtitle": "Manda a capo le righe lunghe, senza scorrimento orizzontale",
   "markdownPreview": "Documento di esempio",
-  "markdownPreviewSubtitle": "Mostra un documento Markdown di esempio quando la stanza è vuota",
+  "markdownPreviewSubtitle": "Mostra un documento di esempio quando la stanza è vuota",
   "viewChangelog": "Novità",
   "viewLicenses": "Vedi le licenze",
   "versionUnknown": "—",
@@ -23,6 +23,7 @@
   "linkRepo": "GitHub",
   "linkAppSource": "Codice sorgente dell’app",
   "linkDocs": "Documentazione di crdt_lf",
+  "linkPrivacy": "Informativa sulla privacy",
 
   "yourName": "Il tuo nome",
   "createRoom": "Crea una nuova stanza",

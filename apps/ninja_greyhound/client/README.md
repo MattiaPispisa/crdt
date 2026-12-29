@@ -7,6 +7,11 @@ How to run it, the platforms, the icons and what is private are in the
 [app README](../README.md). The signaling Worker is in
 [`../server`](../server/README.md).
 
+## Store listing
+
+The texts and the images of the Google Play page are in
+[`store/google_play`](store/google_play), one folder per language.
+
 ## Tests
 
     fvm flutter test

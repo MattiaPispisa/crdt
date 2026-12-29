@@ -38,6 +38,7 @@ class GreyhoundConfig {
     )?
     createClient,
     this.access,
+    this.privacyUrl,
   }) : assert(
          (createClient == null) != (access == null),
          'give either createClient or access',
@@ -105,6 +106,9 @@ class GreyhoundConfig {
 
   /// How a password opens the rooms; `null` when the room id is enough.
   final RoomAccess? access;
+
+  /// The page with the privacy policy; `null` when the app has none.
+  final String? privacyUrl;
 
   static CRDTSyncClient _needsKey(
     CRDTDocument document,

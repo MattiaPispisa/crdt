@@ -15,6 +15,7 @@ String projectLinkLabel(BuildContext context, ProjectLink link) {
     ProjectLink.repo => context.l10n.linkRepo,
     ProjectLink.appSource => context.l10n.linkAppSource,
     ProjectLink.docs => context.l10n.linkDocs,
+    ProjectLink.privacy => context.l10n.linkPrivacy,
   };
 }
 

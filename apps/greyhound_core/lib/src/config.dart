@@ -67,13 +67,18 @@ enum ProjectLink {
   appSource,
 
   /// The crdt_lf documentation site.
-  docs;
+  docs,
 
-  /// The address opened on tap, in the app that [config] describes.
-  String urlIn(GreyhoundConfig config) => switch (this) {
+  /// The privacy policy of this app.
+  privacy;
+
+  /// The address opened on tap, in the app that [config] describes; `null` when
+  /// that app has no such page.
+  String? urlIn(GreyhoundConfig config) => switch (this) {
     repo => kRepoUrl,
     appSource => config.sourceUrl,
     docs => kDocsUrl,
+    privacy => config.privacyUrl,
   };
 }
 

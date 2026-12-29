@@ -71,6 +71,12 @@ void main() {
     expect(roomUrl('http://signal.dev', 'abc'), 'ws://signal.dev/room/abc');
   });
 
+  test('the privacy policy is a page published with the web app', () {
+    final page = ninjaConfig.privacyUrl!.replaceFirst(kAppUrl, '');
+
+    expect(File('web/$page').existsSync(), isTrue);
+  });
+
   test('signaling is pinged once a minute', () {
     expect(kSignalingPingInterval, const Duration(seconds: 60));
     expect(kSignalingPingTimeout, const Duration(seconds: 150));
