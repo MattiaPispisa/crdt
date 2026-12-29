@@ -12,12 +12,14 @@ import 'workspace.dart';
 /// Propagates the cross-package "references" block (Apps + Packages lists)
 /// into every published package README and every app README, then cuts a
 /// documentation release for each published package (build-number `+1` bump
-/// + a CHANGELOG stanza).
+/// + a CHANGELOG stanza). A package with an unreleased version gets only the
+/// README: it ships with that release.
 ///
 /// The published packages and the apps are read from the workspace: a
 /// package is published when `melos publish` would publish it, an app is a
-/// folder of `apps/` with a README, described by the text between its
-/// `<!-- app-description -->` and `<!-- /app-description -->` markers.
+/// folder of `apps/` that [_notApps] does not name, described by the text
+/// between the `<!-- app-description -->` and `<!-- /app-description -->`
+/// markers of its README.
 ///
 /// Run from the repo root: `dart run scripts/update_references.dart`
 /// (or `melos run update_references`).
@@ -35,6 +37,13 @@ Future<void> main() {
           io.File(path.join(package.dir.path, 'README.md')),
           _buildBlock(apps, published, excludePackage: package.name),
         );
+        if (_isUnreleased(package)) {
+          logger.info(
+            '${package.name}: ${package.pubspec.version} is not released yet, '
+            'no documentation release',
+          );
+          continue;
+        }
         _cutDocumentationRelease(package, repository);
       }
 
@@ -51,6 +60,9 @@ Future<void> main() {
     error: 'Unable to update the references',
   );
 }
+
+/// The folders of `apps/` that hold the code the apps share.
+const _notApps = {'greyhound_core', 'greyhound_worker'};
 
 /// The packages listed first, in this order.
 const _first = ['crdt_lf', 'crdt_socket_sync', 'crdt_lf_flutter'];
@@ -93,13 +105,13 @@ class _App {
   final io.File readme;
 }
 
-/// Every folder of `apps/` with a README, sorted by name.
+/// Every folder of `apps/` but [_notApps], sorted by name.
 List<_App> _apps(String repository) {
   final dirs = appsDir()
       .listSync()
       .whereType<io.Directory>()
       .where((dir) => !isSkipped(dir))
-      .where((dir) => io.File(path.join(dir.path, 'README.md')).existsSync())
+      .where((dir) => !_notApps.contains(path.basename(dir.path)))
       .toList()
     ..sort((a, b) => a.path.compareTo(b.path));
 
@@ -111,6 +123,9 @@ List<_App> _apps(String repository) {
 _App _app(io.Directory dir, String repository) {
   final name = path.basename(dir.path);
   final readme = io.File(path.join(dir.path, 'README.md'));
+  if (!readme.existsSync()) {
+    throw ScriptException('README not found: ${relativeToRoot(readme.path)}');
+  }
   final match = _description.firstMatch(readme.readAsStringSync());
   if (match == null) {
     throw ScriptException(
@@ -244,6 +259,16 @@ void _updateReadme(io.File readme, String block) {
   readme.writeAsStringSync(buffer.toString());
   logger.info('Rewrote references in ${relativeToRoot(readme.path)}');
 }
+
+/// Whether the top version of the CHANGELOG of [package] has `--` as its date.
+bool _isUnreleased(Package package) {
+  final changelog = io.File(path.join(package.dir.path, 'CHANGELOG.md'));
+  if (!changelog.existsSync()) return false;
+  final date = _changelogDate.firstMatch(changelog.readAsStringSync());
+  return date?[1] == '--';
+}
+
+final _changelogDate = RegExp(r'^\*\*Date:\*\*[ \t]*(\S*)', multiLine: true);
 
 /// Bumps the pubspec build number and prepends a documentation-release
 /// CHANGELOG stanza.
