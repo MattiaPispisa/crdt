@@ -23,6 +23,8 @@
 
 - A snapshot taken after an import that pruned only a part of the history of an author no longer
   counts the later changes of that author twice.
+- An open handler no longer shows its content in the wrong order after `importChanges` gets
+  changes written before and after a snapshot together.
 
 ## [5.5.0](https://github.com/MattiaPispisa/crdt/tree/crdt_lf-v5.5.0/packages/core/crdt_lf)
 
