@@ -162,6 +162,9 @@ class RelaySyncManager {
     room
       ..hasState = true
       ..lostAuthors = lostAuthors;
+    room.early
+      ..forEach((message) => _importRebroadcast(room, message))
+      ..clear();
     if (lostAuthors.isNotEmpty) {
       if (isFirstLoss) {
         client.reportSyncFault(
@@ -335,7 +338,8 @@ class RelaySyncManager {
   ///
   /// [CRDTDocument.importChanges] de-duplicates, so re-delivered blobs are
   /// harmless. A change that lacks a dependency makes it ask for the state of
-  /// the room.
+  /// the room. A change that comes before the first state of a connection waits
+  /// for it.
   ///
   /// A blob this client cannot read becomes a [SyncFault].
   /// {@macro sync_fault_not_thrown}
@@ -343,6 +347,20 @@ class RelaySyncManager {
   /// {@macro relay_import_fault}
   void onChanges(RelayChangesMessage message) {
     final room = _room;
+    // It can come after others that only the state holds. Once it is in, the
+    // version of the document hides them.
+    if (!room.hasState) {
+      room.early.add(message);
+      return;
+    }
+
+    if (_importRebroadcast(room, message)) {
+      _askForState(room);
+    }
+  }
+
+  /// Returns whether [message] could be read.
+  bool _importRebroadcast(_Room room, RelayChangesMessage message) {
     try {
       final changes = _decode(message.changes);
       document.importChanges(_distinct(changes));
@@ -352,6 +370,7 @@ class RelaySyncManager {
       }
       room.wantsRecheck |=
           changes.any((change) => room.lostAuthors.contains(change.author));
+      return true;
     } catch (error, stackTrace) {
       client.reportSyncFault(
         SyncFault(
@@ -360,10 +379,8 @@ class RelaySyncManager {
           stackTrace: stackTrace,
         ),
       );
-      return;
+      return false;
     }
-
-    _askForState(room);
   }
 
   /// Marks the connection as lost.
@@ -499,6 +516,7 @@ class _Room {
         gaps = {},
         askedGaps = {},
         reportedGaps = {},
+        early = [],
         lostAuthors = const {};
 
   /// Which prefix of the room log the document holds.
@@ -520,6 +538,9 @@ class _Room {
   // The gaps a state was asked for, or that one left open.
   final Set<OperationId> askedGaps;
   final Set<OperationId> reportedGaps;
+
+  // What came before the first state.
+  final List<RelayChangesMessage> early;
 
   // The authors of the changes that only the snapshot of the document holds.
   Set<PeerId> lostAuthors;

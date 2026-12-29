@@ -539,6 +539,29 @@ void main() {
       expect(manager.lastKnownSeq, 8);
     });
 
+    test('a change that comes before the first state hides none before it',
+        () async {
+      final author = _Author();
+      final first = author.write('a');
+      // A change made after a prune does not name what came before it.
+      author.document.takeSnapshot();
+      final second = author.write('b');
+
+      manager.onChanges(
+        RelayChangesMessage(
+          documentId: document.documentId,
+          changes: second,
+          seq: 2,
+        ),
+      );
+      await manager.onWelcome(
+        welcome(changes: [...first, ...second], seq: 2),
+      );
+
+      expect(handler.value, 'ab');
+      expect(manager.lastKnownSeq, 2);
+    });
+
     group('changes that only the snapshot of the document holds', () {
       late _Author author;
       late List<String> blobs;
