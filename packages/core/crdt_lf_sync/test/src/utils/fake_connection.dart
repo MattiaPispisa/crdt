@@ -77,6 +77,9 @@ class FakeTransportConnection implements TransportConnection {
   @override
   Future<void> send(List<int> data) async {
     sendFault?.raise();
+    if (!isConnected) {
+      throw StateError('The fake connection is closed.');
+    }
     sent.add(data);
     if (gate case final gate?) {
       await gate.future;

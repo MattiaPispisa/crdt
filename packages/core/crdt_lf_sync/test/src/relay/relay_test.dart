@@ -199,7 +199,7 @@ void main() {
       expect(setup1.client.pendingChangesCount, greaterThan(0));
 
       setup1.connector.reachable = true;
-      await time.elapse(reconnectDelay);
+      await time.elapse(reconnectDelay * 2);
 
       expect(handler2.value, 'offline');
       expect(setup1.client.pendingChangesCount, 0);

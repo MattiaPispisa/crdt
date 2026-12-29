@@ -11,6 +11,17 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 /// How long a test waits for an event of a real socket.
 const limit = Duration(seconds: 10);
 
+/// Serves one WebSocket on the loopback address until the test ends. Returns
+/// the URL to dial and the socket of the client that does.
+Future<(Uri, Future<WebSocket>)> serveSocket() async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  addTearDown(() => server.close(force: true));
+  return (
+    Uri.parse('ws://127.0.0.1:${server.port}'),
+    server.first.then(WebSocketTransformer.upgrade),
+  );
+}
+
 /// A client of [url], closed when the test ends.
 Future<WebSocketChannel> connectClient(Uri url) async {
   final channel = WebSocketChannel.connect(url);

@@ -90,6 +90,9 @@ class FakeDataChannel extends Fake implements RTCDataChannel {
   /// When `true`, [close] never reaches the closed state.
   bool closesSilently = false;
 
+  /// When set, the future of [close] ends with it.
+  Future<void>? closeGate;
+
   int closeCalls = 0;
 
   /// Moves to [next] and emits it.
@@ -124,6 +127,9 @@ class FakeDataChannel extends Fake implements RTCDataChannel {
       // A platform error need not be a Dart error.
       Error.throwWithStackTrace(error, platformStack);
     }
+    if (state != RTCDataChannelState.RTCDataChannelOpen) {
+      throw StateError('the data channel is not open: $state');
+    }
     final bytes = message.binary;
     sent.add(bytes);
     if (buffers) {
@@ -155,7 +161,7 @@ class FakeDataChannel extends Fake implements RTCDataChannel {
         }
       });
     }
-    return Future.value();
+    return closeGate ?? Future.value();
   }
 }
 

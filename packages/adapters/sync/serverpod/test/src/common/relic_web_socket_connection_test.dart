@@ -6,9 +6,12 @@ library;
 
 import 'dart:async';
 
+import 'package:crdt_lf_sync/transport.dart';
 import 'package:crdt_socket_sync_serverpod/src/common/relic_web_socket_connection.dart';
 import 'package:serverpod/serverpod.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../utils/serve.dart';
 
@@ -31,6 +34,16 @@ void main() {
 
     tearDown(() => stopPod(pod));
 
+    runTransportConnectionConformanceTests(
+      name: 'RelicWebSocketConnection',
+      sendAfterOwnCloseFails: false,
+      sendAfterPeerCloseFails: false,
+      connect: () async {
+        final peer = _PeerConnection(await connectClient(url));
+        return (await accepted.future.timeout(limit), peer);
+      },
+    );
+
     test('text and binary frames both arrive as bytes', () async {
       final channel = await connectClient(url);
       final connection = await accepted.future.timeout(limit);
@@ -46,28 +59,27 @@ void main() {
         [1, 2, 3],
       ]);
     });
-
-    test('send reaches the peer', () async {
-      final channel = await connectClient(url);
-      final connection = await accepted.future.timeout(limit);
-
-      await connection.send([4, 5, 6]);
-
-      expect(bytesOf(await channel.stream.first.timeout(limit)), [4, 5, 6]);
-    });
-
-    test('close ends the peer stream and the connection', () async {
-      final channel = await connectClient(url);
-      final connection = await accepted.future.timeout(limit);
-      final incomingDone = connection.incoming.drain<void>();
-
-      expect(connection.isConnected, isTrue);
-
-      await connection.close();
-
-      await expectLater(channel.stream.drain<void>().timeout(limit), completes);
-      await expectLater(incomingDone.timeout(limit), completes);
-      expect(connection.isConnected, isFalse);
-    });
   });
+}
+
+class _PeerConnection implements TransportConnection {
+  _PeerConnection(this._channel);
+
+  final WebSocketChannel _channel;
+  bool _closed = false;
+
+  @override
+  Stream<List<int>> get incoming => _channel.stream.map(bytesOf);
+
+  @override
+  Future<void> send(List<int> data) async => _channel.sink.add(data);
+
+  @override
+  Future<void> close() async {
+    _closed = true;
+    await _channel.sink.close(1000);
+  }
+
+  @override
+  bool get isConnected => !_closed && _channel.closeCode == null;
 }

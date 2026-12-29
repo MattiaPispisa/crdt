@@ -53,6 +53,14 @@ void main() {
     expect(await channel.stream.first.timeout(limit), 'echo');
   });
 
+  test('serveSocket gives the socket of the client that dials', () async {
+    final (url, upgraded) = await serveSocket();
+    final channel = await connectClient(url);
+    (await upgraded.timeout(limit)).add('hi');
+
+    expect(await channel.stream.first.timeout(limit), 'hi');
+  });
+
   test('eventsOf keeps one type', () async {
     final kept = eventsOf(events.stream, ServerEventType.error).first;
     events

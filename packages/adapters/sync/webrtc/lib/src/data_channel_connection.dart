@@ -244,16 +244,20 @@ class DataChannelConnection implements TransportConnection {
     if (_ended) {
       return;
     }
+    await _closeChannel().timeout(_closeTimeout, onTimeout: () {});
+    _end();
+  }
+
+  Future<void> _closeChannel() async {
     try {
       await _channel.close();
     } catch (_) {
-      // Closed anyway below.
+      // Closed anyway in [_close].
     }
     // `state` may still read open right after `close()`: wait for the event.
     if (_started && !_ended) {
-      await _done.future.timeout(_closeTimeout, onTimeout: () {});
+      await _done.future;
     }
-    _end();
   }
 
   void _end() {

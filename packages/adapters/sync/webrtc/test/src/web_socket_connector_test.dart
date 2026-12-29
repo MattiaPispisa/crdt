@@ -11,8 +11,11 @@ import 'dart:io';
 import 'package:crdt_webrtc_sync/crdt_webrtc_sync.dart'
     show TransportClosedException;
 import 'package:crdt_webrtc_sync/src/web_socket_connector.dart';
+import 'package:sync_test_infrastructure/io.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/fake.dart';
 import 'package:test/test.dart';
+import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 void main() {
@@ -24,8 +27,7 @@ void main() {
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.transform(WebSocketTransformer()).listen((socket) {
       sockets.add(socket);
-      // Echoes every frame.
-      socket.listen(socket.add);
+      socket.listen((_) {});
     });
   });
 
@@ -38,26 +40,26 @@ void main() {
 
   String url() => 'ws://127.0.0.1:${server.port}';
 
-  test('opens a connection that sends and receives bytes', () async {
-    final connector = WebSocketSignalingConnector(url());
-    expect(connector.url, url());
+  runTransportConnectionConformanceTests(
+    name: 'WebSocketConnection of a server',
+    connect: () async {
+      final (url, upgraded) = await serveSocket();
+      final client = await WebSocketSignalingConnector('$url').connect();
+      return (
+        WebSocketConnection(IOWebSocketChannel(await upgraded)),
+        client,
+      );
+    },
+  );
 
-    final connection = await connector.connect();
-    expect(connection.isConnected, isTrue);
-    final incoming = StreamIterator(connection.incoming);
+  test('a text frame arrives as bytes', () async {
+    final connection = await WebSocketSignalingConnector(url()).connect();
+    addTearDown(connection.close);
+    final incoming = connection.incoming.first;
 
-    await connection.send([1, 2, 3]);
-    expect(await incoming.moveNext(), isTrue);
-    expect(incoming.current, [1, 2, 3]);
+    sockets.single.add('caffè');
 
-    sockets.single.add('hi');
-    expect(await incoming.moveNext(), isTrue);
-    expect(utf8.decode(incoming.current), 'hi');
-
-    await connection.close();
-    expect(connection.isConnected, isFalse);
-    await expectLater(connection.send([4]), throwsStateError);
-    await incoming.cancel();
+    expect(await incoming, utf8.encode('caffè'));
   });
 
   test('ends with the close code when the server closes the socket', () async {

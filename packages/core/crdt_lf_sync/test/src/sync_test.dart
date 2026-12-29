@@ -17,6 +17,8 @@ import 'utils/scripted_connector.dart';
 import 'utils/wait_until.dart';
 import 'utils/wire.dart';
 
+final _reconnectTime = CentralProtocol.reconnectInterval + FakeTime.defaultStep;
+
 void main() {
   group(
       'Transport integration test -'
@@ -250,13 +252,13 @@ void main() {
     }
 
     Future<void> reconnectClient1(FakeTime time) async {
-      await time.elapse(CentralProtocol.reconnectInterval);
+      await time.elapse(_reconnectTime);
       expect(client1.connectionStatusValue, ConnectionStatus.connected);
     }
 
     /// Makes the server unreachable for client1 until it gives up.
     Future<void> loseClient1(FakeTime time) async {
-      unawaited(client1Connector.goOffline());
+      await time.complete(client1Connector.goOffline);
       await time.elapse(const Duration(minutes: 1));
       expect(client1.connectionStatusValue, ConnectionStatus.error);
     }
@@ -881,7 +883,7 @@ void main() {
       expect(await served(), isEmpty);
 
       writer.connector.onLocalSend = null;
-      await time.elapse(CentralProtocol.reconnectInterval);
+      await time.elapse(_reconnectTime);
 
       expect(await served(), 'offline');
       expect(other.text.value, 'offline');
@@ -927,7 +929,7 @@ void main() {
       expect(writer.client.document.exportChanges(), isEmpty);
 
       await restartServer(alignedCompactAfter: 1);
-      await time.elapse(CentralProtocol.reconnectInterval);
+      await time.elapse(_reconnectTime);
       await insert(writer, '!');
       await insert(writer, '!');
       await time.elapse(const Duration(minutes: 1));
@@ -953,13 +955,13 @@ void main() {
       time.run(writer.client.document.takeSnapshot);
       keeper.connector.reachable = false;
       await restartServer();
-      await time.elapse(CentralProtocol.reconnectInterval);
+      await time.elapse(_reconnectTime);
       await insert(writer, '!');
       expect(writer.status, ConnectionStatus.error);
       expect(await served(), isEmpty);
 
       keeper.connector.reachable = true;
-      await time.elapse(CentralProtocol.reconnectInterval);
+      await time.elapse(_reconnectTime);
 
       expect(writer.status, ConnectionStatus.connected);
       expect(await served(), 'hello!');
@@ -982,7 +984,7 @@ void main() {
         expect(writer.client.document.exportChanges(), isEmpty);
         expect(other.client.document.exportChanges(), isEmpty);
         writer.connector.lastLink.breakLink();
-        await time.elapse(CentralProtocol.reconnectInterval);
+        await time.elapse(_reconnectTime);
         expect(writer.status, ConnectionStatus.connected);
       }
 

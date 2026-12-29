@@ -15,10 +15,11 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 /// it opened the channel itself.
 class WebSocketChannelConnection implements TransportConnection {
   /// Constructor
-  WebSocketChannelConnection(this._channel);
+  WebSocketChannelConnection(this._channel) : _closed = false;
 
   /// The WebSocket channel
   final WebSocketChannel _channel;
+  bool _closed;
 
   @override
   Stream<List<int>> get incoming {
@@ -32,9 +33,10 @@ class WebSocketChannelConnection implements TransportConnection {
 
   @override
   Future<void> close() async {
+    _closed = true;
     await _channel.sink.close(normalClosure);
   }
 
   @override
-  bool get isConnected => _channel.closeCode == null;
+  bool get isConnected => !_closed && _channel.closeCode == null;
 }

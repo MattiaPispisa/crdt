@@ -63,6 +63,18 @@ void main() {
     expect(fits, isNotNull);
   });
 
+  runTransportConnectionConformanceTests(
+    name: 'DataChannelConnection over Chrome',
+    earlyCloseLosesMessages: true,
+    connect: () async {
+      final dialer = await connector(_peerId(1));
+      final acceptor = await connector(_peerId(2));
+      final accepted = acceptor.incoming.first;
+      final dialed = await dialer.dial(_peerId(2));
+      return (dialed, (await accepted).connection);
+    },
+  );
+
   group('two connectors', () {
     late WebRtcPeerConnector a;
     late WebRtcPeerConnector b;

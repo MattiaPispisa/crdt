@@ -8,7 +8,6 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:dart_webrtc/dart_webrtc.dart';
-import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
 /// No ICE servers, so the test runs offline. `dart_test.yaml` turns the
@@ -24,32 +23,6 @@ void main() {
   setUp(() async {
     pair = await _Pair.open(_offline);
     addTearDown(pair.close);
-  });
-
-  test('a reliable ordered binary channel opens offline', () {
-    expect(pair.channelA.state, RTCDataChannelState.RTCDataChannelOpen);
-    expect(pair.channelB.state, RTCDataChannelState.RTCDataChannelOpen);
-  });
-
-  test('binary messages go both ways, in order and intact', () async {
-    final sizes = [1, 100, 16 * 1024, 64 * 1024, 7];
-    for (var i = 0; i < sizes.length; i++) {
-      await pair.channelA.send(_binary(sizes[i], i));
-      await pair.channelB.send(_binary(sizes[i], i + 100));
-    }
-
-    await waitFor(
-      pair.channelA.messageStream,
-      () => pair.inboxA.length == sizes.length,
-    );
-    await waitFor(
-      pair.channelB.messageStream,
-      () => pair.inboxB.length == sizes.length,
-    );
-    for (var i = 0; i < sizes.length; i++) {
-      expect(pair.inboxB[i], _pattern(sizes[i], i));
-      expect(pair.inboxA[i], _pattern(sizes[i], i + 100));
-    }
   });
 
   test('closing the channel delivers the buffered messages first', () async {
@@ -90,7 +63,6 @@ class _Pair {
   final RTCPeerConnection b;
   late final RTCDataChannel channelA;
   late final RTCDataChannel channelB;
-  final List<Uint8List> inboxA = [];
   final List<Uint8List> inboxB = [];
 
   static Future<_Pair> open(Map<String, dynamic> configuration) async {
@@ -128,7 +100,6 @@ class _Pair {
         ..ordered = true
         ..binaryType = 'binary',
     );
-    channelA.messageStream.listen((m) => inboxA.add(m.binary));
     final openA = _opened(channelA);
 
     final offer = await a.createOffer();

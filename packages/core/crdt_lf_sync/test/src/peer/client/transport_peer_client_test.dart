@@ -969,7 +969,7 @@ void main() {
       });
     }
 
-    for (final (side, n) in [('dials', 1), ('is dialed', 2)]) {
+    for (final (side, n, closeTurn) in [('dials', 1, 0), ('is dialed', 2, 1)]) {
       for (final (name, wait, authenticator) in [
         ('throws on accept', 0, () => _FlakyAuthenticator(failures: 1000000)),
         ('times out the handshake', 100, _SilentAuthenticator.new),
@@ -989,7 +989,8 @@ void main() {
           await _elapse(const Duration(seconds: 20));
           expect(
             waits().take(8),
-            [10, 20, 40, 80, 160, 320, 400, 400].map((ms) => ms + wait),
+            [10, 20, 40, 80, 160, 320, 400, 400]
+                .map((ms) => ms + wait + closeTurn),
           );
           expect(network.attempts, hasLength(lessThan(60)));
         });

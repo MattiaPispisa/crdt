@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:crdt_lf_sync/src/common/common/transporter.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
 import '../utils/fake_connection.dart';
+import '../utils/in_memory_peer_network.dart';
+import '../utils/in_memory_transport.dart';
 
 class _FakeConnector implements TransportConnector {
   final List<FakeTransportConnection> opened = [];
@@ -23,7 +26,50 @@ class _FakeConnector implements TransportConnector {
   }
 }
 
+/// A [FakeTransportConnection] whose frames and close reach [peer].
+class _PipedConnection extends FakeTransportConnection {
+  late final _PipedConnection peer;
+
+  @override
+  Future<void> send(List<int> data) async {
+    await super.send(data);
+    peer.receive(data);
+  }
+
+  @override
+  Future<void> close() async {
+    await super.close();
+    await peer.peerCloses();
+  }
+}
+
 void main() {
+  runTransportConnectionConformanceTests(
+    name: 'FakeTransportConnection',
+    connect: () async {
+      final a = _PipedConnection();
+      final b = _PipedConnection()..peer = a;
+      a.peer = b;
+      return (a, b);
+    },
+  );
+
+  runTransportConnectionConformanceTests(
+    name: 'InMemoryConnection',
+    connect: () async {
+      final link = InMemoryLink();
+      return (link.local, link.remote);
+    },
+  );
+
+  runTransportConnectionConformanceTests(
+    name: 'BufferedConnection',
+    connect: () async {
+      final link = InMemoryLink();
+      return (BufferedConnection(link.local), BufferedConnection(link.remote));
+    },
+  );
+
   group('Transport', () {
     test('a peer that closes is a TransportClosedException', () async {
       final connector = _FakeConnector();
@@ -82,7 +128,16 @@ void main() {
       await transport.send([1]);
       connector.opened.single.isConnected = false;
 
-      await expectLater(transport.send([2]), throwsStateError);
+      await expectLater(
+        transport.send([2]),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            'The connection of this transport is no longer active.',
+          ),
+        ),
+      );
       expect(connector.opened, hasLength(1));
       expect(connector.opened.single.sent, hasLength(1));
     });
