@@ -92,37 +92,42 @@ packages:
   crdt_lf:
     dependency: "direct main"
     description:
-      path: "../../../packages/core/crdt_lf"
-      relative: true
-    source: path
-    version: "5.6.0"
+      name: crdt_lf
+      sha256: "7e4d18069b7f5aee9db7b4e53c82d7e91bbc09b65c3f004b5cea606a45fc25ee"
+      url: "https://pub.dev"
+    source: hosted
+    version: "5.5.0"
   crdt_lf_flutter:
     dependency: "direct main"
     description:
-      path: "../../../packages/core/crdt_lf_flutter"
-      relative: true
-    source: path
-    version: "0.8.0"
+      name: crdt_lf_flutter
+      sha256: "5caae727975a69842d62848edb0fd1faf8ffa28a44b9e56f46d598f1d5257753"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.7.0"
   crdt_lf_hive:
     dependency: "direct main"
     description:
-      path: "../../../packages/adapters/persistence/crdt_lf_hive"
-      relative: true
-    source: path
+      name: crdt_lf_hive
+      sha256: "0adc619bb7fa4b365c29668563129a05d0e382fb8a83b3590d2f451365b022ce"
+      url: "https://pub.dev"
+    source: hosted
     version: "0.5.3"
   crdt_lf_persistence:
     dependency: "direct overridden"
     description:
-      path: "../../../packages/core/crdt_lf_persistence"
-      relative: true
-    source: path
+      name: crdt_lf_persistence
+      sha256: "5e9c84732f52c4ca26d566433577899b6a243d3cbfeaa5d5e7dba15776d9d7e5"
+      url: "https://pub.dev"
+    source: hosted
     version: "0.2.1"
   crdt_socket_sync:
     dependency: "direct main"
     description:
-      path: "../../../packages/core/crdt_socket_sync"
-      relative: true
-    source: path
+      name: crdt_socket_sync
+      sha256: "49905eb8a4dcbd319a6ab425225a91aeb2c69d363dfea75228edaac6c04f00cb"
+      url: "https://pub.dev"
+    source: hosted
     version: "0.10.2+1"
   crypto:
     dependency: transitive
@@ -144,10 +149,10 @@ packages:
     dependency: "direct main"
     description:
       name: en_logger
-      sha256: "83bf82c2d189d725d085c73b0ab2a78abe2ba6c4107556ba8523e8cf393ce573"
+      sha256: "25d3907e9d1b4f57d3897209cfe7bb052b63945a48b9cca524e0bd273fab35a2"
       url: "https://pub.dev"
     source: hosted
-    version: "2.1.0"
+    version: "3.1.0"
   equatable:
     dependency: "direct main"
     description:
@@ -267,9 +272,10 @@ packages:
   hlc_dart:
     dependency: "direct overridden"
     description:
-      path: "../../../packages/core/hlc"
-      relative: true
-    source: path
+      name: hlc_dart
+      sha256: b6e18073f3a1b55d65e49e3a03d9f4fe260b462b10cd7ee215ea70cf279cf297
+      url: "https://pub.dev"
+    source: hosted
     version: "1.2.0+1"
   hooks:
     dependency: transitive
@@ -391,6 +397,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "6.1.0"
+  listen:
+    dependency: transitive
+    description:
+      name: listen
+      sha256: "47501a08016a43fcad79252439d723f50f14f88fa7bfd8a177e0a417e5c9e1f2"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.0.1"
   logging:
     dependency: transitive
     description:
@@ -672,10 +686,10 @@ packages:
     dependency: transitive
     description:
       name: test_api
-      sha256: "2a122cbe059f8b610d3a5415f42e255b6c17b1f21eee1d960f31080237fb4f11"
+      sha256: "0a10344e901e5b2e63819567951cb6a06673ed6b84f40462188ff5a0c41f371f"
       url: "https://pub.dev"
     source: hosted
-    version: "0.7.12"
+    version: "0.7.14"
   typed_data:
     dependency: transitive
     description:

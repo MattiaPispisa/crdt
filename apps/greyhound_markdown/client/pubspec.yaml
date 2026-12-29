@@ -42,7 +42,7 @@ dependencies:
   go_router: ^18.0.2
 
   # logging
-  en_logger: ^2.1.0
+  en_logger: ^3.1.0
 
 dev_dependencies:
   flutter_test:
