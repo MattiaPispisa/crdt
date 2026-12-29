@@ -38,6 +38,10 @@ const _aligned = 'nothing is lost when the server takes an aligned snapshot';
 const _restart = 'nothing is lost when the server restarts on what it stored';
 const _relayRestart =
     'nothing is lost when the relay restarts on what it stored';
+const _signalingRestart = 'nothing is lost when the signaling host restarts';
+const _deadLink = 'nothing is lost when a link dies and nobody notices';
+const _hangingDial = 'nothing is lost when a dial hangs';
+const _onePerPair = 'each pair of peers has one connection, which works';
 const _release =
     'nothing is lost when the server releases the document from memory';
 
@@ -114,6 +118,11 @@ const _failures = <String, Map<String, String>>{
   'has a relay that stays down after a restart': {
     _relayRestart: FinalChecks.connected,
   },
+  'has a signaling host that stays down after a restart': {
+    _signalingRestart: FinalChecks.connected,
+  },
+  'has peers that keep a dead link': {_deadLink: _onePerPair},
+  'has peers that wait for a dial without end': {_hangingDial: _onePerPair},
 };
 
 /// What the random runs of a profile must report on each system of
@@ -172,6 +181,22 @@ const _randomFailures = <String, Map<RandomProfile, String>>{
   },
   'has a relay that claims to hold what a client pruned': {
     RandomProfile.hostile: RandomChecks.served,
+  },
+  'has peers that forget who left for good': {
+    RandomProfile.quiet: FinalChecks.edits,
+    RandomProfile.hostile: FinalChecks.edits,
+  },
+  'has two peers that never hear each other': {
+    RandomProfile.quiet: 'each peer has a link with every other',
+    RandomProfile.hostile: 'each peer has a link with every other',
+  },
+  'has peers that report the wrong kind of fault': {
+    RandomProfile.quiet: FinalChecks.faults,
+    RandomProfile.hostile: FinalChecks.faults,
+  },
+  'has peers that prune': {
+    RandomProfile.quiet: RandomChecks.noSnapshot,
+    RandomProfile.hostile: RandomChecks.noSnapshot,
   },
 };
 
@@ -255,7 +280,8 @@ void main() {
       test('has no server, which skips the scenarios that need one', () {
         final skipped = {
           for (final MapEntry(key: name, value: result) in results.entries)
-            if (result.skipReason != null) name: result.skipReason,
+            if (name.startsWith('has no server ') && result.skipReason != null)
+              name: result.skipReason,
         };
         expect(skipped, {
           for (final scenario in [

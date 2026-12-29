@@ -22,6 +22,7 @@ class InMemoryConnection implements TransportConnection {
   Future<void> _delivered;
   late final InMemoryConnection _peer;
   bool _isConnected = true;
+  bool _isFrozen = false;
   Future<void>? _closing;
 
   @override
@@ -40,6 +41,9 @@ class InMemoryConnection implements TransportConnection {
       throw StateError('The in-memory connection is closed.');
     }
     onSend?.call(data);
+    if (_isFrozen) {
+      return;
+    }
 
     final rate = bandwidth;
     if (rate == null) {
@@ -75,7 +79,9 @@ class InMemoryConnection implements TransportConnection {
     }
     _isConnected = false;
     await Future<void>.delayed(Duration.zero);
-    _peer._end();
+    if (!_isFrozen) {
+      _peer._end();
+    }
     _end();
   }
 
@@ -119,6 +125,12 @@ class InMemoryLink {
   }
 
   Future<void> drop() => local.close();
+
+  /// Loses every frame from now on, and tells neither side: a close ends only
+  /// the side that makes it.
+  void freeze() => local._isFrozen = remote._isFrozen = true;
+
+  bool get isFrozen => local._isFrozen;
 }
 
 class InMemoryConnector implements TransportConnector {

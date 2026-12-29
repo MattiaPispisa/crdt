@@ -585,19 +585,6 @@ void main() {
       });
     }
 
-    peerTest('a late joiner gets the state of the room', () async {
-      final a = await joined(1);
-      final b = await joined(2);
-      a.text.insert(0, 'from a');
-      await b.reaches('from a');
-      b.text.insert(6, ', from b');
-      await a.reaches('from a, from b');
-
-      final c = await joined(3);
-      await c.reaches('from a, from b');
-      await c.linkedTo([a, b]);
-    });
-
     for (final (leaver, stayer) in [(2, 1), (1, 2)]) {
       peerTest(
           'a peer that leaves and comes back catches up '

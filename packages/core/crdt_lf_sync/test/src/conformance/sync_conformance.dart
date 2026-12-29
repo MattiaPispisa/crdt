@@ -73,7 +73,8 @@ abstract class SyncSystem {
   Snapshot? finalSnapshotFor(SystemClient client);
 
   /// Ends what the [randomActions] made slow or made fail, and waits until the
-  /// system has reacted to every failure.
+  /// system has reacted to every failure. In a mode with a server, only a
+  /// [RandomProfile.hostile] run needs it.
   Future<void> recover();
 
   /// Stops what [open] started. The clients are closed by then.
@@ -363,6 +364,16 @@ class Room {
     for (final member in _members) {
       member.explains(SyncFaultKind.connection);
     }
+  }
+
+  /// What the clients must hold is the text of [changes], and no longer what
+  /// they wrote.
+  void _expectOnly(Iterable<Change> changes) {
+    final document = CRDTDocument()..importChanges(changes.toList());
+    _deleted.clear();
+    _written
+      ..clear()
+      ..addAll(_charsOf(Member._textOf(document)));
   }
 
   void _checkFrames() {

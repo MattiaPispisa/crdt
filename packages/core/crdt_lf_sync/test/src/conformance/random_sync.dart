@@ -17,6 +17,9 @@ const _printsOutcomes = false;
 const _steps = 40;
 const _maxClients = 4;
 
+/// How many more can join when clients also leave for good.
+const _successors = 2;
+
 /// What can go wrong in a random run, so what it must end with.
 enum RandomProfile {
   /// The network fails. Nobody takes a snapshot, and the server keeps what it
@@ -52,7 +55,8 @@ abstract final class RandomChecks {
   static const repeats = 'a seed gives the same run each time';
   static const held = 'no client loses what it held';
   static const deleted = 'no client gets back what it saw deleted';
-  static const noSnapshot = 'nobody takes a snapshot in a quiet run';
+  static const noSnapshot =
+      'nobody takes a snapshot in a quiet run or without a server';
   static const served = 'a connected client holds what the server holds';
   static const fault = 'a client that stops reports a data fault';
   static const excuse = 'a client stops only when it cannot meet the server';
@@ -141,6 +145,7 @@ class _RandomRun {
   )   : _held = {},
         _gone = {},
         _changes = {},
+        _onlyOfGone = {},
         _characters = 0;
 
   final SyncSystem _system;
@@ -160,7 +165,10 @@ class _RandomRun {
   final Map<PeerId, Set<String>> _gone;
 
   /// Every change a client made.
-  final Set<OperationId> _changes;
+  final Map<OperationId, Change> _changes;
+
+  /// The changes that nobody else had when their client left for good.
+  final Set<OperationId> _onlyOfGone;
   int _characters;
 
   Future<void> play() async {
@@ -168,7 +176,8 @@ class _RandomRun {
     _log.add('$_system');
     await _inRoom(_system, (room) async {
       _room = room;
-      _toJoin = [for (var i = 1; i <= _maxClients; i++) testPeerId(i)]
+      final joining = _maxClients + (_hasNoServer ? _successors : 0);
+      _toJoin = [for (var i = 1; i <= joining; i++) testPeerId(i)]
         ..shuffle(_random);
       final actions = [
         ..._clientActions,
@@ -208,6 +217,10 @@ class _RandomRun {
 
   void _count(String outcome) =>
       _outcomes.update(outcome, (count) => count + 1, ifAbsent: () => 1);
+
+  /// Whether nobody keeps the document for the clients. Then the clients are
+  /// all that a run can check, and they have no excuse in any profile.
+  bool get _hasNoServer => _system.server is Unsupported;
 
   T _pick<T>(List<T> choices) => choices[_random.nextInt(choices.length)];
 
@@ -255,7 +268,10 @@ class _RandomRun {
           _start(_room.reopen(member, setup));
           return '$member';
         }),
-        RandomAction('join', () => _toJoin.isEmpty ? null : '${_join()}'),
+        RandomAction('join', weight: _hasNoServer ? 2 : 1, () {
+          return _toJoin.isEmpty ? null : '${_join()}';
+        }),
+        if (_hasNoServer) RandomAction('leave for good', _leaveForGood),
       ];
 
   List<RandomAction> get _hostileActions => [
@@ -290,6 +306,24 @@ class _RandomRun {
     return 'left out, $whyNot';
   }
 
+  String? _leaveForGood() {
+    if (_room._members.length <= 2) {
+      return null;
+    }
+    final member = _anyone;
+    _room.close(member);
+    final others = [
+      for (final other in _room._members) other.document.getVersionVector(),
+    ];
+    final last = [
+      for (final change in member.document.exportChanges())
+        if (!others.any((other) => other.hasSeen(change.author, change.hlc)))
+          change.id,
+    ];
+    _onlyOfGone.addAll(last);
+    return '$member, with ${last.length} changes of its own';
+  }
+
   Member _join() => _start(
         _room._add(
           _toJoin.removeLast(),
@@ -300,10 +334,12 @@ class _RandomRun {
 
   Member _start(Member member) {
     member.explains(SyncFaultKind.connection);
-    if (_profile == RandomProfile.hostile) {
+    if (_profile == RandomProfile.hostile && !_hasNoServer) {
       member.explains(SyncFaultKind.data);
     }
-    member.document.localChanges.listen((change) => _changes.add(change.id));
+    member.document.localChanges.listen(
+      (change) => _changes[change.id] = change,
+    );
     unawaited(member.connect());
     return member;
   }
@@ -366,7 +402,7 @@ class _RandomRun {
   }
 
   Future<void> _end() async {
-    if (_profile == RandomProfile.hostile) {
+    if (_profile == RandomProfile.hostile || _hasNoServer) {
       await _system.recover();
     }
     for (final member in _room._members) {
@@ -380,7 +416,7 @@ class _RandomRun {
       _count('ended ${member.status.name}');
     }
 
-    if (_profile == RandomProfile.quiet) {
+    if (_profile == RandomProfile.quiet || _hasNoServer) {
       expect(
         [
           for (final member in _room._members)
@@ -395,8 +431,29 @@ class _RandomRun {
           when _profile == RandomProfile.hostile:
         await _checkAgainst(await server.read());
       case _:
+        _allowLostChanges();
         await _room._check();
     }
+  }
+
+  /// A client can leave before anyone gets its last changes. The others can
+  /// lack these, but only all together.
+  void _allowLostChanges() {
+    final versions = [
+      for (final member in _room._members) member.document.getVersionVector(),
+    ];
+    final lost = {
+      for (final id in _onlyOfGone)
+        if (!versions.any((version) => version.hasSeen(id.peerId, id.hlc))) id,
+    };
+    if (lost.isEmpty) {
+      return;
+    }
+    _count('lost what a client did before it left');
+    _room._expectOnly([
+      for (final MapEntry(key: id, value: change) in _changes.entries)
+        if (!lost.contains(id)) change,
+    ]);
   }
 
   Future<void> _checkAgainst(CRDTDocument served) async {
@@ -453,7 +510,7 @@ class _RandomRun {
     final sent = {for (final change in client.exportChanges()) change.id};
     final (known, stored) =
         (client.getVersionVector(), served.getVersionVector());
-    for (final id in _changes.difference(sent)) {
+    for (final id in _changes.keys.toSet().difference(sent)) {
       if (known.hasSeen(id.peerId, id.hlc) &&
           !stored.hasSeen(id.peerId, id.hlc)) {
         return 'a change only in the snapshot of the client';

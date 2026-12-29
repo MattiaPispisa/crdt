@@ -16,12 +16,14 @@ import 'dart:typed_data';
 import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/central_client.dart';
+import 'package:crdt_lf_sync/peer.dart';
 import 'package:crdt_lf_sync/relay_client.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 
 import '../utils/in_memory_transport.dart';
 import '../utils/slow_registry.dart';
 import 'central_system.dart';
+import 'peer_system.dart';
 import 'relay_system.dart';
 import 'server_system.dart';
 import 'sync_conformance.dart';
@@ -58,6 +60,12 @@ final brokenSystems = <String, SyncSystem Function()>{
   'has no server': _HasNoServer.new,
   'loses an ack of the relay': _LosesAck.new,
   'has a relay that stays down after a restart': _RelayStaysDown.new,
+  'has a signaling host that stays down after a restart':
+      _SignalingStaysDown.new,
+  'has peers that keep a dead link': () =>
+      PeerSystem(pingTimeout: const Duration(days: 1)),
+  'has peers that wait for a dial without end': () =>
+      PeerSystem(dialTimeout: const Duration(days: 1)),
 };
 
 /// Every system that is broken in the random runs, by what is wrong with it.
@@ -81,6 +89,10 @@ final brokenInRandomRuns = <String, SyncSystem Function()>{
   'has a relay that makes up a concurrent snapshot': _RelayMakesUpSnapshot.new,
   'has a relay that claims to hold what a client pruned':
       _RelayClaimsPruned.new,
+  'has peers that forget who left for good': _PeersForgetGone.new,
+  'has two peers that never hear each other': _PeersApart.new,
+  'has peers that report the wrong kind of fault': _PeersReportWrongKind.new,
+  'has peers that prune': _PeersPrune.new,
 };
 
 void main() {
@@ -108,15 +120,34 @@ class _Tampered extends InMemoryCentralSystem with _Tampering {}
 
 class _TamperedRelay extends RelaySystem with _Tampering {}
 
-/// Reads and writes the messages of the server modes and of the awareness.
+/// Reads and writes the messages of every mode and of the awareness.
 final _codec = JsonMessageCodec<Message>(
   toJson: (message) => message.toJson(),
   fromJson: (json) =>
       AwarenessMessage.fromJson(json) ??
       CentralMessage.fromJson(json) ??
       RelayMessage.fromJson(json) ??
+      PeerMessage.fromJson(json) ??
       Message.fromJson(json),
 );
+
+/// The frames to send for [data], once [change] saw its message.
+List<List<int>> _pass(
+  List<int> data,
+  Message? Function(Message message) change,
+) {
+  final message = FrameFragmenter.isFragment(data) ? null : _codec.decode(data);
+  if (message == null) {
+    return [data];
+  }
+  final changed = change(message);
+  return [
+    if (identical(changed, message))
+      data
+    else if (changed != null)
+      _codec.encode(changed)!,
+  ];
+}
 
 /// One client's connections, with [change] between it and the server.
 class _Wire implements TransportConnector {
@@ -132,41 +163,29 @@ class _Wire implements TransportConnector {
 
   @override
   Future<TransportConnection> connect() async =>
-      _WireConnection(await connector.connect(), this);
+      _WireConnection(await connector.connect(), pass);
 
   /// The frames to send for [data].
-  List<List<int>> pass(List<int> data, {required bool sent}) {
-    final message =
-        FrameFragmenter.isFragment(data) ? null : _codec.decode(data);
-    if (message == null) {
-      return [data];
-    }
-    final changed = change(this, message, sent: sent);
-    return [
-      if (identical(changed, message))
-        data
-      else if (changed != null)
-        _codec.encode(changed)!,
-    ];
-  }
+  List<List<int>> pass(List<int> data, {required bool sent}) =>
+      _pass(data, (message) => change(this, message, sent: sent));
 }
 
 class _WireConnection implements TransportConnection {
-  _WireConnection(this._inner, this._wire);
+  _WireConnection(this._inner, this._pass);
 
   final TransportConnection _inner;
-  final _Wire _wire;
+  final List<List<int>> Function(List<int> data, {required bool sent}) _pass;
 
   @override
   Stream<List<int>> get incoming =>
-      _inner.incoming.expand((data) => _wire.pass(data, sent: false));
+      _inner.incoming.expand((data) => _pass(data, sent: false));
 
   @override
   bool get isConnected => _inner.isConnected;
 
   @override
   Future<void> send(List<int> data) async {
-    for (final frame in _wire.pass(data, sent: true)) {
+    for (final frame in _pass(data, sent: true)) {
       await _inner.send(frame);
     }
   }
@@ -342,13 +361,13 @@ class _SessionKeepingWire extends _Wire {
   Future<TransportConnection> connect() async {
     final connection = await super.connect();
     return connector.links.length >= after
-        ? _UnclosedConnection(connection, this)
+        ? _UnclosedConnection(connection, pass)
         : connection;
   }
 }
 
 class _UnclosedConnection extends _WireConnection {
-  _UnclosedConnection(super._inner, super._wire);
+  _UnclosedConnection(super._inner, super._pass);
 
   @override
   Future<void> close() async {}
@@ -533,6 +552,10 @@ class _HasNoServer extends InMemoryCentralSystem {
   @override
   SyncPart<void Function(SystemClient client)> get compactClient =>
       const Unsupported('it cannot prune');
+
+  @override
+  List<RandomAction> randomActions(RandomProfile profile, Random random) =>
+      super.randomActions(RandomProfile.quiet, random);
 }
 
 class _ActsAtRandom extends InMemoryCentralSystem {
@@ -642,20 +665,18 @@ class _ReportsNoFault extends InMemoryCentralSystem {
 
 class _ReportsWrongKind extends InMemoryCentralSystem {
   @override
-  SystemClient addClient(CRDTDocument document, ClientSetup setup) {
-    final client = super.addClient(document, setup);
-    return client
+  SystemClient addClient(CRDTDocument document, ClientSetup setup) =>
+      _withFaultsOfKind(SyncFaultKind.plugin, super.addClient(document, setup));
+}
+
+/// [client], whose connection faults have another [kind].
+SystemClient _withFaultsOfKind(SyncFaultKind kind, SystemClient client) =>
+    client
       ..faults = client.faults.map(
         (fault) => fault.kind == SyncFaultKind.connection
-            ? SyncFault(
-                reason: fault.reason,
-                error: fault.error,
-                kind: SyncFaultKind.plugin,
-              )
+            ? SyncFault(reason: fault.reason, error: fault.error, kind: kind)
             : fault,
       );
-  }
-}
 
 /// A client with a snapshot stops, as if only it held the changes.
 class _ForgetsHeld extends _Tampered {
@@ -753,4 +774,106 @@ class _RelayMakesUpSnapshot extends _TamperedRelay {
       client.document.snapshot != null
           ? _welcomed(message, snapshot: _made)
           : message;
+}
+
+class _SignalingStaysDown extends PeerSystem {
+  @override
+  Future<void> restartSignaling() async {
+    await super.restartSignaling();
+    await host.stop();
+  }
+}
+
+/// Changes the messages that each peer sends.
+abstract class _TamperedPeers extends PeerSystem {
+  /// What [to] gets of [message], sent by [from].
+  Message? change(PeerId from, PeerId to, Message message);
+
+  @override
+  PeerConnector wire(CRDTDocument document, PeerConnector connector) =>
+      _PeerWire(connector, (to, message) {
+        return change(document.peerId, to, message);
+      });
+}
+
+/// One peer's connections, with [change] on what it sends.
+class _PeerWire implements PeerConnector {
+  _PeerWire(this._inner, this.change);
+
+  final PeerConnector _inner;
+  final Message? Function(PeerId to, Message message) change;
+
+  TransportConnection _wire(PeerId peer, TransportConnection connection) =>
+      _WireConnection(
+        connection,
+        (data, {required sent}) =>
+            sent ? _pass(data, (message) => change(peer, message)) : [data],
+      );
+
+  @override
+  Future<TransportConnection> dial(PeerId peerId) async =>
+      _wire(peerId, await _inner.dial(peerId));
+
+  @override
+  Stream<IncomingPeerConnection> get incoming => _inner.incoming.map(
+        (incoming) => IncomingPeerConnection(
+          peerId: incoming.peerId,
+          connection: _wire(incoming.peerId, incoming.connection),
+        ),
+      );
+
+  @override
+  Stream<SyncFault> get faults => _inner.faults;
+
+  @override
+  Future<void> close() => _inner.close();
+}
+
+/// What a peer that left for good wrote stays with who got it from there.
+class _PeersForgetGone extends _TamperedPeers {
+  @override
+  Message? change(PeerId from, PeerId to, Message message) =>
+      message is PeerStateMessage
+          ? PeerStateMessage(
+              documentId: message.documentId,
+              snapshot: message.snapshot,
+              changes: [
+                for (final change in message.changes)
+                  if (nodes.keys.any(
+                    (client) => client.client.document.peerId == change.author,
+                  ))
+                    change,
+              ],
+            )
+          : message;
+}
+
+/// The others bring to each of the two what the other one writes.
+class _PeersApart extends _TamperedPeers {
+  late final Set<PeerId> _apart = {
+    for (final client in nodes.keys.take(2)) client.client.document.peerId,
+  };
+
+  @override
+  Message? change(PeerId from, PeerId to, Message message) =>
+      message is PeerHelloMessage && _apart.containsAll([from, to])
+          ? null
+          : message;
+}
+
+class _PeersReportWrongKind extends PeerSystem {
+  @override
+  SystemClient addClient(CRDTDocument document, ClientSetup setup) =>
+      _withFaultsOfKind(SyncFaultKind.data, super.addClient(document, setup));
+}
+
+class _PeersPrune extends PeerSystem {
+  @override
+  List<RandomAction> randomActions(RandomProfile profile, Random random) => [
+        ...super.randomActions(profile, random),
+        RandomAction('snapshot', () {
+          nodes.keys.first.client.document.takeSnapshot();
+          return null;
+        }),
+      ];
 }
