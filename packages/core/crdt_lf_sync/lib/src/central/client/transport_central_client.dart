@@ -241,13 +241,7 @@ class TransportCentralClient extends CRDTSessionClient {
 
   @override
   Future<void> sendChange(Change change) async {
-    await tryCatchIgnore(() async {
-      final message = CentralMessage.change(
-        documentId: document.documentId,
-        change: change,
-      );
-      await sendMessage(message);
-    });
+    await _syncManager.sendChange(change);
   }
 
   @override
@@ -277,6 +271,7 @@ class TransportCentralClient extends CRDTSessionClient {
   ///
   /// Handshake is not attempted to reconnect
   Future<bool> _performHandshake() {
+    _syncManager.onOpening();
     final handshakeRequest = HandshakeRequestMessage(
       versionVector: document.getVersionVector(),
       documentId: document.documentId,
@@ -376,14 +371,27 @@ class TransportCentralClient extends CRDTSessionClient {
     // server's state. Reconnecting re-serves the same state, so the status
     // stays `error` instead of starting a loop. Read `lastFault` for the
     // reason.
-    await _lifecycle.importServedState(
-      () => _syncManager.import(
-        changes: message.changes,
-        snapshot: message.snapshot,
-        serverVersionVector: message.versionVector,
-      ),
+    _syncManager.onHandshake();
+    await _importServedState(
+      changes: message.changes,
+      snapshot: message.snapshot,
+      serverVersionVector: message.versionVector,
     );
   }
+
+  Future<void> _importServedState({
+    required List<Change>? changes,
+    required Snapshot? snapshot,
+    required VersionVector serverVersionVector,
+  }) =>
+      _lifecycle.importServedState(
+        () => _syncManager.import(
+          changes: changes,
+          snapshot: snapshot,
+          serverVersionVector: serverVersionVector,
+        ),
+        holdsError: () => _syncManager.isStopped,
+      );
 
   void _handleChangeMessage(ChangeMessage message) {
     _syncManager.applyChange(message.change);
@@ -392,12 +400,10 @@ class TransportCentralClient extends CRDTSessionClient {
   Future<void> _handleDocumentStatusMessage(
     DocumentStatusMessage message,
   ) async {
-    await _lifecycle.importServedState(
-      () => _syncManager.import(
-        changes: message.changes,
-        snapshot: message.snapshot,
-        serverVersionVector: message.versionVector,
-      ),
+    await _importServedState(
+      changes: message.changes,
+      snapshot: message.snapshot,
+      serverVersionVector: message.versionVector,
     );
   }
 

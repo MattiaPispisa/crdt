@@ -23,6 +23,8 @@ void main() {
     late PeerId peerId;
     late List<SyncFault> faults;
 
+    List<String> lettersOf(CRDTFugueTextHandler text) => text.value.split('');
+
     List<OperationId> changeIds() =>
         [for (final change in document.exportChanges()) change.id];
 
@@ -405,6 +407,580 @@ void main() {
           localChanges.map((change) => change.id),
         );
       });
+    });
+
+    group('a state, when the document has a snapshot of its own', () {
+      late CRDTDocument server;
+
+      CRDTFugueTextHandler textOf(CRDTDocument document) =>
+          document.registeredHandlers['text'] as CRDTFugueTextHandler? ??
+          CRDTFugueTextHandler(document, 'text');
+
+      void write(CRDTDocument on, String text) {
+        final handler = textOf(on);
+        handler.insert(handler.length, text);
+      }
+
+      void share(CRDTDocument from, CRDTDocument to) =>
+          to.importChanges(from.exportChanges());
+
+      /// Imports what [server] answers to a client at [clientVersion].
+      bool serve({VersionVector? clientVersion}) => syncManager.import(
+            snapshot: server.snapshot,
+            changes: server.exportChangesNewerThan(
+              clientVersion ?? document.getVersionVector(),
+            ),
+            serverVersionVector: server.getVersionVector(),
+          );
+
+      Future<List<OperationId>> sentIds() async {
+        await pumpEventQueue();
+        return [
+          for (final message in mockClient.sentMessages)
+            if (message is ChangesMessage)
+              for (final change in message.changes) change.id
+            else if (message is ChangeMessage)
+              message.change.id,
+        ];
+      }
+
+      setUp(() {
+        server = CRDTDocument();
+        textOf(server);
+      });
+
+      tearDown(() => server.dispose());
+
+      /// [document] and [server] at one version, with an equal snapshot.
+      void align() {
+        write(document, 'a');
+        share(document, server);
+        document.takeSnapshot();
+        server.takeSnapshot();
+      }
+
+      test('that is newer imports the changes', () async {
+        align();
+        write(document, 'b');
+        share(document, server);
+        document.takeSnapshot();
+        write(server, 'c');
+
+        expect(serve(), isTrue);
+
+        expect(textOf(document).value, 'abc');
+        expect(document.exportChanges(), hasLength(1));
+        await pumpEventQueue();
+        expect(faults, isEmpty);
+      });
+
+      for (final isEqual in [true, false]) {
+        test(
+            'that is ${isEqual ? 'equal' : 'newer'} keeps the undo and the '
+            'handlers, with nothing new', () async {
+          align();
+          if (!isEqual) {
+            write(document, 'b');
+            share(document, server);
+            document.takeSnapshot();
+          }
+          final undo = CRDTUndoManager(document)..track(textOf(document));
+          write(document, 'c');
+          share(document, server);
+          final value = textOf(document).value;
+          final snapshot = document.snapshot!.id;
+          final events = <Object>[];
+          document.events.listen(events.add);
+          textOf(document).watch().listen(events.add);
+          await pumpEventQueue();
+          events.clear();
+
+          expect(serve(), isTrue);
+          await pumpEventQueue();
+
+          expect(events, isEmpty);
+          expect(document.snapshot!.id, snapshot);
+          undo.undo();
+          expect(textOf(document).value, value.replaceAll('c', ''));
+        });
+      }
+
+      test('that is older prunes up to the one of the server', () async {
+        align();
+        write(server, 'b');
+        server.takeSnapshot();
+        write(document, 'c');
+        final unsent = document.exportChanges().single.id;
+        await pumpEventQueue();
+        mockClient.clearSentMessages();
+
+        expect(serve(), isTrue);
+
+        expect(lettersOf(textOf(document)), unorderedEquals(['a', 'b', 'c']));
+        expect(document.snapshot!.id, server.snapshot!.id);
+        expect(changeIds(), [unsent]);
+        expect(await sentIds(), [unsent]);
+      });
+
+      group('that is older than one of the server, with newer edits,', () {
+        setUp(() {
+          align();
+          write(document, 'b');
+          share(document, server);
+          server.takeSnapshot();
+          write(document, 'c');
+        });
+
+        test('keeps the version of the document', () {
+          final version = document.getVersionVector().toBytes();
+
+          expect(serve(), isTrue);
+
+          expect(document.getVersionVector().toBytes(), version);
+          document.takeSnapshot();
+          expect(textOf(document).value, 'abc');
+        });
+
+        test('does not hide what was pruned before', () async {
+          expect(serve(), isTrue);
+          await pumpEventQueue();
+          mockClient.clearSentMessages();
+          server = CRDTDocument();
+
+          syncManager.onOpening();
+          expect(serve(), isFalse);
+
+          expect(await sentIds(), isEmpty);
+          expect(textOf(document).value, 'abc');
+        });
+      });
+
+      test('gets pruned by an aligned snapshot', () {
+        align();
+        write(document, 'b');
+        share(document, server);
+        server.takeSnapshot();
+        expect(changeIds(), hasLength(1));
+
+        expect(serve(), isTrue);
+
+        expect(changeIds(), isEmpty);
+        expect(textOf(document).value, 'ab');
+      });
+
+      test('that is newer keeps the changes the server lacks', () async {
+        align();
+        write(document, 'b');
+        document.takeSnapshot(pruneHistory: false);
+        write(document, 'c');
+        final unsent = changeIds();
+        await pumpEventQueue();
+        mockClient.clearSentMessages();
+
+        expect(serve(), isTrue);
+
+        expect(unsent, hasLength(2));
+        expect(changeIds(), unsent);
+        expect(await sentIds(), unsent);
+      });
+
+      test('that is concurrent, with other content, merges', () async {
+        write(document, 'a');
+        document.takeSnapshot(pruneHistory: false);
+        final unsent = changeIds();
+        server = CRDTDocument();
+        CRDTFugueTextHandler(server, 'title').insert(0, 'title');
+        server.takeSnapshot();
+        await pumpEventQueue();
+        mockClient.clearSentMessages();
+
+        expect(serve(), isTrue);
+
+        expect(textOf(document).value, 'a');
+        expect(CRDTFugueTextHandler(document, 'title').value, 'title');
+        expect(changeIds(), unsent);
+        expect(await sentIds(), unsent);
+        expect(faults, isEmpty);
+      });
+
+      test('that is concurrent does not hide what a merge pruned', () async {
+        write(document, 'a');
+        share(document, server);
+        CRDTFugueTextHandler(document, 'unsent').insert(0, 'b');
+        document.takeSnapshot(pruneHistory: false);
+        final other = CRDTDocument();
+        CRDTFugueTextHandler(other, 'title').insert(0, 'title');
+        share(other, server);
+        server.takeSnapshot();
+        expect(serve(), isTrue);
+        expect(changeIds(), hasLength(1));
+        await pumpEventQueue();
+        mockClient.clearSentMessages();
+        // Another client was the first to come back.
+        server = CRDTDocument();
+        share(other, server);
+
+        syncManager.onOpening();
+        expect(serve(), isFalse);
+
+        expect(await sentIds(), isEmpty);
+        expect(faults.single.kind, SyncFaultKind.data);
+        expect(textOf(document).value, 'a');
+      });
+
+      test('that is concurrent, with equal content, merges', () async {
+        document
+          ..createChange(MockOperation(handler))
+          ..takeSnapshot(pruneHistory: false);
+        final unsent = changeIds();
+        server
+          ..createChange(MockOperation(MockHandler(server)))
+          ..takeSnapshot();
+        await pumpEventQueue();
+        mockClient.clearSentMessages();
+
+        expect(serve(), isTrue);
+
+        expect(
+          document.getVersionVector().isStrictlyNewerOrEqualThan(
+                server.getVersionVector(),
+              ),
+          isTrue,
+        );
+        expect(await sentIds(), unsent);
+        expect(faults, isEmpty);
+      });
+
+      test(
+          'that is concurrent is no fault when the document has all the '
+          'server has', () async {
+        // The document has the snapshot {A: 2, B: 1} and the changes of B.
+        // The server has the snapshot {A: 1, B: 2} and the last change of A.
+        final other = CRDTDocument();
+        write(document, 'a');
+        share(document, other);
+        share(document, server);
+        write(other, 'b');
+        final firstOfOther = other.exportChanges().last;
+        write(document, 'c');
+        document
+          ..applyChange(firstOfOther)
+          ..takeSnapshot();
+        write(other, 'd');
+        share(other, server);
+        server.takeSnapshot();
+        document.importChanges(other.exportChanges());
+        final lastOfDocument = document.snapshot!.versionVector[peerId]!;
+        write(document, 'unsent');
+        final unsent = changeIds().last;
+        await pumpEventQueue();
+        final live = mockClient.sentMessages.whereType<ChangeMessage>();
+        server.applyChange(
+          live.map((m) => m.change).firstWhere((c) => c.hlc == lastOfDocument),
+        );
+        mockClient.clearSentMessages();
+        final value = textOf(document).value;
+        expect(
+          () => CRDTDocument()
+            ..importSnapshot(document.snapshot!)
+            ..mergeSnapshot(server.snapshot!),
+          throwsA(isA<ConcurrentSnapshotException>()),
+        );
+
+        expect(serve(clientVersion: VersionVector({})), isTrue);
+
+        expect(textOf(document).value, value);
+        expect(await sentIds(), [unsent]);
+        expect(faults, isEmpty);
+      });
+
+      group('that cannot merge with the one of the server', () {
+        /// The server lacks a change of [document], and the other way round.
+        void diverge() {
+          write(document, 'mine');
+          document.takeSnapshot(pruneHistory: false);
+          write(server, 'theirs');
+          server.takeSnapshot();
+        }
+
+        Future<void> clearSent() async {
+          await pumpEventQueue();
+          mockClient.clearSentMessages();
+        }
+
+        test('stops the client on the first state', () async {
+          diverge();
+          await clearSent();
+
+          expect(serve(), isFalse);
+          write(document, '!');
+
+          expect(await sentIds(), isEmpty);
+          expect(faults.single.kind, SyncFaultKind.data);
+          expect(faults.single.error, isA<ConcurrentSnapshotException>());
+          expect(textOf(document).value, 'mine!');
+        });
+
+        test('imports no change until a state goes in', () async {
+          diverge();
+          await clearSent();
+          serve();
+          final version = document.getVersionVector().toBytes();
+
+          // It depends on nothing: the server pruned what came before.
+          write(server, '!');
+          syncManager.applyChanges(server.exportChanges());
+          expect(serve(), isFalse);
+          await pumpEventQueue();
+
+          expect(document.getVersionVector().toBytes(), version);
+          expect(mockClient.sentMessages, isEmpty);
+          expect(faults, hasLength(2));
+
+          server
+            ..importChanges(document.exportChanges())
+            ..takeSnapshot();
+          expect(serve(), isTrue);
+          expect(textOf(document).value, textOf(server).value);
+          write(document, '?');
+          expect(await sentIds(), hasLength(1));
+        });
+
+        test('is only a fault on a later state', () async {
+          expect(serve(), isTrue);
+          diverge();
+          await clearSent();
+
+          expect(serve(), isFalse);
+          write(document, '!');
+
+          expect(await sentIds(), hasLength(1));
+          expect(faults, hasLength(1));
+        });
+      });
+    });
+
+    test('what the server lacks goes in causal order', () async {
+      final other = CRDTDocument();
+      final texts = [
+        CRDTFugueTextHandler(document, 'text'),
+        CRDTFugueTextHandler(other, 'text'),
+      ];
+      for (var i = 0; i < 4; i++) {
+        texts[i % 2].insert(i, '$i');
+        other.importChanges(document.exportChanges());
+        document.importChanges(other.exportChanges());
+      }
+      await pumpEventQueue();
+      mockClient.clearSentMessages();
+
+      syncManager.import(serverVersionVector: VersionVector({}));
+      await pumpEventQueue();
+
+      final sent = mockClient.sentMessages.single as ChangesMessage;
+      final server = CRDTDocument();
+      expect(sent.changes.map(server.applyChange).toList(), [
+        for (final _ in sent.changes) true,
+      ]);
+      expect(CRDTFugueTextHandler(server, 'text').value, '0123');
+    });
+
+    test('each change with a gap asks for the state', () async {
+      final author = CRDTDocument();
+      final text = CRDTFugueTextHandler(author, 'text');
+      for (var i = 0; i < 3; i++) {
+        text.insert(i, '$i');
+      }
+
+      author.exportChanges().skip(1).forEach(syncManager.applyChange);
+      await pumpEventQueue();
+
+      expect(mockClient.sentMessages, hasLength(2));
+      expect(
+        mockClient.sentMessages,
+        everyElement(isA<DocumentStatusRequestMessage>()),
+      );
+    });
+
+    group('changes that only the snapshot of the document holds', () {
+      late CRDTDocument author;
+      late List<Change> history;
+      late CRDTFugueTextHandler text;
+
+      setUp(() {
+        author = CRDTDocument();
+        final written = CRDTFugueTextHandler(author, 'text');
+        for (final char in 'abc'.split('')) {
+          written.insert(written.length, char);
+        }
+        history = author.exportChanges();
+        document.importSnapshot(author.takeSnapshot());
+        text = CRDTFugueTextHandler(document, 'text');
+      });
+
+      tearDown(() => author.dispose());
+
+      /// Imports the state of a server that holds [held].
+      bool serve([List<Change> held = const [], Snapshot? snapshot]) {
+        final version = snapshot?.versionVector.mutable() ?? VersionVector({});
+        for (final change in held) {
+          version.update(change.author, change.hlc);
+        }
+        return syncManager.import(
+          snapshot: snapshot,
+          changes: held,
+          serverVersionVector: version,
+        );
+      }
+
+      Change changeOf(CRDTDocument writer, String text) {
+        final handler = writer.registeredHandlers['text'];
+        (handler as CRDTFugueTextHandler? ??
+                CRDTFugueTextHandler(writer, 'text'))
+            .insert(0, text);
+        return writer.exportChanges().last;
+      }
+
+      Future<List<Message>> sent() async {
+        await pumpEventQueue();
+        return mockClient.sentMessages;
+      }
+
+      test('stop the client with one fault, until a state has them', () async {
+        expect(serve(), isFalse);
+        text.insert(3, '!');
+        expect(serve(history.sublist(0, 2)), isFalse);
+
+        expect(await sent(), isEmpty);
+        expect(faults.single.kind, SyncFaultKind.data);
+        expect('${faults.single.error}', contains('${author.peerId}'));
+
+        expect(serve(history), isTrue);
+
+        final changes = (await sent()).single as ChangesMessage;
+        expect(faults, hasLength(1));
+        expect(changes.changes, hasLength(1));
+        expect(text.value, 'abc!');
+      });
+
+      test('ask for the state when their author is heard', () async {
+        final other = changeOf(CRDTDocument(), 'x');
+        serve();
+
+        syncManager.applyChange(other);
+        expect(await sent(), isEmpty);
+        expect(lettersOf(text), unorderedEquals(['a', 'b', 'c', 'x']));
+
+        syncManager.applyChange(history[0]);
+        expect(await sent(), hasLength(1));
+        syncManager.applyChanges(history.sublist(1));
+        expect(await sent(), hasLength(1));
+
+        expect(serve([other, history[0]]), isFalse);
+        expect(await sent(), hasLength(2));
+        expect(serve([other, history[0]]), isFalse);
+        syncManager.applyChange(history[2]);
+        expect(await sent(), everyElement(isA<DocumentStatusRequestMessage>()));
+        expect(mockClient.sentMessages, hasLength(3));
+
+        expect(serve([other, ...history]), isTrue);
+        expect(lettersOf(text), unorderedEquals(['a', 'b', 'c', 'x']));
+        expect(await sent(), hasLength(3));
+        syncManager.applyChange(history[2]);
+        expect(await sent(), hasLength(3));
+      });
+
+      test('let in what a state can merge', () async {
+        final peer = CRDTDocument();
+        CRDTFugueTextHandler(peer, 'title').insert(0, 'title');
+        final snapshot = peer.takeSnapshot();
+
+        expect(serve([changeOf(CRDTDocument(), 'x')], snapshot), isFalse);
+        await pumpEventQueue();
+
+        expect(faults, hasLength(1));
+        expect(lettersOf(text), unorderedEquals(['a', 'b', 'c', 'x']));
+        expect(CRDTFugueTextHandler(document, 'title').value, 'title');
+      });
+
+      test('keep out a snapshot that would replace them', () async {
+        final peer = CRDTDocument();
+        final first = changeOf(peer, 'x');
+        final snapshot = peer.takeSnapshot();
+        final next = changeOf(peer, 'y');
+
+        expect(serve([next], snapshot), isFalse);
+        syncManager
+          ..applyChange(next)
+          ..applyChange(history.first);
+
+        expect(await sent(), [isA<DocumentStatusRequestMessage>()]);
+        expect(
+          faults.single.error,
+          isNot(isA<ConcurrentSnapshotException>()),
+        );
+        expect(text.value, 'abc');
+
+        final server = CRDTDocument()
+          ..importChanges([first, ...history])
+          ..applyChange(next);
+        final merged = server.takeSnapshot();
+        expect(serve([], merged), isTrue);
+        expect(lettersOf(text), unorderedEquals(['a', 'b', 'c', 'x', 'y']));
+      });
+
+      test('are not those the history holds too', () async {
+        text.insert(3, '!');
+        final unsent = document.exportChanges().single;
+        await sent();
+        mockClient.clearSentMessages();
+        document.takeSnapshot(pruneHistory: false);
+
+        expect(serve(history), isTrue);
+
+        final changes = (await sent()).single as ChangesMessage;
+        expect(changes.changes.single.id, unsent.id);
+        expect(faults, isEmpty);
+      });
+
+      test('are not those of an aligned snapshot of the server', () async {
+        final snapshot = document.snapshot!;
+
+        expect(serve([], snapshot), isTrue);
+        document.takeSnapshot();
+        expect(serve([], snapshot), isTrue);
+
+        expect(await sent(), isEmpty);
+        expect(faults, isEmpty);
+      });
+
+      test('are not those a later state is too old for', () async {
+        serve(history);
+        text.insert(3, '!');
+        document.takeSnapshot();
+
+        expect(serve(history), isTrue);
+        await pumpEventQueue();
+        expect(faults, isEmpty);
+      });
+    });
+
+    test('a change the snapshot of the document covers changes nothing',
+        () async {
+      final author = CRDTDocument();
+      CRDTListHandler<String>(author, 'list', handlerType: 'list')
+          .insert(0, 'x');
+      final change = author.exportChanges().single;
+      document.importSnapshot(author.takeSnapshot());
+      final list =
+          CRDTListHandler<String>(document, 'list', handlerType: 'list');
+
+      syncManager.applyChange(change);
+
+      expect(list.value, ['x']);
+      expect(changeIds(), isEmpty);
+      await pumpEventQueue();
+      expect(faults, isEmpty);
     });
 
     group('requestDocumentStatus', () {

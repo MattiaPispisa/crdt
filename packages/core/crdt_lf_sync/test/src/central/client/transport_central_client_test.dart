@@ -48,6 +48,7 @@ class _ImportDocument extends CRDTDocument {
   _ImportDocument({super.documentId});
 
   OriginalFault? fault;
+  void Function()? onImported;
 
   @override
   int import({
@@ -58,13 +59,15 @@ class _ImportDocument extends CRDTDocument {
     Object? origin,
   }) {
     fault?.raise();
-    return super.import(
+    final imported = super.import(
       snapshot: snapshot,
       changes: changes,
       merge: merge,
       pruneHistory: pruneHistory,
       origin: origin,
     );
+    onImported?.call();
+    return imported;
   }
 }
 
@@ -824,9 +827,14 @@ void main() {
   group('TransportCentralClient served state', () {
     const documentId = 'doc';
 
+    void Function(ScriptedConnection connection)? serveFirst;
+
+    setUp(() => serveFirst = null);
+
     /// Answers the handshake and the pings.
     void serve(Message message, ScriptedConnection connection) {
       if (message is HandshakeRequestMessage) {
+        serveFirst?.call(connection);
         connection.push(_welcome(documentId));
       } else if (message is PingMessage) {
         connection.push(
@@ -974,6 +982,36 @@ void main() {
       });
     });
 
+    test('a response it cannot import, after a status it could, is a later one',
+        () {
+      return withClient((client, connector, time, document, faults) async {
+        serveFirst = (connection) => connection.push(fullState);
+        document.onImported = () => document.fault = OriginalFault();
+        expect(await time.complete(client.connect), isTrue);
+
+        expect(faults.single.kind, SyncFaultKind.data);
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+        time.run(
+          () => CRDTFugueTextHandler(document, 'text').insert(0, 'a'),
+        );
+        await time.flush();
+        expect(
+          connector.lastOpened.sentMessages.whereType<ChangeMessage>(),
+          hasLength(1),
+        );
+
+        // Sent, so this state is only too old.
+        document
+          ..fault = null
+          ..onImported = null
+          ..takeSnapshot();
+        connector.lastOpened.push(fullState);
+        await time.flush();
+        expect(faults, hasLength(1));
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+      });
+    });
+
     test('the next ping clears the error status of an ErrorMessage', () {
       return withClient((client, connector, time, document, faults) async {
         expect(await time.complete(client.connect), isTrue);
@@ -991,6 +1029,227 @@ void main() {
 
         expect(client.connectionStatusValue, ConnectionStatus.connected);
       });
+    });
+  });
+
+  group('TransportCentralClient, changes only in the snapshot,', () {
+    const documentId = 'doc';
+
+    late FakeTime time;
+    late CRDTDocument author;
+    late List<Change> history;
+    late CRDTDocument document;
+    late CRDTFugueTextHandler text;
+    late ScriptedConnector connector;
+    late TransportCentralClient client;
+    late List<SyncFault> faults;
+    late void Function(ScriptedConnection connection) onHandshake;
+
+    HandshakeResponseMessage response([List<Change> held = const []]) =>
+        HandshakeResponseMessage(
+          documentId: documentId,
+          sessionId: 'session-1',
+          versionVector: VersionVector({
+            for (final change in held) change.author: change.hlc,
+          }),
+          changes: held,
+        );
+
+    DocumentStatusMessage status([List<Change> held = const []]) =>
+        DocumentStatusMessage(
+          documentId: documentId,
+          versionVector: response(held).versionVector,
+          changes: held,
+        );
+
+    /// Builds a client whose document holds a snapshot of [history] alone.
+    Future<void> withClient(Future<void> Function() body) =>
+        fakeTime((fakeTime) async {
+          time = fakeTime;
+          author = CRDTDocument(documentId: documentId);
+          CRDTFugueTextHandler(author, 'text')
+            ..insert(0, 'off')
+            ..insert(3, 'line');
+          history = author.exportChanges();
+          onHandshake = (connection) => connection.push(response());
+          connector = ScriptedConnector((message, connection) {
+            if (message is HandshakeRequestMessage) {
+              onHandshake(connection);
+            } else if (message is PingMessage) {
+              connection.push(
+                Message.pong(
+                  documentId: documentId,
+                  originalTimestamp: message.timestamp,
+                  responseTimestamp: message.timestamp,
+                ),
+              );
+            }
+          });
+          faults = [];
+          time.run(() {
+            document = CRDTDocument(documentId: documentId)
+              ..importSnapshot(author.takeSnapshot());
+            text = CRDTFugueTextHandler(document, 'text');
+            client = TransportCentralClient(
+              document: document,
+              author: document.peerId,
+              connector: connector,
+            )..faults.listen(faults.add);
+          });
+          await body();
+          time.run(client.dispose);
+        });
+
+    Iterable<Message> sent() => connector.lastOpened.sentMessages
+        .where((message) => message is! HandshakeRequestMessage);
+
+    test('stop it: pings and state requests are all it sends', () {
+      return withClient(() async {
+        expect(await time.complete(client.connect), isTrue);
+        time.run(() => text.insert(7, '!'));
+        await time.complete(() => client.sendChange(history.first));
+        await time.elapse(Protocol.pingInterval * 1.5);
+
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+        expect(faults.single.kind, SyncFaultKind.data);
+        expect(sent(), [isA<PingMessage>()]);
+
+        await time.complete(client.requestSync);
+        connector.lastOpened.push(
+          Message.error(
+            documentId: documentId,
+            code: CentralProtocol.errorOutOfSync,
+            message: 'out of sync',
+          ),
+        );
+        connector.lastOpened.push(status());
+        await time.flush();
+
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+        expect(faults, hasLength(1));
+        expect(
+          sent().skip(1),
+          [
+            isA<DocumentStatusRequestMessage>(),
+            isA<DocumentStatusRequestMessage>(),
+          ],
+        );
+        expect(text.value, 'offline!');
+      });
+    });
+
+    test('go on once a state has them', () {
+      return withClient(() async {
+        expect(await time.complete(client.connect), isTrue);
+        time.run(() => text.insert(7, '!'));
+
+        connector.lastOpened.push(status(history));
+        await time.flush();
+
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+        final changes = sent().single as ChangesMessage;
+        expect(changes.changes.single.author, document.peerId);
+        expect(faults, hasLength(1));
+      });
+    });
+
+    test('are looked for on every connection', () {
+      return withClient(() async {
+        onHandshake = (connection) => connection.push(response(history));
+        expect(await time.complete(client.connect), isTrue);
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+
+        onHandshake = (connection) => connection.push(response());
+        for (var i = 2; i < 4; i++) {
+          connector.lastOpened.receiveError(StateError('broken'));
+          await time.elapse(CentralProtocol.reconnectInterval);
+
+          expect(client.connectionStatusValue, ConnectionStatus.error);
+          expect(connector.opened, hasLength(i));
+          expect(faults.last.kind, SyncFaultKind.data);
+          expect(sent(), isEmpty);
+        }
+        expect(faults, hasLength(4));
+      });
+    });
+
+    test('are looked for in a status that comes before the response', () {
+      return withClient(() async {
+        onHandshake = (connection) => connection
+          ..push(status())
+          ..push(response());
+
+        expect(await time.complete(client.connect), isTrue);
+
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+        expect(faults, hasLength(1));
+      });
+    });
+
+    test('can come between a status and the response', () {
+      return withClient(() async {
+        onHandshake = (connection) => connection.push(status(history));
+        time.run(() => unawaited(client.connect()));
+        await time.flush();
+        time.run(() {
+          text.insert(7, '!');
+          document.takeSnapshot();
+        });
+        connector.lastOpened.push(response(history));
+        await time.elapse(Protocol.pingInterval * 1.5);
+
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+        expect(faults.single.kind, SyncFaultKind.data);
+        expect(sent(), [isA<PingMessage>()]);
+      });
+    });
+  });
+
+  test('a change that comes before the first state waits for it', () {
+    return fakeTime((time) async {
+      final server = CRDTDocument(documentId: 'doc');
+      final served = CRDTFugueTextHandler(server, 'text')..insert(0, 'a');
+      final mine = time.run(() => CRDTDocument(documentId: 'doc'));
+      final text = CRDTFugueTextHandler(mine, 'text')..insert(0, 'mine');
+      time.run(() => mine.takeSnapshot(pruneHistory: false));
+      server.takeSnapshot();
+      served.insert(1, 'b');
+      final connector = ScriptedConnector((message, connection) {
+        if (message is HandshakeRequestMessage) {
+          connection
+            ..push(
+              ChangeMessage(
+                documentId: 'doc',
+                change: server.exportChanges().single,
+              ),
+            )
+            ..push(
+              HandshakeResponseMessage(
+                documentId: 'doc',
+                sessionId: 'session-1',
+                versionVector: server.getVersionVector(),
+                snapshot: server.snapshot,
+                changes: server.exportChanges(),
+              ),
+            );
+        }
+      });
+      final client = time.run(
+        () => TransportCentralClient(
+          document: mine,
+          author: mine.peerId,
+          connector: connector,
+        ),
+      );
+
+      expect(await time.complete(client.connect), isTrue);
+
+      // The document lacks the first change, so nothing may hide it.
+      expect(client.lastFault!.error, isA<ConcurrentSnapshotException>());
+      expect(client.connectionStatusValue, ConnectionStatus.error);
+      expect(text.value, 'mine');
+      expect(mine.getVersionVector()[server.peerId], isNull);
+      time.run(client.dispose);
     });
   });
 

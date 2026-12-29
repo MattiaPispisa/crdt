@@ -7,8 +7,10 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/central/client/central_client_strings.dart';
 import 'package:crdt_lf_sync/src/central/common/common.dart';
 import 'package:crdt_lf_sync/src/common/client/session_client.dart';
+import 'package:crdt_lf_sync/src/common/client/snapshot_only_authors.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
+import 'package:meta/meta.dart';
 
 /// {@template central_sync_manager}
 /// Keeps a [CRDTDocument] and a [CRDTSessionClient] in step.
@@ -23,10 +25,10 @@ class CentralSyncManager {
   CentralSyncManager({
     required this.document,
     required this.client,
-  }) {
+  })  : _join = _Join(_Phase.unknown),
+        _pruned = VersionVector({}) {
     // Listen to the local changes and send them to the server
-    _localChangesSubscription =
-        document.localChanges.listen(_handleLocalChange);
+    _localChangesSubscription = document.localChanges.listen(sendChange);
   }
 
   /// The local CRDT document
@@ -38,9 +40,31 @@ class CentralSyncManager {
   /// Subscription to the local changes stream
   StreamSubscription<Change>? _localChangesSubscription;
 
-  /// Handles a local change
-  Future<void> _handleLocalChange(Change change) async {
-    // Send the change to the server
+  _Join _join;
+
+  // What the merges pruned: the history left does not tell that something is
+  // missing before it.
+  final VersionVector _pruned;
+
+  /// Whether the document holds changes that no message can bring to the
+  /// server.
+  @internal
+  bool get isStopped => _join.lostAuthors.isNotEmpty;
+
+  /// Starts a new connection, which waits for its first state.
+  @internal
+  void onOpening() => _join = _Join(_Phase.waiting);
+
+  /// Makes the next state count as the first one.
+  @internal
+  void onHandshake() => _join.isChecked = false;
+
+  /// Sends [change] to the server, unless the client is stopped.
+  @internal
+  Future<void> sendChange(Change change) async {
+    if (!_join.canSend) {
+      return;
+    }
     await tryCatchIgnore(() async {
       await client.sendMessage(
         CentralMessage.change(
@@ -74,16 +98,20 @@ class CentralSyncManager {
   /// Anything else becomes a [SyncFault].
   /// {@macro sync_fault_not_thrown}
   /// {@endtemplate}
-  void applyChange(Change change) {
-    if (_applyOne(change)) {
-      unawaited(requestDocumentStatus());
-    }
-  }
+  void applyChange(Change change) => applyChanges([change]);
 
   /// Applies [change], and says whether it left a causal gap.
   ///
   /// {@macro sync_manager_apply_failure}
   bool _applyOne(Change change) {
+    // The next state brings it. Its dependencies can be pruned, so it would
+    // hide what the document still lacks.
+    if (_join.phase == _Phase.waiting) {
+      return false;
+    }
+    if (document.getVersionVector().hasSeen(change.author, change.hlc)) {
+      return false;
+    }
     try {
       document.applyChange(change);
     } on CausallyNotReadyException {
@@ -114,19 +142,17 @@ class CentralSyncManager {
   ///
   /// {@macro sync_manager_apply_failure}
   void applyChanges(List<Change> changes) {
-    var gap = false;
+    var asks = false;
     for (final change in changes) {
-      gap |= _applyOne(change);
+      asks |= _applyOne(change) || _join.lostAuthors.contains(change.author);
     }
 
-    if (gap) {
-      unawaited(requestDocumentStatus());
+    if (asks) {
+      _askForState();
     }
   }
 
-  /// [CRDTDocument.import] with:
-  /// - `merge: false`
-  /// - `pruneHistory: true`
+  /// Merges a state of the server, then sends what the server lacks.
   ///
   /// Returns whether the state went in. On `false` nothing is sent back: this
   /// peer never took the server's state, so what it holds is not an answer.
@@ -138,26 +164,113 @@ class CentralSyncManager {
     List<Change>? changes,
     Snapshot? snapshot,
   }) {
+    final join = _join;
+    final wantsState = join.wantsState;
+    join
+      ..isAsking = false
+      ..wantsState = false;
+    final imported = _importState(
+      join,
+      serverVersionVector: serverVersionVector,
+      changes: changes ?? const [],
+      snapshot: snapshot,
+    );
+
+    if (imported) {
+      _sendUnknownChangesToServerSync(
+        document.exportChangesNewerThan(serverVersionVector),
+      );
+    } else if (wantsState) {
+      _askForState();
+    }
+    return imported;
+  }
+
+  bool _importState(
+    _Join join, {
+    required VersionVector serverVersionVector,
+    required List<Change> changes,
+    required Snapshot? snapshot,
+  }) {
+    if (!join.isChecked) {
+      join.lostAuthors = {
+        ...snapshotOnlyAuthors(document, serverVersion: serverVersionVector),
+        for (final MapEntry(key: author, value: clock) in _pruned.entries)
+          if (!serverVersionVector.hasSeen(author, clock)) author,
+      };
+    }
+
     try {
-      document.import(
-        changes: changes,
-        snapshot: snapshot,
-      );
+      _mergeState(snapshot, changes);
     } catch (error, stackTrace) {
-      client.reportSyncFault(
-        SyncFault(
-          reason: CentralClientStrings.importState,
-          error: error,
-          stackTrace: stackTrace,
-        ),
-      );
+      if (join.phase == _Phase.joined && !isStopped) {
+        join.isChecked = true;
+      } else {
+        join.phase = _Phase.waiting;
+      }
+      if (isStopped && error is ConcurrentSnapshotException) {
+        _reportLostAuthors(join);
+      } else {
+        client.reportSyncFault(
+          SyncFault(
+            reason: CentralClientStrings.importState,
+            error: error,
+            stackTrace: stackTrace,
+          ),
+        );
+      }
       return false;
     }
 
-    _sendUnknownChangesToServerSync(
-      document.exportChangesNewerThan(serverVersionVector),
-    );
+    if (isStopped) {
+      join.phase = _Phase.stopped;
+      _reportLostAuthors(join);
+      return false;
+    }
+    join
+      ..phase = _Phase.joined
+      ..isChecked = true;
     return true;
+  }
+
+  void _mergeState(Snapshot? snapshot, List<Change> changes) {
+    final held = document.snapshot?.versionVector;
+    if (snapshot != null &&
+        !(held?.isStrictlyNewerOrEqualThan(snapshot.versionVector) ?? false)) {
+      try {
+        // The merged snapshot covers unsent changes too, so its version is not
+        // the one to prune to.
+        document
+          ..import(snapshot: snapshot, merge: true, pruneHistory: false)
+          ..garbageCollect(snapshot.versionVector);
+        for (final MapEntry(key: author, value: clock)
+            in snapshot.versionVector.entries) {
+          _pruned.update(author, clock);
+        }
+      } on ConcurrentSnapshotException {
+        final version = document.getVersionVector();
+        if (!version.isStrictlyNewerOrEqualThan(snapshot.versionVector)) {
+          rethrow;
+        }
+      }
+    }
+    document.import(changes: changes);
+  }
+
+  void _reportLostAuthors(_Join join) {
+    if (join.hasReportedLoss) {
+      return;
+    }
+    join.hasReportedLoss = true;
+    client.reportSyncFault(
+      SyncFault(
+        reason: CentralClientStrings.changesOnlyInSnapshot,
+        error: StateError(
+          CentralClientStrings.missingAuthors(join.lostAuthors),
+        ),
+        stackTrace: StackTrace.current,
+      ),
+    );
   }
 
   /// Send a list of changes that were already exported (synchronous version)
@@ -167,7 +280,24 @@ class CentralSyncManager {
     }
 
     // Use unawaited because we can't await in merge (it's not async)
-    unawaited(_sendChangesToServer(changes));
+    unawaited(
+      _sendChangesToServer(
+        // The server applies them one by one.
+        [...changes]..sort((a, b) => a.id.compareTo(b.id)),
+      ),
+    );
+  }
+
+  /// Asks for a state; a client that is stopped has one request at a time.
+  void _askForState() {
+    if (isStopped) {
+      if (_join.isAsking) {
+        _join.wantsState = true;
+        return;
+      }
+      _join.isAsking = true;
+    }
+    unawaited(requestDocumentStatus());
   }
 
   /// Requests the document status from the server
@@ -188,4 +318,43 @@ class CentralSyncManager {
     unawaited(_localChangesSubscription?.cancel());
     _localChangesSubscription = null;
   }
+}
+
+/// What a [CentralSyncManager] may do with the changes.
+enum _Phase {
+  /// No connection told anything yet.
+  unknown,
+
+  /// The document lacks what the server holds.
+  waiting,
+
+  /// The server lacks what only the snapshot of the document holds.
+  stopped,
+
+  joined,
+}
+
+/// What became of the states of one connection.
+class _Join {
+  _Join(this.phase)
+      : isChecked = false,
+        lostAuthors = const {},
+        hasReportedLoss = false,
+        isAsking = false,
+        wantsState = false;
+
+  _Phase phase;
+
+  // Whether the snapshot of the document passed against a state.
+  bool isChecked;
+
+  // The authors of the changes that only the snapshot of the document holds.
+  Set<PeerId> lostAuthors;
+  bool hasReportedLoss;
+
+  // Whether a state was asked for, and whether to ask again after it.
+  bool isAsking;
+  bool wantsState;
+
+  bool get canSend => phase == _Phase.unknown || phase == _Phase.joined;
 }

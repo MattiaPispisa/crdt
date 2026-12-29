@@ -891,6 +891,258 @@ void main() {
     });
   });
 
+  group('A client with a snapshot of its own', () {
+    const documentId = 'doc';
+
+    late FakeTime time;
+    late InMemoryCRDTServerRegistry registry;
+    late CentralSessionHost server;
+    late List<_TextClient> clients;
+
+    Future<void> startServer({int? alignedCompactAfter}) async {
+      registry = InMemoryCRDTServerRegistry();
+      await registry.addDocument(documentId);
+      server = time.run(
+        () => CentralSessionHost(
+          serverRegistry: registry,
+          alignedCompactAfter: alignedCompactAfter,
+        ),
+      );
+      await time.complete(server.start);
+    }
+
+    /// Replaces the server with an empty one.
+    Future<void> restartServer({int? alignedCompactAfter}) async {
+      await time.complete(server.dispose);
+      await startServer(alignedCompactAfter: alignedCompactAfter);
+    }
+
+    /// The text on the server, which opens no handler.
+    Future<String> served() async {
+      final document = (await registry.getDocument(documentId))!;
+      final copy = CRDTDocument()
+        ..import(
+          snapshot: document.snapshot,
+          changes: document.exportChanges(),
+        );
+      return CRDTFugueTextHandler(copy, 'text').value;
+    }
+
+    /// A client that has not connected yet.
+    _TextClient build([Snapshot? restored]) => time.run(() {
+          final document = CRDTDocument(documentId: documentId);
+          if (restored != null) {
+            document.importSnapshot(restored);
+          }
+          final connector = InMemoryConnector(
+            accept: (connection) => server.acceptConnection(connection),
+          );
+          final client = TransportCentralClient(
+            document: document,
+            author: document.peerId,
+            connector: connector,
+          );
+          final faults = <SyncFault>[];
+          client.faults.listen(faults.add);
+          final setup = _TextClient(
+            client,
+            connector,
+            CRDTFugueTextHandler(document, 'text'),
+            faults,
+          );
+          clients.add(setup);
+          return setup;
+        });
+
+    Future<void> connect(_TextClient client) async =>
+        expect(await time.complete(client.client.connect), isTrue);
+
+    Future<void> insert(_TextClient client, String text) async {
+      time.run(() => client.text.insert(client.text.length, text));
+      await time.flush();
+    }
+
+    void clientTest(String description, Future<void> Function() body) =>
+        test(description, () {
+          return fakeTime((fakeTime) async {
+            time = fakeTime;
+            clients = [];
+            await body();
+            await time.complete(() async {
+              for (final client in clients) {
+                client.client.dispose();
+              }
+              await server.dispose();
+            });
+          });
+        });
+
+    clientTest('gets what the others wrote', () async {
+      await startServer();
+      final writer = build();
+      final other = build();
+      await connect(writer);
+      await connect(other);
+      await insert(writer, 'a');
+      await time.complete(() => registry.createSnapshot(documentId));
+      await time.flush();
+      await insert(writer, 'b');
+      time.run(writer.client.document.takeSnapshot);
+      await time.complete(writer.client.disconnect);
+      await insert(other, 'c');
+
+      await connect(writer);
+
+      expect(writer.text.value, 'abc');
+      expect(writer.status, ConnectionStatus.connected);
+      expect(writer.faults, isEmpty);
+      await insert(writer, 'd');
+      expect(await served(), 'abcd');
+      expect(other.text.value, 'abcd');
+    });
+
+    clientTest('sends its edits again after a send that failed', () async {
+      await startServer();
+      final writer = build();
+      await insert(writer, 'off');
+      time.run(() {
+        writer.client.document.takeSnapshot(pruneHistory: false);
+      });
+      await insert(writer, 'line');
+      final other = build();
+      await connect(other);
+      time.run(
+        () => CRDTFugueTextHandler(other.client.document, 'title')
+            .insert(0, 'title'),
+      );
+      await time.flush();
+      await time.complete(() => registry.createSnapshot(documentId));
+      writer.connector.onLocalSend = (data) {
+        if (wireCodec.decode(data) is ChangesMessage) {
+          throw StateError('broken');
+        }
+      };
+      time.run(() => unawaited(writer.client.connect()));
+      await time.flush();
+      expect(await served(), isEmpty);
+
+      writer.connector.onLocalSend = null;
+      await time.elapse(CentralProtocol.reconnectInterval);
+
+      expect(await served(), 'offline');
+      expect(other.text.value, 'offline');
+      expect(writer.faults.single.kind, SyncFaultKind.connection);
+      expect(writer.status, ConnectionStatus.connected);
+    });
+
+    clientTest('keeps the edits that no message can carry', () async {
+      await startServer(alignedCompactAfter: 1);
+      final writer = build();
+      await insert(writer, 'offline');
+      time.run(writer.client.document.takeSnapshot);
+
+      await connect(writer);
+      final other = build();
+      await connect(other);
+      for (var i = 0; i < 3; i++) {
+        await insert(writer, '!');
+        await insert(other, '$i');
+        await time.elapse(const Duration(minutes: 1));
+      }
+      await time.complete(writer.client.requestSync);
+
+      expect(writer.status, ConnectionStatus.error);
+      expect(writer.faults.single.kind, SyncFaultKind.data);
+      expect(
+        writer.text.value.replaceAll(RegExp(r'\d'), ''),
+        'offline!!!',
+      );
+      expect(writer.text.value, hasLength(13));
+      expect(await served(), '012');
+      expect(other.status, ConnectionStatus.connected);
+      expect(other.text.value, '012');
+    });
+
+    clientTest('keeps its text when the server restarts empty', () async {
+      await startServer(alignedCompactAfter: 1);
+      final writer = build();
+      await connect(writer);
+      await insert(writer, 'hel');
+      await insert(writer, 'lo');
+      await time.elapse(const Duration(minutes: 1));
+      expect(writer.client.document.exportChanges(), isEmpty);
+
+      await restartServer(alignedCompactAfter: 1);
+      await time.elapse(CentralProtocol.reconnectInterval);
+      await insert(writer, '!');
+      await insert(writer, '!');
+      await time.elapse(const Duration(minutes: 1));
+
+      expect(writer.text.value, 'hello!!');
+      expect(await served(), isEmpty);
+      expect(writer.status, ConnectionStatus.error);
+      expect(
+        writer.faults.map((fault) => fault.kind),
+        [SyncFaultKind.connection, SyncFaultKind.data],
+      );
+    });
+
+    clientTest('goes on once another client brings back the rest', () async {
+      await startServer();
+      final writer = build();
+      final keeper = build();
+      await connect(writer);
+      await connect(keeper);
+      for (final char in 'hello'.split('')) {
+        await insert(writer, char);
+      }
+      time.run(writer.client.document.takeSnapshot);
+      keeper.connector.reachable = false;
+      await restartServer();
+      await time.elapse(CentralProtocol.reconnectInterval);
+      await insert(writer, '!');
+      expect(writer.status, ConnectionStatus.error);
+      expect(await served(), isEmpty);
+
+      keeper.connector.reachable = true;
+      await time.elapse(CentralProtocol.reconnectInterval);
+
+      expect(writer.status, ConnectionStatus.connected);
+      expect(await served(), 'hello!');
+      expect(writer.text.value, 'hello!');
+      expect(keeper.text.value, 'hello!');
+      expect(keeper.status, ConnectionStatus.connected);
+      expect(writer.faults, hasLength(2));
+    });
+
+    clientTest('is not stopped after an aligned snapshot', () async {
+      await startServer(alignedCompactAfter: 1);
+      final writer = build();
+      final other = build();
+      await connect(writer);
+      await connect(other);
+      for (var i = 0; i < 3; i++) {
+        await insert(writer, 'a');
+        await insert(other, 'b');
+        await time.elapse(const Duration(minutes: 1));
+        expect(writer.client.document.exportChanges(), isEmpty);
+        expect(other.client.document.exportChanges(), isEmpty);
+        writer.connector.lastLink.breakLink();
+        await time.elapse(CentralProtocol.reconnectInterval);
+        expect(writer.status, ConnectionStatus.connected);
+      }
+
+      expect(
+        writer.faults.map((fault) => fault.kind).toSet(),
+        {SyncFaultKind.connection},
+      );
+      expect(other.faults, isEmpty);
+      expect(await served(), 'ababab');
+      expect(writer.text.value, 'ababab');
+      expect(other.text.value, 'ababab');
+    });
+  });
+
   group('Large messages', () {
     const documentId = 'large-messages';
     const textId = 'content';
@@ -1400,6 +1652,17 @@ class _Todo {
 }
 
 /// Helper class to hold a client and its connector
+class _TextClient {
+  _TextClient(this.client, this.connector, this.text, this.faults);
+
+  final TransportCentralClient client;
+  final InMemoryConnector connector;
+  final CRDTFugueTextHandler text;
+  final List<SyncFault> faults;
+
+  ConnectionStatus get status => client.connectionStatusValue;
+}
+
 class _ClientSetup {
   _ClientSetup(this.client, this.connector);
 

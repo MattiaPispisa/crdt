@@ -180,9 +180,12 @@ class ConnectionLifecycle {
   ///
   /// With [laterFailureIsError], a later state that does not go in also moves
   /// the status to [ConnectionStatus.error], until a send succeeds.
+  ///
+  /// When [holdsError] says so, a later one counts as the first.
   Future<void> importServedState(
     FutureOr<bool> Function() import, {
     bool laterFailureIsError = false,
+    bool Function()? holdsError,
   }) async {
     final connection = _connection;
     if (connection == null) {
@@ -206,7 +209,7 @@ class ConnectionLifecycle {
         connection.servedState = _ServedState.served;
         _updateStatus(ConnectionStatus.connected);
       }
-    } else if (isFirst) {
+    } else if (isFirst || (holdsError?.call() ?? false)) {
       connection.servedState = _ServedState.firstNotImported;
       _updateStatus(ConnectionStatus.error);
     } else if (laterFailureIsError) {

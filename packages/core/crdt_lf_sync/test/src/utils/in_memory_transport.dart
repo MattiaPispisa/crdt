@@ -125,7 +125,7 @@ class InMemoryConnector implements TransportConnector {
         reachable = true;
 
   final void Function(TransportConnection connection) _accept;
-  final void Function(List<int> data)? onLocalSend;
+  void Function(List<int> data)? onLocalSend;
   final void Function(List<int> data)? onRemoteSend;
   final Duration? sendDelay;
 
