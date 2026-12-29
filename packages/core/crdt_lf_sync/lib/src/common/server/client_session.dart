@@ -106,6 +106,9 @@ abstract class ClientSession {
   /// How often the client liveness is checked
   static const Duration _heartbeatInterval = Duration(seconds: 30);
 
+  // Keeps a full disk from turning into a tight reconnect loop.
+  static const Duration _failureCloseDelay = Duration(seconds: 10);
+
   /// Whether the session is closed
   bool _isClosed;
 
@@ -257,16 +260,32 @@ abstract class ClientSession {
     }
   }
 
-  /// Closes the session with [reason] after [delay], unless it ends first.
+  /// Runs [work]; when it fails, reports the error and calls
+  /// [closeAfterFailure] with [reason].
+  @internal
+  Future<void> closeWhenFailed(
+    Future<void> Function() work, {
+    required String reason,
+  }) async {
+    try {
+      await work();
+    } catch (e, stackTrace) {
+      reportHandleFailure(e, stackTrace);
+      closeAfterFailure(reason: reason);
+    }
+  }
+
+  /// Closes the session with [reason] some time later, unless it ends first,
+  /// so that the client connects again.
   ///
   /// Does nothing when a close is already planned.
   @internal
-  void closeAfter(Duration delay, {required String reason}) {
+  void closeAfterFailure({required String reason}) {
     if (_isClosed) {
       return;
     }
     _closeTimer ??= Timer(
-      delay,
+      _failureCloseDelay,
       () => unawaited(_closeSession(reason: reason)),
     );
   }

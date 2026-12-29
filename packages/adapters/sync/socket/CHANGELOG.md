@@ -93,6 +93,8 @@
 - `PersistentServerRegistry` opens a document again after its release failed.
 - A client that joins while `PersistentServerRegistry` writes a snapshot gets that snapshot: it no longer
   misses the changes the snapshot pruned.
+- A `WebSocketServer` whose registry fails on a change or on a status request closes the session 10
+  seconds later, so the client sends again: the change was lost, or asked for again without a pause.
 - `InMemoryCRDTServerRegistry.addDocument` keeps a document it already has.
 - With `alignedCompactAfter`, the aligned snapshot is taken again when only some authors wrote, and
   once when two pings align together.

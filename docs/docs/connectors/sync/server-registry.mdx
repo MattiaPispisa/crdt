@@ -197,7 +197,8 @@ class CustomServerRegistry
 `applyChange` returns `false` only for a duplicate, and `false` is silent.
 Every error **must** propagate: the server reports it as an `error` event. On a
 `CausallyNotReadyException` or a `MissingDependencyException` the server also
-asks the client to sync again.
+asks the client to sync again. On any other error it closes the connection a
+short time later: the client connects again and sends the changes again.
 :::
 
 ## The relay is different

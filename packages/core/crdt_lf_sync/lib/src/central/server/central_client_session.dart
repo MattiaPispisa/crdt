@@ -21,6 +21,10 @@ import 'package:crdt_lf_sync/src/common/server/server_strings.dart';
 /// handshake with version vectors, applying incoming changes to the
 /// [CRDTServerRegistry] and answering document status requests. Handshakes,
 /// changes and status requests are handled one at a time, in order of arrival.
+///
+/// When the registry fails on a change or on a status request, the session
+/// reports the error and closes some time later, so that the client connects
+/// again.
 /// {@endtemplate}
 class CentralClientSession extends ClientSession {
   /// {@macro central_client_session}
@@ -38,6 +42,7 @@ class CentralClientSession extends ClientSession {
     super.plugins,
   })  : _serverRegistry = serverRegistry,
         _lastQueued = Future<void>.value(),
+        _hasFailed = false,
         super.base(
           messageCodec: messageCodec ??
               JsonMessageCodec<Message>(
@@ -51,6 +56,10 @@ class CentralClientSession extends ClientSession {
   final CRDTServerRegistry _serverRegistry;
 
   Future<void> _lastQueued;
+
+  // Whether a change failed. Applied without it, a later one would hide that
+  // it is missing: the next session gets them all.
+  bool _hasFailed;
 
   /// Client peer ID
   PeerId? _clientAuthor;
@@ -89,8 +98,11 @@ class CentralClientSession extends ClientSession {
 
       case CentralMessageType.documentStatusRequest:
         return _queueRequest(
-          () => _handleDocumentStatusRequest(
-            message as DocumentStatusRequestMessage,
+          () => closeWhenFailed(
+            () => _handleDocumentStatusRequest(
+              message as DocumentStatusRequestMessage,
+            ),
+            reason: CentralServerStrings.registryFailed,
           ),
         );
 
@@ -229,7 +241,16 @@ class CentralClientSession extends ClientSession {
     required List<Change> changes,
     required String documentId,
   }) async {
-    final hasDocument = await _serverRegistry.hasDocument(documentId);
+    if (_hasFailed) {
+      return;
+    }
+    final bool hasDocument;
+    try {
+      hasDocument = await _serverRegistry.hasDocument(documentId);
+    } catch (e, stackTrace) {
+      reportHandleFailure(e, stackTrace);
+      return _onRegistryFailure();
+    }
 
     if (!hasDocument) {
       addSessionEvent(
@@ -287,8 +308,14 @@ class CentralClientSession extends ClientSession {
             stackTrace: stackTrace,
           ),
         );
+        return _onRegistryFailure();
       }
     }
+  }
+
+  void _onRegistryFailure() {
+    _hasFailed = true;
+    closeAfterFailure(reason: CentralServerStrings.registryFailed);
   }
 
   /// Tells the client that it is out of sync

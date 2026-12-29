@@ -5,17 +5,20 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_lf_sync/src/central/common/common.dart';
+import 'package:crdt_lf_sync/central_client.dart';
 import 'package:crdt_lf_sync/src/central/server/central_client_session.dart';
+import 'package:crdt_lf_sync/src/central/server/central_session_host.dart';
 import 'package:crdt_lf_sync/src/central/server/in_memory_server_registry.dart';
-import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
+import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
 import '../../utils/failing_document.dart';
 import '../../utils/fake_connection.dart';
+import '../../utils/in_memory_transport.dart';
 import '../../utils/list_of.dart';
 import '../../utils/original_fault.dart';
+import '../../utils/peer_ids.dart';
 import '../../utils/scripted_connector.dart';
 import '../../utils/server_plugin.dart';
 import '../../utils/slow_calls.dart';
@@ -925,4 +928,238 @@ void main() {
       expect(decodeSent().whereType<HandshakeResponseMessage>(), isEmpty);
     });
   });
+
+  group('CentralClientSession, when the registry fails,', () {
+    const documentId = 'doc';
+    const closeDelay = Duration(seconds: 10);
+    late FakeTime time;
+    late SlowRegistry registry;
+    OperationId? refused;
+
+    void failureTest(String description, Future<void> Function() body) {
+      test(description, () {
+        return fakeTime((fakeTime) async {
+          time = fakeTime;
+          refused = null;
+          registry = _RefusingRegistry((id) => id == refused);
+          await time.complete(() => registry.addDocument(documentId));
+          await body();
+          await time.flush();
+          expect(time.async.pendingTimers, isEmpty);
+        });
+      });
+    }
+
+    group('a client', () {
+      late CentralSessionHost host;
+      late int sent;
+
+      CRDTDocument open(int id) =>
+          CRDTDocument(documentId: documentId, peerId: testPeerId(id));
+
+      Future<TransportCentralClient> join(CRDTDocument document) async {
+        final client = TransportCentralClient(
+          document: document,
+          author: document.peerId,
+          connector: InMemoryConnector(
+            accept: host.acceptConnection,
+            // An exchange without end needs time to go on.
+            sendDelay: const Duration(milliseconds: 10),
+            onLocalSend: (_) => sent++,
+          ),
+        );
+        expect(await client.connect(), isTrue);
+        return client;
+      }
+
+      void clientTest(String description, Future<void> Function() body) =>
+          failureTest(description, () async {
+            sent = 0;
+            host = time.run(() => CentralSessionHost(serverRegistry: registry));
+            await time.complete(host.start);
+            await time.complete(body, limit: const Duration(minutes: 5));
+            await time.complete(host.dispose);
+          });
+
+      clientTest('sends the change again, and it reaches everyone', () async {
+        final writer = await join(open(1));
+        final reader = await join(open(2));
+        SlowCalls.once(
+          registry.before,
+          RegistryCall.applyChange,
+          OriginalFault().raise,
+        );
+
+        listOf(writer.document).insert(0, 'a');
+        await Future<void>.delayed(closeDelay * 2);
+
+        expect(listOf(reader.document).value, ['a']);
+        writer.dispose();
+        reader.dispose();
+      });
+
+      clientTest('does not send without a pause what is always refused',
+          () async {
+        final writer = await join(open(1));
+        final list = listOf(writer.document)..insert(0, 'a');
+        refused = writer.document.exportChanges().single.id;
+        // It depends on the one refused.
+        list.insert(1, 'b');
+        await Future<void>.delayed(const Duration(minutes: 1));
+
+        expect(sent, lessThan(40));
+        writer.dispose();
+      });
+
+      clientTest('that is stopped goes on after a state it could not get',
+          () async {
+        final stopped = open(1);
+        listOf(stopped).insert(0, 'a');
+        final keeper = open(2)..import(changes: stopped.exportChanges());
+        stopped.takeSnapshot();
+        final client = await join(stopped);
+        await Future<void>.delayed(const Duration(seconds: 1));
+        expect(client.connectionStatusValue, ConnectionStatus.error);
+        // It asks for the state when the change comes back.
+        SlowCalls.once(
+          registry.after,
+          RegistryCall.applyChange,
+          () => SlowCalls.once(
+            registry.before,
+            RegistryCall.hasDocument,
+            OriginalFault().raise,
+          ),
+        );
+
+        final other = await join(keeper);
+        await Future<void>.delayed(closeDelay * 2);
+
+        expect(client.connectionStatusValue, ConnectionStatus.connected);
+        client.dispose();
+        other.dispose();
+      });
+    });
+
+    for (final call in [
+      RegistryCall.hasDocument,
+      RegistryCall.getDocument,
+      RegistryCall.applyChange,
+    ]) {
+      late FakeTransportConnection connection;
+      late CentralClientSession session;
+      late List<SessionEvent> events;
+
+      void sessionTest(String description, Future<void> Function() body) =>
+          failureTest('$description (${call.name})', () async {
+            connection = FakeTransportConnection();
+            events = [];
+            session = time.run(
+              () => CentralClientSession(
+                id: 'session-1',
+                connection: connection,
+                serverRegistry: registry,
+              )..events.listen(events.add),
+            );
+            await body();
+            time.run(session.dispose);
+          });
+
+      Future<void> receive(Message message) {
+        time.run(() => connection.receive(wireCodec.encode(message)!));
+        return time.flush();
+      }
+
+      /// Joins, then sends two changes in a row; the first one fails.
+      Future<OriginalFault> failOnce() async {
+        await receive(
+          const DocumentStatusRequestMessage(documentId: documentId),
+        );
+        connection.sent.clear();
+        events.clear();
+        final fault = OriginalFault();
+        SlowCalls.once(registry.before, call, fault.raise);
+        final author = CRDTDocument(peerId: testPeerId(1));
+        listOf(author)
+          ..insert(0, 'a')
+          ..insert(1, 'b');
+        for (final change in author.exportChanges()) {
+          await receive(ChangeMessage(documentId: documentId, change: change));
+        }
+        return fault;
+      }
+
+      sessionTest('it tells at once, asks for nothing and closes later',
+          () async {
+        final fault = await failOnce();
+        final error = events.singleWhere(
+          (e) => e.type == SessionEventType.error,
+        );
+        expect(error, fault.isCarried);
+        expect(connection.sent, isEmpty);
+
+        await time.elapse(closeDelay - const Duration(seconds: 1));
+        expect(connection.isConnected, isTrue);
+        await time.elapse(const Duration(seconds: 1));
+        expect(connection.isClosed, isTrue);
+        expect(events.last.message, contains('registry'));
+      });
+
+      for (final ends in [false, true]) {
+        sessionTest(
+            'no later change hides that it is missing, '
+            'session ${ends ? 'closed' : 'open'}', () async {
+          await receive(
+            const DocumentStatusRequestMessage(documentId: documentId),
+          );
+          final gate = Completer<void>();
+          SlowCalls.once(
+            registry.before,
+            call,
+            () => gate.future.then((_) => OriginalFault().raise()),
+          );
+          final author = CRDTDocument(peerId: testPeerId(1));
+          final list = listOf(author)..insert(0, 'a');
+          final failing = author.exportChanges().single;
+          // The change after it no longer depends on it.
+          author.takeSnapshot();
+          list.insert(1, 'b');
+          for (final change in [failing, author.exportChanges().single]) {
+            await receive(
+              ChangeMessage(documentId: documentId, change: change),
+            );
+          }
+          if (ends) {
+            await time.complete(session.close);
+          }
+
+          gate.complete();
+          await time.flush();
+
+          final served = registry.documents[documentId]!;
+          expect(served.getVersionVector().entries, isEmpty);
+        });
+      }
+
+      sessionTest('a session that ends first leaves no close behind', () async {
+        await failOnce();
+        expect(time.async.pendingTimers, hasLength(2));
+        await time.complete(session.close);
+        expect(time.async.pendingTimers, isEmpty);
+      });
+    }
+  });
+}
+
+/// Fails for good on some changes, as a storage with a limit on their size.
+class _RefusingRegistry extends SlowRegistry {
+  _RefusingRegistry(this._refuses);
+
+  final bool Function(OperationId id) _refuses;
+
+  @override
+  Future<bool> applyChange(String documentId, Change change) => _refuses(
+        change.id,
+      )
+          ? OriginalFault().raise()
+          : super.applyChange(documentId, change);
 }

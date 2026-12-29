@@ -53,9 +53,6 @@ class RelayClientSession extends ClientSession {
               ),
         );
 
-  // Keeps a full disk from turning into a tight reconnect loop.
-  static const Duration _failureCloseDelay = Duration(seconds: 10);
-
   /// The relay store
   final RelayStore _store;
 
@@ -89,16 +86,8 @@ class RelayClientSession extends ClientSession {
     }
   }
 
-  /// Runs [work]; when it fails, reports the error and closes the session
-  /// some time later, so that the client connects again.
-  Future<void> _closeAfterFailure(Future<void> Function() work) async {
-    try {
-      await work();
-    } catch (e, stackTrace) {
-      reportHandleFailure(e, stackTrace);
-      closeAfter(_failureCloseDelay, reason: RelayServerStrings.storeFailed);
-    }
-  }
+  Future<void> _closeAfterFailure(Future<void> Function() work) =>
+      closeWhenFailed(work, reason: RelayServerStrings.storeFailed);
 
   @override
   void handleUndecodable(List<int> data) {

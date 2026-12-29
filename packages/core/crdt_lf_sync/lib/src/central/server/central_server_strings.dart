@@ -8,6 +8,7 @@ import 'package:meta/meta.dart';
 @internal
 abstract final class CentralServerStrings {
   static const outOfSync = 'Client is out of sync. Please re-sync.';
+  static const registryFailed = 'The document registry failed';
 
   static String documentNotFound(String documentId) =>
       'Document not found: $documentId';
