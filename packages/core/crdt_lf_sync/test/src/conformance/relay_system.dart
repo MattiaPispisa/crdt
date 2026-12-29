@@ -62,6 +62,10 @@ class RelaySystem extends ServerSystem<RelayTestHost> {
         plugins: [awareness],
       );
 
+  /// It tries for ever.
+  @override
+  bool hasGivenUp(SystemClient client) => false;
+
   @override
   Future<void> settle() => Future.delayed(_reconnectMaxDelay * 1.5);
 

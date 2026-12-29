@@ -142,6 +142,7 @@ class InMemoryConnector implements TransportConnector {
     this.uploadBandwidth,
   })  : _accept = accept,
         links = [],
+        dials = 0,
         reachable = true;
 
   final void Function(TransportConnection connection) _accept;
@@ -153,6 +154,9 @@ class InMemoryConnector implements TransportConnector {
   /// [InMemoryConnection.bandwidth].
   final int? uploadBandwidth;
   final List<InMemoryLink> links;
+
+  /// The calls to [connect], also the ones that failed.
+  int dials;
   bool reachable;
 
   InMemoryLink get lastLink => links.last;
@@ -164,6 +168,7 @@ class InMemoryConnector implements TransportConnector {
 
   @override
   Future<TransportConnection> connect() async {
+    dials++;
     if (!reachable) {
       throw StateError('The in-memory peer is unreachable.');
     }

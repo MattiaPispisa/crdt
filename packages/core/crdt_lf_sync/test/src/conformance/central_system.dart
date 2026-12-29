@@ -17,6 +17,11 @@ import 'sync_conformance.dart';
 /// The server–client mode, on an in-memory transport.
 abstract class CentralSystem<R extends SlowRegistryCalls>
     extends ServerSystem<CentralTestHost> {
+  CentralSystem() : _dialsUpToAnswer = {};
+
+  /// The dials of each client up to its last answered handshake, or up to its
+  /// last disconnect.
+  final Map<SystemClient, int> _dialsUpToAnswer;
   int? _alignedCompactAfter;
 
   late R registry;
@@ -58,6 +63,34 @@ abstract class CentralSystem<R extends SlowRegistryCalls>
         pingInterval: setup.pingInterval,
         plugins: [awareness],
       );
+
+  @override
+  SystemClient addClient(CRDTDocument document, ClientSetup setup) {
+    final client = super.addClient(document, setup);
+    final connector = connectors[client]!;
+    final session = client.client as CRDTSessionClient;
+    String? lastSessionId;
+    _dialsUpToAnswer[client] = connector.dials;
+
+    // A handshake that the server answers brings a new session id. A data
+    // fault alone proves nothing: a broadcast can come before the answer.
+    void readSession() {
+      if (session.sessionId != lastSessionId) {
+        lastSessionId = session.sessionId;
+        _dialsUpToAnswer[client] = connector.dials;
+      }
+    }
+
+    session.connectionStatus.listen((_) => readSession());
+    session.faults.listen((_) => readSession());
+    return client;
+  }
+
+  @override
+  bool hasGivenUp(SystemClient client) =>
+      client.client.connectionStatusValue == ConnectionStatus.error &&
+      connectors[client]!.dials - _dialsUpToAnswer[client]! >=
+          CentralProtocol.maxReconnectAttempts;
 
   @override
   Future<void> settle() =>

@@ -39,6 +39,10 @@ abstract class SyncSystem {
   /// can open another one.
   Future<void> cut(SystemClient client);
 
+  /// Whether [client] used up the attempts that the mode documents, so only a
+  /// connect of the app can bring it back.
+  bool hasGivenUp(SystemClient client);
+
   /// Closes [client] for good, as an app that ends.
   void close(SystemClient client);
 
@@ -149,9 +153,23 @@ class SystemClient {
     required this.awareness,
     required this.sent,
     required this.received,
-  }) : faults = client.faults;
+  })  : faults = client.faults,
+        isWanted = false;
 
   final CRDTSyncClient client;
+
+  /// Whether the last call of the app was a [connect].
+  bool isWanted;
+
+  Future<bool> connect() {
+    isWanted = true;
+    return client.connect();
+  }
+
+  Future<void> disconnect() {
+    isWanted = false;
+    return client.disconnect();
+  }
 
   /// What [client] reports: a broken system changes it.
   Stream<SyncFault> faults;
@@ -536,9 +554,9 @@ class Member {
     text.delete(text.value.indexOf(chars), chars.length);
   }
 
-  Future<bool> connect() => _client.client.connect();
+  Future<bool> connect() => _client.connect();
 
-  Future<void> disconnect() => _client.client.disconnect();
+  Future<void> disconnect() => _client.disconnect();
 
   Future<void> goOffline() {
     explains(SyncFaultKind.connection);

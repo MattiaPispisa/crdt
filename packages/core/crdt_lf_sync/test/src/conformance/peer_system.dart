@@ -158,6 +158,10 @@ class PeerSystem extends SyncSystem {
     client.client.dispose();
   }
 
+  /// It tries for ever.
+  @override
+  bool hasGivenUp(SystemClient client) => false;
+
   @override
   Future<void> settle() => Future.delayed(_reconnectMaxDelay * 1.5);
 
@@ -261,8 +265,8 @@ class PeerSystem extends SyncSystem {
       }),
       onOne('lose the signaling', _loseSignaling),
       onOne('leave and come back', (client) {
-        unawaited(client.client.disconnect());
-        unawaited(client.client.connect());
+        unawaited(client.disconnect());
+        unawaited(client.connect());
       }),
       if (profile == RandomProfile.hostile) ...[
         onPair('dials hang or end', (one, other) {

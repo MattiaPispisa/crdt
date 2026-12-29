@@ -247,7 +247,11 @@ class _RandomRun {
           unawaited(member.goOffline());
           return '$member';
         }),
-        RandomAction('go online', weight: 3, () {
+        RandomAction('go online', weight: 2, () {
+          final member = _anyone;
+          return '$member${_goOnline(member)}';
+        }),
+        RandomAction('go online and connect', () {
           final member = _anyone;
           unawaited(member.goOnline());
           return '$member';
@@ -300,6 +304,19 @@ class _RandomRun {
           }),
         ],
       ];
+
+  /// Gets the network of [member] back. The client must connect by itself: the
+  /// app only connects one that it disconnected, or that gave up.
+  String _goOnline(Member member) {
+    final Member(_client: client) = member;
+    if (client.isWanted && !_system.hasGivenUp(client)) {
+      _system.goOnline(client);
+      return '';
+    }
+    _count('connected by the app: it ${client.isWanted ? 'gave up' : 'left'}');
+    unawaited(member.goOnline());
+    return ', and connect';
+  }
 
   String _leaveOut(String action, String whyNot) {
     _count('left out "$action": $whyNot');
@@ -405,9 +422,7 @@ class _RandomRun {
     if (_profile == RandomProfile.hostile || _hasNoServer) {
       await _system.recover();
     }
-    for (final member in _room._members) {
-      unawaited(member.goOnline());
-    }
+    _room._members.forEach(_goOnline);
     for (var i = 0; i < 5; i++) {
       await _room.settle();
     }

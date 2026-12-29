@@ -169,6 +169,18 @@ const _randomFailures = <String, Map<RandomProfile, String>>{
     RandomProfile.hostile: RandomChecks.excuse,
   },
   'has no server': {},
+  'has clients that stop at the first loss': {
+    RandomProfile.quiet: FinalChecks.connected,
+    RandomProfile.hostile: RandomChecks.fault,
+  },
+  'has relay clients that stop at the first loss': {
+    RandomProfile.quiet: FinalChecks.connected,
+    RandomProfile.hostile: RandomChecks.fault,
+  },
+  'has peers that stop at the first loss': {
+    RandomProfile.quiet: FinalChecks.connected,
+    RandomProfile.hostile: FinalChecks.connected,
+  },
   'has a relay that keeps the session of a client that left': {
     RandomProfile.quiet: 'the server has one session per client',
     RandomProfile.hostile: 'the server has one session per client',

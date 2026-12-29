@@ -83,6 +83,9 @@ final brokenInRandomRuns = <String, SyncSystem Function()>{
   'forgets what it holds': _ForgetsHeld.new,
   'makes up a concurrent snapshot': _MakesUpSnapshot.new,
   'has no server': _HasNoServer.new,
+  'has clients that stop at the first loss': _StopsAtLoss.new,
+  'has relay clients that stop at the first loss': _RelayStopsAtLoss.new,
+  'has peers that stop at the first loss': _PeerStopsAtLoss.new,
   'has a relay that keeps the session of a client that left': () =>
       _RelayKeepsSessions(after: 1),
   'has a relay that forgets what it holds': _RelayForgetsHeld.new,
@@ -865,6 +868,34 @@ class _PeersReportWrongKind extends PeerSystem {
   @override
   SystemClient addClient(CRDTDocument document, ClientSetup setup) =>
       _withFaultsOfKind(SyncFaultKind.data, super.addClient(document, setup));
+}
+
+/// [client], which leaves by itself when it loses its connection.
+SystemClient _stopsAtLoss(SystemClient client) {
+  client.client.connectionStatus.listen((status) {
+    if (status == ConnectionStatus.reconnecting) {
+      unawaited(client.client.disconnect());
+    }
+  });
+  return client;
+}
+
+class _StopsAtLoss extends InMemoryCentralSystem {
+  @override
+  SystemClient addClient(CRDTDocument document, ClientSetup setup) =>
+      _stopsAtLoss(super.addClient(document, setup));
+}
+
+class _RelayStopsAtLoss extends RelaySystem {
+  @override
+  SystemClient addClient(CRDTDocument document, ClientSetup setup) =>
+      _stopsAtLoss(super.addClient(document, setup));
+}
+
+class _PeerStopsAtLoss extends PeerSystem {
+  @override
+  SystemClient addClient(CRDTDocument document, ClientSetup setup) =>
+      _stopsAtLoss(super.addClient(document, setup));
 }
 
 class _PeersPrune extends PeerSystem {
