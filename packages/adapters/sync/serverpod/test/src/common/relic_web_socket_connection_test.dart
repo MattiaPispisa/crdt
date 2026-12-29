@@ -44,6 +44,19 @@ void main() {
       },
     );
 
+    test('close() reaches the peer as a normal closure', () async {
+      final channel = await connectClient(url);
+      final connection = await accepted.future.timeout(limit);
+      final ended = channel.stream.drain<void>();
+      // The server reads the reply to its close frame.
+      connection.incoming.drain<void>().ignore();
+
+      await connection.close().timeout(limit);
+      await ended.timeout(limit);
+
+      expect(channel.closeCode, 1000);
+    });
+
     test('text and binary frames both arrive as bytes', () async {
       final channel = await connectClient(url);
       final connection = await accepted.future.timeout(limit);

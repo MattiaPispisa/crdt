@@ -135,7 +135,7 @@ void main() {
       client.dispose();
       await closed;
     }
-    await pumpEventQueue();
+    await Future.wait(rtc.created.map((pc) => pc.whenClosed));
     // Two for each of the three links.
     expect(rtc.created.map((pc) => pc.closed), List.filled(6, true));
   });
@@ -308,6 +308,120 @@ void main() {
           const {3, 6, 11}.contains,
         );
     expect(redials.take(4), [3, 6, 11, 11]);
+  });
+
+  /// Peer 1, made by [create], linked to a peer with the defaults. Peer 1
+  /// dials, so its data channel is the first of the first peer connection.
+  Future<(WebRtcPeerClient, WebRtcPeerClient)> linked(
+    WebRtcPeerClient Function(CRDTDocument document) create,
+  ) async {
+    final a = peerWith(1, create);
+    final b = peer(2);
+    await a.connect();
+    await b.connect();
+    await _linkedTo(a, {_peerId(2)});
+    await _linkedTo(b, {_peerId(1)});
+    return (a, b);
+  }
+
+  test('the hello states the capabilities and maxMessageSize', () async {
+    await linked(
+      (document) => WebRtcPeerClient(
+        url: url,
+        document: document,
+        createPeerConnection: rtc.create,
+        capabilities: DocumentCapabilities({
+          'custom': const HandlerFormats(operationKinds: {0}),
+        }),
+        maxMessageSize: 123456,
+      ),
+    );
+
+    final hello = utf8.decode(rtc.created.first.channels.single.sent.first);
+    expect(hello, contains('"custom"'));
+    expect(jsonDecode(hello), containsPair('maxMessageSize', 123456));
+  });
+
+  test('maxFrameSize splits what a link sends', () async {
+    final (a, b) = await linked(
+      (document) => WebRtcPeerClient(
+        url: url,
+        document: document,
+        createPeerConnection: rtc.create,
+        maxFrameSize: 2048,
+      ),
+    );
+    final channel = rtc.created.first.channels.single;
+
+    _write(a.document, 'x' * 5000);
+    await waitFor(b.document.updates, () => _textOf(b.document).length == 5000);
+
+    final sizes = channel.sent.map((frame) => frame.length);
+    expect(sizes, contains(2048));
+    expect(sizes, everyElement(lessThanOrEqualTo(2048)));
+  });
+
+  test('maxBufferSize bounds what waits for a link', () async {
+    final (a, _) = await linked(
+      (document) => WebRtcPeerClient(
+        url: url,
+        document: document,
+        createPeerConnection: rtc.create,
+        maxBufferSize: 2000,
+        maxBufferedAmount: 100,
+        bufferedAmountLowThreshold: 7,
+      ),
+    );
+    final fault = a.faults.first;
+
+    // The channel buffers too much: what the link sends now waits.
+    rtc.created.first.channels.single.bufferedAmount = 99;
+    for (var i = 0; i < 20; i++) {
+      _write(a.document, 'x' * 200);
+    }
+
+    expect((await fault).error.toString(), contains('max: 2000 bytes'));
+  });
+
+  test('the handshake and ping settings reach each link', () async {
+    final timers = <Duration>[];
+    final periodic = <Duration>[];
+    final faults = <SyncFault>[];
+    final (a, _) = await runZoned(
+      () => linked(
+        (document) => WebRtcPeerClient(
+          url: url,
+          document: document,
+          createPeerConnection: rtc.create,
+          handshakeTimeout: const Duration(milliseconds: 7001),
+          pingInterval: const Duration(milliseconds: 23),
+          pingTimeout: const Duration(milliseconds: 301),
+        )..faults.listen(faults.add),
+      ),
+      zoneSpecification: ZoneSpecification(
+        createTimer: (self, parent, zone, duration, callback) {
+          timers.add(duration);
+          return parent.createTimer(zone, duration, callback);
+        },
+        createPeriodicTimer: (self, parent, zone, duration, callback) {
+          periodic.add(duration);
+          return parent.createPeriodicTimer(zone, duration, callback);
+        },
+      ),
+    );
+    expect(timers, contains(const Duration(milliseconds: 7001)));
+    expect(periodic, contains(const Duration(milliseconds: 23)));
+
+    // Peer 2 is heard no more: only a short timeout ends the link in time.
+    final silentSince = DateTime.now();
+    rtc.accepted.single.remote = null;
+    await waitFor(a.faults, () => faults.isNotEmpty);
+
+    expect(faults.first.error, isA<TimeoutException>());
+    expect(
+      DateTime.now().difference(silentSince),
+      lessThan(const Duration(seconds: 10)),
+    );
   });
 
   test('maxFrameSize goes up to the 256 KiB data channel limit', () {

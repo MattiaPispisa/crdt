@@ -113,8 +113,7 @@ class DataChannelConnection implements TransportConnection {
     _zone.run(() {
       _channel
         ..bufferedAmountLowThreshold = _low
-        ..onBufferedAmountLow =
-            _zone.bindUnaryCallbackGuarded((int _) => _wakeSender());
+        ..onBufferedAmountLow = (_) => _wakeSender();
       _messages = _channel.messageStream.listen(
         _onMessage,
         onError: _onError,

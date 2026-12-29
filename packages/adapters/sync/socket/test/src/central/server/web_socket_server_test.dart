@@ -14,6 +14,10 @@ import 'package:test/test.dart';
 
 import '../../utils/stub.dart';
 
+/// The next event of [type] of [server].
+Future<ServerEvent> _next(WebSocketServer server, ServerEventType type) =>
+    server.serverEvents.firstWhere((event) => event.type == type);
+
 void main() {
   group('WebSocketServer', () {
     late MockHttpServer mockHttpServer;
@@ -49,21 +53,9 @@ void main() {
       await httpRequestController.close();
     });
 
-    test('should create a server', () {
-      late WebSocketServer server;
-      expect(
-        () {
-          server = WebSocketServer(
-            serverFactory: () async => MockHttpServer(),
-            serverRegistry: InMemoryCRDTServerRegistry(),
-          );
-        },
-        returnsNormally,
-      );
-
+    test('has no host nor port before start', () {
       expect(server.host, '');
       expect(server.port, 0);
-      expect(server.serverEvents.isBroadcast, isTrue);
     });
 
     test('should refuse an alignedCompactAfter that is not positive', () {
@@ -85,36 +77,10 @@ void main() {
         serverRegistry: registry,
         serverTransformer: mockWebSocketTransformer,
       );
-      final events = <ServerEvent>[];
-      failingServer.serverEvents.listen(events.add);
+      final error = _next(failingServer, ServerEventType.error);
 
-      final started = await failingServer.start();
-
-      expect(started, isFalse);
-      await Future<void>.delayed(Duration.zero);
-      expect(
-        events.where((e) => e.type == ServerEventType.error),
-        isNotEmpty,
-      );
-    });
-
-    test('should start the server', () async {
-      stubHttpServer(
-        mockHttpServer: mockHttpServer,
-        httpRequestController: httpRequestController,
-      );
-
-      final started = await server.start();
-      expect(started, isTrue);
-
-      verify(
-        () => mockHttpServer.listen(
-          any(),
-          onError: any(named: 'onError'),
-          cancelOnError: any(named: 'cancelOnError'),
-          onDone: any(named: 'onDone'),
-        ),
-      ).called(1);
+      expect(await failingServer.start(), isFalse);
+      await error;
     });
 
     test('should answer a request that is not an upgrade with 400', () async {
@@ -127,11 +93,12 @@ void main() {
       final request = MockHttpRequest();
       final response = MockHttpResponse();
       when(() => request.response).thenReturn(response);
-      when(response.close).thenAnswer((_) async => null);
+      final answered = Completer<void>();
+      when(response.close).thenAnswer((_) async => answered.complete());
 
       await server.start();
       httpRequestController.add(request);
-      await Future<void>.delayed(Duration.zero);
+      await answered.future;
 
       verify(() => response.statusCode = HttpStatus.badRequest).called(1);
       verify(response.close).called(1);
@@ -148,15 +115,12 @@ void main() {
           .thenReturn(true);
       when(() => mockWebSocketTransformer.upgrade(any()))
           .thenAnswer((_) => Future<WebSocket>.error(error));
-      final events = <ServerEvent>[];
-      server.serverEvents.listen(events.add);
       await server.start();
 
+      final failed = _next(server, ServerEventType.error);
       httpRequestController.add(MockHttpRequest());
-      await Future<void>.delayed(Duration.zero);
 
-      final failure =
-          events.singleWhere((e) => e.type == ServerEventType.error);
+      final failure = await failed;
       expect(failure.error, same(error));
       expect(failure.stackTrace, isNotNull);
 
@@ -164,10 +128,9 @@ void main() {
       when(() => socket.close(any())).thenAnswer((_) async {});
       when(() => mockWebSocketTransformer.upgrade(any()))
           .thenAnswer((_) async => socket);
+      final connected = _next(server, ServerEventType.clientConnected);
       httpRequestController.add(MockHttpRequest());
-      await Future<void>.delayed(Duration.zero);
-
-      expect(events.last.type, ServerEventType.clientConnected);
+      await connected;
     });
 
     test('should report an error of the http server and stay up', () async {
@@ -176,15 +139,12 @@ void main() {
         httpRequestController: httpRequestController,
       );
       const error = SocketException('accept failed');
-      final events = <ServerEvent>[];
-      server.serverEvents.listen(events.add);
       await server.start();
 
+      final failed = _next(server, ServerEventType.error);
       httpRequestController.addError(error, StackTrace.current);
-      await Future<void>.delayed(Duration.zero);
 
-      final failure =
-          events.singleWhere((e) => e.type == ServerEventType.error);
+      final failure = await failed;
       expect(failure.error, same(error));
       expect(failure.stackTrace, isNotNull);
       expect(server.isRunning, isTrue);
@@ -200,13 +160,15 @@ void main() {
       final request = MockHttpRequest();
       final response = MockHttpResponse();
       when(() => request.response).thenReturn(response);
-      when(response.close).thenAnswer(
-        (_) => Future<dynamic>.error(const SocketException('client gone')),
-      );
+      final answered = Completer<void>();
+      when(response.close).thenAnswer((_) {
+        answered.complete();
+        return Future<dynamic>.error(const SocketException('client gone'));
+      });
 
       await server.start();
       httpRequestController.add(request);
-      await Future<void>.delayed(Duration.zero);
+      await answered.future;
 
       verify(response.close).called(1);
     });

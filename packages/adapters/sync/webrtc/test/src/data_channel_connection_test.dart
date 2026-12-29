@@ -64,7 +64,6 @@ void main() {
       channel
         ..receive([1, 2])
         ..receiveText('hi');
-      await _tick();
 
       expect(
         await connection.incoming.take(2).toList(),
@@ -105,35 +104,42 @@ void main() {
       expect(channel.bufferedAmountLowThreshold, 40);
     });
 
-    test('waits while the buffer is full, until the low event', () async {
-      channel.buffers = true;
-      final connection = connect();
-      await connection.send(List.filled(60, 0));
+    test('waits while the buffer is full, until the low event', () {
+      return inFakeTime(() async {
+        channel.buffers = true;
+        final connection = connect();
+        await connection.send(List.filled(60, 0));
 
-      var sent = false;
-      final second = connection.send(List.filled(60, 1)).then((_) {
-        sent = true;
+        var sent = false;
+        final second = connection.send(List.filled(60, 1)).then((_) {
+          sent = true;
+        });
+        await _tick();
+        expect(sent, isFalse);
+        expect(channel.sent, hasLength(1));
+
+        final drained = clock.now();
+        channel.drain(30);
+        await second;
+        // The event, not the next look at the buffer.
+        expect(clock.now(), drained);
+        expect(channel.sent, hasLength(2));
       });
-      await _tick();
-      expect(sent, isFalse);
-      expect(channel.sent, hasLength(1));
-
-      channel.drain(30);
-      await second;
-      expect(channel.sent, hasLength(2));
     });
 
     test('a frame larger than the high mark goes once the buffer is low',
         () async {
-      channel.buffers = true;
+      channel
+        ..buffers = true
+        ..bufferedAmount = 60;
       final connection = connect();
-      await connection.send(List.filled(150, 0));
-      expect(channel.sent, hasLength(1));
+      final send = connection.send(List.filled(150, 0));
+      await _tick();
+      expect(channel.sent, isEmpty);
 
-      final second = connection.send([1]);
-      channel.drain(0);
-      await second;
-      expect(channel.sent, hasLength(2));
+      channel.drain(40);
+      await send;
+      expect(channel.sent, hasLength(1));
     });
 
     test('a missed low event delays the send, never blocks it', () {
@@ -333,6 +339,21 @@ void main() {
 
         await connection.close();
         expect(clock.now().difference(start), _closeTimeout);
+      });
+    });
+
+    test('a platform that reports the close inside close() closes at once', () {
+      return inFakeTime(() async {
+        channel.closesInline = true;
+        final connection = connect();
+        final events = connection.incoming.toList();
+        final start = clock.now();
+
+        await connection.close();
+
+        expect(clock.now(), start);
+        expect(await events, isEmpty);
+        await connection.done;
       });
     });
 

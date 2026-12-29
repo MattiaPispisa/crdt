@@ -139,6 +139,28 @@ void main() {
       timeout: const Timeout(Duration(minutes: 1)),
     );
 
+    test('closing delivers the messages still buffered first', () async {
+      const count = 16;
+      const size = 64 * 1024;
+      final (atA, atB) = await link();
+      final received = atB.connection.incoming.toList();
+
+      for (var i = 0; i < count; i++) {
+        await atA.send(Uint8List(size)..[0] = i);
+      }
+      await atA.close();
+
+      expect(
+        [
+          for (final message in await received.timeout(
+            const Duration(seconds: 15),
+          ))
+            (message.length, message[0]),
+        ],
+        [for (var i = 0; i < count; i++) (size, i)],
+      );
+    });
+
     test('a large state goes in frames of exactly 256 KiB', () async {
       const maxFrameSize = 256 * 1024;
       final (atA, atB) = await link();

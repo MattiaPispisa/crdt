@@ -178,7 +178,11 @@ Future<void> _startServer({
       logger.info('➡ Server event: $event');
     });
 
-    await _server.start();
+    if (!await _server.start()) {
+      // The event of the server says why.
+      logger.error('❌ Failed to start server');
+      exit(1);
+    }
     logger
       ..info('✅ CRDT WebSocket Server started successfully!')
       ..info('📡 Listening on ${_server.host}:${_server.port}')

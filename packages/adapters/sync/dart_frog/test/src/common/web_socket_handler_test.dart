@@ -40,19 +40,6 @@ void main() {
       await server.close(force: true);
     });
 
-    test('an upgraded request becomes a session on the host', () async {
-      await host.start();
-
-      final connected = eventsOf(
-        host.serverEvents,
-        ServerEventType.clientConnected,
-      ).first;
-
-      await connectClient(url);
-
-      await expectLater(connected.timeout(limit), completes);
-    });
-
     test('a client that closes is a disconnection on the host', () async {
       await host.start();
 

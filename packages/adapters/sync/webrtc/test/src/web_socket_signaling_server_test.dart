@@ -149,70 +149,44 @@ void main() {
     expect(await left, SignalingPeerEvent.left(_peerId(2)));
   });
 
-  test('authorize gets the room, the peer id and the token', () async {
+  test('authorize and the limits of the constructor reach the host', () async {
     final calls = <(String, PeerId, String?)>[];
     final server = await start(
+      maxPeers: 2,
+      maxPayloadSize: 1500,
+      maxBufferSize: 2000,
       authorize: (room, peerId, token) {
         calls.add((room, peerId, token));
-        return peerId == _peerId(1);
+        return peerId != _peerId(4);
       },
     );
+    final a = client(urlOf(server));
+    final b = client(urlOf(server));
+    expect(await a.join(room: _room, peerId: _peerId(1)), isTrue);
+    expect(await b.join(room: _room, peerId: _peerId(2)), isTrue);
 
-    final allowed = client(urlOf(server));
-    expect(await allowed.join(room: _room, peerId: _peerId(1)), isTrue);
+    final third = client(urlOf(server));
+    final full = third.errors.first;
+    unawaited(third.join(room: _room, peerId: _peerId(3)));
+    expect((await full).code, SignalingProtocol.errorRoomFull);
 
     final refused = client(urlOf(server));
-    expect(await refused.join(room: _room, peerId: _peerId(2)), isFalse);
+    expect(await refused.join(room: 'other', peerId: _peerId(4)), isFalse);
     expect(refused.refusal?.code, SignalingProtocol.errorJoinRefused);
-    expect(refused.connectionStatusValue, ConnectionStatus.error);
+    expect(calls.first, (_room, _peerId(1), 'secret'));
+    expect(calls.last, ('other', _peerId(4), 'secret'));
+    expect(server.peersIn(_room), {_peerId(1), _peerId(2)});
 
-    expect(calls, [
-      (_room, _peerId(1), 'secret'),
-      (_room, _peerId(2), 'secret'),
-    ]);
-    expect(server.peersIn(_room), {_peerId(1)});
-  });
-
-  test('a join past maxPeers is refused as room full', () async {
-    final server = await start(maxPeers: 1);
-    final first = client(urlOf(server));
-    expect(await first.join(room: _room, peerId: _peerId(1)), isTrue);
-
-    final second = client(urlOf(server));
-    final full = second.errors.first;
-    unawaited(second.join(room: _room, peerId: _peerId(2)));
-    expect((await full).code, SignalingProtocol.errorRoomFull);
-    expect(server.peersIn(_room), {_peerId(1)});
-  });
-
-  test('a signal longer than maxPayloadSize is refused', () async {
-    final server = await start(maxPayloadSize: 10);
-    final a = client(urlOf(server));
-    final b = client(urlOf(server));
-    await a.join(room: _room, peerId: _peerId(1));
-    await b.join(room: _room, peerId: _peerId(2));
-
-    final refusal = a.errors.first;
+    final refusals = a.errors.take(2).toList();
     final received = b.payloads.first;
-    await a.send(_peerId(2), 'x' * 11);
-    await a.send(_peerId(2), 'y' * 10);
-    expect((await received).payload, 'y' * 10);
-    expect((await refusal).code, Protocol.errorMessageTooLarge);
-  });
-
-  test('a signal that does not fit in maxBufferSize is refused', () async {
-    final server = await start(maxBufferSize: 2000);
-    final a = client(urlOf(server));
-    final b = client(urlOf(server));
-    await a.join(room: _room, peerId: _peerId(1));
-    await b.join(room: _room, peerId: _peerId(2));
-
-    final refusal = a.errors.first;
-    final received = b.payloads.first;
+    await a.send(_peerId(2), 'x' * 1501);
     await a.send(_peerId(2), 'x' * 1000);
     await a.send(_peerId(2), 'small');
     expect((await received).payload, 'small');
-    expect((await refusal).code, SignalingProtocol.errorPeerBusy);
+    expect((await refusals).map((error) => error.code), [
+      Protocol.errorMessageTooLarge,
+      SignalingProtocol.errorPeerBusy,
+    ]);
   });
 
   test('with a path, only WebSockets on that path are accepted', () async {

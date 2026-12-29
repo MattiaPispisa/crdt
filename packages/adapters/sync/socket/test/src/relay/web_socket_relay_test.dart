@@ -120,8 +120,9 @@ void main() {
       await transformer.sockets.first.close(4001, 'kicked');
       await dropped.timeout(limit);
 
+      final queued = client1.document.localChanges.first;
       handler1.insert(0, 'offline');
-      await Future<void>.delayed(Duration.zero);
+      await queued;
       expect(client1.pendingChangesCount, greaterThan(0));
 
       await waitFor(client2.document.updates, () => handler2.value.isNotEmpty);
