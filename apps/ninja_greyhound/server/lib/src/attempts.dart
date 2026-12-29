@@ -3,7 +3,9 @@
 
 import 'package:clock/clock.dart';
 
+/// The wrong access codes of each address, in windows of one minute.
 class Attempts {
+  /// Starts with no attempts.
   Attempts() : _windows = {};
 
   /// Past it the oldest window is forgotten.
@@ -14,11 +16,14 @@ class Attempts {
   // In the order the windows opened.
   final Map<String, ({DateTime start, int wrongCodes})> _windows;
 
+  /// The number of addresses it remembers.
   int get length => _windows.length;
 
+  /// Whether [address] sent too many wrong codes in this minute.
   bool isBlocked(String address) =>
       (_open(address)?.wrongCodes ?? 0) >= _maxWrongCodes;
 
+  /// Counts a wrong code from [address].
   void fail(String address) {
     final window = _open(address);
     if (window != null) {

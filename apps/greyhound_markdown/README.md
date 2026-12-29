@@ -59,12 +59,12 @@ integer codes, CRDT binary blobs as base64). The server (`server/`)
 speaks hello/welcome, push/ack, changes, snapshotUpload/compaction, ping/pong
 and awareness (100–102) — see
 [Relay protocol](https://mattiapispisa.it/crdt/docs/connectors/sync/relay-protocol)
-for the message contract to keep in sync. The client has no hand-rolled
-protocol: it drives `WebSocketRelayClient` from the package.
+for the message contract. Neither side has a hand-written protocol: the client
+drives `WebSocketRelayClient`, and the servers run `RelaySessionHost`.
 
-This app demonstrates that the relay server contract is host-agnostic: a
-Cloudflare Worker, a Dart Frog backend and a Serverpod web server all serve
-the same package client.
+This app shows that the same relay host runs in several places: a Cloudflare
+Worker, a Dart Frog backend and a Serverpod web server all serve the same
+package client.
 
 ## Run it
 
@@ -72,7 +72,7 @@ Server (terminal 1). All three listen on `ws://localhost:8787`, the client's
 default URL: start one at a time.
 
 ```sh
-# Cloudflare Worker
+# Cloudflare Worker (compiles the Dart code: run `melos bootstrap` first)
 cd server
 npm install   # if sharp fails building from source because a global
               # libvips is installed: SHARP_IGNORE_GLOBAL_LIBVIPS=1 npm install

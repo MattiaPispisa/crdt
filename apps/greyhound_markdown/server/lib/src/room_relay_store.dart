@@ -8,7 +8,13 @@ import 'package:greyhound_worker/greyhound_worker.dart';
 
 typedef _Meta = ({int seq, int snapChunks});
 
+/// The [RelayStore] of one room, kept in a [KeyValueStorage].
+///
+/// Another room id throws a [StateError].
 class RoomRelayStore implements RelayStore {
+  /// Holds the room [roomId].
+  ///
+  /// While [isRestoring] returns `true`, every read is empty.
   RoomRelayStore(
     this._storage, {
     required String roomId,
@@ -16,6 +22,8 @@ class RoomRelayStore implements RelayStore {
   })  : _roomId = roomId,
         _isRestoring = isRestoring;
 
+  // Stored rooms use this format: keep it. The `upToSeq` of the snapshot is
+  // derived from the log, and has no key of its own.
   static const _metaKey = 'meta';
   static const _snapPrefix = 'snap:';
   static const _logPrefix = 'log:';
@@ -24,6 +32,7 @@ class RoomRelayStore implements RelayStore {
 
   final KeyValueStorage _storage;
   final String _roomId;
+  // A restore throws its answers away, and each row read counts in the quota.
   final bool Function() _isRestoring;
 
   // No method awaits: nothing runs between a check and its write.

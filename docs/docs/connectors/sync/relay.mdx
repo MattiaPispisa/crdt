@@ -219,8 +219,8 @@ contract over a WebSocket, and it can run on any runtime. See
 
 [Greyhound Markdown](https://mattiapispisa.it/crdt/greyhound_markdown/) uses the
 relay mode, and **only** the relay mode. The client is the same everywhere. The
-relay behind it changes: a Cloudflare Worker for the live app, or a Dart server
-on your machine.
+relay behind it changes: a Cloudflare Worker for the live app, or a Dart Frog or
+Serverpod server on your machine.
 
 ```mermaid
 graph LR
@@ -229,7 +229,7 @@ graph LR
         B["Client B<br/>WebSocketRelayClient<br/>+ Hive"]
     end
     subgraph Live["Live app"]
-        W["Cloudflare Worker<br/>+ Durable Object per room<br/>(TypeScript)"]
+        W["Cloudflare Worker<br/>+ Durable Object per room<br/>RelaySessionHost"]
     end
     subgraph Local["Local testing, ws://localhost:8787"]
         F["Dart Frog<br/>RelaySessionHost"]
@@ -260,8 +260,7 @@ Worker address with `--dart-define=GREYHOUND_WS=wss://…`.
 
 The live app talks to a
 [Cloudflare Worker](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown/server)
-written in TypeScript, with no Dart and no `crdt_lf` on it. It is a second
-implementation of the [relay protocol](./relay-protocol.mdx):
+that runs the package's `RelaySessionHost`, compiled from Dart to JavaScript:
 
 - one Durable Object per room, found by the room id;
 - its storage holds the room log (one entry per change blob) and the last
@@ -273,7 +272,7 @@ implementation of the [relay protocol](./relay-protocol.mdx):
 
 ### Locally: Dart Frog or Serverpod
 
-The repository has the same relay in Dart, for local testing: the package's
+The repository has the same relay for local testing: the package's
 `RelaySessionHost` behind the [framework adapters](./server-frameworks.mdx#relay-mode).
 Rooms live in memory, and any origin can connect.
 

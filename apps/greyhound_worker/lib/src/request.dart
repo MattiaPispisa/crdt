@@ -3,21 +3,36 @@
 
 final _roomPath = RegExp(r'^/room/([A-Za-z0-9_-]{1,128})$');
 
+/// What the Worker does with a request.
 sealed class RequestOutcome {}
 
+/// The request opens a WebSocket on a room.
 final class RoomRequest extends RequestOutcome {
+  /// Opens [room].
   RoomRequest(this.room);
 
+  /// The room id, from the path.
   final String room;
 }
 
+/// The request gets a plain HTTP answer.
 final class RejectedRequest extends RequestOutcome {
+  /// Answers [status] with [body].
   RejectedRequest(this.status, this.body);
 
+  /// The HTTP status.
   final int status;
+
+  /// The text of the answer.
   final String body;
 }
 
+/// Decides what to do with a request for [path].
+///
+/// Only `/room/<id>` is served, and the id is 1 to 128 letters, digits, `_`
+/// or `-`. [allowedOrigins] lists the browser origins that may connect, split
+/// by commas. Localhost, and a request without an [origin], always pass.
+/// [upgrade] is the `Upgrade` header.
 RequestOutcome decideRequest({
   required String path,
   required String? origin,

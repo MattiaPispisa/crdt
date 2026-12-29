@@ -13,14 +13,19 @@ import 'package:greyhound_worker/src/room_connection.dart';
 import 'package:greyhound_worker/src/worker_room.dart';
 import 'package:greyhound_worker/src/worker_socket.dart';
 
-/// [message] is what a restore replays: leave out what must not be saved.
+/// The frame that opened a session.
 class Opening {
+  /// Creates the opening that [peerId] sent.
   Opening(this.message, this.peerId);
 
+  /// What a restore replays: leave out what must not be saved.
   final Message message;
+
+  /// The peer that opened the session.
   final PeerId peerId;
 }
 
+/// Creates the host that serves [room].
 typedef CreateHost = SessionHostServer<ClientSession> Function(
   HibernatingRoom room,
 );
@@ -28,10 +33,20 @@ typedef CreateHost = SessionHostServer<ClientSession> Function(
 /// `null`, or a throw, means that the frame is unreadable.
 typedef RebuildOpening = Opening? Function(Map<String, dynamic> json);
 
+/// Receives what the room catches.
 typedef OnRoomError = void Function(Object error, StackTrace stackTrace);
 
+/// A [WorkerRoom] that serves a session host and survives hibernation.
+///
 /// During a restore, the host must answer an opening without timers or I/O.
 class HibernatingRoom implements WorkerRoom {
+  /// Creates a room served by the host of [createHost].
+  ///
+  /// A frame of type [openingType] opens a session, and [rebuildOpening] reads
+  /// it. The last frame of type [presenceType] is saved too. An opening closes
+  /// the other connections silent for longer than [silenceLimit].
+  /// [savesAddress] keeps the IP address of each connection. [onError] receives
+  /// what the room catches.
   HibernatingRoom({
     required CreateHost createHost,
     required int openingType,
@@ -84,6 +99,7 @@ class HibernatingRoom implements WorkerRoom {
   bool _isRestoring;
   Timer? _fragmentTimer;
 
+  /// Whether a [restore] is running.
   bool get isRestoring => _isRestoring;
 
   /// The open connections.
@@ -96,6 +112,7 @@ class HibernatingRoom implements WorkerRoom {
 
   @override
   Future<void> restore(List<WorkerSocket> sockets) => _zone.run(() async {
+        // Sends are muted: the clients got these answers before the sleep.
         _isRestoring = true;
         try {
           await _restore(sockets);
@@ -317,6 +334,8 @@ class HibernatingRoom implements WorkerRoom {
   void _forget(WorkerSocket socket) =>
       _openings.remove(_connections.remove(socket)?.sessionId);
 
+  // A pending timer keeps the room awake: the pieces of a fragmented message
+  // are only in memory.
   void _stayAwake() {
     _fragmentTimer?.cancel();
     _fragmentTimer = Timer(_fragmentWait, () {});

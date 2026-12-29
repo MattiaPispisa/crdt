@@ -16,6 +16,8 @@
 
 - **New texts**: clearer wording in every language, the welcome document in all six, and a
   person who chose no name is shown with a translated one.
+- **Public relay**: it now runs `RelaySessionHost` of `crdt_lf_sync`.
+  [269](https://github.com/MattiaPispisa/crdt/issues/269)
 
 ## 0.14.0
 

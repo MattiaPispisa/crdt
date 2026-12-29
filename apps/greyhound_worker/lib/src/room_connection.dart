@@ -9,7 +9,14 @@ import 'package:clock/clock.dart';
 import 'package:crdt_lf_sync/transport.dart';
 import 'package:greyhound_worker/src/worker_socket.dart';
 
+/// One socket of a room.
+///
+/// What it knows survives hibernation, in the attachment of the socket.
 class RoomConnection implements TransportConnection {
+  /// Connects [socket] to [room].
+  ///
+  /// Nothing is sent while [isMuted] returns `true`. [onEnded] runs once, when
+  /// the connection ends.
   RoomConnection({
     required WorkerSocket socket,
     required String sessionId,
@@ -75,21 +82,37 @@ class RoomConnection implements TransportConnection {
   final Map<String, Object?> _data;
   bool _isOpen;
 
+  /// The id of the session on the host.
   final String sessionId;
+
+  /// The room id, from the path.
   final String room;
+
+  /// The IP address of the client; `null` when it is not kept.
   final String? address;
+
+  /// When the last message arrived.
   DateTime lastMessageAt;
+
+  /// The saved opening frame; `null` while the session is not open.
   Map<String, dynamic>? opening;
+
+  /// The saved presence frame; `null` for none.
   Map<String, dynamic>? presence;
 
+  /// Values of the app, saved with the connection.
   Map<String, Object?> get data => Map.unmodifiable(_data);
 
-  /// [value] is a JSON value.
+  /// Saves [value], a JSON value, under [key] of [data].
   void putData(String key, Object? value) {
     _data[key] = value;
     save();
   }
 
+  /// Writes the attachment.
+  ///
+  /// When the socket refuses it, the [presence] is dropped. When it still
+  /// refuses it, the connection closes.
   void save() {
     if (!_isOpen || _write()) {
       return;
@@ -118,6 +141,7 @@ class RoomConnection implements TransportConnection {
     }
   }
 
+  /// Hands [bytes] to the host.
   void receive(List<int> bytes) {
     if (_isOpen) {
       _incoming.add(bytes);
@@ -158,6 +182,7 @@ class RoomConnection implements TransportConnection {
   }
 }
 
+/// Ends a socket that may be gone already.
 extension WorkerSocketEnd on WorkerSocket {
   /// A closing socket can stay in `getWebSockets()`: without an attachment, a
   /// restore leaves it out.
@@ -169,6 +194,7 @@ extension WorkerSocketEnd on WorkerSocket {
     }
   }
 
+  /// Closes the socket, and ignores a failure.
   void closeQuietly() {
     try {
       close();

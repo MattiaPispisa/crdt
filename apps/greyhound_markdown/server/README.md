@@ -3,7 +3,37 @@
 The relay server of Greyhound Markdown, as a Cloudflare Worker. It stores the
 changes of each room and sends them to the other clients.
 
+It is written in Dart and compiled to JavaScript. It runs `RelaySessionHost` of
+[`crdt_lf_sync`](../../../packages/core/crdt_lf_sync), one Durable Object per
+room, on [`greyhound_worker`](../../greyhound_worker/README.md). The messages
+are the [relay protocol](https://mattiapispisa.it/crdt/docs/connectors/sync/relay-protocol).
+
+`GET /room/:id` (WebSocket) opens a room. An id has 1 to 128 letters, digits,
+`_` or `-`.
+
+What it adds to the host:
+
+- **Storage.** The change log and the last snapshot of a room are kept in the
+  storage of its Durable Object. Presence is kept with the open sockets only.
+- **Large rooms.** A message of up to 32 MiB can wait to be sent, so a client
+  that takes no fragments can open a large room.
+- **Silent clients.** They are dropped after 150 seconds, and only when another
+  client joins. A timer would keep the object awake.
+- **Logs.** An error is logged with a fixed category: no message of the error,
+  and no room id.
+
+`ALLOWED_ORIGINS` in `wrangler.jsonc` lists the web origins that may connect.
+Localhost and clients without an `Origin` always pass.
+
 ## Run
+
+Set up the workspace once, from the repository root: `wrangler` compiles the
+Dart code.
+
+    fvm dart pub get
+    fvm dart run melos bootstrap
+
+Then, in this folder:
 
     npm install
     npx wrangler dev        # ws://localhost:8787

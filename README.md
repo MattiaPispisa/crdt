@@ -132,9 +132,10 @@ workspace/
 │       ├── benchmark_infrastructure/
 │       └── shared_examples_infrastructure/
 ├── apps/ # contains the applications built on top of the packages
+│   ├── greyhound_core/ # UI and logic of both apps
+│   ├── greyhound_worker/ # code of the Cloudflare Workers of both apps
 │   ├── greyhound_markdown/
 │   │   ├── client/
-│   │   ├── packages/ # greyhound_core: UI and logic of both apps
 │   │   ├── server/
 │   │   ├── server_dart_frog/
 │   │   └── server_serverpod/

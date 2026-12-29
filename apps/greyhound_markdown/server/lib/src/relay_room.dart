@@ -10,6 +10,10 @@ const _maxBufferSize = 32 * 1024 * 1024;
 
 const _silenceLimit = Duration(seconds: 150);
 
+/// Creates a relay room kept in [storage].
+///
+/// It serves a [RelaySessionHost] with presence. [logError] receives the
+/// category of each error, and never its text.
 WorkerRoom createRelayRoom(KeyValueStorage storage, LogError logError) {
   void log(Object error) => logError(_line(error));
 

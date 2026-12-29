@@ -10,7 +10,9 @@ import 'package:ninja_greyhound_server/src/join_opening.dart';
 // The app pings every 60 s: two missed pings and a margin.
 const _silenceLimit = Duration(seconds: 150);
 
-// This server logs nothing: `logError` is not used.
+/// Creates a signaling room, behind the access code of the room.
+///
+/// It serves a [SignalingHost]. It uses no [storage] and logs nothing.
 WorkerRoom createSignalingRoom(KeyValueStorage storage, LogError logError) =>
     HibernatingRoom(
       createHost: (room) => SignalingHost(
