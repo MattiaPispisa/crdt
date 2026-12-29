@@ -1,0 +1,14 @@
+# melos_managed_dependency_overrides: crdt_lf,crdt_lf_persistence,crdt_lf_sync,greyhound_worker,hlc_dart,sync_test_infrastructure
+dependency_overrides:
+  crdt_lf:
+    path: ../../../packages/core/crdt_lf
+  crdt_lf_persistence:
+    path: ../../../packages/core/crdt_lf_persistence
+  crdt_lf_sync:
+    path: ../../../packages/core/crdt_lf_sync
+  greyhound_worker:
+    path: ../../greyhound_worker
+  hlc_dart:
+    path: ../../../packages/core/hlc
+  sync_test_infrastructure:
+    path: ../../../packages/_internal/sync_test_infrastructure
