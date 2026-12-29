@@ -1,0 +1,37 @@
+Escribe documentos con quien quieras, sin dejarlos en manos de un servidor.
+
+Con Ninja Greyhound creas una sala, envías la invitación y todos escriben en el mismo documento, en tiempo real. Los documentos pasan directamente de un dispositivo a otro y se quedan solo ahí: en el tuyo y en los de quienes han entrado en la sala.
+
+Tus documentos siguen siendo tuyos
+• Ningún documento se guarda en un servidor
+• No hace falta una cuenta: elige un nombre y empieza a escribir
+• Sin publicidad y sin rastreo
+
+Escribe con otras personas en tiempo real
+• Ves al momento lo que escriben los demás y en qué punto del documento están
+• Todos pueden escribir a la vez: los cambios se combinan solos
+• Hasta 8 personas por sala
+
+Solo se entra con invitación
+• Cada sala tiene una contraseña: la app te propone una, o la eliges tú
+• Envía un enlace y quien lo reciba podrá entrar desde la app o desde un navegador web
+
+También funciona sin conexión
+• Sigue escribiendo aunque no tengas internet
+• Los demás reciben tus cambios cuando vuelves a coincidir con ellos en línea
+
+Para notas, listas y planes de viaje
+• Títulos, negrita, listas, tablas e imágenes
+• Botones para los formatos más habituales y una vista previa del documento terminado
+• Historial de versiones: mira cómo quedó el documento después de cada cambio
+• Exportación a PDF, página web o archivo de texto
+• Tema claro y oscuro
+
+Lo que conviene saber
+• Para recibir los cambios, tienes que estar en línea al mismo tiempo que los demás
+• Un servidor ayuda a los dispositivos a encontrarse, pero no recibe los documentos
+• Los dispositivos se conectan directamente entre sí, así que quienes están en una sala pueden ver la dirección IP de los demás. Algunas redes bloquean estas conexiones
+• Quien entra recibe todo el historial, incluido el texto borrado: invita solo a personas de confianza
+• Los documentos y las contraseñas se guardan sin cifrar en el dispositivo
+
+La app está disponible en español, inglés, alemán, francés, italiano y portugués.

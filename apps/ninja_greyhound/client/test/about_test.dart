@@ -60,8 +60,41 @@ void main() {
       );
     }
 
-    expect(languages, containsAll(['en', 'it']));
+    expect(
+      languages,
+      unorderedEquals([
+        for (final locale in AppL10n.supportedLocales) locale.languageCode,
+      ]),
+    );
   });
+
+  for (final language in [
+    'de-DE',
+    'en-US',
+    'es-ES',
+    'fr-FR',
+    'it-IT',
+    'pt-BR',
+  ]) {
+    test('the store texts in $language respect the limits of Google Play', () {
+      String read(String name) =>
+          File('store/google_play/$language/$name.txt').readAsStringSync();
+
+      expect(read('title'), ninjaConfig.appName);
+      for (final (name, limit) in [
+        ('title', 30),
+        ('short_description', 80),
+        ('full_description', 4000),
+      ]) {
+        expect(
+          read(name).runes.length,
+          inInclusiveRange(1, limit),
+          reason: name,
+        );
+      }
+      expect(read('short_description'), isNot(endsWith('\n')));
+    });
+  }
 
   test('the words on tracking link the privacy policy', () {
     for (final locale in AppL10n.supportedLocales) {

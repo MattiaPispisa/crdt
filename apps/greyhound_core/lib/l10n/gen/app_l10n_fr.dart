@@ -54,7 +54,7 @@ class AppL10nFr extends AppL10n {
 
   @override
   String get othersCursorsSubtitle =>
-      'Affiche où se trouvent les autres dans le document';
+      'Affiche la position des autres dans le document';
 
   @override
   String get markdownPreview => 'Document d’exemple';

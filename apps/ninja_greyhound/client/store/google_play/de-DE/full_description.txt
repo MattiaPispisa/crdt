@@ -1,0 +1,37 @@
+Schreib gemeinsam mit anderen an Dokumenten, ohne sie einem Server anzuvertrauen. Wer mitschreibt, entscheidest du.
+
+Mit Ninja Greyhound erstellst du einen Raum und verschickst die Einladung, und schon schreiben alle live am selben Dokument. Die Dokumente gehen direkt von Gerät zu Gerät und liegen nur dort: auf deinem Gerät und auf den Geräten aller, die dem Raum beigetreten sind.
+
+Deine Dokumente gehören dir
+• Kein Dokument wird auf einem Server gespeichert
+• Kein Konto nötig: Namen wählen und losschreiben
+• Keine Werbung und kein Tracking
+
+Gemeinsam schreiben, live
+• Du siehst sofort, was die anderen schreiben und wo sie sich im Dokument befinden
+• Alle können gleichzeitig schreiben: Die Änderungen werden automatisch zusammengeführt
+• Bis zu 8 Personen pro Raum
+
+Zutritt nur mit Einladung
+• Jeder Raum hat ein Passwort: Die App schlägt eines vor, oder du wählst dein eigenes
+• Verschick einen Link: Wer ihn bekommt, kann in der App oder im Browser beitreten
+
+Funktioniert auch offline
+• Schreib ohne Verbindung weiter
+• Deine Änderungen kommen bei den anderen an, sobald ihr wieder gleichzeitig online seid
+
+Für Notizen, Listen und Reisepläne
+• Überschriften, Fettschrift, Listen, Tabellen und Bilder
+• Schaltflächen für die gängigsten Formatierungen und eine Vorschau des fertigen Dokuments
+• Versionsverlauf: Sieh dir an, wie das Dokument nach jeder Änderung aussah
+• Export als PDF, Webseite oder Textdatei
+• Helles und dunkles Design
+
+Gut zu wissen
+• Um Änderungen zu empfangen, müsst ihr gleichzeitig online sein
+• Ein Server hilft den Geräten, einander zu finden, bekommt die Dokumente aber nicht
+• Die Geräte verbinden sich direkt miteinander. Deshalb können die Personen in einem Raum die IP-Adressen der anderen sehen. Manche Netzwerke blockieren solche Verbindungen
+• Wer beitritt, erhält den gesamten Verlauf, auch gelöschten Text: Lade nur Personen ein, denen du vertraust
+• Dokumente und Passwörter werden unverschlüsselt auf dem Gerät gespeichert
+
+Die App gibt es auf Deutsch, Englisch, Spanisch, Französisch, Italienisch und Portugiesisch.
