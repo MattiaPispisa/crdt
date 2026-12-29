@@ -137,7 +137,7 @@ class RelaySystem extends ServerSystem<RelayTestHost> {
   }
 
   @override
-  Future<bool> recover() {
+  Future<void> recover() {
     store.endSlowCalls();
     return super.recover();
   }

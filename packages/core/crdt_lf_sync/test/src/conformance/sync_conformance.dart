@@ -73,9 +73,8 @@ abstract class SyncSystem {
   Snapshot? finalSnapshotFor(SystemClient client);
 
   /// Ends what the [randomActions] made slow or made fail, and waits until the
-  /// system has reacted to every failure. Returns whether something is still
-  /// lost, so that only a new connection of the clients brings it back.
-  Future<bool> recover();
+  /// system has reacted to every failure.
+  Future<void> recover();
 
   /// Stops what [open] started. The clients are closed by then.
   Future<void> dispose();

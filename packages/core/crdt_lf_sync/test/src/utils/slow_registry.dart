@@ -45,21 +45,5 @@ class SlowPersistentRegistry extends PersistentServerRegistry
     required super.backend,
     super.compactAfter,
     super.idleAfter,
-    super.onError,
-  }) : _releases = 0;
-
-  int _releases;
-
-  /// Whether a document is being written for the last time before it closes.
-  bool get isReleasing => _releases > 0;
-
-  @override
-  Future<void> releaseDocument(String documentId) async {
-    _releases++;
-    try {
-      await super.releaseDocument(documentId);
-    } finally {
-      _releases--;
-    }
-  }
+  });
 }

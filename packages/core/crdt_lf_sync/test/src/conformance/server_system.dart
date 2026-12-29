@@ -161,10 +161,9 @@ abstract class ServerSystem<H extends TestHost> extends SyncSystem
   Snapshot? finalSnapshotFor(SystemClient client) => null;
 
   @override
-  Future<bool> recover() async {
+  Future<void> recover() {
     // The server closes a session 10 s after a failure.
-    await Future<void>.delayed(const Duration(seconds: 11));
-    return false;
+    return Future.delayed(const Duration(seconds: 11));
   }
 
   @override

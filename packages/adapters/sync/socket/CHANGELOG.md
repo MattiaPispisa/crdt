@@ -96,6 +96,8 @@
 - `CRDTReplica.close` closes the backend even when the storage fails to close.
 - `CRDTReplica.open` rethrows the error of `sync` also when the clean-up fails.
 - `PersistentServerRegistry` opens a document again after its release failed.
+- `PersistentServerRegistry.releaseDocument` keeps a document open when its last write fails: the
+  write was lost. `onError` reports it, and the next release tries again.
 - A client that joins while `PersistentServerRegistry` writes a snapshot gets that snapshot: it no longer
   misses the changes the snapshot pruned.
 - A `WebSocketServer` whose registry fails on a change or on a status request closes the session 10

@@ -76,6 +76,12 @@ the next `getDocument` reads it back from the storage. `removeDocument` is
 different: it drops the room from the catalog, and with the default catalog it
 deletes it.
 
+When the write fails, the document stays open with what it is holding, and
+`onError` hears of it. The next release tries again, so a room leaves memory
+only once the disk has it. `removeDocument` and `close` do not wait for that:
+they close the document in every case, and what cannot be written is gone from
+the server.
+
 `idleAfter` does the same on a timer, for a server with no natural place to
 call `releaseDocument`:
 

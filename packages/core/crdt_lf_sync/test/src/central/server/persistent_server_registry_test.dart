@@ -33,6 +33,9 @@ class _Backend implements CRDTStorageBackend {
   /// While this is on, every batch of changes fails to be written.
   bool failChanges = false;
 
+  /// When set, a batch of changes is written once it completes.
+  Completer<void>? writeGate;
+
   /// While this is on, every snapshot write fails.
   bool failSnapshots = false;
 
@@ -150,7 +153,11 @@ class _CountingChangeStorage implements CRDTChangeStorage {
     if (_backend.failChanges) {
       throw StateError('disk full');
     }
-    return _inner.saveChanges(changes);
+    final gate = _backend.writeGate;
+    if (gate == null) {
+      return _inner.saveChanges(changes);
+    }
+    return gate.future.then((_) => _inner.saveChanges(changes));
   }
 
   @override
@@ -618,6 +625,129 @@ void main() {
       await Future.wait([first, second]);
     });
 
+    group('a release that cannot write', () {
+      late List<Object> errors;
+      late PersistentServerRegistry registry;
+      late CRDTDocument document;
+      late CRDTFugueTextHandler text;
+
+      /// Opens a document with an edit that only a flush writes.
+      Future<void> open({Duration? idleAfter}) async {
+        errors = [];
+        registry = build(
+          writeDelay: const Duration(hours: 1),
+          idleAfter: idleAfter,
+          onError: (error, _) => errors.add(error),
+        );
+        await registry.addDocument('doc');
+        document = (await registry.getDocument('doc'))!;
+        text = CRDTFugueTextHandler(document, 'text')..insert(0, 'a');
+        backend.failChanges = true;
+      }
+
+      Future<String> stored() async {
+        final restarted = build();
+        addTearDown(restarted.close);
+        final document = (await restarted.getDocument('doc'))!;
+        return CRDTFugueTextHandler(document, 'text').value;
+      }
+
+      test('keeps the document open, and the next one tries again', () async {
+        await open();
+
+        final releases = [
+          registry.releaseDocument('doc'),
+          registry.releaseDocument('doc'),
+        ];
+        final asked = registry.getDocument('doc');
+        await Future.wait(releases);
+
+        expect(errors, hasLength(1));
+        expect(await asked, same(document));
+        expect(document.isDisposed, isFalse);
+        expect(backend.closed, isEmpty);
+
+        backend.failChanges = false;
+        await registry.releaseDocument('doc');
+        expect(document.isDisposed, isTrue);
+        expect(await stored(), 'a');
+        await registry.close();
+      });
+
+      test('loses no edit that its author pruned meanwhile', () async {
+        await open();
+        final author = CRDTDocument(peerId: PeerId.generate())
+          ..importChanges(document.exportChanges());
+        final written = CRDTFugueTextHandler(author, 'text')..insert(1, 'b');
+        await registry.applyChange('doc', author.exportChanges().last);
+
+        await registry.releaseDocument('doc');
+        author.takeSnapshot();
+        // It does not name the edit before it: that one is pruned.
+        written.insert(2, 'c');
+        await registry.applyChange('doc', author.exportChanges().single);
+
+        backend.failChanges = false;
+        await registry.releaseDocument('doc');
+        expect(await stored(), 'abc');
+        await registry.close();
+      });
+
+      test('keeps an edit made while it writes', () async {
+        await open();
+        final gate = backend.writeGate = Completer<void>();
+        backend.failChanges = false;
+
+        final releasing = registry.releaseDocument('doc');
+        await pumpEventQueue();
+        text.insert(1, 'b');
+        await pumpEventQueue();
+        backend.failChanges = true;
+        gate.complete();
+        await releasing;
+
+        expect(document.isDisposed, isFalse);
+        backend.failChanges = false;
+        await registry.releaseDocument('doc');
+        expect(document.isDisposed, isTrue);
+        expect(await stored(), 'ab');
+        await registry.close();
+      });
+
+      test('starts the countdown of idleAfter again', () async {
+        const idleAfter = Duration(minutes: 1);
+        await fakeTime((time) async {
+          await time.complete(() => open(idleAfter: idleAfter));
+          await time.elapse(idleAfter * 1.5);
+          expect(errors, isNotEmpty);
+          expect(document.isDisposed, isFalse);
+
+          backend.failChanges = false;
+          await time.elapse(idleAfter);
+          expect(document.isDisposed, isTrue);
+          await time.complete(registry.close);
+        });
+      });
+
+      test('does not keep the document from close or removeDocument', () async {
+        await open();
+        final releasing = registry.releaseDocument('doc');
+        await registry.close();
+        await releasing;
+        expect(document.isDisposed, isTrue);
+        expect(backend.closed, ['doc']);
+
+        backend = _Backend();
+        await open();
+        final released = registry.releaseDocument('doc');
+        await registry.removeDocument('doc');
+        await released;
+        expect(document.isDisposed, isTrue);
+        expect(await registry.hasDocument('doc'), isFalse);
+        await registry.close();
+      });
+    });
+
     test('close reports a running release that fails', () async {
       final errors = <Object>[];
       final registry = build(onError: (error, _) => errors.add(error));
@@ -818,7 +948,7 @@ void main() {
       expect(document.isDisposed, isTrue);
     });
 
-    test('a failed last write that throws still closes all, and is the error',
+    test('a remove whose last write throws still closes all, and is the error',
         () async {
       // An `onError` that throws is how a failed write leaves the persistence.
       final first = OriginalFault();
@@ -843,7 +973,7 @@ void main() {
         ..closeFaults['doc'] = OriginalFault();
 
       await expectLater(
-        registry.releaseDocument('doc'),
+        registry.removeDocument('doc'),
         throwsA(same(first.error)),
       );
 

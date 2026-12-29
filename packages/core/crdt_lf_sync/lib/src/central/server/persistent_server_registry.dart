@@ -67,13 +67,15 @@ class PersistentServerRegistry
   /// on `CRDTDocumentPersistence.open`.
   ///
   /// [idleAfter] releases a document that nothing has asked for in that long,
-  /// the way [releaseDocument] does. Leave it `null` and a document stays open
+  /// the way [releaseDocument] does. The countdown starts again when the
+  /// document cannot be written. Leave it `null` and a document stays open
   /// until [releaseDocument] or [close] is called. See [releaseDocument] for
   /// the one race it has, and why the explicit call does not.
   ///
-  /// [onError] is called when a write fails. Without it a failed write is
-  /// silent; what it carried stays queued and the next flush tries again. It
-  /// also reports a release that failed to write what it was holding.
+  /// [onError] is called when a write fails, also the one of a release.
+  /// Without it a failed write is silent. What it carried stays queued and is
+  /// tried again, until [close] or [removeDocument] closes the document. A
+  /// release by `idleAfter` that fails to close a storage is reported here too.
   PersistentServerRegistry({
     required CRDTStorageBackend backend,
     ServerDocumentCatalog? catalog,
@@ -228,7 +230,11 @@ class PersistentServerRegistry
   /// memory and keep it on disk.
   @override
   Future<void> removeDocument(String documentId) async {
-    await releaseDocument(documentId);
+    // A release that cannot write leaves the document open.
+    while (_releasing.containsKey(documentId)) {
+      await _releasing[documentId];
+    }
+    await _startRelease(documentId, mustWrite: false);
     await _catalog.remove(documentId);
   }
 
@@ -242,8 +248,10 @@ class PersistentServerRegistry
   /// not in memory. That is what separates this from [removeDocument]. The
   /// next [getDocument] reads it back from the storage.
   ///
-  /// What waits is written before the storage closes. A write that fails then
-  /// is lost, and `onError` hears of it.
+  /// When the write fails, `onError` hears of it and the document stays open
+  /// with what waits: nothing is lost, and the next release tries again. The
+  /// future completes without an error then. It fails when the storage does not
+  /// close.
   ///
   /// One rule: **the document must not be in use.** This disposes it, and a
   /// caller holding the [CRDTDocument] a previous [getDocument] handed back
@@ -251,7 +259,11 @@ class PersistentServerRegistry
   /// re-reads through [getDocument], so calling this between two requests is
   /// safe; `idleAfter` takes the same risk on a timer, which is why it should
   /// be far longer than a request takes.
-  Future<void> releaseDocument(String documentId) {
+  Future<void> releaseDocument(String documentId) =>
+      _startRelease(documentId, mustWrite: true);
+
+  /// With [mustWrite], a document that cannot be written stays open.
+  Future<void> _startRelease(String documentId, {required bool mustWrite}) {
     _idleTimers.remove(documentId)?.cancel();
 
     final opening = _open.remove(documentId);
@@ -262,19 +274,30 @@ class PersistentServerRegistry
     }
 
     _released[documentId] = opening;
-    final releasing = _release(documentId, opening);
+    final releasing = _release(documentId, opening, mustWrite: mustWrite);
     _releasing[documentId] = releasing;
     return releasing;
   }
 
   Future<void> _release(
     String documentId,
-    Future<_OpenDocument> opening,
-  ) async {
+    Future<_OpenDocument> opening, {
+    required bool mustWrite,
+  }) async {
+    var staysOpen = false;
     try {
-      await (await opening).dispose();
+      final open = await opening;
+      staysOpen = mustWrite && !await open.write();
+      if (!staysOpen) {
+        await open.dispose();
+      }
     } finally {
-      await _feed.untrack(documentId);
+      if (staysOpen) {
+        _open[documentId] = opening;
+        _touch(documentId);
+      } else {
+        await _feed.untrack(documentId);
+      }
       // `removeWhere`, not `remove`: the value is a future, and dropping it
       // by name reads as an unawaited one.
       _releasing.removeWhere((id, _) => id == documentId);
@@ -378,7 +401,7 @@ class PersistentServerRegistry
   /// Restarts the idle countdown of [documentId], if there is one.
   void _touch(String documentId) {
     final idleAfter = _idleAfter;
-    if (idleAfter == null) {
+    if (idleAfter == null || _closed) {
       return;
     }
 
@@ -387,8 +410,7 @@ class PersistentServerRegistry
       try {
         await releaseDocument(documentId);
       } catch (error, stack) {
-        // A release writes before it closes, so it fails for the reason any
-        // write fails. Reported where every other write failure is.
+        // The storage did not close, and nobody awaits this release.
         _onError?.call(error, stack);
       }
     });
@@ -401,6 +423,22 @@ class _OpenDocument {
 
   final CRDTDocument document;
   final CRDTDocumentPersistence persistence;
+
+  /// Writes what is waiting, and what comes meanwhile. Returns whether the
+  /// storage can bring back the whole document.
+  Future<bool> write() async {
+    try {
+      do {
+        await persistence.flush(throwOnError: true);
+      } while (persistence.hasUnwrittenChanges &&
+          !persistence.storedVersion
+              .isStrictlyNewerOrEqualThan(document.getVersionVector()));
+      return true;
+    } catch (_) {
+      // `onError` has it.
+      return false;
+    }
+  }
 
   /// Writes what is waiting, then lets go of everything.
   ///

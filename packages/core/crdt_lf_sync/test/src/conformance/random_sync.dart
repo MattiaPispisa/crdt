@@ -366,12 +366,8 @@ class _RandomRun {
   }
 
   Future<void> _end() async {
-    if (_profile == RandomProfile.hostile && await _system.recover()) {
-      _count('lost something: every client leaves');
-      _log.add('a failure lost something: every client leaves');
-      await Future.wait([
-        for (final member in _room._members) member.disconnect(),
-      ]);
+    if (_profile == RandomProfile.hostile) {
+      await _system.recover();
     }
     for (final member in _room._members) {
       unawaited(member.goOnline());

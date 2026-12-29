@@ -93,7 +93,7 @@ abstract class CentralSystem<R extends SlowRegistryCalls>
   }
 
   @override
-  Future<bool> recover() {
+  Future<void> recover() {
     registry.endSlowCalls();
     return super.recover();
   }
@@ -155,14 +155,9 @@ class InMemoryCentralSystem extends CentralSystem<SlowRegistry> {
 
 /// A server that stores its documents.
 class PersistentCentralSystem extends CentralSystem<SlowPersistentRegistry> {
-  PersistentCentralSystem() : _lostWrite = false;
-
   int? _compactAfter;
   Duration? _idleAfter;
 
-  /// Whether the last write of a released document failed: it is lost, and
-  /// the clients that wrote it stay connected.
-  bool _lostWrite;
   late SlowStorageBackend _backend;
 
   @override
@@ -174,7 +169,6 @@ class PersistentCentralSystem extends CentralSystem<SlowPersistentRegistry> {
         backend: backend,
         compactAfter: _compactAfter,
         idleAfter: _idleAfter,
-        onError: (_, __) => _lostWrite |= registry.isReleasing,
       );
 
   @override
@@ -231,9 +225,9 @@ class PersistentCentralSystem extends CentralSystem<SlowPersistentRegistry> {
       'idleAfter: $_idleAfter';
 
   @override
-  Future<bool> recover() async {
+  Future<void> recover() {
     _backend.endSlowCalls();
-    return await super.recover() || _lostWrite;
+    return super.recover();
   }
 }
 
