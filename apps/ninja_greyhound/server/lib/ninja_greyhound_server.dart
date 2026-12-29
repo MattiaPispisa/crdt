@@ -4,3 +4,4 @@
 export 'src/access_code.dart';
 export 'src/attempts.dart';
 export 'src/join_opening.dart';
+export 'src/signaling_room.dart';

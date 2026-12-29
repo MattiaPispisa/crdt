@@ -1,7 +1,11 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "ninja-greyhound-signaling",
-  "main": "src/index.ts",
+  "main": "index.mjs",
+  "build": {
+    "command": "npm run build",
+    "watch_dir": ["bin", "lib", "../../greyhound_worker/lib"]
+  },
   // At most the date of the runtime inside `@cloudflare/vitest-plugin`:
   // the tests must run with the rules of the deployed Worker.
   "compatibility_date": "2026-08-15",

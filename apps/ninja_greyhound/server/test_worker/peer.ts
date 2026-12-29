@@ -11,6 +11,12 @@ export const peerIdOf = (n: number) =>
 
 const WAIT_MS = 2_000;
 
+async function textOf(data: string | ArrayBuffer | Blob) {
+  if (typeof data === "string") return data;
+  if (data instanceof Blob) return data.text();
+  return new TextDecoder().decode(data);
+}
+
 export interface ConnectOptions {
   ip?: string;
   origin?: string;
@@ -36,13 +42,19 @@ export class Peer {
     private readonly socket: WebSocket,
     answersClose: boolean,
   ) {
+    // Reading a `Blob` takes time: the chain keeps the order of the events.
+    let read = Promise.resolve();
     socket.addEventListener("message", (event) => {
-      this.inbox.push(JSON.parse(event.data as string) as Json);
-      this.wake?.();
+      read = read.then(async () => {
+        this.inbox.push(JSON.parse(await textOf(event.data)) as Json);
+        this.wake?.();
+      });
     });
     socket.addEventListener("close", () => {
-      this.closed = true;
-      this.wake?.();
+      read = read.then(() => {
+        this.closed = true;
+        this.wake?.();
+      });
     });
     socket.accept({ allowHalfOpen: !answersClose });
   }

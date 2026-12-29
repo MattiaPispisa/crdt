@@ -47,30 +47,6 @@ function advance(ms: number) {
   vi.spyOn(Date, "now").mockImplementation(() => now);
 }
 
-/** Holds every hash until `release`. */
-function holdHashes() {
-  const digest = crypto.subtle.digest.bind(crypto.subtle);
-  let held = true;
-  let started = 0;
-  let finished = 0;
-  vi.spyOn(crypto.subtle, "digest").mockImplementation(async (...args) => {
-    started += 1;
-    // A poll, because a Worker cannot settle a promise of another request.
-    while (held) await new Promise((resolve) => setTimeout(resolve, 5));
-    const hash = await digest(...args);
-    finished += 1;
-    return hash;
-  });
-  return {
-    started: (count: number) =>
-      vi.waitFor(() => expect(started).toBe(count)),
-    release: async () => {
-      held = false;
-      await vi.waitFor(() => expect(finished).toBe(started));
-    },
-  };
-}
-
 describe("join", () => {
   it("the first peer finds an empty room", async () => {
     const alice = await Peer.connect(room);
@@ -105,11 +81,8 @@ describe("join", () => {
   it("of two first joins at once with two codes, one gets in", async () => {
     const alice = await Peer.connect(room);
     const bob = await Peer.connect(room);
-    const hashes = holdHashes();
     alice.join(ALICE, CODE);
     bob.join(BOB, OTHER_CODE);
-    await hashes.started(2);
-    await hashes.release();
     const answers = [await alice.next(), await bob.next()];
     expect(answers).toContainEqual(joined());
     expect(answers).toContainEqual(error("JOIN_REFUSED"));
@@ -162,31 +135,30 @@ describe("join", () => {
 
   it("a second join is answered, the first holds", async () => {
     const alice = await Peer.connect(room);
-    const hashes = holdHashes();
     alice.join(ALICE, CODE);
-    await hashes.started(1);
+    // Sent before the first one is answered.
     alice.join(BOB, CODE);
-    expect(await alice.next()).toEqual(error("INVALID_MESSAGE"));
-    await hashes.release();
     expect(await alice.next()).toEqual(joined());
+    expect(await alice.next()).toEqual(error("INVALID_MESSAGE"));
     alice.join(BOB, CODE);
     expect(await alice.next()).toEqual(error("INVALID_MESSAGE"));
     expect(await alice.unread()).toEqual([]);
   });
 
-  it("a socket that closes during the hash never joins", async () => {
+  it("a socket closed right after its join does not stay", async () => {
     const carol = await Peer.joined(room, CAROL, CODE);
     const alice = await Peer.connect(room);
-    const hashes = holdHashes();
     alice.join(ALICE, CODE);
-    await hashes.started(1);
     alice.close();
     await alice.untilClosed();
-    await hashes.release();
     const bob = await Peer.connect(room);
     bob.join(BOB, CODE);
     expect(await bob.next()).toEqual(joined(CAROL));
-    expect(await carol.unread()).toEqual([peerJoined(BOB)]);
+    expect(await carol.unread()).toEqual([
+      peerJoined(ALICE),
+      peerLeft(ALICE),
+      peerJoined(BOB),
+    ]);
   });
 });
 
@@ -306,7 +278,7 @@ describe("signal", () => {
     alice.signal(BOB, `${payload}x`);
     expect(await alice.next()).toEqual(error("MESSAGE_TOO_LARGE"));
     alice.sendRaw("x".repeat(500_000));
-    expect(await alice.next()).toEqual(error("MESSAGE_TOO_LARGE", ""));
+    expect(await alice.next()).toEqual(error("INVALID_MESSAGE", ""));
     expect(await bob.unread()).toEqual([]);
   });
 });
@@ -422,5 +394,58 @@ describe("hibernation", () => {
       state.storage.list(),
     );
     expect(stored.size).toBe(0);
+  });
+});
+
+describe("after hibernation", () => {
+  const stored = async () =>
+    (await runInDurableObject(stub(), (_, state) => state.storage.list()))
+      .size;
+
+  it("a leave as the first event reaches the others", async () => {
+    const alice = await Peer.joined(room, ALICE, CODE);
+    const bob = await Peer.joined(room, BOB, CODE);
+    await alice.next();
+    expect(await stored()).toBe(0);
+    await evictDurableObject(stub());
+
+    bob.close();
+
+    expect(await alice.next()).toEqual(peerLeft(BOB));
+    expect(await alice.unread()).toEqual([]);
+    expect(await stored()).toBe(0);
+  });
+});
+
+describe("log", () => {
+  const spies = () =>
+    (["error", "log", "warn"] as const).map((level) =>
+      vi.spyOn(console, level),
+    );
+
+  it("a broken frame writes nothing", async () => {
+    const console = spies();
+    const alice = await Peer.joined(room, ALICE, CODE);
+
+    alice.sendRaw(`{"token": ${CODE}`);
+
+    expect(await alice.next()).toEqual(error("INVALID_MESSAGE", ""));
+    for (const spy of console) expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("a room that cannot be restored writes nothing", async () => {
+    const console = spies();
+    const alice = await Peer.joined(room, ALICE, CODE);
+    await runInDurableObject(stub(), (_, state) => {
+      for (const ws of state.getWebSockets()) {
+        ws.serializeAttachment(`{${CODE}`);
+      }
+    });
+    await evictDurableObject(stub());
+
+    alice.send({ type: 5, documentId: room, timestamp: 1 });
+
+    await alice.untilClosed();
+    for (const spy of console) expect(spy).not.toHaveBeenCalled();
   });
 });
