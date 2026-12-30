@@ -77,14 +77,21 @@ void main() {
       expect(peerId1.hashCode, isNot(equals(peerId3.hashCode)));
     });
 
-    test('parse accepts uppercase hex characters', () {
-      // Forces the uppercase branch of _hexValue when toUint8List is called.
+    test('parse gives one form to an id, whatever its case', () {
       const upperId = 'ABCDEF12-3456-4789-ABCD-EF1234567890';
-      final peerId = PeerId.parse(upperId);
-      final bytes = peerId.toUint8List();
+      final lowerId = upperId.toLowerCase();
+      final upper = PeerId.parse(upperId);
+      final lower = PeerId.parse(lowerId);
+      final bytes = upper.toUint8List();
       expect(bytes, hasLength(16));
-      // Decoding back yields a lowercased form (canonical hex).
-      expect(PeerId.fromUint8List(bytes).id, equals(upperId.toLowerCase()));
+
+      for (final other in [lower, PeerId.fromUint8List(bytes)]) {
+        expect(upper, equals(other));
+        expect(upper.hashCode, equals(other.hashCode));
+        expect(upper.compareTo(other), 0);
+        expect(upper.toString(), other.toString());
+      }
+      expect(upper.toString(), lowerId);
     });
 
     test('fromUint8List throws RangeError on negative offset', () {

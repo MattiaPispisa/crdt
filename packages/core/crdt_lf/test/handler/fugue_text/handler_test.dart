@@ -1407,5 +1407,28 @@ void main() {
         expect(textB.value, textA.value);
       });
     });
+
+    test('peers with upper-case ids converge over the binary format', () {
+      CRDTDocument document(String first) => CRDTDocument(
+            documentId: 'doc',
+            peerId: PeerId.parse('${first}0000000-0000-4000-8000-000000000001'),
+          );
+      final a = document('A');
+      final b = document('B');
+      final textA = CRDTFugueTextHandler(a, 'text')..insert(0, 'x');
+      final textB = CRDTFugueTextHandler(b, 'text')..insert(0, 'y');
+
+      final fromA = a.binaryExportChanges();
+      final fromB = b.binaryExportChanges();
+      a.binaryImportChanges(fromB);
+      b.binaryImportChanges(fromA);
+
+      expect(textB.value, textA.value);
+      for (final (doc, text) in [(a, textA), (b, textB)]) {
+        final reloaded = CRDTDocument(documentId: 'doc')
+          ..importSnapshot(doc.takeSnapshot());
+        expect(CRDTFugueTextHandler(reloaded, 'text').value, text.value);
+      }
+    });
   });
 }
