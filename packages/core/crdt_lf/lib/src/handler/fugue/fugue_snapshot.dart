@@ -116,7 +116,7 @@ class FugueSnapshot {
       out.add(runs[run].startID.toBytes());
       UVarint.write(values.length, out);
       UVarint.write(runs[run].placement, out);
-      out.add(_packLiveness(live));
+      out.add(packLiveness(live));
       UVarint.writeBytes(encodeRun(values), out);
       values.clear();
       live.clear();
@@ -146,7 +146,7 @@ class FugueSnapshot {
     }
   }
 
-  static Uint8List _packLiveness(List<bool> live) {
+  static Uint8List packLiveness(List<bool> live) {
     final packed = Uint8List((live.length + 7) >> 3);
     for (var i = 0; i < live.length; i += 1) {
       if (live[i]) {

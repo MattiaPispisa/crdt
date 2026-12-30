@@ -241,14 +241,30 @@ final class _ReissuesSpentIds extends CRDTFugueTextHandler {
   Iterable<FugueElementID> knownElementIds() => const [];
 }
 
-/// Leaves the element id floor out of its snapshots, so a reload hands out
-/// the counters of the elements the snapshot pruned.
+/// Leaves the element id floor out of its snapshots and the ids of the
+/// snapshot out of the known ones, so a reload hands out the counters the
+/// snapshot covers.
 final class _ForgetsPrunedIds extends CRDTFugueMovableListHandler<String> {
   _ForgetsPrunedIds(super.doc, super.id, String type)
       : super(handlerType: type);
 
+  bool _hidesSnapshot = false;
+
   @override
   Map<PeerId, int> elementIdFloorForSnapshot() => const {};
+
+  @override
+  Uint8List? lastSnapshot() => _hidesSnapshot ? null : super.lastSnapshot();
+
+  @override
+  Iterable<FugueElementID> knownElementIds() {
+    _hidesSnapshot = true;
+    try {
+      return super.knownElementIds().toList();
+    } finally {
+      _hidesSnapshot = false;
+    }
+  }
 }
 
 /// Fuses two inserts into the later one, losing the earlier.
