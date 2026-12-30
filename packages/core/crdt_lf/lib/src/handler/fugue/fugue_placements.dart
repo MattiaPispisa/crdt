@@ -6,13 +6,20 @@ import 'package:crdt_lf/src/algorithm/fugue/run.dart';
 import 'package:crdt_lf/src/algorithm/fugue/tree.dart';
 import 'package:crdt_lf/src/utils/binary_search.dart';
 
+/// A run of a Fugue snapshot blob: `length` elements with consecutive ids from
+/// `startID`, and the `placement` of the first one, as `FugueSnapshot` lays it
+/// out.
 typedef FuguePlacedRun = ({
   FugueElementID startID,
   int length,
   int placement,
 });
 
+/// Turns the links of a Fugue tree into the placements of a blob, and back.
 abstract final class FuguePlacements {
+  /// The runs of [tree], tombstones included, in sequence order.
+  ///
+  /// Two trees with the same elements and links give the same runs.
   static List<FuguePlacedRun> runsOf(FugueTree<Object?> tree) {
     final starts = <FugueElementID>[];
     final lengths = <int>[];
@@ -53,6 +60,11 @@ abstract final class FuguePlacements {
     ];
   }
 
+  /// The placements [runs] hold, in sequence order, without the elements whose
+  /// `placement` is `0`.
+  ///
+  /// Throws a [FormatException] when [runs] do not describe a tree that reads
+  /// as the sequence they list.
   static List<FuguePlacement> decode(List<FuguePlacedRun> runs) {
     for (final run in runs) {
       if (run.startID.isNull || run.length < 1) {
@@ -143,6 +155,8 @@ abstract final class FuguePlacements {
       siblings.add(p + 1);
     }
 
+    // The links come from another peer: read in order, they must give back the
+    // sequence. A stack, because a deep tree overflows recursion.
     final stack = <int>[...?right[0]?.reversed, ...?left[0]?.reversed];
     var visited = 0;
     while (stack.isNotEmpty) {

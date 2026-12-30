@@ -53,8 +53,7 @@ base class CRDTFugueTextHandler
 
   /// What this build reads for this handler type.
   ///
-  /// The blob range is the one [FugueSnapshot] reads, shared by every handler
-  /// built on the Fugue tree.
+  /// The blob range is the one [FugueSnapshot] reads.
   static const HandlerFormats _formats = HandlerFormats(
     operationKinds: {
       OperationType.kindInsert,

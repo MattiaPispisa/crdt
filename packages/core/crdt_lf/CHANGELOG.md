@@ -18,6 +18,9 @@
   `HandlerAlreadyRegisteredException`. Before, only a debug build caught the constructor case.
 - `takeSnapshot` no longer opens the children of open containers, so they stay out of memory.
   Open a child with `child`, `getRef` or `reconstruct` before reading it by id. [228](https://github.com/MattiaPispisa/crdt/issues/228)
+- The Fugue text, list, rich text and movable list handlers, `_ref` forms included, write version 2
+  snapshot blobs, which older builds cannot read. Behind a relay, update every client of a room. [268](https://github.com/MattiaPispisa/crdt/issues/268)
+- Some movable lists can show a new order after the update: update all peers. [268](https://github.com/MattiaPispisa/crdt/issues/268)
 
 ### Fixed
 
@@ -25,6 +28,10 @@
   counts the later changes of that author twice.
 - An open handler no longer shows its content in the wrong order after `importChanges` gets
   changes written before and after a snapshot together.
+- The Fugue handlers keep the order of concurrent edits after a compaction. Older snapshots can
+  still diverge. `CRDTTextHandler` and `CRDTListHandler` are not fixed. [268](https://github.com/MattiaPispisa/crdt/issues/268)
+- A movable list no longer diverges between peers that never compacted. [268](https://github.com/MattiaPispisa/crdt/issues/268)
+- `PeerId.parse` stores the id in lowercase: an uppercase id could make peers diverge. [268](https://github.com/MattiaPispisa/crdt/issues/268)
 
 ## [5.5.0](https://github.com/MattiaPispisa/crdt/tree/crdt_lf-v5.5.0/packages/core/crdt_lf)
 

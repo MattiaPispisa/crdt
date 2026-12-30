@@ -31,6 +31,8 @@ class FugueSnapshotData<T> {
   /// same order, so the two are read together.
   final List<bool> live;
 
+  /// The elements of [nodes] that are not the right child of the one before,
+  /// in sequence order. Empty for a version 1 blob.
   final List<FuguePlacement> placements;
 
   /// The highest counter each peer is known to have spent.
@@ -72,10 +74,9 @@ class FugueSnapshotData<T> {
 /// A **run** is a stretch of elements, adjacent in sequence order, written by
 /// the same peer with consecutive counters, each the right child of the one
 /// before. Version 1 does not record the parents: it reads as one chain of
-/// right children. A single peer typing into a
-/// document produces one run for the whole text, so the ids cost a handful of
-/// bytes instead of one id per element. The writer finds the runs in one
-/// linear pass.
+/// right children. A single peer typing into a document produces one run for
+/// the whole text, so the ids cost a handful of bytes instead of one id per
+/// element.
 ///
 /// Tombstones sit in the runs too, holding the value they were deleted with.
 /// An element that leaves the sequence keeps its identity, its place and its
@@ -137,6 +138,7 @@ class FugueSnapshot {
     BytesBuilder out,
   ) {
     UVarint.write(stamps.length, out);
+    // Equal states must give equal bytes: `mergeSnapshot` compares them.
     final entries = stamps.entries.toList()
       ..sort((a, b) => a.key.compareTo(b.key));
     for (final entry in entries) {
@@ -146,6 +148,7 @@ class FugueSnapshot {
     }
   }
 
+  /// Packs one bit per flag of [live], least significant bit first.
   static Uint8List packLiveness(List<bool> live) {
     final packed = Uint8List((live.length + 7) >> 3);
     for (var i = 0; i < live.length; i += 1) {

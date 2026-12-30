@@ -12,9 +12,16 @@ import 'package:crdt_lf/src/utils/binary_search.dart';
 /// Where an element sits: the run that holds it, and how far into it.
 typedef _Spot<T> = ({FugueRun<T> run, int offset});
 
+/// Where the element at `index` of a sequence hangs in the tree.
+///
+/// `parent` is the index of its parent in the same sequence, or `-1` for the
+/// root.
 typedef FuguePlacement = ({int index, int parent, FugueSide side});
 
+/// Where the run of a parent ends or starts.
 extension FuguePlacementCut on FuguePlacement {
+  /// The index where the sequence splits next to `parent`: before it for a
+  /// left child, after it for a right one.
   int get cut => side == FugueSide.left ? parent : parent + 1;
 }
 
@@ -255,6 +262,8 @@ class FugueTree<T> {
     });
   }
 
+  /// Calls [action] on every run in sequence order, with the parent and the
+  /// side of its first element.
   void forEachRun(
     void Function(
       FugueElementID startID,
@@ -448,9 +457,8 @@ class FugueTree<T> {
   /// right spine hanging off the root. The placements must describe [nodes]:
   /// they are not checked here.
   ///
-  /// One pass cuts and links the runs, and a single
-  /// [SqrtDecomposition.bulkBuild] builds the positional index, against one
-  /// `O(√n)` insertion per element.
+  /// It builds the positional index once, instead of one `O(√n)` insertion
+  /// per element.
   void bulkSeed(
     List<FugueValueNode<T>> nodes,
     Map<FugueElementID, OperationId> stamps, {
@@ -471,6 +479,8 @@ class FugueTree<T> {
     final lengths = <int>[];
     final liveLengths = <int>[];
 
+    // A placed element opens a run. Its parent must start a run to take a left
+    // child, and end one to take a right child.
     final cuts = Uint8List(nodes.length + 1);
     for (final placement in placements) {
       cuts[placement.index] = 1;
@@ -521,6 +531,7 @@ class FugueTree<T> {
       start = end;
     }
 
+    // Before the placed runs are linked: their parent is looked up by id.
     for (final list in _runs.values) {
       list.sort((a, b) => a.startCounter.compareTo(b.startCounter));
     }

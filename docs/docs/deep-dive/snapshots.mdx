@@ -25,6 +25,25 @@ snapshots of **concurrent** histories with different bytes for the same handler:
 a snapshot has no history to merge them with. Between two concurrent histories,
 exchange changes instead.
 
+Two peers can read the same value and still hold different bytes, when one of
+them loaded it from a snapshot written before `crdt_lf` 5.6.0. `mergeSnapshot`
+refuses such a pair too if their histories are concurrent, and leaves the
+document as it was. This ends when one snapshot covers the other.
+
+## Snapshots written before 5.6.0
+
+The Fugue handlers (text, list, rich text, movable list and their `_ref` forms)
+can read a snapshot written before `crdt_lf` 5.6.0. That snapshot does not have
+the links of the Fugue tree. So concurrent edits in that part can still order
+differently on two peers.
+
+A build older than 5.6.0 cannot read the new snapshots:
+
+- With a central server, update the clients before the server.
+- With a [relay](../connectors/sync/relay.mdx), update **all the clients of a
+  room**. There the clients write the snapshots, and an old client throws a
+  `FormatException` when it reads one.
+
 ## What is inside
 
 `Snapshot.data` is a `Map<String, Uint8List>` with one blob per entry. Two kinds

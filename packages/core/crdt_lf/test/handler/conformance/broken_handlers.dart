@@ -258,6 +258,8 @@ final class _ReissuesSpentIds extends CRDTFugueTextHandler {
   Iterable<FugueElementID> knownElementIds() => const [];
 }
 
+/// Writes every placement of its blob as `0`, so a reload reads one chain of
+/// right children.
 final class _LosesLinks extends CRDTFugueTextHandler {
   _LosesLinks(super.doc, super.id, this._type);
 

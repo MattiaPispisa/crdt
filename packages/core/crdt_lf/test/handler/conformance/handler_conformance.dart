@@ -50,7 +50,9 @@ int _pull(CRDTDocument to, CRDTDocument from) => to.importChanges(
 /// write: two concurrent writes never pick the same one by chance.
 ///
 /// The delta group runs when the handler is a [DeltaProvider], the undo group
-/// when it is [Handler.invertible]. [steps] is the length of a random walk.
+/// when it is [Handler.invertible]. The test where peers compact at different
+/// moments runs when [Handler.stateIsOrderIndependent] is `true`. [steps] is
+/// the length of a random walk.
 void runHandlerConformanceTests<H extends Handler<dynamic>, V>({
   required HandlerSpec<H> spec,
   required V Function(H handler) read,

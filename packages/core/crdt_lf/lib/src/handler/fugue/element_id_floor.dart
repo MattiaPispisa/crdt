@@ -24,6 +24,7 @@ class ElementIdFloor {
   /// Appends [floor] to [out].
   static void write(Map<PeerId, int> floor, BytesBuilder out) {
     UVarint.write(floor.length, out);
+    // Equal states must give equal bytes: `mergeSnapshot` compares them.
     final entries = floor.entries.toList()
       ..sort((a, b) => a.key.compareTo(b.key));
     for (final entry in entries) {
