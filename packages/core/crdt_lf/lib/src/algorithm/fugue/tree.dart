@@ -506,7 +506,7 @@ class FugueTree<T> {
           for (var i = start; i < end; i++) live != null && !live[i],
         ],
       );
-      _register(run);
+      (_runs[startID.replicaID] ??= <FugueRun<T>>[]).add(run);
       if (placement.side == FugueSide.right && placement.parent == start - 1) {
         // The parent ends the run built one step earlier, so it has no children
         // yet and this one opens its list.
@@ -519,6 +519,10 @@ class FugueTree<T> {
       lengths.add(run.length);
       liveLengths.add(run.liveCount);
       start = end;
+    }
+
+    for (final list in _runs.values) {
+      list.sort((a, b) => a.startCounter.compareTo(b.startCounter));
     }
 
     for (final run in placed) {
