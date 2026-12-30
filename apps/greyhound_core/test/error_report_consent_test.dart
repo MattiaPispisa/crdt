@@ -7,50 +7,39 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:greyhound_core/l10n/gen/app_l10n.dart';
 import 'package:greyhound_core/src/application/application.dart';
-import 'package:greyhound_core/src/services/error_reports/device_storage_io.dart';
-import 'package:greyhound_core/src/services/error_reports/error_report_store.dart';
 import 'package:greyhound_core/src/widgets/error_report_consent.dart';
 
 import 'helpers/localized_app.dart';
 import 'helpers/memory_storage.dart';
+import 'helpers/test_config.dart';
 import 'helpers/url_launches.dart';
 
 const _privacyUrl = 'https://example.com/privacy';
 
-Future<ErrorReportConsentCubit> _pump(
+Future<void> _pump(
   WidgetTester tester, {
-  required Widget child,
-  MemoryStorage? storage,
+  required String? privacyUrl,
   Locale locale = const Locale('en'),
-}) async {
-  final cubit = ErrorReportConsentCubit(
-    store: ErrorReportStore(
-      settingsKey: 'Test',
-      storage: PlatformDeviceStorage(storage: storage ?? MemoryStorage()),
-    ),
-    onRefused: () async {},
-  );
-  addTearDown(cubit.close);
-  await tester.pumpWidget(
-    BlocProvider.value(
-      value: cubit,
-      child: localizedApp(
-        Scaffold(body: SingleChildScrollView(child: child)),
-        locale: locale,
+}) => tester.pumpWidget(
+  BlocProvider(
+    create: (_) =>
+        UserSettingsCubit(config: testConfig, storage: MemoryStorage()),
+    child: localizedApp(
+      Scaffold(
+        body: SingleChildScrollView(
+          child: ErrorReportConsentCard(privacyUrl: privacyUrl),
+        ),
       ),
+      locale: locale,
     ),
-  );
-  return cubit;
-}
+  ),
+);
 
 void main() {
   group('ErrorReportConsentCard', () {
     testWidgets('opens the privacy policy', (tester) async {
       final launches = recordLaunches(tester);
-      await _pump(
-        tester,
-        child: const ErrorReportConsentCard(privacyUrl: _privacyUrl),
-      );
+      await _pump(tester, privacyUrl: _privacyUrl);
 
       await tester.tap(find.text('Privacy policy'));
       await tester.pumpAndSettle();
@@ -60,10 +49,7 @@ void main() {
     });
 
     testWidgets('gives both answers the same weight', (tester) async {
-      await _pump(
-        tester,
-        child: const ErrorReportConsentCard(privacyUrl: null),
-      );
+      await _pump(tester, privacyUrl: null);
 
       final [accept, refuse] = [
         for (final label in ['Send reports', 'No, thanks'])
@@ -86,54 +72,12 @@ void main() {
       addTearDown(tester.platformDispatcher.clearAllTestValues);
 
       for (final locale in AppL10n.supportedLocales) {
-        await _pump(
-          tester,
-          child: const ErrorReportConsentCard(privacyUrl: _privacyUrl),
-          locale: locale,
-        );
+        await _pump(tester, privacyUrl: _privacyUrl, locale: locale);
         await tester.pump();
 
         expect(tester.takeException(), isNull, reason: '$locale');
         expect(find.byType(OutlinedButton), findsNWidgets(2));
       }
     });
-
-    testWidgets('stays when the answer cannot be saved', (tester) async {
-      final cubit = await _pump(
-        tester,
-        child: const ErrorReportConsentCard(privacyUrl: _privacyUrl),
-        storage: _FullStorage(),
-      );
-
-      await tester.tap(find.text('No, thanks'));
-      await tester.pumpAndSettle();
-
-      expect(cubit.state, ErrorReportConsent.notAsked);
-      expect(find.text('Help fix problems?'), findsOneWidget);
-    });
   });
-
-  testWidgets(
-    'ErrorReportConsentSwitch stays when the choice cannot be saved',
-    (tester) async {
-      await _pump(
-        tester,
-        child: const ErrorReportConsentSwitch(),
-        storage: _FullStorage({'Test.errorReportsConsent': 'yes'}),
-      );
-
-      await tester.tap(find.byType(Switch));
-      await tester.pumpAndSettle();
-
-      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
-    },
-  );
-}
-
-class _FullStorage extends MemoryStorage {
-  _FullStorage([super.seed]);
-
-  @override
-  Future<void> write(String key, dynamic value) async =>
-      throw StateError('no space');
 }

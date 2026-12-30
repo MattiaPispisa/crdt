@@ -294,11 +294,27 @@ Future<List<String>> recordLogs({List<EnLoggerEntry>? entries}) async {
   return messages;
 }
 
-/// The errors in [entries], each with its `code` tag.
-List<(Object?, Object?)> codedErrors(List<EnLoggerEntry> entries) => [
+/// The errors in [entries]: message, room in the tags, and error.
+List<(String, Object?, Object?)> loggedErrors(List<EnLoggerEntry> entries) => [
   for (final entry in entries)
-    if (entry.severity == Severity.error) (entry.tags['code'], entry.error),
+    if (entry.severity == Severity.error)
+      (entry.message, entry.tags['room'], entry.error),
 ];
+
+/// Keeps the messages of the error reports it is asked to send.
+class RecordingReportHandler extends EnLoggerHandler {
+  /// Has nothing at first.
+  RecordingReportHandler() : super(handlerId: errorReportHandlerId);
+
+  final List<String> reports = [];
+
+  @override
+  bool can({required Severity severity, String? prefix}) =>
+      severity.atLeastError;
+
+  @override
+  void write(EnLoggerEntry entry) => reports.add(entry.message);
+}
 
 class _RecordingHandler extends EnLoggerHandler {
   _RecordingHandler(this.messages, this.entries);

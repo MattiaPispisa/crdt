@@ -10,7 +10,6 @@ import 'package:greyhound_core/src/application/application.dart';
 import 'package:greyhound_core/src/config.dart';
 
 import 'helpers/fake_access.dart';
-import 'helpers/recording_report_sink.dart';
 import 'helpers/router_app.dart';
 import 'helpers/test_config.dart';
 
@@ -307,10 +306,10 @@ void main() {
   group('HomeScreen of an app with error reports', () {
     final question = find.text('Help fix problems?');
 
-    ErrorReportConsent consentOf(GoRouter router) =>
-        contextOf(router).read<ErrorReportConsentCubit>().state;
+    bool? consentOf(GoRouter router) =>
+        contextOf(router).read<UserSettingsCubit>().state.errorReports;
 
-    testWidgets('asks nothing without a sink', (tester) async {
+    testWidgets('asks nothing without a handler', (tester) async {
       await useOtherConfig();
       await pumpRouterApp(tester);
 
@@ -318,16 +317,16 @@ void main() {
     });
 
     testWidgets('asks nothing after an answer', (tester) async {
-      for (final consent in [ErrorReportConsent.yes, ErrorReportConsent.no]) {
-        await useOtherConfig(sink: RecordingReportSink());
-        await pumpRouterApp(tester, consent: consent);
+      for (final consent in [true, false]) {
+        await useOtherConfig(handler: RecordingReportHandler());
+        await pumpRouterApp(tester, stored: {'errorReports': consent});
 
-        expect(question, findsNothing, reason: consent.name);
+        expect(question, findsNothing, reason: '$consent');
       }
     });
 
     testWidgets('asks between the about button and the name', (tester) async {
-      await useOtherConfig(sink: RecordingReportSink());
+      await useOtherConfig(handler: RecordingReportHandler());
       await pumpRouterApp(tester, stored: {'name': 'Ada'});
 
       expect(
@@ -341,15 +340,15 @@ void main() {
     });
 
     for (final (label, consent) in [
-      ('Send reports', ErrorReportConsent.yes),
-      ('No, thanks', ErrorReportConsent.no),
+      ('Send reports', true),
+      ('No, thanks', false),
     ]) {
-      testWidgets('"$label" saves ${consent.name} on a phone', (tester) async {
+      testWidgets('"$label" saves $consent on a phone', (tester) async {
         tester.view
           ..physicalSize = const Size(360, 640)
           ..devicePixelRatio = 1;
         addTearDown(tester.view.reset);
-        await useOtherConfig(sink: RecordingReportSink());
+        await useOtherConfig(handler: RecordingReportHandler());
         final router = await pumpRouterApp(tester);
         await tester.pumpAndSettle();
 

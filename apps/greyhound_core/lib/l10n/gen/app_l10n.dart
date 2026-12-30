@@ -780,7 +780,7 @@ abstract class AppL10n {
   /// What the card offers. It must promise no more and no less than what a report holds. The link to the privacy policy follows it.
   ///
   /// In en, this message translates to:
-  /// **'When something goes wrong, the app can send the developer a report with the error, the app version and the system or browser you use. It never contains your documents, passwords, names or room IDs.'**
+  /// **'When something goes wrong, the app can send the developer a report with the error, the app version and the operating system you use. It never contains your documents, passwords, names or room IDs.'**
   String get errorReportsExplanation;
 
   /// Button of the card: turns the error reports on.

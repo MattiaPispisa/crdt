@@ -403,7 +403,7 @@ class AppL10nEs extends AppL10n {
 
   @override
   String get errorReportsExplanation =>
-      'Cuando algo falla, la app puede enviar al desarrollador un informe con el error, la versión de la app y el sistema o el navegador que usas. Nunca contiene tus documentos, contraseñas, nombres ni ID de salas.';
+      'Cuando algo falla, la app puede enviar al desarrollador un informe con el error, la versión de la app y el sistema operativo que usas. Nunca contiene tus documentos, contraseñas, nombres ni ID de salas.';
 
   @override
   String get errorReportsAccept => 'Enviar informes';

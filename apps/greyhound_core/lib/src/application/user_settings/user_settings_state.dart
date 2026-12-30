@@ -15,6 +15,7 @@ class UserSettingsState extends Equatable {
     required this.wordWrap,
     required this.showPlaceholder,
     required this.showOthersCursors,
+    this.errorReports,
   });
 
   /// The settings of a first visit: no name yet, a random palette color so two
@@ -63,6 +64,9 @@ class UserSettingsState extends Equatable {
   /// Whether the editor draws the cursors of the other peers.
   final bool showOthersCursors;
 
+  /// Whether the user agreed to send error reports; `null` before the answer.
+  final bool? errorReports;
+
   /// [name], or [kDefaultUserName] while the user has not picked one.
   String get displayName => name.trim().isEmpty ? kDefaultUserName : name;
 
@@ -76,6 +80,7 @@ class UserSettingsState extends Equatable {
     bool? wordWrap,
     bool? showPlaceholder,
     bool? showOthersCursors,
+    bool? errorReports,
   }) {
     return UserSettingsState(
       name: name ?? this.name,
@@ -86,6 +91,7 @@ class UserSettingsState extends Equatable {
       wordWrap: wordWrap ?? this.wordWrap,
       showPlaceholder: showPlaceholder ?? this.showPlaceholder,
       showOthersCursors: showOthersCursors ?? this.showOthersCursors,
+      errorReports: errorReports ?? this.errorReports,
     );
   }
 
@@ -99,5 +105,6 @@ class UserSettingsState extends Equatable {
     wordWrap,
     showPlaceholder,
     showOthersCursors,
+    errorReports,
   ];
 }

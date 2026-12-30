@@ -8,7 +8,7 @@ import 'package:greyhound_core/greyhound_core.dart';
 
 import 'package:ninja_greyhound_client/about/about.dart';
 import 'package:ninja_greyhound_client/room_access.dart';
-import 'package:ninja_greyhound_client/sentry_sink.dart';
+import 'package:ninja_greyhound_client/sentry_handler.dart';
 
 export 'package:ninja_greyhound_client/room_access.dart';
 
@@ -151,7 +151,7 @@ senha. O servidor STUN vê o seu endereço IP.''',
   onRoomDeleted: _access.forgetKey,
   serverDescription: 'signaling server at $kSignalingUrl',
   privacyUrl: '${kAppUrl}privacy.html',
-  errorReportSink: createSentrySink(
+  errorReportHandler: createSentryHandler(
     isRelease: kReleaseMode,
     dsn: const String.fromEnvironment('NINJA_SENTRY_DSN'),
   ),

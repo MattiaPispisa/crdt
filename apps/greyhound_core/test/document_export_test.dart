@@ -105,7 +105,7 @@ void main() {
       expect(utf8.decode(saver.bytes!.sublist(0, 5)), '%PDF-');
     });
 
-    test('logs a failure with its code, and rethrows it', () async {
+    test('logs a failure and rethrows it', () async {
       final entries = <EnLoggerEntry>[];
       await recordLogs(entries: entries);
       final error = StateError('disk');
@@ -123,7 +123,10 @@ void main() {
       );
       await pumpEventQueue();
 
-      expect(codedErrors(entries), [('export', error)]);
+      expect(loggedErrors(entries), [
+        ('Cannot export the document', null, error),
+      ]);
+      expect(entries.last.tags, {'file': 'notes.md'});
     });
 
     test('reports a save dialog the user closed', () async {

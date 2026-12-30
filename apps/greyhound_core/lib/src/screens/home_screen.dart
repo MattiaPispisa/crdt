@@ -147,7 +147,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                           ),
                           const SizedBox(height: 16),
-                          if (_config.errorReportSink != null)
+                          if (_config.errorReportHandler != null)
                             ErrorReportConsentCard(
                               privacyUrl: _config.privacyUrl,
                             ),

@@ -11,10 +11,7 @@ import 'package:greyhound_core/src/application/application.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/logging/app_logger.dart';
-import 'package:greyhound_core/src/services/error_reports/device_storage.dart';
-import 'package:greyhound_core/src/services/error_reports/error_report_store.dart';
-import 'package:greyhound_core/src/services/error_reports/error_reporter.dart';
-import 'package:greyhound_core/src/services/error_reports/uncaught_errors.dart';
+import 'package:greyhound_core/src/logging/uncaught_errors.dart';
 import 'package:greyhound_core/src/widgets/code_element_builder.dart'
     show warmUpHighlight;
 import 'package:hive/hive.dart';
@@ -24,20 +21,18 @@ import 'package:path_provider/path_provider.dart';
 /// Starts the app that [config] describes: registers the services, opens the
 /// storage and runs [GreyhoundApp].
 ///
-/// Call it once, from `main`.
-Future<void> runGreyhound(
-  GreyhoundConfig config, {
-  bool inErrorZone = kIsWeb,
-}) => inErrorZone && config.errorReportSink != null
-    ? runInErrorZone(() => _start(config))
-    : _start(config);
+/// Call it once, from `main`. With a [GreyhoundConfig.errorReportHandler], it
+/// also logs the uncaught errors.
+Future<void> runGreyhound(GreyhoundConfig config) {
+  setupServiceLocator(config);
+  Future<void> start() => _start(config);
+  return config.errorReportHandler == null
+      ? start()
+      : logUncaughtErrors(loggerFor(LogScope.app), start);
+}
 
 Future<void> _start(GreyhoundConfig config) async {
   WidgetsFlutterBinding.ensureInitialized();
-  setupServiceLocator(config);
-  if (config.errorReportSink != null) {
-    logUncaughtErrors(logger: loggerFor(LogScope.uncaught));
-  }
   // Now, so a link that arrives while the storage opens is not lost.
   getIt<GoRouter>();
   final logger = loggerFor(LogScope.app);
@@ -52,9 +47,6 @@ Future<void> _start(GreyhoundConfig config) async {
         ? HydratedStorageDirectory.web
         : HydratedStorageDirectory(dataPath),
   );
-  if (config.errorReportSink != null) {
-    getIt<ErrorReporter>().start(_errorReportStore(config));
-  }
   logger.info('Settings storage ready');
 
   // Backs the per-room document cache, so a reload without a connection
@@ -72,12 +64,6 @@ Future<void> _start(GreyhoundConfig config) async {
   // screen needs it until the first code block. See `warmUpHighlight`.
   WidgetsBinding.instance.addPostFrameCallback((_) => warmUpHighlight());
 }
-
-// Once the settings storage is open: outside the web, it lives there.
-ErrorReportStore _errorReportStore(GreyhoundConfig config) => ErrorReportStore(
-  settingsKey: config.settingsKey,
-  storage: DeviceStorage.forPlatform(),
-);
 
 /// The app theme for [brightness], seeded from [seed] so light and dark stay
 /// two views of the same palette.
@@ -102,15 +88,10 @@ class GreyhoundApp extends StatelessWidget {
       providers: [
         // First and not lazy: it reads what the settings are about to drop.
         BlocProvider(create: (_) => RoomsCubit(config: config), lazy: false),
-        BlocProvider(create: (_) => UserSettingsCubit(config: config)),
+        BlocProvider(
+          create: (_) => UserSettingsCubit(config: config)..applyErrorReports(),
+        ),
         BlocProvider(create: (_) => OfferedPasswordCubit()),
-        if (config.errorReportSink != null)
-          BlocProvider(
-            create: (_) => ErrorReportConsentCubit(
-              store: _errorReportStore(config),
-              onRefused: getIt<ErrorReporter>().closeSink,
-            )..watchVisibility(),
-          ),
       ],
       // Only what the MaterialApp itself needs is read here, so typing a name
       // does not rebuild the whole app. A record compares by value, so the

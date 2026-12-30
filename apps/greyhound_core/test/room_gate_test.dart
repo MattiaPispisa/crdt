@@ -163,7 +163,7 @@ void main() {
     });
   });
 
-  testRoom('logs each failure of a key with its code', (tester) async {
+  testRoom('logs each failure of a key', (tester) async {
     final access = FakeAccess()
       ..readError = StateError('read')
       ..createError = StateError('create')
@@ -176,9 +176,9 @@ void main() {
       initialLocation: '/room/abc123?key=secret-word',
     );
     await settleRoom(tester);
-    expect(codedErrors(entries), [
-      ('room.key.read', access.readError),
-      ('room.key.create', access.createError),
+    expect(loggedErrors(entries), [
+      ('Cannot read the room key', 'abc123', access.readError),
+      ('Cannot create the room key', 'abc123', access.createError),
     ]);
 
     entries.clear();
@@ -189,9 +189,9 @@ void main() {
     await settleRoom(tester);
 
     // The gate, then the room once it is open.
-    expect(codedErrors(entries), [
-      ('room.key.save', access.saveError),
-      ('room.key.save', access.saveError),
+    expect(loggedErrors(entries), [
+      ('Cannot save the room key', 'abc123', access.saveError),
+      ('Cannot save the room key', 'abc123', access.saveError),
     ]);
   });
 

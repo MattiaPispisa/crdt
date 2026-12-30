@@ -402,7 +402,7 @@ class AppL10nEn extends AppL10n {
 
   @override
   String get errorReportsExplanation =>
-      'When something goes wrong, the app can send the developer a report with the error, the app version and the system or browser you use. It never contains your documents, passwords, names or room IDs.';
+      'When something goes wrong, the app can send the developer a report with the error, the app version and the operating system you use. It never contains your documents, passwords, names or room IDs.';
 
   @override
   String get errorReportsAccept => 'Send reports';

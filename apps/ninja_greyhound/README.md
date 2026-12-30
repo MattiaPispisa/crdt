@@ -64,6 +64,8 @@ What others see:
   turn off **Sample document** in Settings before you open an empty room.
 - An image in a document is loaded from its address by the preview of each
   peer.
+- Sentry receives error reports only if you turn them on. The
+  [privacy policy](client/web/privacy.html) lists what they hold.
 
 Limits:
 
@@ -146,7 +148,9 @@ For another signaling server, add
 `--dart-define=NINJA_SIGNALING=wss://<host>`.
 The released apps read the address of the public server from
 [`client/production.json`](client/production.json). To use it in your build, add
-`--dart-define-from-file=production.json`.
+`--dart-define-from-file=production.json`. A release build with this file also
+sends error reports to the Sentry project of the author, from users who turn
+them on.
 
 On an Android emulator or phone, forward the port of the signaling server
 first. `adb` is in the `platform-tools` folder of the Android SDK.

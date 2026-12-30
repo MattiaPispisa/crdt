@@ -116,7 +116,7 @@
   "errorReports": "Informes de errores",
   "errorReportsSubtitle": "Avisa al desarrollador cuando algo falla, sin documentos, contraseñas, nombres ni ID de salas",
   "errorReportsQuestion": "¿Quieres ayudar a solucionar problemas?",
-  "errorReportsExplanation": "Cuando algo falla, la app puede enviar al desarrollador un informe con el error, la versión de la app y el sistema o el navegador que usas. Nunca contiene tus documentos, contraseñas, nombres ni ID de salas.",
+  "errorReportsExplanation": "Cuando algo falla, la app puede enviar al desarrollador un informe con el error, la versión de la app y el sistema operativo que usas. Nunca contiene tus documentos, contraseñas, nombres ni ID de salas.",
   "errorReportsAccept": "Enviar informes",
   "errorReportsRefuse": "No, gracias"
 }

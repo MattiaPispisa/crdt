@@ -11,14 +11,15 @@ dependencies:
   crdt_lf_hive: ^0.5.0
   crdt_webrtc_sync: ^0.1.0
 
+  clock: ^1.1.2
   cryptography: ^2.9.0
+  en_logger: ^3.1.0
   flutter:
     sdk: flutter
   flutter_webrtc: ^1.8.0
   greyhound_core:
     path: ../../greyhound_core
   hive: ^2.0.0
-  http: ^1.7.0
   package_info_plus: ^10.2.2
   sentry: ^10.10.0
 

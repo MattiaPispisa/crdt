@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:crdt_lf_hive/crdt_lf_hive.dart';
+import 'package:en_logger/en_logger.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -45,13 +46,13 @@ final GreyhoundConfig otherConfig = _otherConfig(
   () => CRDTHive.open(registryBoxName: 'other_documents'),
 );
 
-/// [otherConfig], sending its error reports to [sink].
-GreyhoundConfig reportingConfig(ErrorReportSink sink) =>
-    _otherConfig(otherConfig.openRoomStorage, errorReportSink: sink);
+/// [otherConfig], sending its error reports to [handler].
+GreyhoundConfig reportingConfig(EnLoggerHandler handler) =>
+    _otherConfig(otherConfig.openRoomStorage, errorReportHandler: handler);
 
 GreyhoundConfig _otherConfig(
   Future<CRDTStorageBackend> Function() openRoomStorage, {
-  ErrorReportSink? errorReportSink,
+  EnLoggerHandler? errorReportHandler,
 }) => GreyhoundConfig(
   appName: 'Other App',
   logoAsset: 'assets/images/other_logo.png',
@@ -94,19 +95,19 @@ GreyhoundConfig _otherConfig(
   onRoomDeleted: testConfig.onRoomDeleted,
   serverDescription: 'other server',
   privacyUrl: 'https://example.com/privacy',
-  errorReportSink: errorReportSink,
+  errorReportHandler: errorReportHandler,
 );
 
 /// Registers [otherConfig] until the end of the current test, with its storage
-/// in memory. With a [sink] it can send error reports.
-Future<void> useOtherConfig({ErrorReportSink? sink}) async {
+/// in memory. With a [handler] it can send error reports.
+Future<void> useOtherConfig({EnLoggerHandler? handler}) async {
   Future<void> register(GreyhoundConfig config) async {
     await getIt.unregister<GreyhoundConfig>();
     getIt.registerSingleton<GreyhoundConfig>(config);
   }
 
   await register(
-    _otherConfig(testConfig.openRoomStorage, errorReportSink: sink),
+    _otherConfig(testConfig.openRoomStorage, errorReportHandler: handler),
   );
   addTearDown(() => register(testConfig));
 }

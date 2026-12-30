@@ -116,7 +116,7 @@
   "errorReports": "Fehlerberichte",
   "errorReportsSubtitle": "Informiert den Entwickler, wenn etwas schiefgeht, ohne Dokumente, Passwörter, Namen oder Raum-IDs",
   "errorReportsQuestion": "Möchtest du helfen, Probleme zu beheben?",
-  "errorReportsExplanation": "Wenn etwas schiefgeht, kann die App dem Entwickler einen Bericht mit dem Fehler, der App-Version und deinem System oder Browser senden. Deine Dokumente, Passwörter, Namen und Raum-IDs sind nie enthalten.",
+  "errorReportsExplanation": "Wenn etwas schiefgeht, kann die App dem Entwickler einen Bericht mit dem Fehler, der App-Version und deinem Betriebssystem senden. Deine Dokumente, Passwörter, Namen und Raum-IDs sind nie enthalten.",
   "errorReportsAccept": "Berichte senden",
   "errorReportsRefuse": "Nein, danke"
 }

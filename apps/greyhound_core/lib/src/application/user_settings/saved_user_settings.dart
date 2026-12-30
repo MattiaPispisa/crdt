@@ -19,7 +19,8 @@ class SavedUserSettings {
       _showLineNumbers = state.showLineNumbers,
       _wordWrap = state.wordWrap,
       _showPlaceholder = state.showPlaceholder,
-      _showOthersCursors = state.showOthersCursors;
+      _showOthersCursors = state.showOthersCursors,
+      _errorReports = state.errorReports;
 
   /// Reads what [toJson] wrote. A field it cannot read is left out.
   SavedUserSettings.fromJson(Map<String, dynamic> json)
@@ -33,7 +34,8 @@ class SavedUserSettings {
       _showLineNumbers = _as(json[_showLineNumbersKey]),
       _wordWrap = _as(json[_wordWrapKey]),
       _showPlaceholder = _as(json[_showPlaceholderKey]),
-      _showOthersCursors = _as(json[_showOthersCursorsKey]);
+      _showOthersCursors = _as(json[_showOthersCursorsKey]),
+      _errorReports = _as(json[_errorReportsKey]);
 
   static const _nameKey = 'name';
   static const _colorKey = 'color';
@@ -43,6 +45,7 @@ class SavedUserSettings {
   static const _wordWrapKey = 'wordWrap';
   static const _showPlaceholderKey = 'showPlaceholder';
   static const _showOthersCursorsKey = 'showOthersCursors';
+  static const _errorReportsKey = 'errorReports';
 
   final String? _name;
   final Color? _color;
@@ -52,6 +55,7 @@ class SavedUserSettings {
   final bool? _wordWrap;
   final bool? _showPlaceholder;
   final bool? _showOthersCursors;
+  final bool? _errorReports;
 
   /// These settings, with the fields left out taken from [fallback].
   UserSettingsState toState(UserSettingsState fallback) => fallback.copyWith(
@@ -63,6 +67,7 @@ class SavedUserSettings {
     wordWrap: _wordWrap,
     showPlaceholder: _showPlaceholder,
     showOthersCursors: _showOthersCursors,
+    errorReports: _errorReports,
   );
 
   /// What [SavedUserSettings.fromJson] reads.
@@ -75,6 +80,7 @@ class SavedUserSettings {
     _wordWrapKey: _wordWrap,
     _showPlaceholderKey: _showPlaceholder,
     _showOthersCursorsKey: _showOthersCursors,
+    _errorReportsKey: _errorReports,
   };
 
   static T? _as<T>(Object? value) => value is T ? value : null;

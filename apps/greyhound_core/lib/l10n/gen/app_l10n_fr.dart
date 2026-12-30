@@ -405,7 +405,7 @@ class AppL10nFr extends AppL10n {
 
   @override
   String get errorReportsExplanation =>
-      'En cas de problème, l’app peut envoyer au développeur un rapport avec l’erreur, la version de l’app et le système ou le navigateur que vous utilisez. Vos documents, mots de passe, noms et ID de salons n’y figurent jamais.';
+      'En cas de problème, l’app peut envoyer au développeur un rapport avec l’erreur, la version de l’app et le système d’exploitation que vous utilisez. Vos documents, mots de passe, noms et ID de salons n’y figurent jamais.';
 
   @override
   String get errorReportsAccept => 'Envoyer les rapports';

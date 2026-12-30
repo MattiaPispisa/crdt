@@ -1,8 +1,6 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
-import 'dart:developer' as developer;
-
 import 'package:en_logger/en_logger.dart';
 import 'package:flutter/foundation.dart';
 
@@ -29,9 +27,7 @@ enum LogScope {
   settings('Settings'),
 
   /// Exported files.
-  export('Export'),
-
-  uncaught('Uncaught');
+  export('Export');
 
   const LogScope(this.prefix);
 
@@ -42,6 +38,17 @@ enum LogScope {
 /// The handler that keeps the logs visible in a release build.
 const _printHandlerId = 'print';
 
+/// The [EnLoggerHandler.handlerId] of `GreyhoundConfig.errorReportHandler`.
+const errorReportHandlerId = 'errorReports';
+
+/// The configuration of the app loggers, with the error reports on or off.
+EnLoggerConfig appLoggerConfig({required bool errorReports}) => EnLoggerConfig(
+  handlers: {
+    _printHandlerId: const EnLoggerHandlerConfig(minSeverity: Severity.warning),
+    errorReportHandlerId: EnLoggerHandlerConfig(enabled: errorReports),
+  },
+);
+
 /// The root logger of the app: it writes to the developer console with
 /// `[SNAKE_CASE]` prefixes.
 ///
@@ -51,16 +58,11 @@ const _printHandlerId = 'print';
 EnLogger createAppLogger({
   bool release = kReleaseMode,
   void Function(Object? line) printLog = print,
-  DeveloperLogCallback developerLog = developer.log,
 }) {
   final logger = EnLogger(
     defaultPrefixFormat: const PrefixFormat.snakeSquare(),
-    config: const EnLoggerConfig(
-      handlers: {
-        _printHandlerId: EnLoggerHandlerConfig(minSeverity: Severity.warning),
-      },
-    ),
-  )..addHandler(_DeveloperLogHandler(developerLog));
+    config: appLoggerConfig(errorReports: false),
+  )..addHandler(DevLogHandler());
   if (release) {
     logger.addHandler(
       PrintLogHandler.custom(
@@ -71,18 +73,4 @@ EnLogger createAppLogger({
     );
   }
   return logger;
-}
-
-class _DeveloperLogHandler extends EnLoggerHandler {
-  _DeveloperLogHandler(DeveloperLogCallback developerLog)
-    : _handler = DevLogHandler.custom(logCallback: developerLog);
-
-  final DevLogHandler _handler;
-
-  @override
-  bool can({required Severity severity, String? prefix}) =>
-      prefix != LogScope.uncaught.prefix;
-
-  @override
-  void write(EnLoggerEntry entry) => _handler.write(entry);
 }

@@ -403,7 +403,7 @@ class AppL10nDe extends AppL10n {
 
   @override
   String get errorReportsExplanation =>
-      'Wenn etwas schiefgeht, kann die App dem Entwickler einen Bericht mit dem Fehler, der App-Version und deinem System oder Browser senden. Deine Dokumente, Passwörter, Namen und Raum-IDs sind nie enthalten.';
+      'Wenn etwas schiefgeht, kann die App dem Entwickler einen Bericht mit dem Fehler, der App-Version und deinem Betriebssystem senden. Deine Dokumente, Passwörter, Namen und Raum-IDs sind nie enthalten.';
 
   @override
   String get errorReportsAccept => 'Berichte senden';

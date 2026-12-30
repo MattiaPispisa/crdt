@@ -402,7 +402,7 @@ class AppL10nIt extends AppL10n {
 
   @override
   String get errorReportsExplanation =>
-      'Quando qualcosa non funziona, l’app può inviare allo sviluppatore una segnalazione con l’errore, la versione dell’app e il sistema o il browser che usi. Non contiene mai i tuoi documenti, le password, i nomi o gli ID delle stanze.';
+      'Quando qualcosa non funziona, l’app può inviare allo sviluppatore una segnalazione con l’errore, la versione dell’app e il sistema operativo che usi. Non contiene mai i tuoi documenti, le password, i nomi o gli ID delle stanze.';
 
   @override
   String get errorReportsAccept => 'Invia segnalazioni';

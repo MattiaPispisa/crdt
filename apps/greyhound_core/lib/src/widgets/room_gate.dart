@@ -12,7 +12,6 @@ import 'package:greyhound_core/src/application/application.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/l10n/l10n_extension.dart';
 import 'package:greyhound_core/src/logging/app_logger.dart';
-import 'package:greyhound_core/src/services/error_reports/error_codes.dart';
 import 'package:greyhound_core/src/services/room/room_access.dart';
 import 'package:greyhound_core/src/services/room/room_session.dart';
 import 'package:greyhound_core/src/widgets/dismiss_keyboard.dart';
@@ -79,10 +78,10 @@ class _RoomGateState extends State<RoomGate> {
       _saved = await widget.access.savedKey(widget.roomId);
     } catch (error, stackTrace) {
       _logger.error(
-        'Cannot read the key of room ${widget.roomId}',
+        'Cannot read the room key',
         error: error,
         stackTrace: stackTrace,
-        tags: const {'code': ErrorCodes.roomKeyRead},
+        tags: {'room': widget.roomId},
       );
     }
     _choose();
@@ -120,10 +119,10 @@ class _RoomGateState extends State<RoomGate> {
       key = await access.createKey(roomId, password);
     } catch (error, stackTrace) {
       _logger.error(
-        'Cannot create the key of room $roomId',
+        'Cannot create the room key',
         error: error,
         stackTrace: stackTrace,
-        tags: const {'code': ErrorCodes.roomKeyCreate},
+        tags: {'room': roomId},
       );
       if (mounted) {
         setState(() => _step = _Step.askPassword);
@@ -139,10 +138,10 @@ class _RoomGateState extends State<RoomGate> {
         await access.saveKey(roomId, key);
       } catch (error, stackTrace) {
         _logger.error(
-          'Cannot save the key of room $roomId',
+          'Cannot save the room key',
           error: error,
           stackTrace: stackTrace,
-          tags: const {'code': ErrorCodes.roomKeySave},
+          tags: {'room': roomId},
         );
       }
       if (!mounted) {

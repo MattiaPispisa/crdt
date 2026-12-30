@@ -218,7 +218,7 @@ void main() {
       expect(cubit.state.rooms, isEmpty);
     });
 
-    test('logs each failure with its code', () async {
+    test('logs each failure', () async {
       final listError = StateError('list');
       final deleteError = StateError('delete');
       final closeError = StateError('close');
@@ -235,10 +235,10 @@ void main() {
       expect(await cubit.delete('abc123'), isFalse);
       await pumpEventQueue();
 
-      expect(codedErrors(entries), [
-        ('room.list', listError),
-        ('room.close', closeError),
-        ('room.delete', deleteError),
+      expect(loggedErrors(entries), [
+        ('Cannot list the stored rooms', null, listError),
+        ('Cannot close room', 'abc123', closeError),
+        ('Cannot delete room', 'abc123', deleteError),
       ]);
     });
 

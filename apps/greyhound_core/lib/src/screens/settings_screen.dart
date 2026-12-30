@@ -66,7 +66,7 @@ class SettingsScreen extends StatelessWidget {
             const SizedBox(height: 32),
             Text(l10n.editorSection, style: theme.textTheme.titleSmall),
             const _EditorOptions(),
-            if (config.errorReportSink != null) ...[
+            if (config.errorReportHandler != null) ...[
               const SizedBox(height: 32),
               Text(l10n.errorReports, style: theme.textTheme.titleSmall),
               const ErrorReportConsentSwitch(),

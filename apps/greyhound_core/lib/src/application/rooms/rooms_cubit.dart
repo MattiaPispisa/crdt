@@ -13,7 +13,6 @@ import 'package:greyhound_core/src/application/rooms/saved_rooms.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/logging/app_logger.dart';
-import 'package:greyhound_core/src/services/error_reports/error_codes.dart';
 import 'package:hydrated_bloc/hydrated_bloc.dart';
 
 part 'rooms_state.dart';
@@ -94,7 +93,6 @@ class RoomsCubit extends HydratedCubit<RoomsState> {
         'Cannot list the stored rooms',
         error: error,
         stackTrace: stackTrace,
-        tags: const {'code': ErrorCodes.roomList},
       );
     }
   }
@@ -118,10 +116,10 @@ class RoomsCubit extends HydratedCubit<RoomsState> {
       ?_closing[roomId],
       closing.catchError((Object error, StackTrace stackTrace) {
         _logger.error(
-          'Closing room $roomId failed',
+          'Cannot close room',
           error: error,
           stackTrace: stackTrace,
-          tags: const {'code': ErrorCodes.roomClose},
+          tags: {'room': roomId},
         );
       }),
     ]);
@@ -149,10 +147,10 @@ class RoomsCubit extends HydratedCubit<RoomsState> {
       deleted = true;
     } catch (error, stackTrace) {
       _logger.error(
-        'Cannot delete room $roomId',
+        'Cannot delete room',
         error: error,
         stackTrace: stackTrace,
-        tags: const {'code': ErrorCodes.roomDelete},
+        tags: {'room': roomId},
       );
     }
 

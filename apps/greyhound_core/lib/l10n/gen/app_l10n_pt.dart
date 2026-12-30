@@ -402,7 +402,7 @@ class AppL10nPt extends AppL10n {
 
   @override
   String get errorReportsExplanation =>
-      'Quando algo dá errado, o app pode enviar ao desenvolvedor um relatório com o erro, a versão do app e o sistema ou navegador que você usa. Ele nunca contém seus documentos, senhas, nomes ou IDs de salas.';
+      'Quando algo dá errado, o app pode enviar ao desenvolvedor um relatório com o erro, a versão do app e o sistema operacional que você usa. Ele nunca contém seus documentos, senhas, nomes ou IDs de salas.';
 
   @override
   String get errorReportsAccept => 'Enviar relatórios';
