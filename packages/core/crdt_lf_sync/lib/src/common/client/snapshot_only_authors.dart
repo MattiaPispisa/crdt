@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:meta/meta.dart';
 
 /// The authors whose last change in the snapshot of [document] is neither in a
@@ -37,4 +38,31 @@ Set<PeerId> snapshotOnlyAuthors(
     for (final MapEntry(key: author, value: clock) in pruned.entries)
       if (!serverVersion.hasSeen(author, clock)) author,
   };
+}
+
+/// The fault for the authors that [snapshotOnlyAuthors] found, named in
+/// [details].
+@internal
+SyncFault snapshotOnlyFault(String reason, String details) => SyncFault(
+      reason: reason,
+      error: StateError(details),
+      stackTrace: StackTrace.current,
+    );
+
+/// Merges [snapshot] into [document], and prunes nothing.
+///
+/// Returns whether it went in: one that cannot merge is skipped when
+/// [document] already holds all it covers, and throws otherwise.
+@internal
+bool mergeUnlessHeld(CRDTDocument document, Snapshot snapshot) {
+  try {
+    document.mergeSnapshot(snapshot, pruneHistory: false);
+    return true;
+  } on ConcurrentSnapshotException {
+    final held = document.getVersionVector();
+    if (!held.isStrictlyNewerOrEqualThan(snapshot.versionVector)) {
+      rethrow;
+    }
+    return false;
+  }
 }

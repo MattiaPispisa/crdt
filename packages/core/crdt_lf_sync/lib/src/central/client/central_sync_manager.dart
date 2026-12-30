@@ -198,7 +198,12 @@ class CentralSyncManager {
       case _Outcome.unsure:
         _askForState();
       case _Outcome.lossFound:
-        _reportLostAuthors(join.lostAuthors);
+        client.reportSyncFault(
+          snapshotOnlyFault(
+            CentralClientStrings.changesOnlyInSnapshot,
+            CentralClientStrings.missingAuthors(join.lostAuthors),
+          ),
+        );
       case _Outcome.lossKnown:
       case _Outcome.failed:
         break;
@@ -235,35 +240,17 @@ class CentralSyncManager {
   void _mergeState(Snapshot? snapshot, List<Change> changes) {
     final held = document.snapshot?.versionVector;
     if (snapshot != null &&
-        !(held?.isStrictlyNewerOrEqualThan(snapshot.versionVector) ?? false)) {
-      try {
-        // The merged snapshot covers unsent changes too, so its version is not
-        // the one to prune to.
-        document
-          ..import(snapshot: snapshot, merge: true, pruneHistory: false)
-          ..garbageCollect(snapshot.versionVector);
-        for (final MapEntry(key: author, value: clock)
-            in snapshot.versionVector.entries) {
-          _pruned.update(author, clock);
-        }
-      } on ConcurrentSnapshotException {
-        final version = document.getVersionVector();
-        if (!version.isStrictlyNewerOrEqualThan(snapshot.versionVector)) {
-          rethrow;
-        }
+        !(held?.isStrictlyNewerOrEqualThan(snapshot.versionVector) ?? false) &&
+        mergeUnlessHeld(document, snapshot)) {
+      // The merged snapshot covers unsent changes too, so its version is not
+      // the one to prune to.
+      document.garbageCollect(snapshot.versionVector);
+      for (final MapEntry(key: author, value: clock)
+          in snapshot.versionVector.entries) {
+        _pruned.update(author, clock);
       }
     }
     document.import(changes: changes);
-  }
-
-  void _reportLostAuthors(Set<PeerId> lostAuthors) {
-    client.reportSyncFault(
-      SyncFault(
-        reason: CentralClientStrings.changesOnlyInSnapshot,
-        error: StateError(CentralClientStrings.missingAuthors(lostAuthors)),
-        stackTrace: StackTrace.current,
-      ),
-    );
   }
 
   /// Send a list of changes that were already exported (synchronous version)
