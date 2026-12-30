@@ -122,6 +122,8 @@
 - The server example exits when it cannot start.
 - `ServerAwarenessPlugin` ignores a query or an update for a document the session has not joined, and
   an update that names another client. No presence stays behind a session that ended.
+- After an automatic reconnect, `ClientAwarenessPlugin` no longer shows the client a second time, under
+  the id of its old session.
 - `ClientAwareness` and `DocumentAwareness` compare by content, with a matching `hashCode`.
 
 ## [0.10.3](https://github.com/MattiaPispisa/crdt/tree/crdt_socket_sync-v0.10.3/packages/core/crdt_socket_sync)

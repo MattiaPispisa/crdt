@@ -334,6 +334,31 @@ void main() {
       });
     });
 
+    for (final metadata in [
+      null,
+      {'name': 'Ada'},
+    ]) {
+      test('a reconnected client sees itself once, initial metadata $metadata',
+          () {
+        return inFakeTime(() async {
+          final room = await _Room.open();
+          final a = await room.join(initialMetadata: metadata);
+          final b = await room.join();
+          a.plugin.updateLocalState({'cursor': 5});
+          final published = <DocumentAwareness>[];
+          a.plugin.awarenessStream.listen(published.add);
+
+          await a.reconnect();
+
+          final states = a.plugin.awareness.states;
+          expect(states.keys, unorderedEquals([a.id, b.id]));
+          expect(states[a.id]?.metadata, metadata ?? isEmpty);
+          expect(published.last, a.plugin.awareness);
+          await room.close();
+        });
+      });
+    }
+
     const longWindow = Duration(seconds: 3);
 
     test('an update of the new session goes when the old window ends', () {
