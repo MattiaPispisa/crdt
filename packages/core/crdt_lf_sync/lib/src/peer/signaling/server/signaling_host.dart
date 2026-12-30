@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
+import 'package:crdt_lf_sync/src/common/plugin/protocol_codec.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
 import 'package:crdt_lf_sync/src/common/server/event.dart';
@@ -335,10 +336,7 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
   }
 }
 
-final _signalingCodec = JsonMessageCodec<Message>(
-  toJson: (message) => message.toJson(),
-  fromJson: (json) => SignalingMessage.fromJson(json) ?? Message.fromJson(json),
-);
+final _signalingCodec = jsonProtocolCodec(SignalingMessage.fromJson);
 
 /// The session of one connection to a [SignalingHost].
 class SignalingSession extends ClientSession {

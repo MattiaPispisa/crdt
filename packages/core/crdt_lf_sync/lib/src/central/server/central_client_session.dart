@@ -10,6 +10,7 @@ import 'package:crdt_lf_sync/src/central/server/registry.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/serial_queue.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
+import 'package:crdt_lf_sync/src/common/plugin/protocol_codec.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
 
@@ -43,12 +44,8 @@ class CentralClientSession extends ClientSession {
         _queue = SerialQueue(),
         _hasFailed = false,
         super.base(
-          messageCodec: messageCodec ??
-              JsonMessageCodec<Message>(
-                toJson: (message) => message.toJson(),
-                fromJson: (json) =>
-                    CentralMessage.fromJson(json) ?? Message.fromJson(json),
-              ),
+          messageCodec:
+              messageCodec ?? jsonProtocolCodec(CentralMessage.fromJson),
         );
 
   /// The server registry

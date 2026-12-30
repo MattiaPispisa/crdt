@@ -15,7 +15,7 @@ import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/plugin/client.dart';
-import 'package:crdt_lf_sync/src/common/plugin/common.dart';
+import 'package:crdt_lf_sync/src/common/plugin/protocol_codec.dart';
 
 /// The client of the server–client mode, on any transport.
 ///
@@ -123,17 +123,10 @@ class TransportCentralClient extends CRDTSessionClient {
       updateStatus: updateConnectionStatus,
       isUnsupported: () => isUnsupported,
       transportFactory: transportFactory,
-      codec: CompressedCodec<Message>(
-        PluginAwareMessageCodec.fromPlugins(
-          plugins: plugins,
-          defaultCodec: messageCodec ??
-              JsonMessageCodec<Message>(
-                toJson: (message) => message.toJson(),
-                fromJson: (json) =>
-                    CentralMessage.fromJson(json) ?? Message.fromJson(json),
-              ),
-        ),
-        compressor: compressor ?? NoCompression.instance,
+      codec: protocolCodec(
+        messageCodec ?? jsonProtocolCodec(CentralMessage.fromJson),
+        plugins: plugins,
+        compressor: compressor,
       ),
       openingType: CentralMessageType.handshakeRequest,
       open: _performHandshake,

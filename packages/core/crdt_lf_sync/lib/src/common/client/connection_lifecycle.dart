@@ -12,6 +12,7 @@ import 'package:crdt_lf_sync/src/common/common/frame_channel.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_fragment.dart';
 import 'package:crdt_lf_sync/src/common/common/message.dart'
     show MessageUrgency, OpeningMessage;
+import 'package:crdt_lf_sync/src/common/common/message_channel.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 
 /// The connection lifecycle of a client: connect, disconnect, send, ping,
@@ -270,16 +271,19 @@ class ConnectionLifecycle {
       }
 
       final transport = _transportFactory();
-      _connection?.channel.close();
+      _connection?.channel.frames.close();
       connection = _connection = _Connection(
         transport: transport,
-        channel: FrameChannel(
-          onSend: transport.send,
-          timeout: _pingTimeout,
-          maxBufferSize: _maxBufferSize,
-          maxFrameSize: _maxFrameSize,
-          maxMessageSize: _maxMessageSize,
-          extendsTimeoutOnUpload: true,
+        channel: MessageChannel(
+          frames: FrameChannel(
+            onSend: transport.send,
+            timeout: _pingTimeout,
+            maxBufferSize: _maxBufferSize,
+            maxFrameSize: _maxFrameSize,
+            maxMessageSize: _maxMessageSize,
+            extendsTimeoutOnUpload: true,
+          ),
+          codec: _codec,
         ),
       );
 
@@ -311,7 +315,7 @@ class ConnectionLifecycle {
         _reconnectAttempts = 0;
         connection.lossExplained = false;
         // Seed liveness so a fresh connection is not immediately judged dead.
-        connection.channel.touch();
+        connection.channel.frames.touch();
         _startPingTimer();
         _updateStatus(
           connection.servedState == _ServedState.firstNotImported
@@ -369,7 +373,7 @@ class ConnectionLifecycle {
     await tryCatchIgnore(connection.transport.close);
     _connection = null;
     sessionId = null;
-    connection.channel.close();
+    connection.channel.frames.close();
 
     _onDisconnected();
 
@@ -423,7 +427,7 @@ class ConnectionLifecycle {
 
     final connection = _connection;
     try {
-      await connection!.channel.send(
+      await connection!.channel.frames.send(
         data,
         urgent: message.isUrgent,
       );
@@ -465,53 +469,30 @@ class ConnectionLifecycle {
       return;
     }
 
-    final List<int>? frame;
-    try {
-      frame = channel.receive(data);
-    } on FragmentReassemblyException catch (error, stackTrace) {
-      if (error.tooLarge && _handshake.inProgress) {
+    switch (channel.receive(data)) {
+      case IncompleteFrame():
+        // A long transfer must not trip the handshake timeout when it carries
+        // the opening reply.
+        _handshake.progress();
+      case DroppedFragments(:final error, :final stackTrace)
+          when error.tooLarge && _handshake.inProgress:
         _stopOnOversizedOpening(error, stackTrace);
-        return;
-      }
-      _reportDataFault(ClientStrings.joinFragments, error, stackTrace);
-      return;
+      case DroppedFragments(:final error, :final stackTrace):
+        _reportDataFault(ClientStrings.joinFragments, error, stackTrace);
+      case UnreadableFrame(:final error, :final stackTrace):
+        _reportDataFault(ClientStrings.readFrame, error, stackTrace);
+      case UnknownFrame(:final type):
+        // A plugin this client does not have is a difference in setup.
+        if (type == null || type < MessageTypeValue.firstPluginValue) {
+          _reportDataFault(
+            ClientStrings.readFrame,
+            StateError(ClientStrings.unknownType(_name, type)),
+            StackTrace.current,
+          );
+        }
+      case ReceivedMessage(:final message):
+        _messages.add(message);
     }
-    if (frame == null) {
-      // A long transfer must not trip the handshake timeout when it carries
-      // the opening reply.
-      _handshake.progress();
-      return;
-    }
-
-    final Message? message;
-    try {
-      message = _codec.decode(frame);
-    } catch (error, stackTrace) {
-      // Undecodable frame: drop it and keep processing later frames.
-      _reportDataFault(ClientStrings.readFrame, error, stackTrace);
-      return;
-    }
-
-    if (message == null) {
-      // Read from the decompressed frame: a compressed one hides the type.
-      final type = Message.getTypeOrNull(_codec.tryFrameOf(frame));
-      if (type != null && type >= MessageTypeValue.firstPluginValue) {
-        // From a plugin this client does not have: a difference in setup.
-        return;
-      }
-      _reportDataFault(
-        ClientStrings.readFrame,
-        StateError(ClientStrings.unknownType(_name, type)),
-        StackTrace.current,
-      );
-      return;
-    }
-
-    if (message case final OpeningMessage opening) {
-      channel.peerJoinsFragments = opening.acceptsFragments;
-    }
-
-    _messages.add(message);
   }
 
   /// Stops for good: the peer's opening reply is larger than
@@ -537,7 +518,7 @@ class ConnectionLifecycle {
   /// next [connect] or [disconnect].
   void _abandonTransport() {
     final connection = _connection;
-    connection?.channel.close();
+    connection?.channel.frames.close();
     _handshake.reset();
     unawaited(tryCatchIgnore(() => connection?.transport.close()));
   }
@@ -609,7 +590,7 @@ class ConnectionLifecycle {
     _handshake.reset();
     _stopPingTimer();
     _onConnectionLost?.call();
-    _connection?.channel.close();
+    _connection?.channel.frames.close();
 
     // on reconnecting if an error occurs do not update the status
     // to error, because the reconnect will handle it.
@@ -679,7 +660,7 @@ class ConnectionLifecycle {
   }
 
   Future<void> _sendPing() async {
-    if (_connection?.channel.isExpired ?? false) {
+    if (_connection?.channel.frames.isExpired ?? false) {
       _handleTransportError(
         TimeoutException(
           ClientStrings.silent(_pingTimeout),
@@ -703,7 +684,7 @@ class _Connection {
         servedState = _ServedState.none;
 
   final Transport transport;
-  final FrameChannel channel;
+  final MessageChannel channel;
 
   // Whether its opening exchange succeeded.
   bool hasConnected;

@@ -12,6 +12,7 @@ import 'package:crdt_lf_sync/src/common/client/status.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
+import 'package:crdt_lf_sync/src/common/plugin/protocol_codec.dart';
 import 'package:crdt_lf_sync/src/peer/signaling/client/signaling_channel.dart';
 import 'package:crdt_lf_sync/src/peer/signaling/client/signaling_client_strings.dart';
 import 'package:crdt_lf_sync/src/peer/signaling/common/common.dart';
@@ -55,13 +56,9 @@ class TransportSignalingClient implements SignalingChannel {
       updateStatus: _updateStatus,
       isUnsupported: () => _stopped,
       transportFactory: () => Transport.create(connector),
-      codec: CompressedCodec<Message>(
-        JsonMessageCodec<Message>(
-          toJson: (message) => message.toJson(),
-          fromJson: (json) =>
-              SignalingMessage.fromJson(json) ?? Message.fromJson(json),
-        ),
-        compressor: compressor ?? NoCompression.instance,
+      codec: protocolCodec(
+        jsonProtocolCodec(SignalingMessage.fromJson),
+        compressor: compressor,
       ),
       openingType: SignalingMessageType.signalingJoin,
       open: _performJoin,

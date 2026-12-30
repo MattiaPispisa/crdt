@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/plugin/protocol_codec.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session.dart';
 import 'package:crdt_lf_sync/src/relay/common/common.dart';
 import 'package:crdt_lf_sync/src/relay/server/compaction.dart';
@@ -41,12 +42,8 @@ class RelayClientSession extends ClientSession {
   })  : _store = store,
         _compaction = compaction,
         super.base(
-          messageCodec: messageCodec ??
-              JsonMessageCodec<Message>(
-                toJson: (message) => message.toJson(),
-                fromJson: (json) =>
-                    RelayMessage.fromJson(json) ?? Message.fromJson(json),
-              ),
+          messageCodec:
+              messageCodec ?? jsonProtocolCodec(RelayMessage.fromJson),
         );
 
   /// The relay store

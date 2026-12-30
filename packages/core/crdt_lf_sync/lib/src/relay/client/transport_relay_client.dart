@@ -13,7 +13,7 @@ import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/plugin/client.dart';
-import 'package:crdt_lf_sync/src/common/plugin/common.dart';
+import 'package:crdt_lf_sync/src/common/plugin/protocol_codec.dart';
 import 'package:crdt_lf_sync/src/relay/client/relay_client.dart';
 import 'package:crdt_lf_sync/src/relay/client/relay_sync_manager.dart';
 import 'package:crdt_lf_sync/src/relay/common/common.dart';
@@ -143,17 +143,10 @@ class TransportRelayClient extends RelayClient {
       updateStatus: updateConnectionStatus,
       isUnsupported: () => isUnsupported,
       transportFactory: transportFactory,
-      codec: CompressedCodec<Message>(
-        PluginAwareMessageCodec.fromPlugins(
-          plugins: plugins,
-          defaultCodec: messageCodec ??
-              JsonMessageCodec<Message>(
-                toJson: (message) => message.toJson(),
-                fromJson: (json) =>
-                    RelayMessage.fromJson(json) ?? Message.fromJson(json),
-              ),
-        ),
-        compressor: compressor ?? NoCompression.instance,
+      codec: protocolCodec(
+        messageCodec ?? jsonProtocolCodec(RelayMessage.fromJson),
+        plugins: plugins,
+        compressor: compressor,
       ),
       openingType: RelayMessageType.relayHello,
       open: _performJoin,
