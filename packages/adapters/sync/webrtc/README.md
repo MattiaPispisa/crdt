@@ -61,25 +61,18 @@ Future<WebSocketSignalingServer> startServer({int port = defaultPort}) async {
 
 A browser page that syncs a text with the other peers of its room:
 
-<!-- recipe:peer-to-peer-text/lib/shared_text.dart#imports,open -->
+<!-- recipe:peer-to-peer-text/lib/open_note.dart#open -->
 ```dart
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_webrtc_sync/crdt_webrtc_sync.dart';
-import 'package:dart_webrtc/dart_webrtc.dart' show createPeerConnection;
-import 'package:web/web.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' show createPeerConnection;
 
-/// Opens [documentId] in memory, syncs it peer to peer through the signaling
-/// server at [url], and binds its text to [textarea]. [status] shows the
-/// connection and the number of linked peers.
-Future<CRDTReplica<WebRtcPeerClient>> openSharedText({
-  required String url,
-  required String documentId,
-  required HTMLTextAreaElement textarea,
-  required HTMLElement status,
+Future<CRDTReplica<WebRtcPeerClient>> openNote(
+  String url, {
   Map<String, dynamic> configuration = WebRtcPeerConnector.defaultConfiguration,
 }) async {
   final replica = await CRDTReplica.open(
-    documentId: documentId,
+    documentId: 'note',
     sync:
         (document) => WebRtcPeerClient(
           url: url,
@@ -88,25 +81,7 @@ Future<CRDTReplica<WebRtcPeerClient>> openSharedText({
           configuration: configuration,
         ),
   );
-  final client = replica.client!;
-  final text = CRDTFugueTextHandler(replica.document, 'text');
-
-  textarea.onInput.listen((_) {
-    if (!replica.isClosed) {
-      replica.document.runInTransaction(() => text.change(textarea.value));
-    }
-  });
-  replica.document.updates.listen((_) => _show(textarea, text.value));
-
-  void showStatus() {
-    status.textContent =
-        '${client.connectionStatusValue.name}, '
-        '${client.peersValue.length} peer(s) linked';
-  }
-
-  showStatus();
-  client.connectionStatus.listen((_) => showStatus());
-  client.peers.listen((_) => showStatus());
+  CRDTFugueTextHandler(replica.document, 'note');
   return replica;
 }
 ```

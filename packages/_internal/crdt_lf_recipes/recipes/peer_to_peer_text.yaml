@@ -3,28 +3,28 @@
 id: peer-to-peer-text
 title: A shared text, peer to peer
 description: >-
-  Browser tabs edit one text over WebRTC. A small signaling server introduces
-  the peers; the text goes only from device to device.
-platforms: [Dart VM, Dart web]
+  Flutter apps edit one note over WebRTC. A small signaling server introduces
+  the peers. The text goes only from device to device.
+platforms: [Dart VM, Flutter native, Flutter web]
 # Shown as the install command: names only, `pub add` picks the versions.
-dependencies: [crdt_lf, crdt_webrtc_sync, dart_webrtc, web]
+dependencies: [crdt_lf, crdt_lf_flutter, crdt_webrtc_sync, flutter_webrtc]
 files:
   - path: packages/adapters/sync/webrtc/example/lib/server.dart
     label: lib/server.dart
   - path: packages/adapters/sync/webrtc/example/bin/server.dart
     label: bin/server.dart
-  - path: packages/adapters/sync/webrtc/example/lib/shared_text.dart
-    label: lib/shared_text.dart
-  - path: packages/adapters/sync/webrtc/example/web/main.dart
-    label: web/main.dart
-  - path: packages/adapters/sync/webrtc/example/web/index.html
-    label: web/index.html
-test: packages/adapters/sync/webrtc/example/test/shared_text_test.dart
+  - path: packages/adapters/sync/webrtc/flutter_example/lib/open_note.dart
+    label: lib/open_note.dart
+  - path: packages/adapters/sync/webrtc/flutter_example/lib/note_page.dart
+    label: lib/note_page.dart
+  - path: packages/adapters/sync/webrtc/flutter_example/lib/main.dart
+    label: lib/main.dart
+test: packages/adapters/sync/webrtc/flutter_example/test/note_page_test.dart
 keyPoints:
   - "The signaling server sees the document ids, the peer ids and the IP addresses, never the text."
   - "Two peers sync only while both are online: no server keeps a copy."
   - "The document id is the room: anyone who knows it and reaches the server joins. Use ids that are hard to guess."
-  - "`createPeerConnection` comes from `dart_webrtc` in the browser and from `flutter_webrtc` in a Flutter app."
+  - "`createPeerConnection` comes from `flutter_webrtc`. On native platforms, do the setup its documentation describes."
   - "`configuration` sets the STUN and TURN servers. The default is Google's public STUN server."
   - "When you add storage, leave `compactAfter` off: the peers do not agree on what to prune yet."
 related:
