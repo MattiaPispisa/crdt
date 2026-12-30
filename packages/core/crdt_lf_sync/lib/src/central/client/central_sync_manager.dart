@@ -259,7 +259,7 @@ class CentralSyncManager {
       return;
     }
 
-    // Use unawaited because we can't await in merge (it's not async)
+    // Not awaited: `import` is synchronous.
     unawaited(
       _sendChangesToServer(
         // The server applies them one by one.

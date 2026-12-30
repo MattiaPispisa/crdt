@@ -535,8 +535,7 @@ abstract class ClientSession {
     unawaited(_closeSession(reason: SessionStrings.clientTimeout));
   }
 
-  /// Close the session with reason
-  /// Ends the session and closes its connection. Runs once.
+  /// Ends the session with [reason] and closes its connection. Runs once.
   Future<void> _closeSession({
     required String reason,
   }) async {

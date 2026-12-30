@@ -50,7 +50,8 @@ flowchart LR
     T <--> W["WebSocket,<br/>WebRTC, ..."]
 ```
 
-The codec turns a message into bytes, a **frame**. `FrameChannel` is the only
+The codec turns a message into bytes, a **frame**. On the way in, a
+`MessageChannel` runs both steps for one connection. `FrameChannel` is the only
 part that knows a large frame can travel in pieces. There is one for each side
 of a connection, and it has three jobs:
 
@@ -80,17 +81,20 @@ flowchart TB
     PC -->|"one per peer"| LK["PeerLink<br/>(see Peer-to-peer)"]
     TC --> SM["CentralSyncManager"]
     RC --> RSM["RelaySyncManager<br/>pending changes, log position"]
-    TC --> CL["ConnectionLifecycle<br/>connect, handshake, ping, reconnect"]
-    RC --> CL
+    TC --> SL["ServerLink<br/>incoming messages, pings, errors, plugins"]
+    RC --> SL
+    SL --> CL["ConnectionLifecycle<br/>connect, handshake, ping, reconnect"]
     SM --> DOC["CRDTDocument"]
     RSM --> DOC
 ```
 
 A dotted line joins a type to the ones that implement it. A client of a server
-joins two parts. The **sync manager** knows the document: it sends the local
-changes and applies the ones that arrive. The **`ConnectionLifecycle`** knows
-the connection, and nothing about documents. It is the same for both server
-modes:
+joins three parts. The **sync manager** knows the document: it sends the local
+changes and applies the ones that arrive. The **`ServerLink`** reads what comes
+from the server: it answers pings, handles errors, tells the plugins and gives
+the rest to the client. The **`ConnectionLifecycle`** knows the connection, and
+nothing about documents. The last two are the same for both server modes. This
+is what the lifecycle owns:
 
 ```mermaid
 flowchart TB
