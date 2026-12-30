@@ -9,9 +9,12 @@ import 'package:go_router/go_router.dart';
 import 'package:greyhound_core/l10n/gen/app_l10n.dart';
 import 'package:greyhound_core/src/application/application.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
+import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/routing/app_router.dart';
 import 'package:greyhound_core/src/screens/editor_screen.dart';
 import 'package:greyhound_core/src/screens/history_screen.dart';
+import 'package:greyhound_core/src/services/error_reports/device_storage_io.dart';
+import 'package:greyhound_core/src/services/error_reports/error_report_store.dart';
 import 'package:greyhound_core/src/widgets/room_shell.dart';
 
 import 'memory_storage.dart';
@@ -24,6 +27,9 @@ import 'memory_storage.dart';
 /// relay that a test must not reach. [roomBuilder] and [historyBuilder]
 /// replace those stubs. The shell around them shows nothing of its own unless
 /// [roomShell] says otherwise.
+///
+/// [consent] is the stored choice about the error reports, for a
+/// configuration that can send them.
 Future<GoRouter> pumpRouterApp(
   WidgetTester tester, {
   String initialLocation = '/',
@@ -33,13 +39,16 @@ Future<GoRouter> pumpRouterApp(
   Widget Function(String roomId, Widget child)? roomShell,
   Widget Function(String roomId)? roomBuilder,
   Widget Function(String roomId)? historyBuilder,
+  ErrorReportConsent? consent,
 }) async {
+  final config = getIt<GreyhoundConfig>();
   final storage = MemoryStorage({
-    'UserSettings': ?stored,
-    'UserSettings.rooms': recentRoomsJson(opened),
+    config.settingsKey: ?stored,
+    '${config.settingsKey}.rooms': recentRoomsJson(opened),
+    '${config.settingsKey}.errorReportsConsent': ?consent?.name,
   });
   final router = createAppRouter(
-    config: getIt(),
+    config: config,
     initialLocation: initialLocation,
     roomShell: roomShell ?? (roomId, child) => child,
     roomBuilder:
@@ -52,12 +61,22 @@ Future<GoRouter> pumpRouterApp(
     MultiBlocProvider(
       providers: [
         BlocProvider(
-          create: (_) => rooms ?? RoomsCubit(config: getIt(), storage: storage),
+          create: (_) => rooms ?? RoomsCubit(config: config, storage: storage),
         ),
         BlocProvider(
-          create: (_) => UserSettingsCubit(config: getIt(), storage: storage),
+          create: (_) => UserSettingsCubit(config: config, storage: storage),
         ),
         BlocProvider(create: (_) => OfferedPasswordCubit()),
+        if (config.errorReportSink != null)
+          BlocProvider(
+            create: (_) => ErrorReportConsentCubit(
+              store: ErrorReportStore(
+                settingsKey: config.settingsKey,
+                storage: PlatformDeviceStorage(storage: storage),
+              ),
+              onRefused: () async {},
+            ),
+          ),
       ],
       child: MaterialApp.router(
         locale: const Locale('en'),

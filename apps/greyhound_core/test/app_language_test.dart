@@ -1,6 +1,9 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -50,6 +53,24 @@ void main() {
       for (final entry in settingsPerLocale.entries) {
         final l10n = await AppL10n.delegate.load(Locale(entry.key));
         expect(l10n.settings, entry.value, reason: entry.key);
+      }
+    });
+
+    test('every ARB translates every text', () {
+      Set<String> keysOf(String language) {
+        final json =
+            jsonDecode(File('lib/l10n/app_$language.arb').readAsStringSync())
+                as Map<String, dynamic>;
+        return json.keys.where((key) => !key.startsWith('@')).toSet();
+      }
+
+      final expected = keysOf('en');
+      for (final locale in AppL10n.supportedLocales) {
+        expect(
+          keysOf(locale.languageCode),
+          expected,
+          reason: locale.languageCode,
+        );
       }
     });
   });

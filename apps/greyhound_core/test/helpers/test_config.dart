@@ -98,13 +98,15 @@ GreyhoundConfig _otherConfig(
 );
 
 /// Registers [otherConfig] until the end of the current test, with its storage
-/// in memory.
-Future<void> useOtherConfig() async {
+/// in memory. With a [sink] it can send error reports.
+Future<void> useOtherConfig({ErrorReportSink? sink}) async {
   Future<void> register(GreyhoundConfig config) async {
     await getIt.unregister<GreyhoundConfig>();
     getIt.registerSingleton<GreyhoundConfig>(config);
   }
 
-  await register(_otherConfig(testConfig.openRoomStorage));
+  await register(
+    _otherConfig(testConfig.openRoomStorage, errorReportSink: sink),
+  );
   addTearDown(() => register(testConfig));
 }

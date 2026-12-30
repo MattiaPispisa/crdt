@@ -493,5 +493,30 @@
     "placeholders": {
       "appName": { "type": "String" }
     }
+  },
+
+  "errorReports": "Error reports",
+  "@errorReports": {
+    "description": "Settings section, with one switch, about sending error reports to the developer."
+  },
+  "errorReportsSubtitle": "Tell the developer when something goes wrong, without documents, passwords, names or room IDs",
+  "@errorReportsSubtitle": {
+    "description": "The switch of the error reports section. It is off until the user turns it on."
+  },
+  "errorReportsQuestion": "Help fix problems?",
+  "@errorReportsQuestion": {
+    "description": "Title of the home screen card asking, once, whether to send error reports."
+  },
+  "errorReportsExplanation": "When something goes wrong, the app can send the developer a report with the error, the app version and the system or browser you use. It never contains your documents, passwords, names or room IDs.",
+  "@errorReportsExplanation": {
+    "description": "What the card offers. It must promise no more and no less than what a report holds. The link to the privacy policy follows it."
+  },
+  "errorReportsAccept": "Send reports",
+  "@errorReportsAccept": {
+    "description": "Button of the card: turns the error reports on."
+  },
+  "errorReportsRefuse": "No, thanks",
+  "@errorReportsRefuse": {
+    "description": "Button of the card: leaves the error reports off. The card does not come back."
   }
 }

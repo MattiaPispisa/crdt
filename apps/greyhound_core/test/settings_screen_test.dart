@@ -11,6 +11,8 @@ import 'package:greyhound_core/src/widgets/select.dart';
 
 import 'helpers/localized_app.dart';
 import 'helpers/memory_storage.dart';
+import 'helpers/recording_report_sink.dart';
+import 'helpers/router_app.dart';
 import 'helpers/test_config.dart';
 
 void main() {
@@ -137,5 +139,45 @@ void main() {
       100,
     );
     expect(find.text('https://example.com/privacy'), findsOneWidget);
+  });
+
+  testWidgets('SettingsScreen offers no error reports without a sink', (
+    tester,
+  ) async {
+    await useOtherConfig();
+    await pumpRouterApp(tester, initialLocation: '/settings');
+
+    await tester.scrollUntilVisible(find.text('Links'), 100);
+
+    expect(find.text('Error reports'), findsNothing);
+  });
+
+  testWidgets('SettingsScreen shows and changes the choice about the error '
+      'reports', (tester) async {
+    await useOtherConfig(sink: RecordingReportSink());
+    final router = await pumpRouterApp(tester, initialLocation: '/settings');
+    ErrorReportConsent consent() =>
+        contextOf(router).read<ErrorReportConsentCubit>().state;
+
+    final toggle = find.widgetWithText(
+      SwitchListTile,
+      'Tell the developer when something goes wrong, without documents, '
+      'passwords, names or room IDs',
+    );
+    bool isOn() => tester.widget<SwitchListTile>(toggle).value;
+    await tester.scrollUntilVisible(find.text('Error reports'), 100);
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    expect(isOn(), isFalse);
+
+    for (final (on, expected) in [
+      (true, ErrorReportConsent.yes),
+      (false, ErrorReportConsent.no),
+    ]) {
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(consent(), expected);
+      expect(isOn(), on);
+    }
   });
 }

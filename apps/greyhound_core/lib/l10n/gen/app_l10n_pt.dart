@@ -389,4 +389,24 @@ class AppL10nPt extends AppL10n {
   String aboutApp(String appName) {
     return 'O que é o $appName?';
   }
+
+  @override
+  String get errorReports => 'Relatórios de erros';
+
+  @override
+  String get errorReportsSubtitle =>
+      'Avisa o desenvolvedor quando algo dá errado, sem documentos, senhas, nomes ou IDs de salas';
+
+  @override
+  String get errorReportsQuestion => 'Quer ajudar a resolver problemas?';
+
+  @override
+  String get errorReportsExplanation =>
+      'Quando algo dá errado, o app pode enviar ao desenvolvedor um relatório com o erro, a versão do app e o sistema ou navegador que você usa. Ele nunca contém seus documentos, senhas, nomes ou IDs de salas.';
+
+  @override
+  String get errorReportsAccept => 'Enviar relatórios';
+
+  @override
+  String get errorReportsRefuse => 'Não enviar';
 }

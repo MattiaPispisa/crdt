@@ -11,6 +11,7 @@ import 'package:greyhound_core/src/l10n/l10n_extension.dart';
 import 'package:greyhound_core/src/l10n/labels.dart';
 import 'package:greyhound_core/src/routing/app_navigation.dart';
 import 'package:greyhound_core/src/widgets/credit_line.dart';
+import 'package:greyhound_core/src/widgets/error_report_consent.dart';
 import 'package:greyhound_core/src/widgets/select.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -65,6 +66,11 @@ class SettingsScreen extends StatelessWidget {
             const SizedBox(height: 32),
             Text(l10n.editorSection, style: theme.textTheme.titleSmall),
             const _EditorOptions(),
+            if (config.errorReportSink != null) ...[
+              const SizedBox(height: 32),
+              Text(l10n.errorReports, style: theme.textTheme.titleSmall),
+              const ErrorReportConsentSwitch(),
+            ],
             const SizedBox(height: 32),
             Text(l10n.links, style: theme.textTheme.titleSmall),
             for (final link in ProjectLink.values)
