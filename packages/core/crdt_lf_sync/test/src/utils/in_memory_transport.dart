@@ -22,6 +22,7 @@ class InMemoryConnection implements TransportConnection {
   Future<void> _delivered;
   late final InMemoryConnection _peer;
   bool _isConnected = true;
+  bool _isFrozen = false;
   Future<void>? _closing;
 
   @override
@@ -40,6 +41,9 @@ class InMemoryConnection implements TransportConnection {
       throw StateError('The in-memory connection is closed.');
     }
     onSend?.call(data);
+    if (_isFrozen) {
+      return;
+    }
 
     final rate = bandwidth;
     if (rate == null) {
@@ -75,7 +79,9 @@ class InMemoryConnection implements TransportConnection {
     }
     _isConnected = false;
     await Future<void>.delayed(Duration.zero);
-    _peer._end();
+    if (!_isFrozen) {
+      _peer._end();
+    }
     _end();
   }
 
@@ -119,6 +125,12 @@ class InMemoryLink {
   }
 
   Future<void> drop() => local.close();
+
+  /// Loses every frame from now on, and tells neither side: a close ends only
+  /// the side that makes it.
+  void freeze() => local._isFrozen = remote._isFrozen = true;
+
+  bool get isFrozen => local._isFrozen;
 }
 
 class InMemoryConnector implements TransportConnector {
@@ -130,6 +142,7 @@ class InMemoryConnector implements TransportConnector {
     this.uploadBandwidth,
   })  : _accept = accept,
         links = [],
+        dials = 0,
         reachable = true;
 
   final void Function(TransportConnection connection) _accept;
@@ -141,6 +154,9 @@ class InMemoryConnector implements TransportConnector {
   /// [InMemoryConnection.bandwidth].
   final int? uploadBandwidth;
   final List<InMemoryLink> links;
+
+  /// The calls to [connect], also the ones that failed.
+  int dials;
   bool reachable;
 
   InMemoryLink get lastLink => links.last;
@@ -152,6 +168,7 @@ class InMemoryConnector implements TransportConnector {
 
   @override
   Future<TransportConnection> connect() async {
+    dials++;
     if (!reachable) {
       throw StateError('The in-memory peer is unreachable.');
     }

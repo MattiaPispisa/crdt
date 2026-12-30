@@ -11,13 +11,26 @@ void main() {
     late CRDTFugueTextHandler text;
     final nothing = VersionVector({});
 
+    Set<PeerId> authorsOf(
+      CRDTDocument document, {
+      required VersionVector serverVersion,
+      VersionVector? pruned,
+      Iterable<Change> unsent = const [],
+    }) =>
+        snapshotOnlyAuthors(
+          document,
+          serverVersion: serverVersion,
+          pruned: pruned ?? nothing,
+          unsent: unsent,
+        );
+
     setUp(() {
       document = CRDTDocument(peerId: PeerId.generate());
       text = CRDTFugueTextHandler(document, 'content')..insert(0, 'a');
     });
 
     test('is empty without a snapshot', () {
-      expect(snapshotOnlyAuthors(document, serverVersion: nothing), isEmpty);
+      expect(authorsOf(document, serverVersion: nothing), isEmpty);
     });
 
     test('is each author the server and the history lack', () {
@@ -29,15 +42,15 @@ void main() {
       final otherOnly = other.getVersionVector();
 
       expect(
-        snapshotOnlyAuthors(document, serverVersion: nothing),
+        authorsOf(document, serverVersion: nothing),
         {document.peerId, other.peerId},
       );
       expect(
-        snapshotOnlyAuthors(document, serverVersion: otherOnly),
+        authorsOf(document, serverVersion: otherOnly),
         {document.peerId},
       );
       expect(
-        snapshotOnlyAuthors(
+        authorsOf(
           document,
           serverVersion: document.getVersionVector(),
         ),
@@ -48,11 +61,11 @@ void main() {
     test('leaves out what the history or the unsent changes hold', () {
       final changes = document.exportChanges();
       document.takeSnapshot(pruneHistory: false);
-      expect(snapshotOnlyAuthors(document, serverVersion: nothing), isEmpty);
+      expect(authorsOf(document, serverVersion: nothing), isEmpty);
 
       document.takeSnapshot();
       expect(
-        snapshotOnlyAuthors(
+        authorsOf(
           document,
           serverVersion: nothing,
           unsent: changes,
@@ -68,13 +81,28 @@ void main() {
       text.insert(2, 'c');
 
       expect(
-        snapshotOnlyAuthors(
+        authorsOf(
           document,
           serverVersion: nothing,
           unsent: before,
         ),
         {document.peerId},
       );
+    });
+
+    test('counts what was pruned and the server lacks', () {
+      final pruned = document.getVersionVector();
+      document.takeSnapshot();
+      text.insert(1, 'b');
+      document.takeSnapshot(pruneHistory: false);
+      Set<PeerId> authors({required VersionVector server}) => authorsOf(
+            document,
+            serverVersion: server,
+            pruned: pruned,
+          );
+
+      expect(authors(server: nothing), contains(document.peerId));
+      expect(authors(server: pruned), isEmpty);
     });
   });
 }

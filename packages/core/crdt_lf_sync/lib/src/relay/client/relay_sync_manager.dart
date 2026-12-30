@@ -41,10 +41,20 @@ class RelaySyncManager {
     int? maxMessageSize,
   })  : _queue = RelayPendingQueue(),
         _room = _Room(),
+        _pruned = VersionVector({}),
+        _unsentPruned = {},
         _maxPushBytes =
             (maxMessageSize ?? Protocol.maxMessageSize) - _pushHeaderReserve {
     // Listen to the local changes and enqueue them for the relay
     _localChangesSubscription = document.localChanges.listen(enqueue);
+    _noteSnapshot(document.snapshot);
+    _eventsSubscription = document.events.listen((event) {
+      if (event case DocumentHistoryPruned(:final removed)) {
+        _notePruned(removed.map((change) => change.id));
+      } else if (event case DocumentSnapshotUpdated(:final snapshot)) {
+        _noteSnapshot(snapshot);
+      }
+    });
   }
 
   /// The local CRDT document
@@ -59,6 +69,13 @@ class RelaySyncManager {
   /// What is known of the room on the current connection.
   _Room _room;
 
+  // What left the history, or never was in it: a newer snapshot does not tell
+  // that something is missing before it.
+  final VersionVector _pruned;
+
+  // What left the history before its ack.
+  final Set<OperationId> _unsentPruned;
+
   /// [lastKnownSeq] until the first state of the current connection.
   int _previousSeq = 0;
 
@@ -72,6 +89,8 @@ class RelaySyncManager {
 
   /// Subscription to the local changes stream
   StreamSubscription<Change>? _localChangesSubscription;
+
+  StreamSubscription<CRDTDocumentEvent>? _eventsSubscription;
 
   /// Number of local change blobs not yet acknowledged by the relay.
   int get pendingChangesCount => _queue.length;
@@ -116,7 +135,8 @@ class RelaySyncManager {
   /// [document] holds changes that neither its history, the queue nor the
   /// relay has. Nothing is pushed until a later state passes this check.
   ///
-  /// A state this client cannot take in becomes a [SyncFault].
+  /// A state this client cannot take in becomes a [SyncFault]: one for several
+  /// in a row whose snapshot cannot merge.
   /// {@macro sync_fault_not_thrown}
   ///
   /// {@template relay_import_fault}
@@ -126,29 +146,42 @@ class RelaySyncManager {
   Future<bool> onWelcome(RelayWelcomeMessage message) async {
     final room = _room..states += 1;
 
-    final Set<PeerId> lostAuthors;
+    var lostAuthors = const <PeerId>{};
     try {
       final snapshot = message.snapshot != null
           ? Snapshot.fromBytes(base64Decode(message.snapshot!))
           : null;
       final changes = _decode(message.changes);
 
-      lostAuthors =
-          room.isReady ? const {} : _findLostAuthors(snapshot, changes);
-      _import(snapshot, changes, canSkipSnapshot: lostAuthors.isNotEmpty);
+      if (!room.isReady) {
+        lostAuthors = _findLostAuthors(snapshot, changes);
+      }
+      _import(snapshot, changes);
 
       if (snapshot != null) {
         room.version = room.version.merged(snapshot.versionVector).mutable();
       }
       _note(room, changes, lastSeq: message.seq);
     } catch (error, stackTrace) {
-      client.reportSyncFault(
-        SyncFault(
-          reason: RelayClientStrings.importRoomState,
-          error: error,
-          stackTrace: stackTrace,
-        ),
-      );
+      if (!room.isReady) {
+        room
+          ..withholds = true
+          // The next state has them too.
+          ..withheld.removeWhere((changes) => changes.seq <= message.seq);
+      }
+      final isConflict = error is ConcurrentSnapshotException;
+      if (isConflict && lostAuthors.isNotEmpty) {
+        _noteLostAuthors(room, lostAuthors);
+      } else if (!isConflict || !room.hasReportedConflict) {
+        room.hasReportedConflict |= isConflict;
+        client.reportSyncFault(
+          SyncFault(
+            reason: RelayClientStrings.importRoomState,
+            error: error,
+            stackTrace: stackTrace,
+          ),
+        );
+      }
       _askForState(room);
       return false;
     }
@@ -158,20 +191,18 @@ class RelaySyncManager {
       min(message.seq, (room.skipped.firstKey() ?? message.seq + 1) - 1),
     );
 
-    final isFirstLoss = room.lostAuthors.isEmpty;
+    _noteLostAuthors(room, lostAuthors);
+    if (room.withholds) {
+      // What waits asked for this state.
+      room.wantsRecheck = false;
+    }
     room
       ..hasState = true
-      ..lostAuthors = lostAuthors;
+      ..hasReportedConflict = false
+      ..withholds = false
+      ..withheld.forEach((message) => _importRebroadcast(room, message))
+      ..withheld.clear();
     if (lostAuthors.isNotEmpty) {
-      if (isFirstLoss) {
-        client.reportSyncFault(
-          SyncFault(
-            reason: RelayClientStrings.changesOnlyInSnapshot,
-            error: StateError(RelayClientStrings.missingAuthors(lostAuthors)),
-            stackTrace: StackTrace.current,
-          ),
-        );
-      }
       _askForState(room);
       return false;
     }
@@ -191,6 +222,22 @@ class RelaySyncManager {
     return true;
   }
 
+  /// Notes [lostAuthors], with one fault for as long as there are some.
+  void _noteLostAuthors(_Room room, Set<PeerId> lostAuthors) {
+    final isFirstLoss = room.lostAuthors.isEmpty;
+    room.lostAuthors = lostAuthors;
+    if (lostAuthors.isEmpty || !isFirstLoss) {
+      return;
+    }
+    client.reportSyncFault(
+      SyncFault(
+        reason: RelayClientStrings.changesOnlyInSnapshot,
+        error: StateError(RelayClientStrings.missingAuthors(lostAuthors)),
+        stackTrace: StackTrace.current,
+      ),
+    );
+  }
+
   Set<PeerId> _findLostAuthors(Snapshot? snapshot, List<Change> changes) {
     final version = snapshot?.versionVector.mutable() ?? VersionVector({});
     for (final change in changes) {
@@ -199,21 +246,44 @@ class RelaySyncManager {
     return snapshotOnlyAuthors(
       document,
       serverVersion: version,
+      pruned: _pruned,
       unsent: _queue.pending,
     );
   }
 
-  /// Merges a state; [canSkipSnapshot] when only its changes may go in.
-  void _import(
-    Snapshot? snapshot,
-    List<Change> changes, {
-    required bool canSkipSnapshot,
-  }) {
+  void _noteSnapshot(Snapshot? snapshot) {
+    if (snapshot == null) {
+      return;
+    }
+    final held = {for (final change in document.exportChanges()) change.id};
+    _notePruned([
+      for (final MapEntry(key: author, value: clock)
+          in snapshot.versionVector.entries)
+        if (OperationId(author, clock) case final id when !held.contains(id))
+          id,
+    ]);
+  }
+
+  void _notePruned(Iterable<OperationId> ids) {
+    final unsent = {for (final change in _queue.pending) change.id};
+    for (final id in ids) {
+      if (unsent.contains(id)) {
+        _unsentPruned.add(id);
+      } else {
+        _pruned.update(id.peerId, id.hlc);
+      }
+    }
+  }
+
+  /// Merges a state. A snapshot that does not merge is skipped when [document]
+  /// already holds all it covers.
+  void _import(Snapshot? snapshot, List<Change> changes) {
     if (snapshot != null) {
       try {
         document.mergeSnapshot(snapshot, pruneHistory: false);
       } on ConcurrentSnapshotException {
-        if (!canSkipSnapshot) {
+        final held = document.getVersionVector();
+        if (!held.isStrictlyNewerOrEqualThan(snapshot.versionVector)) {
           rethrow;
         }
       }
@@ -288,7 +358,7 @@ class RelaySyncManager {
 
   /// Asks for the state when it can close a gap, one request at a time.
   void _askForState(_Room room) {
-    if (!room.hasState || room.isAsking) {
+    if (room.states == 0 || room.isAsking) {
       return;
     }
     if (!room.wantsRecheck && room.askedGaps.containsAll(room.gaps.keys)) {
@@ -308,6 +378,9 @@ class RelaySyncManager {
     room.tracker.addRange(from: message.seq - message.count, to: message.seq);
     for (final change in _queue.ack(message.count)) {
       room.version.update(change.author, change.hlc);
+      if (_unsentPruned.remove(change.id)) {
+        _pruned.update(change.author, change.hlc);
+      }
     }
     if (message.compact) {
       room.compactThrough = message.seq;
@@ -337,12 +410,33 @@ class RelaySyncManager {
   /// harmless. A change that lacks a dependency makes it ask for the state of
   /// the room.
   ///
+  /// A change waits until a first state of the connection goes in, and while a
+  /// client that stopped pushing could not import the last state. Once a state
+  /// has arrived, a change that waits asks for another, one request at a time.
+  ///
   /// A blob this client cannot read becomes a [SyncFault].
   /// {@macro sync_fault_not_thrown}
   ///
   /// {@macro relay_import_fault}
   void onChanges(RelayChangesMessage message) {
     final room = _room;
+    // It can come after others that only the state holds. Once it is in, the
+    // version of the document hides them.
+    if (room.withholds) {
+      room
+        ..withheld.add(message)
+        ..wantsRecheck = true;
+      _askForState(room);
+      return;
+    }
+
+    if (_importRebroadcast(room, message)) {
+      _askForState(room);
+    }
+  }
+
+  /// Returns whether [message] could be read.
+  bool _importRebroadcast(_Room room, RelayChangesMessage message) {
     try {
       final changes = _decode(message.changes);
       document.importChanges(_distinct(changes));
@@ -352,6 +446,7 @@ class RelaySyncManager {
       }
       room.wantsRecheck |=
           changes.any((change) => room.lostAuthors.contains(change.author));
+      return true;
     } catch (error, stackTrace) {
       client.reportSyncFault(
         SyncFault(
@@ -360,10 +455,8 @@ class RelaySyncManager {
           stackTrace: stackTrace,
         ),
       );
-      return;
+      return false;
     }
-
-    _askForState(room);
   }
 
   /// Marks the connection as lost.
@@ -486,6 +579,7 @@ class RelaySyncManager {
   Future<void> dispose() async {
     _disposed = true;
     await _localChangesSubscription?.cancel();
+    await _eventsSubscription?.cancel();
   }
 }
 
@@ -499,6 +593,7 @@ class _Room {
         gaps = {},
         askedGaps = {},
         reportedGaps = {},
+        withheld = [],
         lostAuthors = const {};
 
   /// Which prefix of the room log the document holds.
@@ -521,10 +616,17 @@ class _Room {
   final Set<OperationId> askedGaps;
   final Set<OperationId> reportedGaps;
 
+  // Whether the last states, which could not merge, have their fault.
+  bool hasReportedConflict = false;
+
+  // Whether a state must go in before the changes do, and those that wait.
+  bool withholds = true;
+  final List<RelayChangesMessage> withheld;
+
   // The authors of the changes that only the snapshot of the document holds.
   Set<PeerId> lostAuthors;
 
-  // Whether a change of [lostAuthors] came after the last request.
+  // Whether a change that calls for another state came after the last request.
   bool wantsRecheck = false;
 
   // The states received, the one of the join included, and those asked for.

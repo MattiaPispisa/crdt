@@ -533,6 +533,23 @@ void main() {
       expect(rtc.created.single.channels.single.closeCalls, 1);
       expect(hub.sent, isEmpty);
     });
+
+    for (final (role, n) in [('dials', 1), ('is dialed', 2)]) {
+      peerTest(
+          'a client that $role tells the other peer when it is disposed '
+          'before the connection opens', () async {
+        rtc.connects = false;
+        await client(1);
+        await client(2);
+        await settle();
+        expect(rtc.created.map((pc) => pc.closed), [false, false]);
+
+        clients[n - 1].client.dispose();
+        await settle();
+        expect(typesFrom(_peerId(n)).last, 'bye');
+        expect(rtc.created.map((pc) => pc.closed), [true, true]);
+      });
+    }
   });
 
   group('signals', () {

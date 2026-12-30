@@ -53,6 +53,10 @@ class ClientAwarenessPlugin extends ClientSyncPlugin
 
   DocumentAwareness? _awareness;
 
+  // The id of the own entry kept over the last full state. After a lost
+  // connection, that state comes before the id of the new session.
+  String? _keptOwnId;
+
   /// The awareness state of the client
   ClientAwareness? get myState => _awareness?.states[client.sessionId];
 
@@ -109,6 +113,7 @@ class ClientAwarenessPlugin extends ClientSyncPlugin
     var next = message.awareness;
     if (localOwnState != null) {
       next = next.copyWithUpdatedClient(localOwnState);
+      _keptOwnId = sessionId;
     }
 
     _awareness = next;
@@ -166,12 +171,7 @@ class ClientAwarenessPlugin extends ClientSyncPlugin
       if (client.sessionId != sessionId) {
         return;
       }
-      _send(
-        AwarenessUpdateMessage(
-          state: state,
-          documentId: client.document.documentId,
-        ),
-      );
+      _sendMyState();
     }
 
     if (throttle) {
@@ -192,6 +192,11 @@ class ClientAwarenessPlugin extends ClientSyncPlugin
   @override
   void onConnected() {
     final sessionId = client.sessionId;
+    final keptOwnId = _keptOwnId;
+    if (keptOwnId != null && keptOwnId != sessionId) {
+      _removeClient(keptOwnId);
+    }
+
     final metadata = _initialMetadata;
     if (sessionId == null || metadata == null) {
       return;
@@ -213,7 +218,10 @@ class ClientAwarenessPlugin extends ClientSyncPlugin
   @override
   void onPeerConnected(PeerId peer) {
     _awareness = awareness;
+    _sendMyState();
+  }
 
+  void _sendMyState() {
     final state = myState;
     if (state == null) {
       return;
@@ -231,8 +239,9 @@ class ClientAwarenessPlugin extends ClientSyncPlugin
       unawaited(tryCatchIgnore(() => client.sendMessage(message)));
 
   @override
-  void onPeerDisconnected(PeerId peer) {
-    final clientId = peer.toString();
+  void onPeerDisconnected(PeerId peer) => _removeClient(peer.toString());
+
+  void _removeClient(String clientId) {
     final current = _awareness;
     if (current == null || !current.states.containsKey(clientId)) {
       return;

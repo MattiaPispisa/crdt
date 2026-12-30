@@ -598,6 +598,12 @@ class ConnectionLifecycle {
     if (_disconnecting != null) {
       return;
     }
+    // A `connect` is replacing this connection, so its end is no loss. An
+    // opening message can fail before `isOpening` is set: that is a loss.
+    final attempt = _attempt;
+    if (attempt != null && !attempt.isOpening && !_handshake.inProgress) {
+      return;
+    }
     _reportConnectionFault(_connection, error, stackTrace);
 
     _handshake.reset();

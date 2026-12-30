@@ -421,7 +421,7 @@ class TransportCentralClient extends CRDTSessionClient {
     // The one code this mode answers by itself: a resync can close a gap, and
     // the connection stays up.
     if (message.code == CentralProtocol.errorOutOfSync) {
-      unawaited(requestSync());
+      _syncManager.onOutOfSync();
       return;
     }
 

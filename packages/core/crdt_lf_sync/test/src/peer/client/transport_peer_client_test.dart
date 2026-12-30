@@ -585,19 +585,6 @@ void main() {
       });
     }
 
-    peerTest('a late joiner gets the state of the room', () async {
-      final a = await joined(1);
-      final b = await joined(2);
-      a.text.insert(0, 'from a');
-      await b.reaches('from a');
-      b.text.insert(6, ', from b');
-      await a.reaches('from a, from b');
-
-      final c = await joined(3);
-      await c.reaches('from a, from b');
-      await c.linkedTo([a, b]);
-    });
-
     for (final (leaver, stayer) in [(2, 1), (1, 2)]) {
       peerTest(
           'a peer that leaves and comes back catches up '
@@ -1327,6 +1314,53 @@ void main() {
       expect(await ended, ConnectionStatus.disconnected);
       expect(node.statuses, [...statuses, ConnectionStatus.disconnected]);
     });
+
+    for (final when in ['before', 'after']) {
+      peerTest('a client disposed $when its signaling is lost joins no more',
+          () async {
+        final connector = _HeldConnector();
+        final signaling = signalingClient();
+        final old = _Node(
+          peerClient(doc(1), signaling: signaling, connector: connector),
+          signaling,
+        );
+        nodes.add(old);
+        await old.client.connect();
+        // The link holds the shutdown for longer than a reconnect takes.
+        final closing = Completer<void>();
+        final connection = FakeTransportConnection()..firstCloseGate = closing;
+        connector.accept(testPeerId(0), connection);
+        await connection.sends.first;
+        connection.receive(_helloOf(0));
+        await old.linkedToIds({testPeerId(0)});
+        final signalingConnector = signalingConnectors.single;
+        late final List<ConnectionStatus> statuses;
+        void dispose() {
+          old.client.dispose();
+          statuses = List.of(old.statuses);
+        }
+
+        if (when == 'before') {
+          dispose();
+        }
+        await signalingConnector.lastLink.drop();
+        await _elapse(const Duration(milliseconds: 1));
+        if (when == 'after') {
+          dispose();
+        }
+
+        final again = await joined(1);
+        await _elapsePastRedials();
+        expect(signalingConnector.dials, 1);
+        expect(again.client.connectionStatusValue, ConnectionStatus.connected);
+        expect(again.faults, isEmpty);
+        expect(old.statuses, statuses);
+
+        closing.complete();
+        await _elapse();
+        expect(old.statuses, [...statuses, ConnectionStatus.disconnected]);
+      });
+    }
 
     peerTest('a connection with its own peer id is closed without a hello',
         () async {

@@ -85,7 +85,7 @@ class InMemoryCRDTServerRegistry
   }
 
   /// Keeps the snapshot [createSnapshot] just took, so [getLatestSnapshot]
-  /// can hand it back. There is nowhere else for it to go.
+  /// can hand it back.
   @override
   Future<void> afterSnapshot(String documentId, Snapshot snapshot) async {
     _snapshots[documentId] = snapshot;
@@ -93,7 +93,13 @@ class InMemoryCRDTServerRegistry
 
   @override
   Future<Snapshot?> getLatestSnapshot(String documentId) async {
-    return _snapshots[documentId];
+    final kept = _snapshots[documentId];
+    // The feed does not report a snapshot that the document got by import.
+    final held = _documents[documentId]?.snapshot;
+    final isKeptNewest = held == null ||
+        (kept?.versionVector.isStrictlyNewerOrEqualThan(held.versionVector) ??
+            false);
+    return isKeptNewest ? kept : held;
   }
 
   /// Disposes every document and forgets it.

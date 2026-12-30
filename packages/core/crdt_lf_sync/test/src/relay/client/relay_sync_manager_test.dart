@@ -539,6 +539,53 @@ void main() {
       expect(manager.lastKnownSeq, 8);
     });
 
+    test('a change that comes before the first state hides none before it',
+        () async {
+      final author = _Author();
+      final first = author.write('a');
+      // A change made after a prune does not name what came before it.
+      author.document.takeSnapshot();
+      final second = author.write('b');
+
+      manager.onChanges(
+        RelayChangesMessage(
+          documentId: document.documentId,
+          changes: second,
+          seq: 2,
+        ),
+      );
+      await manager.onWelcome(
+        welcome(changes: [...first, ...second], seq: 2),
+      );
+
+      expect(handler.value, 'ab');
+      expect(manager.lastKnownSeq, 2);
+    });
+
+    test('a snapshot it cannot merge goes in when it holds nothing new',
+        () async {
+      handler.insert(0, 'a');
+      final own = [
+        for (final change in document.exportChanges())
+          base64Encode(change.toBytes()),
+      ];
+      document.takeSnapshot();
+      final other = _Author()..write('b');
+      document.importChanges(other.document.exportChanges());
+
+      final imported = await manager.onWelcome(
+        welcome(
+          snapshot: base64Encode(other.document.takeSnapshot().toBytes()),
+          changes: own,
+          seq: 2,
+        ),
+      );
+
+      expect(client.lastFault, isNull);
+      expect(imported, isTrue);
+      expect(handler.value.split(''), unorderedEquals(['a', 'b']));
+    });
+
     group('changes that only the snapshot of the document holds', () {
       late _Author author;
       late List<String> blobs;
@@ -666,12 +713,12 @@ void main() {
 
       test('let in what a state can merge', () async {
         restoreSnapshot();
-        final peer = _Author()..write('peer');
-        final snapshot = peer.document.takeSnapshot();
+        final peer = CRDTDocument(peerId: PeerId.generate());
+        CRDTFugueTextHandler(peer, 'title').insert(0, 'title');
 
         final imported = await manager.onWelcome(
           welcome(
-            snapshot: base64Encode(snapshot.toBytes()),
+            snapshot: base64Encode(peer.takeSnapshot().toBytes()),
             changes: blobsOfText('x'),
             seq: 5,
           ),
@@ -680,8 +727,124 @@ void main() {
 
         expect(imported, isFalse);
         expect(faults, hasLength(1));
+        expect(CRDTFugueTextHandler(document, 'title').value, 'title');
         expect(handler.value, stringContainsInOrder(['a', 'b', 'c']));
         expect(handler.value, contains('x'));
+      });
+
+      test('keep out a snapshot that cannot merge, and what follows it',
+          () async {
+        restoreSnapshot();
+        final peer = _Author()..write('x');
+        final snapshot = base64Encode(peer.document.takeSnapshot().toBytes());
+        // They do not name the change they follow: that one is pruned.
+        final (logged, live) = (peer.write('y'), peer.write('z'));
+
+        expect(
+          await manager.onWelcome(
+            welcome(snapshot: snapshot, changes: logged, seq: 2),
+          ),
+          isFalse,
+        );
+        manager.onChanges(changes([...logged, ...live], seq: 3));
+        await pumpEventQueue();
+        expect(handler.value, 'abc');
+        expect(faults, hasLength(1));
+
+        peer.document.importChanges([
+          for (final blob in blobs) Change.fromBytes(base64Decode(blob)),
+        ]);
+        final merged = base64Encode(peer.document.takeSnapshot().toBytes());
+        expect(
+          await manager.onWelcome(welcome(snapshot: merged, seq: 2)),
+          isTrue,
+        );
+        expect(handler.value, peer.text.value);
+        expect(manager.lastKnownSeq, 3);
+      });
+
+      test('ask for a state that merges when any change comes, one at a time',
+          () async {
+        restoreSnapshot();
+        final peer = _Author()..write('x');
+        final snapshot = base64Encode(peer.document.takeSnapshot().toBytes());
+        final live = peer.write('y' * 20);
+        RelayWelcomeMessage unmergeable(int seq) => welcome(
+              snapshot: snapshot,
+              changes: live.sublist(0, seq - 1),
+              seq: seq,
+            );
+        await manager.onWelcome(unmergeable(1));
+        expect(requests(), isEmpty);
+
+        for (var i = 0; i < 20; i++) {
+          manager.onChanges(changes([live[i]], seq: i + 2));
+        }
+        expect(requests(), hasLength(1));
+        // The changes that came after the request ask once more.
+        await manager.onWelcome(unmergeable(2));
+        expect(requests(), hasLength(2));
+        for (var i = 0; i < 5; i++) {
+          await manager.onWelcome(unmergeable(21));
+        }
+        await pumpEventQueue();
+        expect(requests(), hasLength(2));
+        expect(faults, hasLength(1));
+
+        manager.onChanges(changes([blobs[0]], seq: 22));
+        expect(requests(), hasLength(3));
+      });
+
+      test('are one fault, however many states cannot merge', () async {
+        handler.insert(0, 'a');
+        document.takeSnapshot(pruneHistory: false);
+        final peer = _Author()..write('x');
+        final snapshot = base64Encode(peer.document.takeSnapshot().toBytes());
+
+        for (var seq = 1; seq < 5; seq++) {
+          await manager.onWelcome(welcome(snapshot: snapshot, seq: seq));
+          manager.onChanges(changes(peer.write('y'), seq: seq + 1));
+        }
+        await pumpEventQueue();
+
+        expect(requests(), hasLength(4));
+        expect(faults.single.error, isA<ConcurrentSnapshotException>());
+      });
+
+      test('are those a relay snapshot brought, once a newer one hides them',
+          () async {
+        author = _Author()..write('abc');
+        await manager.onWelcome(
+          welcome(
+            snapshot: base64Encode(author.document.takeSnapshot().toBytes()),
+            seq: 3,
+          ),
+        );
+        manager.onChanges(changes(author.write('d'), seq: 4));
+        await manager.uploadSnapshot(4);
+        client.clearSentMessages();
+        manager.onConnectionLost();
+
+        expect(await manager.onWelcome(welcome()), isFalse);
+
+        await pumpEventQueue();
+        expect(client.sentMessages, isEmpty);
+        expect(faults.single.kind, SyncFaultKind.data);
+      });
+
+      test('are those pruned before their ack, once the relay had them',
+          () async {
+        handler.insert(0, 'a');
+        await pumpEventQueue();
+        document.takeSnapshot();
+        await manager.onWelcome(welcome());
+        await manager.onAck(ack());
+        handler.insert(1, 'b');
+        await pumpEventQueue();
+        document.takeSnapshot(pruneHistory: false);
+        manager.onConnectionLost();
+
+        expect(await manager.onWelcome(welcome()), isFalse);
       });
 
       test('are not those the history holds too', () async {

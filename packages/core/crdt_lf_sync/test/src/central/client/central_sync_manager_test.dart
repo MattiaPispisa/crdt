@@ -848,6 +848,83 @@ void main() {
         await pumpEventQueue();
         expect(faults, isEmpty);
       });
+
+      group('once the server refuses a change', () {
+        /// The server confirmed all of [history], and refuses a change that
+        /// follows one it lost. The document prunes both.
+        Future<void> refuse() async {
+          serve(history);
+          text.insert(3, '!');
+          await sent();
+          mockClient.clearSentMessages();
+          syncManager.onOutOfSync();
+          document.takeSnapshot();
+        }
+
+        test('stop the client, which sends nothing that hides them', () async {
+          await refuse();
+          text.insert(4, '?');
+
+          expect(serve(history), isFalse);
+          await pumpEventQueue();
+          expect(faults, isEmpty);
+          expect(syncManager.isStopped, isFalse);
+          expect(serve(history), isFalse);
+
+          expect(syncManager.isStopped, isTrue);
+          expect(
+            await sent(),
+            [
+              isA<DocumentStatusRequestMessage>(),
+              isA<DocumentStatusRequestMessage>(),
+            ],
+          );
+          expect(faults.single.kind, SyncFaultKind.data);
+        });
+
+        test('are not those of a state older than the answer', () async {
+          final version = document.getVersionVector().mutable();
+          await refuse();
+          for (final MapEntry(key: author, value: clock)
+              in document.getVersionVector().entries) {
+            version.update(author, clock);
+          }
+          text.insert(4, '?');
+          await pumpEventQueue();
+
+          expect(serve(history), isFalse);
+          expect(syncManager.import(serverVersionVector: version), isTrue);
+
+          expect(faults, isEmpty);
+          final messages = await sent();
+          expect(messages, hasLength(3));
+          expect((messages.last as ChangesMessage).changes, hasLength(1));
+          text.insert(5, '.');
+          expect(await sent(), hasLength(4));
+        });
+
+        test('do not hold the client back when a state cannot be read',
+            () async {
+          await refuse();
+          final unmergeable = CRDTDocument();
+          CRDTFugueTextHandler(unmergeable, 'text').insert(0, 'x');
+          final version = document.getVersionVector().merged(
+                unmergeable.getVersionVector(),
+              );
+
+          expect(
+            syncManager.import(
+              serverVersionVector: version,
+              snapshot: unmergeable.takeSnapshot(),
+            ),
+            isFalse,
+          );
+          text.insert(4, '?');
+
+          expect((await sent()).last, isA<ChangeMessage>());
+          expect(faults, hasLength(1));
+        });
+      });
     });
 
     test('a change the snapshot of the document covers changes nothing',

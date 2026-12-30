@@ -76,6 +76,12 @@ the next `getDocument` reads it back from the storage. `removeDocument` is
 different: it drops the room from the catalog, and with the default catalog it
 deletes it.
 
+When the write fails, the document stays open with what it is holding, and
+`onError` hears of it. The next release tries again, so a room leaves memory
+only once the disk has it. `removeDocument` and `close` do not wait for that:
+they close the document in every case, and what cannot be written is gone from
+the server.
+
 `idleAfter` does the same on a timer, for a server with no natural place to
 call `releaseDocument`:
 
@@ -109,6 +115,10 @@ after a restart with nothing to configure.
 With the default catalog, `removeDocument` **deletes** the document: its
 changes, its snapshots and its identity. To get a document out of memory, use
 `releaseDocument`.
+
+The document does not exist from the call on: an `addDocument` made meanwhile
+waits for the removal, then starts an empty one. If the removal fails, the
+document exists again.
 :::
 
 Pass `InMemoryServerDocumentCatalog` for a server that should start empty every
@@ -197,7 +207,8 @@ class CustomServerRegistry
 `applyChange` returns `false` only for a duplicate, and `false` is silent.
 Every error **must** propagate: the server reports it as an `error` event. On a
 `CausallyNotReadyException` or a `MissingDependencyException` the server also
-asks the client to sync again.
+asks the client to sync again. On any other error it closes the connection a
+short time later: the client connects again and sends the changes again.
 :::
 
 ## The relay is different

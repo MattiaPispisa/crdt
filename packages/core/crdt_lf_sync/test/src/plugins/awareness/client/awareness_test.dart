@@ -238,6 +238,32 @@ void main() {
       });
     });
 
+    test('an update held back goes with the initial metadata sent meanwhile',
+        () {
+      fakeAsync((async) {
+        final named = ClientAwarenessPlugin(initialMetadata: {'name': 'Ada'});
+        final client = MockCRDTSessionClient(
+          document: doc,
+          author: doc.peerId,
+          plugins: [named],
+        );
+
+        named
+          ..updateLocalState({'cursor': 1})
+          ..updateLocalState({'cursor': 2})
+          ..onConnected();
+        async.elapse(window);
+
+        expect(client.sentMessages, hasLength(3));
+        expect(
+          (client.sentMessages.last as AwarenessUpdateMessage).state.metadata,
+          {'cursor': 2, 'name': 'Ada'},
+        );
+        named.dispose();
+        client.dispose();
+      });
+    });
+
     test('an update held back does not go under the id of an old session', () {
       fakeAsync((async) {
         plugin
@@ -333,6 +359,31 @@ void main() {
         await room.close();
       });
     });
+
+    for (final metadata in [
+      null,
+      {'name': 'Ada'},
+    ]) {
+      test('a reconnected client sees itself once, initial metadata $metadata',
+          () {
+        return inFakeTime(() async {
+          final room = await _Room.open();
+          final a = await room.join(initialMetadata: metadata);
+          final b = await room.join();
+          a.plugin.updateLocalState({'cursor': 5});
+          final published = <DocumentAwareness>[];
+          a.plugin.awarenessStream.listen(published.add);
+
+          await a.reconnect();
+
+          final states = a.plugin.awareness.states;
+          expect(states.keys, unorderedEquals([a.id, b.id]));
+          expect(states[a.id]?.metadata, metadata ?? isEmpty);
+          expect(published.last, a.plugin.awareness);
+          await room.close();
+        });
+      });
+    }
 
     const longWindow = Duration(seconds: 3);
 

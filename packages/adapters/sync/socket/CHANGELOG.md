@@ -66,7 +66,7 @@
 - A client whose document has a newer snapshot than the server's merges the state: it no longer drops
   the changes of others in silence.
 - A client whose snapshot holds changes the server or relay lacks reports a `data` fault and stops
-  sending, so they are no longer lost in silence.
+  sending, so they are no longer lost in silence. A relay client also finds those a later snapshot hides.
 - A change that a snapshot already covers is no longer applied twice, on the server or on the client.
 - A relay client asks for the room state when a change depends on one it lacks, and no longer uploads
   a snapshot that covers it. This also holds after a relay starts again empty.
@@ -75,11 +75,16 @@
 - A relay that cannot save a push or read a room closes the connection 10 seconds later, so the client
   sends its changes again.
 - A relay client no longer gets a partial room when a snapshot is saved while the relay reads it.
+- A change that reaches a relay client while it joins no longer hides older changes of the same author.
+- A relay client no longer stops on a snapshot it cannot merge when it already holds all the changes in it.
+- A stopped relay client holds back the changes that follow a snapshot it cannot merge, and asks for the
+  room state again: they no longer hide the changes in the snapshot.
 - A relay server no longer answers a corrupt ping, pong or error as a message of the wrong protocol.
 - A connection lost while it opens is a failed connect: `connect()` returns `false` and it is retried.
 - `disconnect()` cancels the pending handshake, so the next `connect()` opens a new connection.
 - Overlapping `connect()` calls share one connection and one result: a second connection no longer
   opens and stays open after `disconnect()`.
+- A `disconnect()` or `dispose()` while a connection opens closes it, with no uncaught error.
 - A send that ends after its connection is lost no longer sets the status back to `connected`.
 - A send on a lost connection fails: it no longer opens a second connection with no handshake.
 - A relay server ignores a snapshot older than the stored one, or past its last `seq`: log entries are
@@ -91,10 +96,21 @@
 - `CRDTReplica.close` closes the backend even when the storage fails to close.
 - `CRDTReplica.open` rethrows the error of `sync` also when the clean-up fails.
 - `PersistentServerRegistry` opens a document again after its release failed.
+- `PersistentServerRegistry.releaseDocument` keeps a document open when its last write fails, and the
+  next release tries again: the write was lost.
+- `PersistentServerRegistry.removeDocument`: an edit that arrives during the removal no longer brings the
+  document back, and `addDocument` waits for the removal.
+- A client that joins while `PersistentServerRegistry` writes a snapshot gets that snapshot: it no longer
+  misses the changes the snapshot pruned.
+- A `WebSocketServer` whose registry fails on a change or on a status request closes the session 10
+  seconds later, so the client sends again: the change was lost, or asked for again without a pause.
 - `InMemoryCRDTServerRegistry.addDocument` keeps a document it already has.
+- `InMemoryCRDTServerRegistry` serves the snapshot a document got by import: a client saw an empty document.
 - With `alignedCompactAfter`, the aligned snapshot is taken again when only some authors wrote, and
   once when two pings align together.
 - A server handles the changes of a client in order: a slow storage no longer drops one as out of sync.
+- A client whose change is refused as out of sync checks again what the server lacks, before it sends
+  more: a pruned edit is no longer lost in silence.
 - A request for a document that is removed meanwhile gets a "document not found" reply.
 - A session that ends while it joins is no longer registered with the plugins.
 - A slow client no longer holds up the broadcasts to the others, or the close of their sessions.
@@ -104,6 +120,8 @@
 - The server example exits when it cannot start.
 - `ServerAwarenessPlugin` ignores a query or an update for a document the session has not joined, and
   an update that names another client. No presence stays behind a session that ended.
+- After an automatic reconnect, `ClientAwarenessPlugin` no longer shows the client a second time, under
+  the id of its old session.
 - `ClientAwareness` and `DocumentAwareness` compare by content, with a matching `hashCode`.
 
 ## [0.10.3](https://github.com/MattiaPispisa/crdt/tree/crdt_socket_sync-v0.10.3/packages/core/crdt_socket_sync)

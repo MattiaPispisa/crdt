@@ -53,7 +53,8 @@ abstract class CRDTServerRegistry {
   /// Implementations MUST throw when the change cannot be applied: the server
   /// reports the error, and `false` is silent. On a
   /// [CausallyNotReadyException] or a [MissingDependencyException] it asks the
-  /// client to re-sync.
+  /// client to re-sync. On any other error it closes the session some time
+  /// later, and the client sends the change again when it reconnects.
   Future<bool> applyChange(String documentId, Change change);
 
   /// Lets go of everything this registry holds open.

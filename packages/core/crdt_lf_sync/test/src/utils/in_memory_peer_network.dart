@@ -23,6 +23,8 @@ class BufferedConnection implements TransportConnection {
   final InMemoryConnection _inner;
   final StreamController<List<int>> _incoming;
 
+  bool get hasListener => _incoming.hasListener;
+
   @override
   Stream<List<int>> get incoming => _incoming.stream;
 
@@ -40,6 +42,7 @@ class BufferedConnection implements TransportConnection {
 typedef NetworkPipe = ({
   PeerId from,
   PeerId to,
+  InMemoryLink link,
   BufferedConnection dialer,
   BufferedConnection acceptor,
 });
@@ -60,8 +63,22 @@ class InMemoryPeerNetwork {
   final List<DateTime> attemptTimes = [];
 
   /// The connector of [peerId]; replaces an earlier one.
-  InMemoryPeerConnector connectorFor(PeerId peerId) {
-    return _nodes[peerId] = InMemoryPeerConnector._(this, peerId);
+  ///
+  /// [onSend] and [onReceive] get each frame that the peer sends, or that
+  /// another sends to it. A dial and a frame take the [delay] of both peers.
+  InMemoryPeerConnector connectorFor(
+    PeerId peerId, {
+    void Function(List<int> data)? onSend,
+    void Function(List<int> data)? onReceive,
+    Duration? delay,
+  }) {
+    return _nodes[peerId] = InMemoryPeerConnector._(
+      this,
+      peerId,
+      onSend: onSend,
+      onReceive: onReceive,
+      delay: delay,
+    );
   }
 
   /// [a] and [b] cannot dial each other.
@@ -101,12 +118,28 @@ class InMemoryPeerNetwork {
     }
   }
 
-  Future<TransportConnection> _dial(PeerId from, PeerId to) {
+  Future<TransportConnection> _dial(InMemoryPeerConnector dialing, PeerId to) {
+    final from = dialing.peerId;
     attempts.add((from, to));
     attemptTimes.add(clock.now());
     if (_hanging.any((pair) => pair.containsAll({from, to}))) {
       return Completer<TransportConnection>().future;
     }
+    final delay = _sum(dialing._delay, _nodes[to]?._delay);
+    return delay == null
+        ? _open(dialing, to, null)
+        : Future.delayed(delay, () => _open(dialing, to, delay));
+  }
+
+  static Duration? _sum(Duration? a, Duration? b) =>
+      a == null || b == null ? a ?? b : a + b;
+
+  Future<TransportConnection> _open(
+    InMemoryPeerConnector dialing,
+    PeerId to,
+    Duration? delay,
+  ) {
+    final from = dialing.peerId;
     final target = _nodes[to];
     if (target == null ||
         target._closed ||
@@ -114,22 +147,49 @@ class InMemoryPeerNetwork {
       return Future.error(StateError('$to is unreachable from $from'));
     }
 
-    final link = InMemoryLink();
+    final link = InMemoryLink(
+      onLocalSend: (data) {
+        dialing._onSend?.call(data);
+        target._onReceive?.call(data);
+      },
+      onRemoteSend: (data) {
+        target._onSend?.call(data);
+        dialing._onReceive?.call(data);
+      },
+      sendDelay: delay,
+    );
     final dialer = BufferedConnection(link.local);
     final acceptor = BufferedConnection(link.remote);
-    pipes.add((from: from, to: to, dialer: dialer, acceptor: acceptor));
-    target._incoming
-        .add(IncomingPeerConnection(peerId: from, connection: acceptor));
+    pipes.add(
+      (from: from, to: to, link: link, dialer: dialer, acceptor: acceptor),
+    );
+    target
+      .._accepted.add(acceptor)
+      .._incoming
+          .add(IncomingPeerConnection(peerId: from, connection: acceptor));
     return Future.value(dialer);
   }
 }
 
 /// The [PeerConnector] of one peer of an [InMemoryPeerNetwork].
 class InMemoryPeerConnector implements PeerConnector {
-  InMemoryPeerConnector._(this._network, this.peerId)
-      : _incoming = StreamController<IncomingPeerConnection>();
+  InMemoryPeerConnector._(
+    this._network,
+    this.peerId, {
+    void Function(List<int> data)? onSend,
+    void Function(List<int> data)? onReceive,
+    Duration? delay,
+  })  : _onSend = onSend,
+        _onReceive = onReceive,
+        _delay = delay,
+        _accepted = [],
+        _incoming = StreamController<IncomingPeerConnection>();
 
   final InMemoryPeerNetwork _network;
+  final void Function(List<int> data)? _onSend;
+  final void Function(List<int> data)? _onReceive;
+  final Duration? _delay;
+  final List<BufferedConnection> _accepted;
   final StreamController<IncomingPeerConnection> _incoming;
   bool _closed = false;
 
@@ -149,7 +209,7 @@ class InMemoryPeerConnector implements PeerConnector {
     if (_closed) {
       return Future.error(StateError('closed'));
     }
-    return _network._dial(this.peerId, peerId);
+    return _network._dial(this, peerId);
   }
 
   @override
@@ -157,5 +217,11 @@ class InMemoryPeerConnector implements PeerConnector {
     _closed = true;
     // Not awaited: it completes only once a listener takes the done event.
     unawaited(_incoming.close());
+    // The client got the others, and closes them.
+    for (final connection in _accepted) {
+      if (!connection.hasListener) {
+        unawaited(connection.close());
+      }
+    }
   }
 }

@@ -13,6 +13,7 @@ import 'package:test/test.dart';
 
 import '../../utils/list_of.dart';
 import '../../utils/original_fault.dart';
+import '../../utils/slow_storage.dart';
 
 /// No delay, so a test never waits on a timer it does not care about.
 const Duration _now = Duration.zero;
@@ -31,6 +32,9 @@ class _Backend implements CRDTStorageBackend {
 
   /// While this is on, every batch of changes fails to be written.
   bool failChanges = false;
+
+  /// When set, a batch of changes is written once it completes.
+  Completer<void>? writeGate;
 
   /// While this is on, every snapshot write fails.
   bool failSnapshots = false;
@@ -149,7 +153,11 @@ class _CountingChangeStorage implements CRDTChangeStorage {
     if (_backend.failChanges) {
       throw StateError('disk full');
     }
-    return _inner.saveChanges(changes);
+    final gate = _backend.writeGate;
+    if (gate == null) {
+      return _inner.saveChanges(changes);
+    }
+    return gate.future.then((_) => _inner.saveChanges(changes));
   }
 
   @override
@@ -181,6 +189,30 @@ class _CountingCatalog extends InMemoryServerDocumentCatalog {
   Future<Set<String>> get documentIds {
     asks++;
     return super.documentIds;
+  }
+}
+
+/// The catalog of a backend that answers late, as a database does.
+class _SlowCatalog extends BackendDocumentCatalog {
+  _SlowCatalog(super.backend);
+
+  /// When set, a read ends once it completes, with what it found before.
+  Completer<void>? readGate;
+
+  /// When set, a removal starts once it completes.
+  Completer<void>? removeGate;
+
+  @override
+  Future<Set<String>> get documentIds async {
+    final ids = await super.documentIds;
+    await readGate?.future;
+    return ids;
+  }
+
+  @override
+  Future<void> remove(String documentId) async {
+    await removeGate?.future;
+    await super.remove(documentId);
   }
 }
 
@@ -330,6 +362,33 @@ void main() {
       expect(await registry.getLatestSnapshot('doc'), newest);
     });
 
+    test(
+        'getLatestSnapshot holds what the document pruned, while it is written',
+        () async {
+      final slow = SlowStorageBackend();
+      final written = Completer<void>();
+      final registry = PersistentServerRegistry(
+        backend: slow,
+        writeDelay: _now,
+      );
+      addTearDown(() {
+        written.complete();
+        return registry.close();
+      });
+      await registry.addDocument('doc');
+      for (final change in _authored((list) => list.insert(0, 'a'))) {
+        await registry.applyChange('doc', change);
+      }
+
+      await pumpEventQueue();
+      slow.before[StorageCall.saveSnapshot] = () => written.future;
+      final document = (await registry.getDocument('doc'))!;
+      final snapshot = document.takeSnapshot();
+
+      expect(document.exportChanges(), isEmpty);
+      expect((await registry.getLatestSnapshot('doc'))?.id, snapshot.id);
+    });
+
     test('compactAfter snapshots and prunes on its own', () async {
       await fakeTime((time) async {
         const writeDelay = Duration(milliseconds: 50);
@@ -458,6 +517,73 @@ void main() {
       expect(reopened.isDisposed, isFalse);
     });
 
+    group('a listener that reads the document of each snapshot', () {
+      late PersistentServerRegistry registry;
+      late List<String> reported;
+
+      /// Opens a document whose changes only a release writes.
+      Future<CRDTDocument> open({int? compactAfter}) async {
+        registry = build(
+          writeDelay: const Duration(hours: 1),
+          compactAfter: compactAfter,
+        );
+        reported = [];
+        registry.snapshots.listen((taken) {
+          reported.add(taken.documentId);
+          unawaited(registry.getDocument(taken.documentId));
+        });
+        await registry.addDocument('doc');
+        for (final change in _authored(
+          (list) => list
+            ..insert(0, 'a')
+            ..insert(1, 'b'),
+        )) {
+          await registry.applyChange('doc', change);
+        }
+        return (await registry.getDocument('doc'))!;
+      }
+
+      test('does not open again what a release compacts', () async {
+        await open(compactAfter: 1);
+
+        await registry.releaseDocument('doc');
+        await pumpEventQueue();
+
+        expect(await backend.snapshots['doc']!.getLatestSnapshot(), isNotNull);
+        expect(backend.opened, ['doc']);
+
+        await registry.removeDocument('doc');
+        await pumpEventQueue();
+        expect(await registry.hasDocument('doc'), isFalse);
+        await registry.close();
+      });
+
+      test('hears of a snapshot taken right before the release', () async {
+        final document = await open();
+
+        document.takeSnapshot();
+        await registry.releaseDocument('doc');
+        await pumpEventQueue();
+
+        expect(reported, ['doc']);
+        await registry.close();
+      });
+
+      test('hears of the next one after a release that cannot write', () async {
+        final document = await open();
+        backend.failChanges = true;
+        await registry.releaseDocument('doc');
+        expect(document.isDisposed, isFalse);
+        backend.failChanges = false;
+
+        document.takeSnapshot();
+        await pumpEventQueue();
+
+        expect(reported, ['doc']);
+        await registry.close();
+      });
+    });
+
     test('an explicit author seeds the stored id, and never beats it',
         () async {
       final chosen = PeerId.generate();
@@ -538,6 +664,147 @@ void main() {
       expect(backend.documentIds, isEmpty);
     });
 
+    group('a document being removed', () {
+      late _SlowCatalog catalog;
+      late PersistentServerRegistry registry;
+      late Completer<void> write;
+
+      /// Opens a document with an edit that only its last write stores, and
+      /// that write waits for [write].
+      Future<void> open() async {
+        catalog = _SlowCatalog(backend);
+        registry = build(
+          catalog: catalog,
+          writeDelay: const Duration(hours: 1),
+        );
+        await registry.addDocument('doc');
+        for (final change in _authored((list) => list.insert(0, 'a'))) {
+          await registry.applyChange('doc', change);
+        }
+        write = backend.writeGate = Completer<void>();
+      }
+
+      Future<void> expectGone() async {
+        expect(await registry.hasDocument('doc'), isFalse);
+        expect(await registry.getDocument('doc'), isNull);
+        expect(await registry.getLatestSnapshot('doc'), isNull);
+        expect(await registry.documentIds, isEmpty);
+        expect(backend.opened, ['doc']);
+      }
+
+      test('exists for no lookup, until its last write and after', () async {
+        await open();
+        final delete = catalog.removeGate = Completer<void>();
+
+        final removing = registry.removeDocument('doc');
+        await expectGone();
+        write.complete();
+        await pumpEventQueue();
+        await expectGone();
+        delete.complete();
+        await removing;
+        await expectGone();
+        await registry.close();
+      });
+
+      test('does not exist for a lookup that waits for a release', () async {
+        await open();
+
+        final releasing = registry.releaseDocument('doc');
+        final found = registry.getDocument('doc');
+        await pumpEventQueue();
+        final removing = registry.removeDocument('doc');
+        write.complete();
+        await Future.wait([releasing, removing]);
+
+        expect(await found, isNull);
+        await expectGone();
+        await registry.close();
+      });
+
+      test('does not exist for a lookup that began before', () async {
+        await open();
+        write.complete();
+        await registry.releaseDocument('doc');
+        final read = catalog.readGate = Completer<void>();
+
+        final found = registry.getDocument('doc');
+        await pumpEventQueue();
+        await registry.removeDocument('doc');
+        read.complete();
+
+        expect(await found, isNull);
+        await expectGone();
+        await registry.close();
+      });
+
+      test('starts again empty when it is added meanwhile', () async {
+        await open();
+        final removing = registry.removeDocument('doc');
+        final adding = registry.addDocument('doc');
+        await pumpEventQueue();
+        expect(await registry.hasDocument('doc'), isFalse);
+
+        backend.writeGate = null;
+        write.complete();
+        await Future.wait([removing, adding]);
+
+        final document = (await registry.getDocument('doc'))!;
+        expect(document.isDisposed, isFalse);
+        expect(document.exportChanges(), isEmpty);
+        expect(await registry.documentIds, {'doc'});
+        await registry.close();
+      });
+
+      test('goes once when it is removed twice', () async {
+        await open();
+        final removals = [
+          registry.removeDocument('doc'),
+          registry.removeDocument('doc'),
+        ];
+        write.complete();
+        await Future.wait(removals);
+
+        await expectGone();
+        expect(backend.closed, ['doc']);
+        await registry.close();
+      });
+
+      test('exists again when the removal fails', () async {
+        await open();
+        final fault = backend.closeFaults['doc'] = OriginalFault();
+        final removing = expectLater(
+          registry.removeDocument('doc'),
+          throwsA(same(fault.error)),
+        );
+        expect(await registry.hasDocument('doc'), isFalse);
+        write.complete();
+        await removing;
+        backend.closeFaults.clear();
+
+        expect(await registry.documentIds, {'doc'});
+        final document = (await registry.getDocument('doc'))!;
+        expect(document.exportChanges(), hasLength(1));
+        await registry.close();
+      });
+
+      test('is gone once close ends', () async {
+        await open();
+        final delete = catalog.removeGate = Completer<void>();
+        final removing = registry.removeDocument('doc');
+        var isClosed = false;
+        final closing = registry.close().then((_) => isClosed = true);
+        write.complete();
+        await pumpEventQueue();
+        expect(isClosed, isFalse);
+        delete.complete();
+        await closing;
+
+        expect(await registry.documentIds, isEmpty);
+        await removing;
+      });
+    });
+
     test('releaseDocument writes what is waiting and keeps serving the id',
         () async {
       final registry = build(writeDelay: const Duration(seconds: 5));
@@ -588,6 +855,129 @@ void main() {
       );
 
       await Future.wait([first, second]);
+    });
+
+    group('a release that cannot write', () {
+      late List<Object> errors;
+      late PersistentServerRegistry registry;
+      late CRDTDocument document;
+      late CRDTFugueTextHandler text;
+
+      /// Opens a document with an edit that only a flush writes.
+      Future<void> open({Duration? idleAfter}) async {
+        errors = [];
+        registry = build(
+          writeDelay: const Duration(hours: 1),
+          idleAfter: idleAfter,
+          onError: (error, _) => errors.add(error),
+        );
+        await registry.addDocument('doc');
+        document = (await registry.getDocument('doc'))!;
+        text = CRDTFugueTextHandler(document, 'text')..insert(0, 'a');
+        backend.failChanges = true;
+      }
+
+      Future<String> stored() async {
+        final restarted = build();
+        addTearDown(restarted.close);
+        final document = (await restarted.getDocument('doc'))!;
+        return CRDTFugueTextHandler(document, 'text').value;
+      }
+
+      test('keeps the document open, and the next one tries again', () async {
+        await open();
+
+        final releases = [
+          registry.releaseDocument('doc'),
+          registry.releaseDocument('doc'),
+        ];
+        final asked = registry.getDocument('doc');
+        await Future.wait(releases);
+
+        expect(errors, hasLength(1));
+        expect(await asked, same(document));
+        expect(document.isDisposed, isFalse);
+        expect(backend.closed, isEmpty);
+
+        backend.failChanges = false;
+        await registry.releaseDocument('doc');
+        expect(document.isDisposed, isTrue);
+        expect(await stored(), 'a');
+        await registry.close();
+      });
+
+      test('loses no edit that its author pruned meanwhile', () async {
+        await open();
+        final author = CRDTDocument(peerId: PeerId.generate())
+          ..importChanges(document.exportChanges());
+        final written = CRDTFugueTextHandler(author, 'text')..insert(1, 'b');
+        await registry.applyChange('doc', author.exportChanges().last);
+
+        await registry.releaseDocument('doc');
+        author.takeSnapshot();
+        // It does not name the edit before it: that one is pruned.
+        written.insert(2, 'c');
+        await registry.applyChange('doc', author.exportChanges().single);
+
+        backend.failChanges = false;
+        await registry.releaseDocument('doc');
+        expect(await stored(), 'abc');
+        await registry.close();
+      });
+
+      test('keeps an edit made while it writes', () async {
+        await open();
+        final gate = backend.writeGate = Completer<void>();
+        backend.failChanges = false;
+
+        final releasing = registry.releaseDocument('doc');
+        await pumpEventQueue();
+        text.insert(1, 'b');
+        await pumpEventQueue();
+        backend.failChanges = true;
+        gate.complete();
+        await releasing;
+
+        expect(document.isDisposed, isFalse);
+        backend.failChanges = false;
+        await registry.releaseDocument('doc');
+        expect(document.isDisposed, isTrue);
+        expect(await stored(), 'ab');
+        await registry.close();
+      });
+
+      test('starts the countdown of idleAfter again', () async {
+        const idleAfter = Duration(minutes: 1);
+        await fakeTime((time) async {
+          await time.complete(() => open(idleAfter: idleAfter));
+          await time.elapse(idleAfter * 1.5);
+          expect(errors, isNotEmpty);
+          expect(document.isDisposed, isFalse);
+
+          backend.failChanges = false;
+          await time.elapse(idleAfter);
+          expect(document.isDisposed, isTrue);
+          await time.complete(registry.close);
+        });
+      });
+
+      test('does not keep the document from close or removeDocument', () async {
+        await open();
+        final releasing = registry.releaseDocument('doc');
+        await registry.close();
+        await releasing;
+        expect(document.isDisposed, isTrue);
+        expect(backend.closed, ['doc']);
+
+        backend = _Backend();
+        await open();
+        final released = registry.releaseDocument('doc');
+        await registry.removeDocument('doc');
+        await released;
+        expect(document.isDisposed, isTrue);
+        expect(await registry.hasDocument('doc'), isFalse);
+        await registry.close();
+      });
     });
 
     test('close reports a running release that fails', () async {
@@ -790,7 +1180,7 @@ void main() {
       expect(document.isDisposed, isTrue);
     });
 
-    test('a failed last write that throws still closes all, and is the error',
+    test('a remove whose last write throws still closes all, and is the error',
         () async {
       // An `onError` that throws is how a failed write leaves the persistence.
       final first = OriginalFault();
@@ -815,7 +1205,7 @@ void main() {
         ..closeFaults['doc'] = OriginalFault();
 
       await expectLater(
-        registry.releaseDocument('doc'),
+        registry.removeDocument('doc'),
         throwsA(same(first.error)),
       );
 

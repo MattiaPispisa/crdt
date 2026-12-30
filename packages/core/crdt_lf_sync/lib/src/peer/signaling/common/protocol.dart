@@ -29,7 +29,7 @@ class SignalingProtocol {
   /// Error: the host refused the join.
   static const String errorJoinRefused = 'JOIN_REFUSED';
 
-  /// Error: a newer join took the same peer id in the room.
+  /// Error: a newer connection has the same peer id in the room.
   static const String errorPeerReplaced = 'PEER_REPLACED';
 
   /// Error: the target of a signal is not in the room.

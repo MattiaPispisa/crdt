@@ -17,8 +17,14 @@ class _FakeConnector implements TransportConnector {
   /// Whether every dial fails.
   bool unreachable = false;
 
+  /// The turns of the microtask queue that each dial takes.
+  int turns = 0;
+
   @override
   Future<TransportConnection> connect() async {
+    for (var turn = 0; turn < turns; turn++) {
+      await Future<void>.microtask(() {});
+    }
     if (unreachable) {
       throw StateError('unreachable');
     }
@@ -168,6 +174,22 @@ void main() {
       expect(connector.opened.single.sent, [
         [2],
       ]);
+    });
+
+    test('a close while a dial ends leaves no connection open', () async {
+      for (var turns = 0; turns < 6; turns++) {
+        final connector = _FakeConnector()..turns = turns;
+        final transport = Transport.create(connector);
+        final sent = transport.send([1]).then((_) {}, onError: (_) {});
+
+        await transport.close();
+        await sent;
+        expect(
+          connector.opened.single.isClosed,
+          isTrue,
+          reason: 'after $turns turns',
+        );
+      }
     });
 
     test('is connected from the first send until either side closes', () async {
