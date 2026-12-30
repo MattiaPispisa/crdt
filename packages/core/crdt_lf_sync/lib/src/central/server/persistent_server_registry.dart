@@ -129,6 +129,15 @@ class PersistentServerRegistry
   final Map<String, Future<_OpenDocument>> _released =
       <String, Future<_OpenDocument>>{};
 
+  /// The removals still running, by document id.
+  ///
+  /// The registry does not serve these documents, whatever the catalog says.
+  final Map<String, Future<void>> _removing = <String, Future<void>>{};
+
+  /// Counts the removals that started or ended. A lookup that sees it move
+  /// may have read the catalog before a removal, so it looks again.
+  int _removalSteps = 0;
+
   final DocumentSnapshotFeed _feed;
 
   @override
@@ -170,22 +179,29 @@ class PersistentServerRegistry
 
   @override
   Future<CRDTDocument?> getDocument(String documentId) async {
-    if (!await hasDocument(documentId)) {
-      return null;
-    }
-    return (await _openDocument(documentId)).document;
+    return (await _findDocument(documentId))?.document;
   }
 
   @override
   Future<bool> hasDocument(String documentId) async {
-    if (_open.containsKey(documentId)) {
+    if (_open.containsKey(documentId) && !_removing.containsKey(documentId)) {
       return true;
     }
-    return (await _catalog.documentIds).contains(documentId);
+    return (await _servedIds()).contains(documentId);
   }
 
   @override
-  Future<Set<String>> get documentIds => _catalog.documentIds;
+  Future<Set<String>> get documentIds => _servedIds();
+
+  Future<Set<String>> _servedIds() async {
+    while (true) {
+      final steps = _removalSteps;
+      final ids = await _catalog.documentIds;
+      if (steps == _removalSteps) {
+        return ids.difference(_removing.keys.toSet());
+      }
+    }
+  }
 
   /// Waits for the snapshot and the prune it caused to reach the disk.
   ///
@@ -194,9 +210,11 @@ class PersistentServerRegistry
   /// Throws when either write fails.
   @override
   Future<void> afterSnapshot(String documentId, Snapshot snapshot) async {
-    await (await _openDocument(documentId))
-        .persistence
-        .flush(throwOnError: true);
+    final open = await _findDocument(documentId);
+    if (open == null) {
+      throw ArgumentError.value(documentId, 'documentId', 'no such document');
+    }
+    await open.persistence.flush(throwOnError: true);
   }
 
   /// The newest snapshot of [documentId], once the storage can bring back its
@@ -206,11 +224,11 @@ class PersistentServerRegistry
   /// serves it but no snapshot has been taken yet.
   @override
   Future<Snapshot?> getLatestSnapshot(String documentId) async {
-    if (!await hasDocument(documentId)) {
+    final open = await _findDocument(documentId);
+    if (open == null) {
       return null;
     }
-    final _OpenDocument(:document, :persistence) =
-        await _openDocument(documentId);
+    final _OpenDocument(:document, :persistence) = open;
     var snapshot = await persistence.storage.snapshots.getLatestSnapshot();
     // It can be older than the history the document already pruned.
     for (var newest = document.snapshot;
@@ -228,14 +246,32 @@ class PersistentServerRegistry
   /// **With the default catalog this deletes what the document holds** — see
   /// [BackendDocumentCatalog]. Use [releaseDocument] to get a document out of
   /// memory and keep it on disk.
+  ///
+  /// From this call on the document does not exist, and [addDocument] waits
+  /// for the end to start a new one. When the removal fails, the document
+  /// exists again.
   @override
-  Future<void> removeDocument(String documentId) async {
-    // A release that cannot write leaves the document open.
-    while (_releasing.containsKey(documentId)) {
-      await _releasing[documentId];
+  Future<void> removeDocument(String documentId) {
+    final running = _removing[documentId];
+    if (running != null) {
+      return running;
     }
-    await _startRelease(documentId, mustWrite: false);
-    await _catalog.remove(documentId);
+    _removalSteps++;
+    return _removing[documentId] = _remove(documentId);
+  }
+
+  Future<void> _remove(String documentId) async {
+    try {
+      // A release that cannot write leaves the document open.
+      while (_releasing.containsKey(documentId)) {
+        await _releasing[documentId];
+      }
+      await _startRelease(documentId, mustWrite: false);
+      await _catalog.remove(documentId);
+    } finally {
+      _removing.removeWhere((id, _) => id == documentId);
+      _removalSteps++;
+    }
   }
 
   /// Writes what [documentId] is holding, closes it, and lets go of it.
@@ -323,6 +359,12 @@ class PersistentServerRegistry
       timer.cancel();
     }
 
+    // First, so that nothing here writes a document after its removal.
+    for (final removing in List.of(_removing.values)) {
+      // Its caller gets the error.
+      await tryCatchIgnore(() => removing);
+    }
+
     // A loop, not one pass: an open started before `_closed` was set is still
     // in flight, and it installs its entry when it lands. A single pass over
     // the map would leave that document writing for the life of the process.
@@ -351,6 +393,27 @@ class PersistentServerRegistry
     await _feed.close();
   }
 
+  /// The open document for [documentId], or `null` when this registry does not
+  /// serve it.
+  Future<_OpenDocument?> _findDocument(String documentId) async {
+    while (true) {
+      final steps = _removalSteps;
+      if (!await hasDocument(documentId)) {
+        return null;
+      }
+      final releasing = _releasing[documentId];
+      if (releasing != null) {
+        await tryCatchIgnore(() => releasing);
+      }
+      if (steps == _removalSteps) {
+        final open = await _openDocument(documentId);
+        if (steps == _removalSteps) {
+          return open;
+        }
+      }
+    }
+  }
+
   /// The open document for [documentId], opening it if this is the first ask.
   Future<_OpenDocument> _openDocument(String documentId, {PeerId? author}) {
     // The one place every open goes through, so one check covers them all.
@@ -362,9 +425,10 @@ class PersistentServerRegistry
 
     // A release of this document is still writing. Opening now would hand back
     // the very document it is about to dispose, so wait and open a fresh one.
-    final releasing = _releasing[documentId];
-    if (releasing != null) {
-      return tryCatchIgnore(() => releasing)
+    // A removal deletes what the storage holds, so it goes first too.
+    final leaving = _removing[documentId] ?? _releasing[documentId];
+    if (leaving != null) {
+      return tryCatchIgnore(() => leaving)
           .then((_) => _openDocument(documentId, author: author));
     }
 

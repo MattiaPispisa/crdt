@@ -192,6 +192,30 @@ class _CountingCatalog extends InMemoryServerDocumentCatalog {
   }
 }
 
+/// The catalog of a backend that answers late, as a database does.
+class _SlowCatalog extends BackendDocumentCatalog {
+  _SlowCatalog(super.backend);
+
+  /// When set, a read ends once it completes, with what it found before.
+  Completer<void>? readGate;
+
+  /// When set, a removal starts once it completes.
+  Completer<void>? removeGate;
+
+  @override
+  Future<Set<String>> get documentIds async {
+    final ids = await super.documentIds;
+    await readGate?.future;
+    return ids;
+  }
+
+  @override
+  Future<void> remove(String documentId) async {
+    await removeGate?.future;
+    await super.remove(documentId);
+  }
+}
+
 /// A change written by somebody else, ready to be applied.
 List<Change> _authored(void Function(CRDTListHandler<String> list) edit) {
   final document = CRDTDocument(peerId: PeerId.generate());
@@ -638,6 +662,147 @@ void main() {
 
       expect(await registry.hasDocument('doc'), isFalse);
       expect(backend.documentIds, isEmpty);
+    });
+
+    group('a document being removed', () {
+      late _SlowCatalog catalog;
+      late PersistentServerRegistry registry;
+      late Completer<void> write;
+
+      /// Opens a document with an edit that only its last write stores, and
+      /// that write waits for [write].
+      Future<void> open() async {
+        catalog = _SlowCatalog(backend);
+        registry = build(
+          catalog: catalog,
+          writeDelay: const Duration(hours: 1),
+        );
+        await registry.addDocument('doc');
+        for (final change in _authored((list) => list.insert(0, 'a'))) {
+          await registry.applyChange('doc', change);
+        }
+        write = backend.writeGate = Completer<void>();
+      }
+
+      Future<void> expectGone() async {
+        expect(await registry.hasDocument('doc'), isFalse);
+        expect(await registry.getDocument('doc'), isNull);
+        expect(await registry.getLatestSnapshot('doc'), isNull);
+        expect(await registry.documentIds, isEmpty);
+        expect(backend.opened, ['doc']);
+      }
+
+      test('exists for no lookup, until its last write and after', () async {
+        await open();
+        final delete = catalog.removeGate = Completer<void>();
+
+        final removing = registry.removeDocument('doc');
+        await expectGone();
+        write.complete();
+        await pumpEventQueue();
+        await expectGone();
+        delete.complete();
+        await removing;
+        await expectGone();
+        await registry.close();
+      });
+
+      test('does not exist for a lookup that waits for a release', () async {
+        await open();
+
+        final releasing = registry.releaseDocument('doc');
+        final found = registry.getDocument('doc');
+        await pumpEventQueue();
+        final removing = registry.removeDocument('doc');
+        write.complete();
+        await Future.wait([releasing, removing]);
+
+        expect(await found, isNull);
+        await expectGone();
+        await registry.close();
+      });
+
+      test('does not exist for a lookup that began before', () async {
+        await open();
+        write.complete();
+        await registry.releaseDocument('doc');
+        final read = catalog.readGate = Completer<void>();
+
+        final found = registry.getDocument('doc');
+        await pumpEventQueue();
+        await registry.removeDocument('doc');
+        read.complete();
+
+        expect(await found, isNull);
+        await expectGone();
+        await registry.close();
+      });
+
+      test('starts again empty when it is added meanwhile', () async {
+        await open();
+        final removing = registry.removeDocument('doc');
+        final adding = registry.addDocument('doc');
+        await pumpEventQueue();
+        expect(await registry.hasDocument('doc'), isFalse);
+
+        backend.writeGate = null;
+        write.complete();
+        await Future.wait([removing, adding]);
+
+        final document = (await registry.getDocument('doc'))!;
+        expect(document.isDisposed, isFalse);
+        expect(document.exportChanges(), isEmpty);
+        expect(await registry.documentIds, {'doc'});
+        await registry.close();
+      });
+
+      test('goes once when it is removed twice', () async {
+        await open();
+        final removals = [
+          registry.removeDocument('doc'),
+          registry.removeDocument('doc'),
+        ];
+        write.complete();
+        await Future.wait(removals);
+
+        await expectGone();
+        expect(backend.closed, ['doc']);
+        await registry.close();
+      });
+
+      test('exists again when the removal fails', () async {
+        await open();
+        final fault = backend.closeFaults['doc'] = OriginalFault();
+        final removing = expectLater(
+          registry.removeDocument('doc'),
+          throwsA(same(fault.error)),
+        );
+        expect(await registry.hasDocument('doc'), isFalse);
+        write.complete();
+        await removing;
+        backend.closeFaults.clear();
+
+        expect(await registry.documentIds, {'doc'});
+        final document = (await registry.getDocument('doc'))!;
+        expect(document.exportChanges(), hasLength(1));
+        await registry.close();
+      });
+
+      test('is gone once close ends', () async {
+        await open();
+        final delete = catalog.removeGate = Completer<void>();
+        final removing = registry.removeDocument('doc');
+        var isClosed = false;
+        final closing = registry.close().then((_) => isClosed = true);
+        write.complete();
+        await pumpEventQueue();
+        expect(isClosed, isFalse);
+        delete.complete();
+        await closing;
+
+        expect(await registry.documentIds, isEmpty);
+        await removing;
+      });
     });
 
     test('releaseDocument writes what is waiting and keeps serving the id',

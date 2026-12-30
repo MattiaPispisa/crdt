@@ -100,6 +100,8 @@
 - `PersistentServerRegistry` opens a document again after its release failed.
 - `PersistentServerRegistry.releaseDocument` keeps a document open when its last write fails: the
   write was lost. `onError` reports it, and the next release tries again.
+- `PersistentServerRegistry.removeDocument`: an edit that arrives during the removal no longer brings the
+  document back. `addDocument` waits for the removal and starts an empty one.
 - A client that joins while `PersistentServerRegistry` writes a snapshot gets that snapshot: it no longer
   misses the changes the snapshot pruned.
 - A `WebSocketServer` whose registry fails on a change or on a status request closes the session 10
