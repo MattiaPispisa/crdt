@@ -737,12 +737,6 @@ class FugueTree<T> {
       return ancestor.offset < descendant.offset;
     }
 
-    // An inner element's one right child is the next element of its own run,
-    // and the descendant is in another run.
-    final isLast = ancestor.offset == ancestor.run.length - 1;
-    if (!isLast) {
-      return false;
-    }
     if (ancestor.run.rightChildren.isEmpty) {
       return false;
     }

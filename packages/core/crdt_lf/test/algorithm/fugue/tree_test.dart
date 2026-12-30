@@ -68,6 +68,44 @@ void main() {
       expect(tree.values(), equals(['first', 'second']));
     });
 
+    test('origin inside a run is an ancestor of what hangs off its tail', () {
+      const root = FugueElementID.nullID;
+      FugueElementID id(int peer, int counter) => FugueElementID(
+            PeerId.parse('00000000-0000-4000-8000-00000000000$peer'),
+            counter,
+          );
+      final chain = [
+        (id: id(1, 0), left: root(), right: root()),
+        (id: id(1, 1), left: id(1, 0), right: root()),
+        (id: id(1, 2), left: id(1, 1), right: root()),
+      ];
+      final tail = (id: id(2, 0), left: id(1, 2), right: root());
+      final inner = (id: id(3, 0), left: id(1, 0), right: id(2, 0));
+      // Lands after the first element, so it cuts the run there.
+      final cutter = (id: id(4, 0), left: id(1, 0), right: id(1, 1));
+
+      // Both orders are causal. Only the second one cuts before [inner].
+      for (final ops in [
+        [...chain, tail, inner, cutter],
+        [...chain, tail, cutter, inner],
+      ]) {
+        final tree = FugueTree<FugueElementID>.empty();
+        for (final op in ops) {
+          tree.insert(
+            newID: op.id,
+            value: op.id,
+            leftOrigin: op.left,
+            rightOrigin: op.right,
+          );
+        }
+
+        expect(
+          tree.values(),
+          equals([id(1, 0), id(4, 0), id(1, 1), id(1, 2), id(3, 0), id(2, 0)]),
+        );
+      }
+    });
+
     test('insert throws on duplicate node', () {
       final tree = FugueTree<dynamic>.empty();
       final peerId = PeerId.parse('4e91a152-582f-4f46-8944-c2c2e8b217ff');

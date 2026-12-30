@@ -99,6 +99,68 @@ void main() {
       expect(list.value, equals(['Brave', '!']));
     });
 
+    test('cached value matches a replay whatever order changes arrive in', () {
+      PeerId peer(int n) =>
+          PeerId.parse('00000000-0000-4000-8000-00000000000$n');
+      (CRDTDocument, CRDTFugueMovableListHandler<String>) replica(int n) {
+        final doc = CRDTDocument(documentId: 'doc', peerId: peer(n));
+        final list = CRDTFugueMovableListHandler<String>(
+          doc,
+          'l',
+          handlerType: 'CRDTFugueMovableListHandler<String>',
+        );
+        return (doc, list);
+      }
+
+      // The two moves leave 'a' and 'b' in slots of one run.
+      final (seed, seedList) = replica(1);
+      seedList
+        ..insertAll(0, ['a', 'b'])
+        ..move(0, 1)
+        ..move(0, 1)
+        ..insert(2, 'c');
+      final history = seed.exportChanges();
+
+      List<Change> concurrent(
+        int n,
+        void Function(CRDTFugueMovableListHandler<String> list) edit,
+      ) {
+        final (doc, list) = replica(n);
+        doc.importChanges(history);
+        edit(list);
+        return doc.exportChanges(fromVersionVector: seed.getVersionVector());
+      }
+
+      // Between 'a' and 'c', with 'b' gone: the right origin is not the next
+      // slot of the tree.
+      final y = concurrent(
+        2,
+        (list) => list
+          ..delete(1)
+          ..insert(1, 'y'),
+      );
+      // Between 'a' and 'b': cuts the run.
+      final z = concurrent(3, (list) => list.insert(1, 'z'));
+
+      for (final order in [
+        [y, z],
+        [z, y],
+      ]) {
+        final (doc, list) = replica(4);
+        doc.importChanges(history);
+        for (final changes in order) {
+          // A read keeps the cache alive, so the import advances it.
+          list.value;
+          doc.importChanges(changes);
+        }
+        final cached = List.of(list.value);
+        list.invalidateCache();
+
+        expect(cached, equals(['a', 'z', 'y', 'c']));
+        expect(list.value, equals(cached));
+      }
+    });
+
     test('single-element move within the same document', () {
       final doc = CRDTDocument(
         peerId: PeerId.parse('45ee6b65-b393-40b7-9755-8b66dc7d0518'),
