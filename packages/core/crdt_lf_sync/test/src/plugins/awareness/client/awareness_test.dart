@@ -238,6 +238,32 @@ void main() {
       });
     });
 
+    test('an update held back goes with the initial metadata sent meanwhile',
+        () {
+      fakeAsync((async) {
+        final named = ClientAwarenessPlugin(initialMetadata: {'name': 'Ada'});
+        final client = MockCRDTSessionClient(
+          document: doc,
+          author: doc.peerId,
+          plugins: [named],
+        );
+
+        named
+          ..updateLocalState({'cursor': 1})
+          ..updateLocalState({'cursor': 2})
+          ..onConnected();
+        async.elapse(window);
+
+        expect(client.sentMessages, hasLength(3));
+        expect(
+          (client.sentMessages.last as AwarenessUpdateMessage).state.metadata,
+          {'cursor': 2, 'name': 'Ada'},
+        );
+        named.dispose();
+        client.dispose();
+      });
+    });
+
     test('an update held back does not go under the id of an old session', () {
       fakeAsync((async) {
         plugin

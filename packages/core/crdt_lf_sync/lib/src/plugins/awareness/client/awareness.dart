@@ -171,12 +171,7 @@ class ClientAwarenessPlugin extends ClientSyncPlugin
       if (client.sessionId != sessionId) {
         return;
       }
-      _send(
-        AwarenessUpdateMessage(
-          state: state,
-          documentId: client.document.documentId,
-        ),
-      );
+      _sendMyState();
     }
 
     if (throttle) {
@@ -223,7 +218,10 @@ class ClientAwarenessPlugin extends ClientSyncPlugin
   @override
   void onPeerConnected(PeerId peer) {
     _awareness = awareness;
+    _sendMyState();
+  }
 
+  void _sendMyState() {
     final state = myState;
     if (state == null) {
       return;
