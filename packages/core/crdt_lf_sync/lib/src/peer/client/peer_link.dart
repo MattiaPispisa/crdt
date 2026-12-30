@@ -8,6 +8,7 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/client/client_strings.dart';
 import 'package:crdt_lf_sync/src/common/client/handshake_gate.dart';
 import 'package:crdt_lf_sync/src/common/client/incompatibility.dart';
+import 'package:crdt_lf_sync/src/common/client/latched_stream.dart';
 import 'package:crdt_lf_sync/src/common/client/plugin_guard.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
@@ -98,7 +99,7 @@ class PeerLink {
           peerJoinsFragments: true,
         ),
         _gate = HandshakeGate(),
-        _faults = StreamController<SyncFault>.broadcast(),
+        _faults = LatchedStream(),
         _done = Completer<void>(),
         _inbox = SerialQueue() {
     _syncManager = PeerSyncManager(
@@ -125,7 +126,7 @@ class PeerLink {
   final Duration _pingInterval;
   final FrameChannel _channel;
   final HandshakeGate _gate;
-  final StreamController<SyncFault> _faults;
+  final LatchedStream<SyncFault> _faults;
   final Completer<void> _done;
   late final PeerSyncManager _syncManager;
 
@@ -134,7 +135,6 @@ class PeerLink {
 
   PeerLinkState _state = PeerLinkState.idle;
   PeerId? _remotePeer;
-  SyncFault? _lastFault;
   SyncIncompatibility? _incompatibility;
   ErrorMessage? _refusal;
   bool _refusalReported = false;
@@ -155,7 +155,7 @@ class PeerLink {
   Stream<SyncFault> get faults => _faults.stream;
 
   /// The last fault, `null` while there has been none.
-  SyncFault? get lastFault => _lastFault;
+  SyncFault? get lastFault => _faults.value;
 
   /// Why this peer cannot sync with the other one until it is updated, `null`
   /// while it can.
@@ -725,7 +725,6 @@ class PeerLink {
     if (_state == PeerLinkState.closed) {
       return;
     }
-    _lastFault = fault;
     _faults.add(fault);
   }
 

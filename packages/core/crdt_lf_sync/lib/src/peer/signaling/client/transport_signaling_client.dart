@@ -7,6 +7,7 @@ import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/client/connection_lifecycle.dart';
 import 'package:crdt_lf_sync/src/common/client/handshake_gate.dart';
+import 'package:crdt_lf_sync/src/common/client/latched_stream.dart';
 import 'package:crdt_lf_sync/src/common/client/status.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
@@ -41,7 +42,7 @@ class TransportSignalingClient implements SignalingChannel {
             reconnectMaxDelay ?? SignalingProtocol.reconnectMaxDelay,
         _reconnectJitter = reconnectJitter ?? SignalingProtocol.reconnectJitter,
         _handshake = HandshakeGate(),
-        _status = StreamController<ConnectionStatus>.broadcast(),
+        _status = LatchedStream(ConnectionStatus.disconnected),
         _peerEvents = StreamController<SignalingPeerEvent>.broadcast(),
         _payloads = StreamController<SignalingPayload>.broadcast(),
         _errors = StreamController<ErrorMessage>.broadcast(),
@@ -50,7 +51,7 @@ class TransportSignalingClient implements SignalingChannel {
     _lifecycle = ConnectionLifecycle(
       name: 'TransportSignalingClient',
       handshake: _handshake,
-      status: () => _statusValue,
+      status: () => connectionStatusValue,
       updateStatus: _updateStatus,
       isUnsupported: () => _stopped,
       transportFactory: () => Transport.create(connector),
@@ -97,7 +98,7 @@ class TransportSignalingClient implements SignalingChannel {
   final Duration _reconnectMaxDelay;
   final Duration _reconnectJitter;
   final HandshakeGate _handshake;
-  final StreamController<ConnectionStatus> _status;
+  final LatchedStream<ConnectionStatus> _status;
   final StreamController<SignalingPeerEvent> _peerEvents;
   final StreamController<SignalingPayload> _payloads;
   final StreamController<ErrorMessage> _errors;
@@ -105,7 +106,6 @@ class TransportSignalingClient implements SignalingChannel {
   final Set<PeerId> _peers;
   late final ConnectionLifecycle _lifecycle;
 
-  ConnectionStatus _statusValue = ConnectionStatus.disconnected;
   String? _room;
   PeerId? _peerId;
   ErrorMessage? _refusal;
@@ -121,7 +121,7 @@ class TransportSignalingClient implements SignalingChannel {
   PeerId? get peerId => _peerId;
 
   @override
-  ConnectionStatus get connectionStatusValue => _statusValue;
+  ConnectionStatus get connectionStatusValue => _status.value!;
 
   @override
   Stream<ConnectionStatus> get connectionStatus => _status.stream;
@@ -180,7 +180,7 @@ class TransportSignalingClient implements SignalingChannel {
   @override
   Future<void> send(PeerId to, String payload) {
     final room = _room;
-    if (room == null || !_statusValue.isConnected) {
+    if (room == null || !connectionStatusValue.isConnected) {
       throw StateError(
         '[TransportSignalingClient] join a room before sending.',
       );
@@ -234,13 +234,7 @@ class TransportSignalingClient implements SignalingChannel {
     if (_stopped) {
       return;
     }
-    if (status == _statusValue) {
-      return;
-    }
-    _statusValue = status;
-    if (!_status.isClosed) {
-      _status.add(status);
-    }
+    _status.addIfChanged(status);
   }
 
   Future<bool> _performJoin() {
