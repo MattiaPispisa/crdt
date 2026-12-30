@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:greyhound_core/src/l10n/about_text.dart';
 import 'package:greyhound_core/src/l10n/localized_text.dart';
+import 'package:greyhound_core/src/services/error_reports/error_report_sink.dart';
 import 'package:greyhound_core/src/services/room/room_access.dart';
 
 /// What tells one greyhound app apart from another.
@@ -41,6 +42,7 @@ class GreyhoundConfig {
     createClient,
     this.access,
     this.privacyUrl,
+    this.errorReportSink,
   }) : assert(
          (createClient == null) != (access == null),
          'give either createClient or access',
@@ -114,6 +116,8 @@ class GreyhoundConfig {
 
   /// The page with the privacy policy; `null` when the app has none.
   final String? privacyUrl;
+
+  final ErrorReportSink? errorReportSink;
 
   static CRDTSyncClient _needsKey(
     CRDTDocument document,

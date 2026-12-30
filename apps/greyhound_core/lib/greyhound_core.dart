@@ -13,4 +13,6 @@ export 'package:greyhound_core/src/run_greyhound.dart';
 export 'package:greyhound_core/src/screens/about_screen.dart';
 export 'package:greyhound_core/src/screens/changelog_screen.dart';
 export 'package:greyhound_core/src/services/awareness/awareness_service.dart';
+export 'package:greyhound_core/src/services/error_reports/error_report.dart';
+export 'package:greyhound_core/src/services/error_reports/error_report_sink.dart';
 export 'package:greyhound_core/src/services/room/room_access.dart';
