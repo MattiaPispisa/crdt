@@ -105,6 +105,7 @@
 - A `WebSocketServer` whose registry fails on a change or on a status request closes the session 10
   seconds later, so the client sends again: the change was lost, or asked for again without a pause.
 - `InMemoryCRDTServerRegistry.addDocument` keeps a document it already has.
+- `InMemoryCRDTServerRegistry` serves the snapshot a document got by import: a client saw an empty document.
 - With `alignedCompactAfter`, the aligned snapshot is taken again when only some authors wrote, and
   once when two pings align together.
 - A server handles the changes of a client in order: a slow storage no longer drops one as out of sync.

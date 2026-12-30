@@ -64,6 +64,53 @@ void main() {
       expect(await registry.getLatestSnapshot('doc'), snapshot);
     });
 
+    group('serves the snapshot a document got by import', () {
+      late CRDTDocument source;
+      late CRDTFugueTextHandler text;
+      late Snapshot imported;
+
+      setUp(() {
+        source = CRDTDocument(documentId: 'doc');
+        text = CRDTFugueTextHandler(source, 'text')..insert(0, 'a');
+        imported = source.takeSnapshot();
+      });
+
+      test('before it was handed over', () async {
+        registry = InMemoryCRDTServerRegistry(
+          documents: {
+            'doc': CRDTDocument(documentId: 'doc')..importSnapshot(imported),
+          },
+        );
+
+        expect((await registry.getLatestSnapshot('doc'))?.id, imported.id);
+      });
+
+      test('while it is served, also after one it took', () async {
+        await registry.addDocument('doc');
+        await registry.createSnapshot('doc');
+        final document = (await registry.getDocument('doc'))!
+          ..importSnapshot(imported);
+
+        expect(
+          (await registry.getLatestSnapshot('doc'))?.id,
+          document.snapshot?.id,
+        );
+      });
+
+      test('unless a newer one was handed over', () async {
+        final document = CRDTDocument(documentId: 'doc')
+          ..importSnapshot(imported);
+        text.insert(1, 'b');
+        final newer = source.takeSnapshot();
+        registry = InMemoryCRDTServerRegistry(
+          documents: {'doc': document},
+          snapshots: {'doc': newer},
+        );
+
+        expect((await registry.getLatestSnapshot('doc'))?.id, newer.id);
+      });
+    });
+
     test('removes documents and their snapshots', () async {
       await registry.addDocument('doc');
       await registry.createSnapshot('doc');

@@ -35,7 +35,7 @@ mixin SlowRegistryCalls on CRDTServerRegistry, SlowCalls<RegistryCall> {
 /// A slow registry that keeps its documents in memory.
 class SlowRegistry extends InMemoryCRDTServerRegistry
     with SlowCalls<RegistryCall>, SlowRegistryCalls {
-  SlowRegistry({super.documents, super.snapshots});
+  SlowRegistry({super.documents});
 }
 
 /// A slow registry that stores its documents.

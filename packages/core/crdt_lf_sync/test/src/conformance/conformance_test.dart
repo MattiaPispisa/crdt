@@ -36,6 +36,8 @@ const _serverLimit =
 const _clientLimit = 'a first state over the limit of the client stops it';
 const _aligned = 'nothing is lost when the server takes an aligned snapshot';
 const _restart = 'nothing is lost when the server restarts on what it stored';
+const _compactedRestart =
+    'nothing is lost when the server restarts on a compacted copy';
 const _relayRestart =
     'nothing is lost when the relay restarts on what it stored';
 const _signalingRestart = 'nothing is lost when the signaling host restarts';
@@ -51,6 +53,7 @@ const _failures = <String, Map<String, String>>{
   'loses a change that crosses another': {
     _sameTime: FinalChecks.edits,
     _aligned: FinalChecks.edits,
+    _compactedRestart: FinalChecks.edits,
   },
   'loses the edits of an offline client': {
     _offline: FinalChecks.edits,
@@ -58,6 +61,7 @@ const _failures = <String, Map<String, String>>{
     _snapshot: FinalChecks.edits,
     _goesOn: FinalChecks.connected,
     _aligned: FinalChecks.edits,
+    _compactedRestart: FinalChecks.edits,
   },
   'loses the edits of a cut connection': {_cut: FinalChecks.edits},
   'loses the edits of a client that left': {
@@ -96,6 +100,7 @@ const _failures = <String, Map<String, String>>{
   'loses the snapshots': {
     _snapshot: FinalChecks.edits,
     _aligned: FinalChecks.edits,
+    _compactedRestart: FinalChecks.edits,
   },
   'claims to hold every change': {
     _stops: '<ConnectionStatus.error>',

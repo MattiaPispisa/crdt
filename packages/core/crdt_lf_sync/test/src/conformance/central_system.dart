@@ -171,18 +171,21 @@ class InMemoryCentralSystem extends CentralSystem<SlowRegistry> {
   SlowRegistry emptyRegistry() => SlowRegistry();
 
   @override
+  Map<String, Future<void> Function()> get extras => {
+        ...super.extras,
+        'the server restarts on a compacted copy': () async {
+          await compact();
+          await restart();
+        },
+      };
+
+  @override
   Future<void> restart() async {
     final held = registry.documents[Room.documentId]!;
-    final snapshot = held.snapshot;
     final copy = CRDTDocument(documentId: held.documentId, peerId: held.peerId)
-      ..import(snapshot: snapshot, changes: held.exportChanges());
+      ..import(snapshot: held.snapshot, changes: held.exportChanges());
     await host.dispose();
-    await start(
-      SlowRegistry(
-        documents: {Room.documentId: copy},
-        snapshots: {if (snapshot != null) Room.documentId: snapshot},
-      ),
-    );
+    await start(SlowRegistry(documents: {Room.documentId: copy}));
   }
 }
 

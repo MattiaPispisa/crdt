@@ -93,7 +93,13 @@ class InMemoryCRDTServerRegistry
 
   @override
   Future<Snapshot?> getLatestSnapshot(String documentId) async {
-    return _snapshots[documentId];
+    final kept = _snapshots[documentId];
+    // The feed does not report a snapshot that the document got by import.
+    final held = _documents[documentId]?.snapshot;
+    final isKeptNewest = held == null ||
+        (kept?.versionVector.isStrictlyNewerOrEqualThan(held.versionVector) ??
+            false);
+    return isKeptNewest ? kept : held;
   }
 
   /// Disposes every document and forgets it.
