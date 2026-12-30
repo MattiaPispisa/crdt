@@ -10,11 +10,13 @@ import 'dart:io';
 import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_hive/crdt_lf_hive.dart';
+import 'package:en_logger/en_logger.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:greyhound_core/src/application/application.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:hive/hive.dart';
 
+import 'helpers/fake_access.dart';
 import 'helpers/fake_rooms.dart';
 import 'helpers/memory_storage.dart';
 import 'helpers/test_config.dart';
@@ -214,6 +216,30 @@ void main() {
       blocked.complete();
       expect(await deleted, isTrue);
       expect(cubit.state.rooms, isEmpty);
+    });
+
+    test('logs each failure with its code', () async {
+      final listError = StateError('list');
+      final deleteError = StateError('delete');
+      final closeError = StateError('close');
+      final storage = await useFakeRooms(['abc123']);
+      final entries = <EnLoggerEntry>[];
+      await recordLogs(entries: entries);
+      final cubit = RoomsCubit(config: getIt(), storage: MemoryStorage());
+
+      storage.listError = listError;
+      await cubit.loadStored();
+      cubit.trackClosing('abc123', Future.error(closeError));
+      await cubit.closingOf('abc123');
+      storage.deleteError = deleteError;
+      expect(await cubit.delete('abc123'), isFalse);
+      await pumpEventQueue();
+
+      expect(codedErrors(entries), [
+        ('room.list', listError),
+        ('room.close', closeError),
+        ('room.delete', deleteError),
+      ]);
     });
 
     test('a deletion ends quietly after the cubit is closed', () async {

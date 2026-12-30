@@ -283,10 +283,48 @@ void main() {
         );
         expect(entry.error, same(fault.error));
         expect(entry.stackTrace, same(fault.stackTrace));
+        // A lost connection has no code.
+        expect(entry.tags, {'detail': fault.reason});
       }
       await tester.pumpWidget(const SizedBox());
       await settleRoom(tester);
     }
+  });
+
+  testRoom('logs an error with its code', (tester) async {
+    final storageError = StateError('storage');
+    final createError = StateError('create');
+    final fault = SyncFault(
+      reason: 'apply the changes',
+      error: StateError('fault'),
+    );
+    final access = FakeAccess()..connectFault = fault;
+    await useAccess(access, storageError: storageError);
+    final entries = <EnLoggerEntry>[];
+    await recordLogs(entries: entries);
+    final room = await _pumpRoom(tester);
+    expect(tester.takeException(), same(storageError));
+
+    access
+      ..connectFault = null
+      ..createError = createError;
+    unawaited(room()!.reopen(password: 'second-one'));
+    await settleRoom(tester);
+    expect(tester.takeException(), same(storageError));
+
+    expect(
+      codedErrors(entries),
+      unorderedEquals([
+        ('room.storage', storageError),
+        ('sync.data', fault.error),
+        ('room.key.create', createError),
+        ('room.storage', storageError),
+      ]),
+    );
+    expect(
+      entries.where((e) => e.tags['code'] == 'sync.data').single.tags['detail'],
+      fault.reason,
+    );
   });
 
   group('a full room', () {

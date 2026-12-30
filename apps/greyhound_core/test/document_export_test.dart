@@ -3,10 +3,12 @@
 
 import 'dart:convert';
 
+import 'package:en_logger/en_logger.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:greyhound_core/src/services/export/document_export.dart';
 
+import 'helpers/fake_access.dart';
 import 'helpers/recording_file_saver.dart';
 import 'helpers/test_config.dart';
 
@@ -101,6 +103,27 @@ void main() {
       expect(saver.fileName, 'notes.pdf');
       expect(saver.mimeType, 'application/pdf');
       expect(utf8.decode(saver.bytes!.sublist(0, 5)), '%PDF-');
+    });
+
+    test('logs a failure with its code, and rethrows it', () async {
+      final entries = <EnLoggerEntry>[];
+      await recordLogs(entries: entries);
+      final error = StateError('disk');
+
+      await expectLater(
+        DocumentExporter(
+          config: testConfig,
+          saver: RecordingFileSaver()..error = error,
+        ).export(
+          markdown: '# Notes',
+          format: ExportFormat.markdown,
+          fileName: 'notes',
+        ),
+        throwsA(same(error)),
+      );
+      await pumpEventQueue();
+
+      expect(codedErrors(entries), [('export', error)]);
     });
 
     test('reports a save dialog the user closed', () async {

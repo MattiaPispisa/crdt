@@ -16,6 +16,7 @@ import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/logging/app_logger.dart';
 import 'package:greyhound_core/src/services/awareness/'
     'awareness_service.dart';
+import 'package:greyhound_core/src/services/error_reports/error_codes.dart';
 import 'package:greyhound_core/src/services/room/room_access.dart';
 import 'package:greyhound_core/src/services/room/room_session.dart';
 
@@ -109,6 +110,7 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
           'Cannot create the key of room $roomId',
           error: error,
           stackTrace: stackTrace,
+          tags: const {'code': ErrorCodes.roomKeyCreate},
         );
       }
       if (!mounted) {
@@ -167,6 +169,7 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
             'Room $room: ${fault.kind.name} fault, ${fault.reason}',
             error: fault.error,
             stackTrace: fault.stackTrace,
+            tags: {'code': ?ErrorCodes.ofFault(fault), 'detail': fault.reason},
           ),
         );
         return client;
@@ -280,6 +283,7 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
         'Cannot save the key of room $roomId',
         error: error,
         stackTrace: stackTrace,
+        tags: const {'code': ErrorCodes.roomKeySave},
       );
     }
   }
@@ -294,6 +298,7 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
       'Local storage of room $roomId failed',
       error: error,
       stackTrace: stackTrace,
+      tags: const {'code': ErrorCodes.roomStorage},
     );
     FlutterError.reportError(
       FlutterErrorDetails(

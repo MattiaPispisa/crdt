@@ -1,6 +1,8 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'dart:developer' as developer;
+
 import 'package:en_logger/en_logger.dart';
 import 'package:flutter/foundation.dart';
 
@@ -27,7 +29,9 @@ enum LogScope {
   settings('Settings'),
 
   /// Exported files.
-  export('Export');
+  export('Export'),
+
+  uncaught('Uncaught');
 
   const LogScope(this.prefix);
 
@@ -47,6 +51,7 @@ const _printHandlerId = 'print';
 EnLogger createAppLogger({
   bool release = kReleaseMode,
   void Function(Object? line) printLog = print,
+  DeveloperLogCallback developerLog = developer.log,
 }) {
   final logger = EnLogger(
     defaultPrefixFormat: const PrefixFormat.snakeSquare(),
@@ -55,7 +60,7 @@ EnLogger createAppLogger({
         _printHandlerId: EnLoggerHandlerConfig(minSeverity: Severity.warning),
       },
     ),
-  )..addHandler(DevLogHandler());
+  )..addHandler(_DeveloperLogHandler(developerLog));
   if (release) {
     logger.addHandler(
       PrintLogHandler.custom(
@@ -66,4 +71,18 @@ EnLogger createAppLogger({
     );
   }
   return logger;
+}
+
+class _DeveloperLogHandler extends EnLoggerHandler {
+  _DeveloperLogHandler(DeveloperLogCallback developerLog)
+    : _handler = DevLogHandler.custom(logCallback: developerLog);
+
+  final DevLogHandler _handler;
+
+  @override
+  bool can({required Severity severity, String? prefix}) =>
+      prefix != LogScope.uncaught.prefix;
+
+  @override
+  void write(EnLoggerEntry entry) => _handler.write(entry);
 }

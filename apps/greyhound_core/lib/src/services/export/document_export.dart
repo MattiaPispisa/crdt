@@ -9,6 +9,7 @@ import 'package:en_logger/en_logger.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/logging/app_logger.dart';
+import 'package:greyhound_core/src/services/error_reports/error_codes.dart';
 import 'package:greyhound_core/src/services/export/html_export.dart';
 import 'package:greyhound_core/src/services/export/pdf_export.dart';
 import 'package:greyhound_core/src/services/file_saver/file_saver.dart';
@@ -86,6 +87,7 @@ class DocumentExporter {
         'Export of $file failed',
         error: error,
         stackTrace: stackTrace,
+        tags: const {'code': ErrorCodes.export},
       );
       rethrow;
     }

@@ -11,6 +11,7 @@ import 'package:greyhound_core/src/application/application.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/logging/app_logger.dart';
+import 'package:greyhound_core/src/services/error_reports/uncaught_errors.dart';
 import 'package:greyhound_core/src/widgets/code_element_builder.dart'
     show warmUpHighlight;
 import 'package:hive/hive.dart';
@@ -21,9 +22,19 @@ import 'package:path_provider/path_provider.dart';
 /// storage and runs [GreyhoundApp].
 ///
 /// Call it once, from `main`.
-Future<void> runGreyhound(GreyhoundConfig config) async {
+Future<void> runGreyhound(
+  GreyhoundConfig config, {
+  bool inErrorZone = kIsWeb,
+}) => inErrorZone && config.errorReportSink != null
+    ? runInErrorZone(() => _start(config))
+    : _start(config);
+
+Future<void> _start(GreyhoundConfig config) async {
   WidgetsFlutterBinding.ensureInitialized();
   setupServiceLocator(config);
+  if (config.errorReportSink != null) {
+    logUncaughtErrors(logger: loggerFor(LogScope.uncaught));
+  }
   // Now, so a link that arrives while the storage opens is not lost.
   getIt<GoRouter>();
   final logger = loggerFor(LogScope.app);

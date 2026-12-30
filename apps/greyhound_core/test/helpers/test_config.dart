@@ -45,9 +45,14 @@ final GreyhoundConfig otherConfig = _otherConfig(
   () => CRDTHive.open(registryBoxName: 'other_documents'),
 );
 
+/// [otherConfig], sending its error reports to [sink].
+GreyhoundConfig reportingConfig(ErrorReportSink sink) =>
+    _otherConfig(otherConfig.openRoomStorage, errorReportSink: sink);
+
 GreyhoundConfig _otherConfig(
-  Future<CRDTStorageBackend> Function() openRoomStorage,
-) => GreyhoundConfig(
+  Future<CRDTStorageBackend> Function() openRoomStorage, {
+  ErrorReportSink? errorReportSink,
+}) => GreyhoundConfig(
   appName: 'Other App',
   logoAsset: 'assets/images/other_logo.png',
   themeSeed: const Color(0xFF2C3E6B),
@@ -89,6 +94,7 @@ GreyhoundConfig _otherConfig(
   onRoomDeleted: testConfig.onRoomDeleted,
   serverDescription: 'other server',
   privacyUrl: 'https://example.com/privacy',
+  errorReportSink: errorReportSink,
 );
 
 /// Registers [otherConfig] until the end of the current test, with its storage
