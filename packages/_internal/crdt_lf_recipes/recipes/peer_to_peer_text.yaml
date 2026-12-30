@@ -19,7 +19,7 @@ files:
     label: lib/note_page.dart
   - path: packages/adapters/sync/webrtc/flutter_example/lib/main.dart
     label: lib/main.dart
-test: packages/adapters/sync/webrtc/flutter_example/test/note_page_test.dart
+test: packages/adapters/sync/webrtc/flutter_example/test/note_page_vm_test.dart
 keyPoints:
   - "The signaling server sees the document ids, the peer ids and the IP addresses, never the text."
   - "Two peers sync only while both are online: no server keeps a copy."

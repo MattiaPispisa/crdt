@@ -385,8 +385,8 @@ jobs:
       - name: 🧪 Run Tests
         run: melos run test --no-select
 
-  # The page test of flutter_example opens two real WebRTC peers in Chrome,
-  # against the signaling server of example/.
+  # The signaling server of example/, and the page of flutter_example/ against
+  # it. crdt_webrtc_sync tests the WebRTC links, in Chrome.
   crdt_webrtc_sync_examples:
     needs: changes
     if: >-
@@ -411,19 +411,8 @@ jobs:
         run: melos run analyze
       - name: 🧪 Run Tests
         run: melos run test --no-select
-      - name: 🌐 Run Tests (Chrome)
-        run: melos run test_chrome --no-select
       - name: 🧪 Run Tests (Flutter)
         run: melos run test_flutter --no-select
-      # flutter test takes no browser flags. Without this one, two peers of
-      # one Chrome may never connect.
-      - name: 🌐 Run Tests (Flutter, Chrome)
-        working-directory: packages/adapters/sync/webrtc/flutter_example
-        run: |
-          chrome="$RUNNER_TEMP/chrome"
-          printf '#!/bin/sh\nexec google-chrome --disable-features=WebRtcHideLocalIpsWithMdns "$@"\n' > "$chrome"
-          chmod +x "$chrome"
-          CHROME_EXECUTABLE="$chrome" flutter test --platform chrome
 
   editor_conformance:
     needs: changes
