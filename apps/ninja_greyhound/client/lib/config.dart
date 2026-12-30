@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:crdt_lf_hive/crdt_lf_hive.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:greyhound_core/greyhound_core.dart';
 
 import 'package:ninja_greyhound_client/about/about.dart';
 import 'package:ninja_greyhound_client/room_access.dart';
+import 'package:ninja_greyhound_client/sentry_sink.dart';
 
 export 'package:ninja_greyhound_client/room_access.dart';
 
@@ -149,6 +151,10 @@ senha. O servidor STUN vê o seu endereço IP.''',
   onRoomDeleted: _access.forgetKey,
   serverDescription: 'signaling server at $kSignalingUrl',
   privacyUrl: '${kAppUrl}privacy.html',
+  errorReportSink: createSentrySink(
+    isRelease: kReleaseMode,
+    dsn: const String.fromEnvironment('NINJA_SENTRY_DSN'),
+  ),
 );
 
 // Every name is its own: on the web both greyhound apps share one origin.

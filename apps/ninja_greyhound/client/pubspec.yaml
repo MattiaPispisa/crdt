@@ -18,6 +18,9 @@ dependencies:
   greyhound_core:
     path: ../../greyhound_core
   hive: ^2.0.0
+  http: ^1.7.0
+  package_info_plus: ^10.2.2
+  sentry: ^10.10.0
 
 dev_dependencies:
   flutter_launcher_icons: ^0.14.4
