@@ -14,6 +14,7 @@ import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_channel.dart';
 import 'package:crdt_lf_sync/src/common/common/message.dart'
     show MessageUrgency;
+import 'package:crdt_lf_sync/src/common/common/serial_queue.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/plugin/client.dart';
 import 'package:crdt_lf_sync/src/common/plugin/common.dart';
@@ -99,7 +100,7 @@ class PeerLink {
         _gate = HandshakeGate(),
         _faults = StreamController<SyncFault>.broadcast(),
         _done = Completer<void>(),
-        _inbox = Future<void>.value() {
+        _inbox = SerialQueue() {
     _syncManager = PeerSyncManager(
       document: document,
       send: _send,
@@ -129,7 +130,7 @@ class PeerLink {
   late final PeerSyncManager _syncManager;
 
   // Incoming messages are handled one at a time, in order, behind this.
-  Future<void> _inbox;
+  final SerialQueue _inbox;
 
   PeerLinkState _state = PeerLinkState.idle;
   PeerId? _remotePeer;
@@ -177,7 +178,7 @@ class PeerLink {
     // The other peer's messages wait until this hello is queued, so it always
     // goes before anything this peer answers.
     final helloQueued = Completer<void>();
-    _inbox = helloQueued.future;
+    unawaited(_inbox.run(() => helloQueued.future));
     _incoming = _connection.incoming.listen(
       _receive,
       onError: (Object error, StackTrace stackTrace) => unawaited(
@@ -375,7 +376,7 @@ class PeerLink {
     }
 
     final received = message;
-    _inbox = _inbox.then((_) => _handle(received));
+    unawaited(_inbox.run(() => _handle(received)));
   }
 
   /// Refuses the peer: each new link would download its hello again.

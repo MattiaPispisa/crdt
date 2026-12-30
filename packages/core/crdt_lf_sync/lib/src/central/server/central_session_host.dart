@@ -10,6 +10,7 @@ import 'package:crdt_lf_sync/src/central/server/central_server_strings.dart';
 import 'package:crdt_lf_sync/src/central/server/registry.dart';
 import 'package:crdt_lf_sync/src/central/server/server_event.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/common/serial_queue.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
 import 'package:crdt_lf_sync/src/common/server/event.dart';
@@ -53,7 +54,7 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
     int? alignedCompactAfter,
   })  : _serverRegistry = serverRegistry,
         _alignedCompactAfter = alignedCompactAfter,
-        _aligning = <String, Future<void>>{} {
+        _aligning = <String, SerialQueue>{} {
     if (alignedCompactAfter != null && alignedCompactAfter <= 0) {
       throw ArgumentError.value(
         alignedCompactAfter,
@@ -69,8 +70,8 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
 
   StreamSubscription<ServerSnapshot>? _registrySnapshots;
 
-  // The last run of each document being aligned, so the next one waits.
-  final Map<String, Future<void>> _aligning;
+  // One queue for each document being aligned, dropped once idle.
+  final Map<String, SerialQueue> _aligning;
 
   /// The registry holding the documents this host serves.
   CRDTServerRegistry get serverRegistry => _serverRegistry;
@@ -220,15 +221,19 @@ class CentralSessionHost extends SessionHostServer<CentralClientSession> {
       _alignDocument(documentId);
 
   Future<void> _alignDocument(String documentId, {int? compactAfter}) {
-    Future<void> align() => _alignNow(documentId, compactAfter: compactAfter);
-    final previous = _aligning[documentId];
-    final run = previous == null ? align() : previous.then((_) => align());
-    final settled = tryCatchIgnore(() => run);
-    _aligning[documentId] = settled;
+    final queue = _aligning.putIfAbsent(
+      documentId,
+      () => SerialQueue(startsAtOnce: true),
+    );
+    final run = queue.run(
+      () => _alignNow(documentId, compactAfter: compactAfter),
+    );
     unawaited(
-      settled.then((_) {
-        // `removeWhere`: `remove` hands back a future nobody awaits.
-        _aligning.removeWhere((_, last) => identical(last, settled));
+      // Not `run.then`: its future would fail too, with nobody to await it.
+      tryCatchIgnore(() => run).then((_) {
+        if (queue.isIdle && identical(_aligning[documentId], queue)) {
+          _aligning.remove(documentId);
+        }
       }),
     );
     return run;

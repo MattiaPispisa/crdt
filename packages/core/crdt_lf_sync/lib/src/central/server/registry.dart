@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_sync/src/common/common/serial_queue.dart';
 import 'package:meta/meta.dart';
 
 /// A snapshot a document just took, and the document it belongs to.
@@ -133,12 +134,12 @@ class DocumentSnapshotFeed {
       : _controller = StreamController<ServerSnapshot>.broadcast(),
         _documents = <String, CRDTDocument>{},
         _subscriptions = <String, StreamSubscription<CRDTDocumentEvent>>{},
-        _reporting = Future<void>.value();
+        _reporting = SerialQueue();
 
   FutureOr<void> Function(ServerSnapshot snapshot)? _onSnapshot;
 
   /// The reports in flight, so the stream gets them in the order taken.
-  Future<void> _reporting;
+  final SerialQueue _reporting;
 
   final StreamController<ServerSnapshot> _controller;
 
@@ -214,10 +215,12 @@ class DocumentSnapshotFeed {
       (_) => true,
       onError: (Object _) => false,
     );
-    _reporting = _reporting.then((_) async {
-      if (await handled && !_controller.isClosed) {
-        _controller.add(snapshot);
-      }
-    });
+    unawaited(
+      _reporting.run(() async {
+        if (await handled && !_controller.isClosed) {
+          _controller.add(snapshot);
+        }
+      }),
+    );
   }
 }

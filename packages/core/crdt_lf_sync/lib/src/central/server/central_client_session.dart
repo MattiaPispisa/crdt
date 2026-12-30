@@ -9,6 +9,7 @@ import 'package:crdt_lf_sync/src/central/common/common.dart';
 import 'package:crdt_lf_sync/src/central/server/central_server_strings.dart';
 import 'package:crdt_lf_sync/src/central/server/registry.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/common/serial_queue.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
@@ -41,7 +42,7 @@ class CentralClientSession extends ClientSession {
     super.maxMessageSize,
     super.plugins,
   })  : _serverRegistry = serverRegistry,
-        _lastQueued = Future<void>.value(),
+        _queue = SerialQueue(),
         _hasFailed = false,
         super.base(
           messageCodec: messageCodec ??
@@ -55,7 +56,8 @@ class CentralClientSession extends ClientSession {
   /// The server registry
   final CRDTServerRegistry _serverRegistry;
 
-  Future<void> _lastQueued;
+  // Handshakes, changes and status requests.
+  final SerialQueue _queue;
 
   // Whether a change failed. Applied without it, a later one would hide that
   // it is missing: the next session gets them all.
@@ -111,21 +113,15 @@ class CentralClientSession extends ClientSession {
     }
   }
 
-  Future<void> _queue(Future<void> Function() work) {
-    final done = _lastQueued.then((_) => work());
-    _lastQueued = tryCatchIgnore(() => done);
-    return done;
-  }
-
   Future<void> _queueRequest(Future<void> Function() work) =>
-      _queue(() async => isClosed ? null : await work());
+      _queue.run(() async => isClosed ? null : await work());
 
   Future<void> _queueChanges({
     required List<Change> changes,
     required String documentId,
   }) =>
       outliveSession(
-        () => _queue(
+        () => _queue.run(
           () => _handleChangesMessage(
             changes: changes,
             documentId: documentId,
