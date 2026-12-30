@@ -66,8 +66,7 @@
 - A client whose document has a newer snapshot than the server's merges the state: it no longer drops
   the changes of others in silence.
 - A client whose snapshot holds changes the server or relay lacks reports a `data` fault and stops
-  sending, so they are no longer lost in silence. A relay client also remembers the ones
-  that a later snapshot hides.
+  sending, so they are no longer lost in silence. A relay client also finds those a later snapshot hides.
 - A change that a snapshot already covers is no longer applied twice, on the server or on the client.
 - A relay client asks for the room state when a change depends on one it lacks, and no longer uploads
   a snapshot that covers it. This also holds after a relay starts again empty.
@@ -78,15 +77,14 @@
 - A relay client no longer gets a partial room when a snapshot is saved while the relay reads it.
 - A change that reaches a relay client while it joins no longer hides older changes of the same author.
 - A relay client no longer stops on a snapshot it cannot merge when it already holds all the changes in it.
-  When it does stop, the changes that come after the snapshot wait: they no longer hide the ones in it.
-  Each one asks for the room state again, so the client goes on as soon as it can.
+- A stopped relay client holds back the changes that follow a snapshot it cannot merge, and asks for the
+  room state again: they no longer hide the changes in the snapshot.
 - A relay server no longer answers a corrupt ping, pong or error as a message of the wrong protocol.
 - A connection lost while it opens is a failed connect: `connect()` returns `false` and it is retried.
 - `disconnect()` cancels the pending handshake, so the next `connect()` opens a new connection.
 - Overlapping `connect()` calls share one connection and one result: a second connection no longer
   opens and stays open after `disconnect()`.
-- A `disconnect()` or `dispose()` at the moment a connection opens closes it: it no longer stays open, nor
-  ends in an uncaught error.
+- A `disconnect()` or `dispose()` while a connection opens closes it, with no uncaught error.
 - A send that ends after its connection is lost no longer sets the status back to `connected`.
 - A send on a lost connection fails: it no longer opens a second connection with no handshake.
 - A relay server ignores a snapshot older than the stored one, or past its last `seq`: log entries are
@@ -98,10 +96,10 @@
 - `CRDTReplica.close` closes the backend even when the storage fails to close.
 - `CRDTReplica.open` rethrows the error of `sync` also when the clean-up fails.
 - `PersistentServerRegistry` opens a document again after its release failed.
-- `PersistentServerRegistry.releaseDocument` keeps a document open when its last write fails: the
-  write was lost. `onError` reports it, and the next release tries again.
+- `PersistentServerRegistry.releaseDocument` keeps a document open when its last write fails, and the
+  next release tries again: the write was lost.
 - `PersistentServerRegistry.removeDocument`: an edit that arrives during the removal no longer brings the
-  document back. `addDocument` waits for the removal and starts an empty one.
+  document back, and `addDocument` waits for the removal.
 - A client that joins while `PersistentServerRegistry` writes a snapshot gets that snapshot: it no longer
   misses the changes the snapshot pruned.
 - A `WebSocketServer` whose registry fails on a change or on a status request closes the session 10

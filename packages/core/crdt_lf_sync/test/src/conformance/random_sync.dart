@@ -93,7 +93,7 @@ void runRandomSyncs(
         limit: const Duration(minutes: 30),
       ),
     );
-    // A run never leaves the thread, which the test files share in a browser.
+    // In a browser the test files share the thread, which a run never frees.
     await pumpEventQueue();
     return log.join('\n');
   }
@@ -114,7 +114,7 @@ void runRandomSyncs(
       if (_printsOutcomes) {
         tearDownAll(() {
           for (final MapEntry(key: outcome, value: count) in outcomes.entries) {
-            // For the script that runs many seeds.
+            // Only for a run of many seeds by hand.
             // ignore: avoid_print
             print('OUTCOME ${profile.name} $outcome=$count');
           }

@@ -135,7 +135,8 @@ class RelaySyncManager {
   /// [document] holds changes that neither its history, the queue nor the
   /// relay has. Nothing is pushed until a later state passes this check.
   ///
-  /// A state this client cannot take in becomes a [SyncFault].
+  /// A state this client cannot take in becomes a [SyncFault]: one for several
+  /// in a row whose snapshot cannot merge.
   /// {@macro sync_fault_not_thrown}
   ///
   /// {@template relay_import_fault}
@@ -407,9 +408,11 @@ class RelaySyncManager {
   ///
   /// [CRDTDocument.importChanges] de-duplicates, so re-delivered blobs are
   /// harmless. A change that lacks a dependency makes it ask for the state of
-  /// the room. Before the first state that goes in, and after one that a
-  /// stopped client cannot merge, a change waits for the next one that does,
-  /// and asks for it, one request at a time.
+  /// the room.
+  ///
+  /// A change waits until a first state of the connection goes in, and while a
+  /// client that stopped pushing could not import the last state. Once a state
+  /// has arrived, a change that waits asks for another, one request at a time.
   ///
   /// A blob this client cannot read becomes a [SyncFault].
   /// {@macro sync_fault_not_thrown}

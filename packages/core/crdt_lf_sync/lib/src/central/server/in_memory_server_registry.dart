@@ -85,7 +85,7 @@ class InMemoryCRDTServerRegistry
   }
 
   /// Keeps the snapshot [createSnapshot] just took, so [getLatestSnapshot]
-  /// can hand it back. There is nowhere else for it to go.
+  /// can hand it back.
   @override
   Future<void> afterSnapshot(String documentId, Snapshot snapshot) async {
     _snapshots[documentId] = snapshot;

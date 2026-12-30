@@ -128,8 +128,8 @@ abstract class ServerSystem<H extends TestHost> extends SyncSystem
         }),
       ];
 
-  /// Makes a [slow] call of [calls] take time, or the next [failing] one fail:
-  /// one of [failingBefore] does nothing then.
+  /// Makes a [slow] call of [calls] take time, or the next [failing] one fail,
+  /// before or after its work. One of [failingBefore] fails only before.
   List<RandomAction> hostileCalls<C extends Enum>(
     SlowCalls<C> Function() calls,
     Random random, {

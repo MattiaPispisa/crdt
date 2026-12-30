@@ -174,7 +174,8 @@ class CentralSyncManager {
   ///
   /// It is also `false`, with one fault per connection, while the snapshot of
   /// [document] holds changes that neither its history nor the server has.
-  /// Local changes are not sent until a later state passes this check.
+  /// Local changes are not sent until a later state passes this check. After
+  /// [onOutOfSync], the fault comes with the second such state.
   ///
   /// A failure becomes a [SyncFault].
   /// {@macro sync_fault_not_thrown}
@@ -362,8 +363,8 @@ enum _Phase {
   joined,
 }
 
-/// How far the client is in finding out what the server lacks, after a change
-/// that it refused.
+/// How far the client is in finding out what the server lacks, after the server
+/// refused a change.
 enum _Recheck { none, asked, askedAgain }
 
 /// What became of the states of one connection.

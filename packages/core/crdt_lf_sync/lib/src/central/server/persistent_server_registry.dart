@@ -247,9 +247,9 @@ class PersistentServerRegistry
   /// [BackendDocumentCatalog]. Use [releaseDocument] to get a document out of
   /// memory and keep it on disk.
   ///
-  /// From this call on the document does not exist, and [addDocument] waits
-  /// for the end to start a new one. When the removal fails, the document
-  /// exists again.
+  /// From this call on the document does not exist. An [addDocument] made
+  /// meanwhile waits for the removal to end, then adds the document again. When
+  /// the removal fails, the document exists again.
   @override
   Future<void> removeDocument(String documentId) {
     final running = _removing[documentId];
@@ -323,9 +323,8 @@ class PersistentServerRegistry
     _OpenDocument? stillOpen;
     try {
       final open = await opening;
-      // A listener reads the document of a snapshot, which opens it again. So
-      // the feed gets the snapshots taken before the release, and not the one
-      // that its last write can take.
+      // Lets the feed see the snapshots taken so far, but not one of the last
+      // write: a listener that reads its document would open it again.
       await Future<void>.delayed(Duration.zero);
       await _feed.untrack(documentId);
       if (mustWrite && !await open.write()) {
