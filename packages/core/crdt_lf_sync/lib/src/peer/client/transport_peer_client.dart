@@ -269,7 +269,7 @@ class TransportPeerClient implements PluginClient {
   }
 
   /// Closes the links, then the plugins, the connector, the signaling channel
-  /// and the streams.
+  /// and the streams. A signaling channel that is not connected closes first.
   @override
   void dispose() {
     if (_disposed) {
@@ -294,13 +294,30 @@ class TransportPeerClient implements PluginClient {
 
   Future<void> _shutDown(List<PeerLink> links) async {
     unawaited(_peerEventsSubscription?.cancel());
-    unawaited(_statusSubscription?.cancel());
     unawaited(_faultsSubscription?.cancel());
     unawaited(_connectorFaultsSubscription?.cancel());
+
+    // The channel can be telling its status right now: it closes after that.
+    Future<void>? closing;
+    Future<void> closeSignaling() =>
+        closing ??= Future.microtask(() => tryCatchIgnore(_signaling.close));
+
+    // Offline, the channel would join the room again while the links close.
+    // Connected, it stays open: the connector may still send through it.
+    void closeSignalingIfOffline() {
+      if (!_signaling.connectionStatusValue.isConnected) {
+        unawaited(_statusSubscription?.cancel());
+        unawaited(closeSignaling());
+      }
+    }
+
+    _statusSubscription?.onData((_) => closeSignalingIfOffline());
+    closeSignalingIfOffline();
     await Future.wait(links.map((link) => link.done));
     await _incomingSubscription?.cancel();
     await tryCatchIgnore(_connector.close);
-    await tryCatchIgnore(_signaling.close);
+    unawaited(_statusSubscription?.cancel());
+    await closeSignaling();
     _emitPeers();
     _setStatus(ConnectionStatus.disconnected);
     await Future.wait([_status.close(), _faults.close(), _peers.close()]);
