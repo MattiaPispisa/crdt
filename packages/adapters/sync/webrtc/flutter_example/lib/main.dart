@@ -9,6 +9,7 @@ void main() {
   runApp(
     const MaterialApp(
       title: 'Note',
+      // The signaling server of `../example`.
       home: NotePage(url: 'ws://localhost:8080'),
     ),
   );

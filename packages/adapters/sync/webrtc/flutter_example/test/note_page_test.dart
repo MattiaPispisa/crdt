@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers/pump_until.dart';
 
+// No STUN server: both peers run on this machine.
 const _offline = <String, dynamic>{'iceServers': <Object>[]};
 
 void main() {

@@ -6,6 +6,11 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_webrtc_sync/crdt_webrtc_sync.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show createPeerConnection;
 
+/// Opens the note in memory, and syncs it with the peers that the signaling
+/// server at [url] introduces.
+///
+/// [configuration] is the RTC configuration of each link: the STUN and TURN
+/// servers.
 Future<CRDTReplica<WebRtcPeerClient>> openNote(
   String url, {
   Map<String, dynamic> configuration = WebRtcPeerConnector.defaultConfiguration,

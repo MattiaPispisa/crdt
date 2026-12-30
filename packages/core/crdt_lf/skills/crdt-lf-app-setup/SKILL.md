@@ -47,6 +47,8 @@ order. Each rule links the page that explains why.
      nested data, saved and synced.
    - [presence-cursors](https://mattiapispisa.it/crdt/docs/recipes/presence-cursors):
      who is in the room, and their carets.
+   - [peer-to-peer-text](https://mattiapispisa.it/crdt/docs/recipes/peer-to-peer-text):
+     Flutter, peer-to-peer sync, no storage.
    - [server-client-sync](https://mattiapispisa.it/crdt/docs/recipes/server-client-sync),
      [relay-rooms](https://mattiapispisa.it/crdt/docs/recipes/relay-rooms):
      a `dart:io` server and its clients.

@@ -385,7 +385,7 @@ jobs:
       - name: 🧪 Run Tests
         run: melos run test --no-select
 
-  # The page tests of both examples open two real WebRTC peers in Chrome,
+  # The page test of flutter_example opens two real WebRTC peers in Chrome,
   # against the signaling server of example/.
   crdt_webrtc_sync_examples:
     needs: changes

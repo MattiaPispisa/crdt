@@ -7,6 +7,8 @@ import 'dart:io';
 import 'package:stream_channel/stream_channel.dart';
 
 Future<void> hybridMain(StreamChannel<Object?> channel) async {
+  // A process: code run by `spawnHybridUri` cannot import the server, as it
+  // does not see the packages of this project.
   final process = await Process.start(Platform.resolvedExecutable, [
     'bin/server.dart',
     '0',

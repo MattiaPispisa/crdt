@@ -9,14 +9,22 @@ import 'package:flutter/material.dart';
 
 import 'open_note.dart';
 
+/// A page that edits one note with the other peers of its room.
 class NotePage extends StatefulWidget {
+  /// Creates the page of the note, introduced to its peers by the signaling
+  /// server at [url].
   const NotePage({
     required this.url,
     this.configuration = WebRtcPeerConnector.defaultConfiguration,
     super.key,
   });
+
+  /// The address of the signaling server.
   final String url;
+
+  /// The RTC configuration of each link: the STUN and TURN servers.
   final Map<String, dynamic> configuration;
+
   @override
   State<NotePage> createState() => _NotePageState();
 }
@@ -75,9 +83,15 @@ class _NotePageState extends State<NotePage> {
 }
 
 // #docregion status
+/// Shows the number of peers linked to [client], or its connection status until
+/// it is in the room.
 class LinkedPeers extends StatelessWidget {
+  /// Creates a chip that follows the links of [client].
   const LinkedPeers({required this.client, super.key});
+
+  /// The client to follow.
   final WebRtcPeerClient client;
+
   @override
   Widget build(BuildContext context) {
     return StreamBuilder(
