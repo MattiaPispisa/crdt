@@ -152,13 +152,7 @@ abstract class ClientSession {
       Message.error(documentId: documentId, code: code, message: reason),
     );
 
-    addSessionEvent(
-      SessionEventGeneric(
-        sessionId: id,
-        type: SessionEventType.error,
-        message: SessionStrings.refused(documentId, reason),
-      ),
-    );
+    addErrorEvent(SessionStrings.refused(documentId, reason));
 
     await close();
   }
@@ -194,15 +188,34 @@ abstract class ClientSession {
     await _send(message);
   }
 
+  /// Like [sendMessage], and ignores a failure: the session reports it.
+  @internal
+  Future<void> sendOrDrop(Message message) =>
+      tryCatchIgnore(() => sendMessage(message));
+
+  /// Answers [ping], then emits [SessionEventType.pingReceived].
+  @internal
+  Future<void> answerPing(PingMessage ping) async {
+    await sendMessage(
+      Message.pong(
+        documentId: ping.documentId,
+        originalTimestamp: ping.timestamp,
+        responseTimestamp: clock.now().millisecondsSinceEpoch,
+      ),
+    );
+
+    addSessionEvent(
+      SessionEventGeneric(
+        sessionId: id,
+        type: SessionEventType.pingReceived,
+        message: SessionStrings.pingReceived,
+      ),
+    );
+  }
+
   Future<bool> _send(Message message) async {
     if (_isClosed) {
-      addSessionEvent(
-        SessionEventGeneric(
-          sessionId: id,
-          type: SessionEventType.error,
-          message: SessionStrings.alreadyClosed,
-        ),
-      );
+      addErrorEvent(SessionStrings.alreadyClosed);
       return false;
     }
 
@@ -210,13 +223,7 @@ abstract class ClientSession {
       final data = _messageCodec.encode(message);
 
       if (data == null) {
-        addSessionEvent(
-          SessionEventGeneric(
-            sessionId: id,
-            type: SessionEventType.error,
-            message: SessionStrings.cannotEncode(message.type.value),
-          ),
-        );
+        addErrorEvent(SessionStrings.cannotEncode(message.type.value));
         return false;
       }
 
@@ -225,14 +232,10 @@ abstract class ClientSession {
         urgent: message.isUrgent,
       );
     } catch (e, stackTrace) {
-      addSessionEvent(
-        SessionEventGeneric(
-          sessionId: id,
-          type: SessionEventType.error,
-          message: SessionStrings.sendFailed(e),
-          error: e,
-          stackTrace: stackTrace,
-        ),
+      addErrorEvent(
+        SessionStrings.sendFailed(e),
+        error: e,
+        stackTrace: stackTrace,
       );
 
       // If we can't send, assume connection is dead
@@ -310,17 +313,13 @@ abstract class ClientSession {
     try {
       message = _messageCodec.decode(frame);
     } catch (e, stackTrace) {
-      addSessionEvent(
-        SessionEventGeneric(
-          sessionId: id,
-          type: SessionEventType.error,
-          message: SessionStrings.decodeFailed(e),
-          data: {
-            'stackTrace': stackTrace,
-          },
-          error: e,
-          stackTrace: stackTrace,
-        ),
+      addErrorEvent(
+        SessionStrings.decodeFailed(e),
+        data: {
+          'stackTrace': stackTrace,
+        },
+        error: e,
+        stackTrace: stackTrace,
       );
       // A frame that throws on the way in is as undecodable as one that
       // decodes to nothing, and the peer is owed the same answer. Without it
@@ -347,14 +346,10 @@ abstract class ClientSession {
     try {
       handleUndecodable(_messageCodec.tryFrameOf(frame));
     } catch (e, stackTrace) {
-      addSessionEvent(
-        SessionEventGeneric(
-          sessionId: id,
-          type: SessionEventType.error,
-          message: SessionStrings.undecodableFailed(e),
-          error: e,
-          stackTrace: stackTrace,
-        ),
+      addErrorEvent(
+        SessionStrings.undecodableFailed(e),
+        error: e,
+        stackTrace: stackTrace,
       );
     }
   }
@@ -364,26 +359,20 @@ abstract class ClientSession {
     FragmentReassemblyException error,
     StackTrace stackTrace,
   ) {
-    addSessionEvent(
-      SessionEventGeneric(
-        sessionId: id,
-        type: SessionEventType.error,
-        message: SessionStrings.joinFailed(error),
-        error: error,
-        stackTrace: stackTrace,
-      ),
+    addErrorEvent(
+      SessionStrings.joinFailed(error),
+      error: error,
+      stackTrace: stackTrace,
     );
 
     unawaited(
-      tryCatchIgnore(
-        () => sendMessage(
-          Message.error(
-            documentId: '',
-            code: error.tooLarge
-                ? Protocol.errorMessageTooLarge
-                : Protocol.errorInvalidMessage,
-            message: error.message,
-          ),
+      sendOrDrop(
+        Message.error(
+          documentId: '',
+          code: error.tooLarge
+              ? Protocol.errorMessageTooLarge
+              : Protocol.errorInvalidMessage,
+          message: error.message,
         ),
       ),
     );
@@ -395,14 +384,10 @@ abstract class ClientSession {
       return;
     }
 
-    addSessionEvent(
-      SessionEventGeneric(
-        sessionId: id,
-        type: SessionEventType.error,
-        message: SessionStrings.connectionError(error),
-        error: error,
-        stackTrace: stackTrace,
-      ),
+    addErrorEvent(
+      SessionStrings.connectionError(error),
+      error: error,
+      stackTrace: stackTrace,
     );
 
     // Close the session on connection error
@@ -432,11 +417,27 @@ abstract class ClientSession {
   /// Emits the event of a message whose handling failed with [error].
   @internal
   void reportHandleFailure(Object error, StackTrace stackTrace) {
+    addErrorEvent(
+      SessionStrings.handleFailed(error),
+      error: error,
+      stackTrace: stackTrace,
+    );
+  }
+
+  /// Emits a [SessionEventType.error] event.
+  @internal
+  void addErrorEvent(
+    String message, {
+    Object? error,
+    StackTrace? stackTrace,
+    Map<String, dynamic>? data,
+  }) {
     addSessionEvent(
       SessionEventGeneric(
         sessionId: id,
         type: SessionEventType.error,
-        message: SessionStrings.handleFailed(error),
+        message: message,
+        data: data,
         error: error,
         stackTrace: stackTrace,
       ),
@@ -490,13 +491,7 @@ abstract class ClientSession {
     final type = Message.getTypeOrNull(data);
 
     if (!_undecodableReported) {
-      addSessionEvent(
-        SessionEventGeneric(
-          sessionId: id,
-          type: SessionEventType.error,
-          message: SessionStrings.undecodable(type: type, bytes: data.length),
-        ),
-      );
+      addErrorEvent(SessionStrings.undecodable(type: type, bytes: data.length));
     }
 
     // Only for a frame that belongs to the protocol. A plugin frame this build
@@ -508,16 +503,14 @@ abstract class ClientSession {
     }
 
     unawaited(
-      tryCatchIgnore(
-        () => sendMessage(
-          Message.error(
-            // Names no document, because this answer is not about one: the
-            // frame it answers did not decode, and it is the frame that would
-            // have said which. A client takes an error that names none.
-            documentId: '',
-            code: Protocol.errorInvalidMessage,
-            message: SessionStrings.unreadableFrame,
-          ),
+      sendOrDrop(
+        Message.error(
+          // Names no document, because this answer is not about one: the
+          // frame it answers did not decode, and it is the frame that would
+          // have said which. A client takes an error that names none.
+          documentId: '',
+          code: Protocol.errorInvalidMessage,
+          message: SessionStrings.unreadableFrame,
         ),
       ),
     );
@@ -564,21 +557,17 @@ abstract class ClientSession {
 
     final timeSinceLastActivity = clock.now().difference(_channel.lastActivity);
 
-    addSessionEvent(
-      SessionEventGeneric(
-        sessionId: id,
-        type: SessionEventType.error,
-        message: SessionStrings.inactive(timeSinceLastActivity.inSeconds),
-        data: {
-          'timeoutThreshold': Protocol.clientTimeout.inSeconds,
-          'lastActivity': _channel.lastActivity.toIso8601String(),
-        },
-        error: TimeoutException(
-          SessionStrings.silent,
-          Protocol.clientTimeout,
-        ),
-        stackTrace: StackTrace.current,
+    addErrorEvent(
+      SessionStrings.inactive(timeSinceLastActivity.inSeconds),
+      data: {
+        'timeoutThreshold': Protocol.clientTimeout.inSeconds,
+        'lastActivity': _channel.lastActivity.toIso8601String(),
+      },
+      error: TimeoutException(
+        SessionStrings.silent,
+        Protocol.clientTimeout,
       ),
+      stackTrace: StackTrace.current,
     );
 
     unawaited(_closeSession(reason: SessionStrings.clientTimeout));

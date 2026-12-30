@@ -3,13 +3,9 @@
 
 import 'dart:async';
 
-import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
-import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session.dart';
-import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
-import 'package:crdt_lf_sync/src/common/server/server_strings.dart';
 import 'package:crdt_lf_sync/src/relay/common/common.dart';
 import 'package:crdt_lf_sync/src/relay/server/compaction.dart';
 import 'package:crdt_lf_sync/src/relay/server/relay_server_strings.dart';
@@ -82,7 +78,7 @@ class RelayClientSession extends ClientSession {
       return _closeAfterFailure(() => _handleStateRequest(message));
     }
     if (message is PingMessage) {
-      return _handlePingMessage(message);
+      return answerPing(message);
     }
   }
 
@@ -104,23 +100,15 @@ class RelayClientSession extends ClientSession {
       // Logged as well as answered: the operator of the relay is the one who
       // can tell the client it connected to the wrong server, and a reply that
       // leaves no trace here says nothing to them.
-      addSessionEvent(
-        SessionEventGeneric(
-          sessionId: id,
-          type: SessionEventType.error,
-          message: RelayServerStrings.centralFrameRefused(type),
-        ),
-      );
+      addErrorEvent(RelayServerStrings.centralFrameRefused(type));
 
       unawaited(
-        tryCatchIgnore(
-          () => sendMessage(
-            Message.error(
-              // Names no document: see ClientSession.handleUndecodable.
-              documentId: '',
-              code: Protocol.errorInvalidMessage,
-              message: RelayServerStrings.wrongProtocol,
-            ),
+        sendOrDrop(
+          Message.error(
+            // Names no document: see ClientSession.handleUndecodable.
+            documentId: '',
+            code: Protocol.errorInvalidMessage,
+            message: RelayServerStrings.wrongProtocol,
           ),
         ),
       );
@@ -274,23 +262,6 @@ class RelayClientSession extends ClientSession {
     await _sendRoomState(message.documentId);
   }
 
-  Future<void> _handlePingMessage(PingMessage message) async {
-    final pongMessage = Message.pong(
-      documentId: message.documentId,
-      originalTimestamp: message.timestamp,
-      responseTimestamp: clock.now().millisecondsSinceEpoch,
-    );
-    await sendMessage(pongMessage);
-
-    addSessionEvent(
-      SessionEventGeneric(
-        sessionId: id,
-        type: SessionEventType.pingReceived,
-        message: SessionStrings.pingReceived,
-      ),
-    );
-  }
-
   /// Send the persisted state of [documentId] as a [RelayWelcomeMessage].
   Future<bool> _sendRoomState(String documentId) async {
     final (snapshot, log) = await _readRoom(documentId);
@@ -338,13 +309,7 @@ class RelayClientSession extends ClientSession {
     if (isSubscribedTo(documentId)) {
       return true;
     }
-    addSessionEvent(
-      SessionEventGeneric(
-        sessionId: id,
-        type: SessionEventType.error,
-        message: RelayServerStrings.notJoined(documentId, action),
-      ),
-    );
+    addErrorEvent(RelayServerStrings.notJoined(documentId, action));
     return false;
   }
 }

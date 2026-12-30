@@ -3,14 +3,12 @@
 
 import 'dart:async';
 
-import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
 import 'package:crdt_lf_sync/src/common/server/event.dart';
-import 'package:crdt_lf_sync/src/common/server/server_strings.dart';
 import 'package:crdt_lf_sync/src/common/server/session_host.dart';
 import 'package:crdt_lf_sync/src/peer/signaling/common/common.dart';
 import 'package:crdt_lf_sync/src/peer/signaling/server/signaling_server_strings.dart';
@@ -333,15 +331,7 @@ class SignalingHost extends SessionHostServer<SignalingSession> {
 
   /// Queues [message] on [session]; a failed send closes that session.
   void _send(SignalingSession session, Message message) {
-    unawaited(_sendOrDrop(session, message));
-  }
-}
-
-Future<void> _sendOrDrop(SignalingSession session, Message message) async {
-  try {
-    await session.sendMessage(message);
-  } catch (_) {
-    // sendMessage already reported the failure and closed the session.
+    unawaited(session.sendOrDrop(message));
   }
 }
 
@@ -395,26 +385,8 @@ class SignalingSession extends ClientSession {
       return _host._forward(this, message);
     }
     if (message is PingMessage) {
-      return _handlePing(message);
+      return answerPing(message);
     }
-  }
-
-  Future<void> _handlePing(PingMessage message) async {
-    await sendMessage(
-      Message.pong(
-        documentId: message.documentId,
-        originalTimestamp: message.timestamp,
-        responseTimestamp: clock.now().millisecondsSinceEpoch,
-      ),
-    );
-
-    addSessionEvent(
-      SessionEventGeneric(
-        sessionId: id,
-        type: SessionEventType.pingReceived,
-        message: SessionStrings.pingReceived,
-      ),
-    );
   }
 
   /// Queues [message], a signal of another peer; `false` when this session
@@ -426,7 +398,7 @@ class SignalingSession extends ClientSession {
     }
     _forwardedBytes += size;
     unawaited(
-      _sendOrDrop(this, message).whenComplete(() => _forwardedBytes -= size),
+      sendOrDrop(message).whenComplete(() => _forwardedBytes -= size),
     );
     return true;
   }
@@ -442,18 +414,9 @@ class SignalingSession extends ClientSession {
 
   /// Answers [code] and records it; the connection stays up.
   void _reject(String room, String code, String reason) {
-    addSessionEvent(
-      SessionEventGeneric(
-        sessionId: id,
-        type: SessionEventType.error,
-        message: reason,
-      ),
-    );
+    addErrorEvent(reason);
     unawaited(
-      _sendOrDrop(
-        this,
-        Message.error(documentId: room, code: code, message: reason),
-      ),
+      sendOrDrop(Message.error(documentId: room, code: code, message: reason)),
     );
   }
 }
