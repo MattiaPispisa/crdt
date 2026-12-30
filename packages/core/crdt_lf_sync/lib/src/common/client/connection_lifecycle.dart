@@ -598,6 +598,12 @@ class ConnectionLifecycle {
     if (_disconnecting != null) {
       return;
     }
+    // A `connect` is replacing this connection. An opening message that fails
+    // at once does so before `isOpening` is set, and counts.
+    final attempt = _attempt;
+    if (attempt != null && !attempt.isOpening && !_handshake.inProgress) {
+      return;
+    }
     _reportConnectionFault(_connection, error, stackTrace);
 
     _handshake.reset();

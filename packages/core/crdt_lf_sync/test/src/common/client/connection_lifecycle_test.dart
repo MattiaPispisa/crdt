@@ -1403,6 +1403,14 @@ void main() {
       });
     });
 
+    test('of an opening message over maxBufferSize tells of the overflow', () {
+      return withClient(maxBufferSize: 1, (client, time) async {
+        expect(await client.connect(), isFalse);
+
+        expect(client.faults.single.error, isA<OutboundBufferOverflow>());
+      });
+    });
+
     /// Connects, then leaves a send in flight, that ends as `sent`.
     Future<({Future<void> sent})> sendInFlight(
       _Client client,
@@ -1473,6 +1481,38 @@ void main() {
         expect(client.statuses, [ConnectionStatus.disconnected]);
         expect(client.connectionLostAt, hasLength(1));
         expect(client.faults, isEmpty);
+      });
+    });
+
+    test('that fails while a connect replaces its connection is no loss', () {
+      return withClient(answer: _acceptAndPong, (client, time) async {
+        final sending = await sendInFlight(client, time);
+        final replaced = client.connector.lastOpened;
+        final closing = replaced.firstCloseGate = Completer<void>();
+        client._updateStatus(ConnectionStatus.error);
+        client.statuses.clear();
+        final connecting = time.run(client.lifecycle.connect);
+        await time.flush();
+        final failures = time.run(
+          () => Future.wait([
+            for (final sent in [sending.sent, client.send(_message(1))])
+              sent.then<Object?>((_) => null, onError: (Object error) => error),
+          ]),
+        );
+
+        replaced.gate!.completeError(StateError('broken'));
+        expect(await time.complete(() => failures), everyElement(isStateError));
+        closing.complete();
+        expect(await time.complete(() => connecting), isTrue);
+        await time.elapse(const Duration(minutes: 1));
+
+        expect(client.faults, isEmpty);
+        expect(client.connectionLostAt, isEmpty);
+        expect(client.dialedAt, hasLength(2));
+        expect(client.statuses, [
+          ConnectionStatus.reconnecting,
+          ConnectionStatus.connected,
+        ]);
       });
     });
 
