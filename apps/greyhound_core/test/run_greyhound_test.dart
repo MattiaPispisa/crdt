@@ -10,6 +10,7 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:greyhound_core/greyhound_core.dart';
@@ -157,6 +158,51 @@ void main() {
 
     expect(failure, isNotNull);
     expect(changed, isTrue);
+  });
+
+  testWidgets('sends the errors after a restart with a saved yes, and stops '
+      'on a no', (tester) async {
+    final support = Directory.systemTemp.createTempSync('greyhound_core');
+    addTearDown(() => support.deleteSync(recursive: true));
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (call) async => support.path,
+    );
+    // The session before this one.
+    await tester.runAsync(() async {
+      final storage = await HydratedStorage.build(
+        storageDirectory: HydratedStorageDirectory(support.path),
+      );
+      await storage.write('OtherUserSettings.errorReportsConsent', 'yes');
+      await storage.close();
+    });
+    await getIt.reset();
+    // An app starts once: the test before this one registered them.
+    Hive.resetAdapters();
+    final sink = RecordingReportSink();
+    final flutterHook = FlutterError.onError;
+    final platformHook = PlatformDispatcher.instance.onError;
+    try {
+      await tester.runAsync(() => runGreyhound(reportingConfig(sink)));
+    } finally {
+      FlutterError.onError = flutterHook;
+      PlatformDispatcher.instance.onError = platformHook;
+    }
+    addTearDown(getIt<GoRouter>().dispose);
+    await tester.pump();
+
+    loggerFor(LogScope.app).error('message', tags: {'code': 'a'});
+    await _pumpUntil(tester, () => sink.calls.contains('send a'));
+
+    final consent = tester
+        .element(find.byType(MaterialApp))
+        .read<ErrorReportConsentCubit>();
+    expect(consent.state, ErrorReportConsent.yes);
+
+    // Not in `runAsync`: the storage also waits for writes of the fake clock.
+    unawaited(consent.choose(accepted: false));
+    await _pumpUntil(tester, () => sink.calls.contains('close'));
+    expect(sink.calls, ['open', 'send a', 'close']);
   });
 
   for (final (name, config, unhandledErrors) in [

@@ -262,6 +262,22 @@ void main() {
       expect(app.sink.calls, ['open', 'close']);
     });
 
+    test('closes an open sink when asked, after it opened', () async {
+      final app = await appWithConsent();
+      await app.reporter.closeSink();
+      expect(app.sink.calls, isEmpty);
+
+      final opening = Completer<void>();
+      app.sink.onOpen = () => opening.future;
+      await app.log('a');
+      final closing = app.reporter.closeSink();
+      expect(app.sink.calls, isEmpty);
+
+      opening.complete();
+      await closing;
+      expect(app.sink.calls, ['open', 'send a', 'close']);
+    });
+
     test('keeps an error of the sink to itself', () async {
       final app = await appWithConsent();
       Never fail() => throw StateError('no network');

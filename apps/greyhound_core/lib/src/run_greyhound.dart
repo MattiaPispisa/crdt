@@ -11,6 +11,9 @@ import 'package:greyhound_core/src/application/application.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/logging/app_logger.dart';
+import 'package:greyhound_core/src/services/error_reports/device_storage.dart';
+import 'package:greyhound_core/src/services/error_reports/error_report_store.dart';
+import 'package:greyhound_core/src/services/error_reports/error_reporter.dart';
 import 'package:greyhound_core/src/services/error_reports/uncaught_errors.dart';
 import 'package:greyhound_core/src/widgets/code_element_builder.dart'
     show warmUpHighlight;
@@ -49,6 +52,9 @@ Future<void> _start(GreyhoundConfig config) async {
         ? HydratedStorageDirectory.web
         : HydratedStorageDirectory(dataPath),
   );
+  if (config.errorReportSink != null) {
+    getIt<ErrorReporter>().start(_errorReportStore(config));
+  }
   logger.info('Settings storage ready');
 
   // Backs the per-room document cache, so a reload without a connection
@@ -66,6 +72,12 @@ Future<void> _start(GreyhoundConfig config) async {
   // screen needs it until the first code block. See `warmUpHighlight`.
   WidgetsBinding.instance.addPostFrameCallback((_) => warmUpHighlight());
 }
+
+// Once the settings storage is open: outside the web, it lives there.
+ErrorReportStore _errorReportStore(GreyhoundConfig config) => ErrorReportStore(
+  settingsKey: config.settingsKey,
+  storage: DeviceStorage.forPlatform(),
+);
 
 /// The app theme for [brightness], seeded from [seed] so light and dark stay
 /// two views of the same palette.
@@ -92,6 +104,13 @@ class GreyhoundApp extends StatelessWidget {
         BlocProvider(create: (_) => RoomsCubit(config: config), lazy: false),
         BlocProvider(create: (_) => UserSettingsCubit(config: config)),
         BlocProvider(create: (_) => OfferedPasswordCubit()),
+        if (config.errorReportSink != null)
+          BlocProvider(
+            create: (_) => ErrorReportConsentCubit(
+              store: _errorReportStore(config),
+              onRefused: getIt<ErrorReporter>().closeSink,
+            )..watchVisibility(),
+          ),
       ],
       // Only what the MaterialApp itself needs is read here, so typing a name
       // does not rebuild the whole app. A record compares by value, so the

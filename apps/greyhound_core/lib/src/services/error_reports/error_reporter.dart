@@ -28,6 +28,8 @@ class ErrorReporter extends EnLoggerHandler {
   // ignore: use_setters_to_change_properties
   void start(ErrorReportStore store) => _store = store;
 
+  Future<void> closeSink() => _sinkQueue.add(_closeSink);
+
   @override
   bool can({required Severity severity, String? prefix}) =>
       severity.atLeastError;
@@ -51,7 +53,7 @@ class ErrorReporter extends EnLoggerHandler {
         return;
       }
       if (!_hasConsent(store)) {
-        unawaited(_sinkQueue.add(_closeSink));
+        unawaited(closeSink());
         return;
       }
       final day = clock.now().toUtc().toIso8601String().substring(0, 10);
