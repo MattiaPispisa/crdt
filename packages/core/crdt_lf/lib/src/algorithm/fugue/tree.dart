@@ -1,6 +1,8 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'dart:typed_data';
+
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf/src/algorithm/fugue/run.dart';
 import 'package:crdt_lf/src/algorithm/fugue/value_node.dart';
@@ -9,6 +11,12 @@ import 'package:crdt_lf/src/utils/binary_search.dart';
 
 /// Where an element sits: the run that holds it, and how far into it.
 typedef _Spot<T> = ({FugueRun<T> run, int offset});
+
+typedef FuguePlacement = ({int index, int parent, FugueSide side});
+
+extension FuguePlacementCut on FuguePlacement {
+  int get cut => side == FugueSide.left ? parent : parent + 1;
+}
 
 /// Implementation of the Fugue tree for collaborative text editing
 ///
@@ -247,6 +255,19 @@ class FugueTree<T> {
     });
   }
 
+  void forEachRun(
+    void Function(
+      FugueElementID startID,
+      int length,
+      FugueElementID parentID,
+      FugueSide side,
+    ) action,
+  ) {
+    _index.forEachRun((run, length, liveLength) {
+      action(run.startID, run.length, run.parentID, run.side);
+    });
+  }
+
   /// Every element in sequence order, tombstones among them, read by following
   /// the parent and child links instead of [_index].
   ///
@@ -422,15 +443,19 @@ class FugueTree<T> {
   /// [live] says which of them are still in the sequence, one flag per node;
   /// all of them when it is left out.
   ///
-  /// Element for element this is what `iterableInsert(0, nodes)` builds — a
-  /// right spine hanging off the root — but it cuts the runs in one pass, links
-  /// them directly and builds the positional index with a single
-  /// [SqrtDecomposition.bulkBuild]. That turns the seed from n insertions of
-  /// `O(√n)` into `O(n)`.
+  /// [placements] gives the parent of each element that is not the right child
+  /// of the element before it, in sequence order. Without it the tree is a
+  /// right spine hanging off the root. The placements must describe [nodes]:
+  /// they are not checked here.
+  ///
+  /// One pass cuts and links the runs, and a single
+  /// [SqrtDecomposition.bulkBuild] builds the positional index, against one
+  /// `O(√n)` insertion per element.
   void bulkSeed(
     List<FugueValueNode<T>> nodes,
     Map<FugueElementID, OperationId> stamps, {
     List<bool>? live,
+    List<FuguePlacement> placements = const [],
   }) {
     assert(_runs.isEmpty, 'bulkSeed expects an empty tree');
     assert(
@@ -446,40 +471,64 @@ class FugueTree<T> {
     final lengths = <int>[];
     final liveLengths = <int>[];
 
-    FugueRun<T>? holder;
-    var parentID = _rootID;
+    final cuts = Uint8List(nodes.length + 1);
+    for (final placement in placements) {
+      cuts[placement.index] = 1;
+      if (placement.parent >= 0) {
+        cuts[placement.cut] = 1;
+      }
+    }
+
+    final placed = <FugueRun<T>>[];
+    var next = 0;
     var start = 0;
     while (start < nodes.length) {
       final startID = nodes[start].id;
       var end = start + 1;
       while (end < nodes.length &&
           end - start < maxRunLength &&
+          cuts[end] == 0 &&
           nodes[end].id.replicaID == startID.replicaID &&
           nodes[end].id.counter == startID.counter! + (end - start)) {
         end++;
       }
 
+      final placement =
+          next < placements.length && placements[next].index == start
+              ? placements[next++]
+              : (index: start, parent: start - 1, side: FugueSide.right);
       final run = FugueRun<T>(
         startID: startID,
-        parentID: parentID,
-        side: FugueSide.right,
+        parentID: placement.parent < 0 ? _rootID : nodes[placement.parent].id,
+        side: placement.side,
         values: [for (var i = start; i < end; i++) nodes[i].value],
         deleted: [
           for (var i = start; i < end; i++) live != null && !live[i],
         ],
       );
       _register(run);
-      // A right spine: the parent is the run built one step earlier, so it has
-      // no children yet and this one opens its list.
-      _insertChildOf(holder, FugueSide.right, 0, startID);
+      if (placement.side == FugueSide.right && placement.parent == start - 1) {
+        // The parent ends the run built one step earlier, so it has no children
+        // yet and this one opens its list.
+        _insertChildOf(keys.lastOrNull, FugueSide.right, 0, startID);
+      } else {
+        placed.add(run);
+      }
 
       keys.add(run);
       lengths.add(run.length);
       liveLengths.add(run.liveCount);
-
-      holder = run;
-      parentID = run.lastID;
       start = end;
+    }
+
+    for (final run in placed) {
+      final holder = _spotOf(run.parentID)?.run;
+      _insertChildOf(
+        holder,
+        run.side,
+        _childrenOf(holder, run.side).length,
+        run.startID,
+      );
     }
 
     _index.bulkBuild(keys, lengths, liveLengths);

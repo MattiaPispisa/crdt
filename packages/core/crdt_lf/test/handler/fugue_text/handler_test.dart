@@ -4,6 +4,7 @@
 import 'dart:typed_data';
 
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf/src/handler/fugue/fugue_snapshot.dart';
 import 'package:hlc_dart/hlc_dart.dart';
 import 'package:test/test.dart';
 
@@ -986,17 +987,19 @@ void main() {
       expect(
         a.takeSnapshot(pruneHistory: false).data['text'],
         equals([
-          1, // version
+          2, // version
           2, // 2 runs
           // Run 1: peer A, counters 0..3.
           1, ...peerA, 0, // start id: flag, peer, counter 0
           4, // 4 elements
+          0, // placement: opens the sequence
           13, // liveness 0b1101: the 2nd element ('b') is deleted
           // 7 bytes of WTF-8: 'A' (updated), 'b', U+1F600 in 4 bytes, 'c'
           7, 65, 98, 240, 159, 152, 128, 99,
           // Run 2: peer B, counters 0..1.
           1, ...peerB, 0, // start id: flag, peer, counter 0
           2, // 2 elements
+          0, // placement: right child of the element before
           3, // liveness 0b11
           2, 88, 89, // 2 bytes: 'X' 'Y'
           1, // 1 stamp
@@ -1004,11 +1007,78 @@ void main() {
           // stamp: peer, l = 0x800000000000 (6 bytes), c = 7 (2 bytes)
           ...peerA, 128, 0, 0, 0, 0, 0, 0, 7,
           0, // empty liveness table
-          2, // floor: 2 peers
-          ...peerA, 3, // peer A spent up to counter 3
+          2, // floor: 2 peers, by id
           ...peerB, 1, // peer B spent up to counter 1
+          ...peerA, 3, // peer A spent up to counter 3
         ]),
       );
+    });
+
+    // The bytes a release up to 5.5 wrote for the state of the test above.
+    test('reads a version 1 blob', () {
+      final peerA = PeerId.parse('45ee6b65-b393-40b7-9755-8b66dc7d0518');
+      final peerB = PeerId.parse('0a1b2c3d-4e5f-4a6b-8c7d-8e9fa0b1c2d3');
+      final bytesA = peerA.toUint8List();
+      final bytesB = peerB.toUint8List();
+      final blob = Uint8List.fromList([
+        1, // version
+        2, // 2 runs
+        1, ...bytesA, 0, 4, 13, 7, 65, 98, 240, 159, 152, 128, 99,
+        1, ...bytesB, 0, 2, 3, 2, 88, 89,
+        1, // 1 stamp
+        1, ...bytesA, 0, ...bytesA, 128, 0, 0, 0, 0, 0, 0, 7,
+        0, // empty liveness table
+        2, ...bytesA, 3, ...bytesB, 1, // floor
+      ]);
+      final doc = CRDTDocument()
+        ..importSnapshot(
+          Snapshot(
+            id: 'v1',
+            versionVector: VersionVector({}),
+            data: {'text': blob},
+          ),
+        );
+      final text = CRDTFugueTextHandler(doc, 'text');
+
+      expect(text.value, 'A\u{1F600}cXY');
+      final data = FugueSnapshot.read<String>(blob, decodeRun: text.decodeRun);
+      expect(data.nodes.map((node) => node.id), [
+        for (var i = 0; i < 4; i++) FugueElementID(peerA, i),
+        for (var i = 0; i < 2; i++) FugueElementID(peerB, i),
+      ]);
+      expect(data.live, [true, false, true, true, true, true]);
+      expect(data.stamps, {
+        FugueElementID(peerA, 0):
+            OperationId(peerA, HybridLogicalClock(l: 0x800000000000, c: 7)),
+      });
+      expect(data.floor, {peerA: 3, peerB: 1});
+    });
+
+    test('a peer that compacts before a concurrent insert reads the same order',
+        () {
+      final a = CRDTDocument(
+        documentId: 'doc',
+        peerId: PeerId.parse('00000000-0000-4000-8000-000000000001'),
+      );
+      final b = CRDTDocument(
+        documentId: 'doc',
+        peerId: PeerId.parse('00000000-0000-4000-8000-000000000002'),
+      );
+      final textA = CRDTFugueTextHandler(a, 'text');
+      final textB = CRDTFugueTextHandler(b, 'text');
+      textA.insert(0, 'A');
+      b.importChanges(a.exportChanges());
+      textA.insert(0, 'B');
+      textB.insert(0, 'C');
+      final fromA = a.exportChanges();
+      final fromB = b.exportChanges();
+
+      b.takeSnapshot();
+      a.importChanges(fromB);
+      b.importChanges(fromA);
+
+      expect(textA.value, 'BCA');
+      expect(textB.value, 'BCA');
     });
 
     // The decode path is the same code in all nine handlers, so its contract

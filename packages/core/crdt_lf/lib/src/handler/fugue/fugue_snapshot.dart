@@ -7,6 +7,7 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf/src/algorithm/fugue/tree.dart';
 import 'package:crdt_lf/src/algorithm/fugue/value_node.dart';
 import 'package:crdt_lf/src/handler/fugue/element_id_floor.dart';
+import 'package:crdt_lf/src/handler/fugue/fugue_placements.dart';
 import 'package:crdt_lf/src/snapshot/blob_version.dart';
 
 /// Everything a Fugue snapshot blob holds, once decoded.
@@ -16,6 +17,7 @@ class FugueSnapshotData<T> {
     required this.nodes,
     required this.stamps,
     required this.live,
+    required this.placements,
     required this.floor,
   });
 
@@ -29,6 +31,8 @@ class FugueSnapshotData<T> {
   /// same order, so the two are read together.
   final List<bool> live;
 
+  final List<FuguePlacement> placements;
+
   /// The highest counter each peer is known to have spent.
   final Map<PeerId, int> floor;
 }
@@ -41,12 +45,17 @@ class FugueSnapshotData<T> {
 /// - repeated `runCount` times:
 ///   - `startID:` [FugueElementID] bytes
 ///   - `length: uvarint` — elements `c0 … c0 + length - 1`
+///   - `placement: uvarint`, from version 2 — where the first element hangs:
+///     `0` for the right child of the element before it, or of the root at the
+///     start; otherwise `1 + 2 * parent + side`, where `parent` is `0` for the
+///     root or `1 +` the index of the parent in the sequence, tombstones
+///     included, and `side` is `0` for left and `1` for right
 ///   - `liveness:` `ceil(length / 8)` bytes, bit `i` set when element `i` is
 ///     still in the sequence, least significant bit first
 ///   - `blobLen: uvarint`
 ///   - `blob: bytes` — the run values, encoded by the handler
 /// - `stampCount: uvarint`
-/// - repeated `stampCount` times:
+/// - repeated `stampCount` times, by element id from version 2:
 ///   - `nodeID:` [FugueElementID] bytes
 ///   - `stamp:` [OperationId.byteLength] bytes
 /// - `livenessCount: uvarint`
@@ -61,7 +70,9 @@ class FugueSnapshotData<T> {
 /// live in each run's `liveness` bitmap, not here.
 ///
 /// A **run** is a stretch of elements, adjacent in sequence order, written by
-/// the same peer with consecutive counters. A single peer typing into a
+/// the same peer with consecutive counters, each the right child of the one
+/// before. Version 1 does not record the parents: it reads as one chain of
+/// right children. A single peer typing into a
 /// document produces one run for the whole text, so the ids cost a handful of
 /// bytes instead of one id per element. The writer finds the runs in one
 /// linear pass.
@@ -74,8 +85,11 @@ class FugueSnapshotData<T> {
 /// The values of a run go out as one blob, framed by the handler that owns
 /// them. See `FugueSequenceHandler.encodeRun`.
 class FugueSnapshot {
-  /// The version this build writes and is the only one it reads.
-  static const int version = 1;
+  /// The version this build writes.
+  static const int version = 2;
+
+  /// The oldest version this build reads.
+  static const int oldestVersion = 1;
 
   /// Encodes the whole sequence of [tree], tombstones included, plus [floor].
   ///
@@ -86,42 +100,28 @@ class FugueSnapshot {
     required Map<PeerId, int> floor,
     required Uint8List Function(List<T> values) encodeRun,
   }) {
-    final runs = BytesBuilder(copy: false);
-    var runCount = 0;
+    final runs = FuguePlacements.runsOf(tree);
+    final out = BytesBuilder(copy: false)..addByte(version);
+    UVarint.write(runs.length, out);
 
-    FugueElementID? startID;
+    var run = 0;
     final values = <T>[];
     final live = <bool>[];
-
-    void flush() {
-      if (startID == null) {
-        return;
-      }
-      runs.add(startID!.toBytes());
-      UVarint.write(values.length, runs);
-      runs.add(_packLiveness(live));
-      UVarint.writeBytes(encodeRun(values), runs);
-      runCount += 1;
-    }
-
     tree.forEachNode((id, value, {required deleted}) {
-      final continuesRun = startID != null &&
-          id.replicaID == startID!.replicaID &&
-          id.counter == startID!.counter! + values.length;
-      if (!continuesRun) {
-        flush();
-        startID = id;
-        values.clear();
-        live.clear();
-      }
       values.add(value);
       live.add(!deleted);
+      if (values.length < runs[run].length) {
+        return;
+      }
+      out.add(runs[run].startID.toBytes());
+      UVarint.write(values.length, out);
+      UVarint.write(runs[run].placement, out);
+      out.add(_packLiveness(live));
+      UVarint.writeBytes(encodeRun(values), out);
+      values.clear();
+      live.clear();
+      run += 1;
     });
-    flush();
-
-    final out = BytesBuilder(copy: false)..addByte(version);
-    UVarint.write(runCount, out);
-    out.add(runs.toBytes());
 
     _writeStamps(tree.stamps, out);
     // The liveness table is a hole in the layout: empty, and only here so the
@@ -137,7 +137,9 @@ class FugueSnapshot {
     BytesBuilder out,
   ) {
     UVarint.write(stamps.length, out);
-    for (final entry in stamps.entries) {
+    final entries = stamps.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    for (final entry in entries) {
       out
         ..add(entry.key.toBytes())
         ..add(entry.value.toUint8List());
@@ -158,27 +160,48 @@ class FugueSnapshot {
   ///
   /// [decodeRun] must return exactly as many values as the run declares.
   ///
-  /// Throws a [FormatException] on a version this build does not write, and
-  /// on a buffer that ends inside the blob.
+  /// Throws a [FormatException] on a version this build does not read, on a
+  /// buffer that ends inside the blob, and on placements that do not give back
+  /// the sequence.
   static FugueSnapshotData<T> read<T>(
     Uint8List bytes, {
     required List<T> Function(Uint8List blob, int length) decodeRun,
   }) {
-    var offset =
-        SnapshotBlob.read(bytes, min: version, max: version, name: 'Fugue')
-            .offset;
+    final head = SnapshotBlob.read(
+      bytes,
+      min: oldestVersion,
+      max: version,
+      name: 'Fugue',
+    );
+    var offset = head.offset;
 
     final runCountRec = UVarint.read(bytes, offset: offset);
     offset = runCountRec.nextOffset;
 
     final nodes = <FugueValueNode<T>>[];
     final live = <bool>[];
+    final runs = <FuguePlacedRun>[];
     for (var run = 0; run < runCountRec.value; run += 1) {
       final startRec = FugueElementID.readFromBytes(bytes, offset: offset);
       offset = startRec.nextOffset;
+      if (startRec.value.isNull) {
+        throw const FormatException('Fugue snapshot run without an id');
+      }
 
       final lengthRec = UVarint.read(bytes, offset: offset);
       offset = lengthRec.nextOffset;
+
+      if (head.version >= 2) {
+        final placementRec = UVarint.read(bytes, offset: offset);
+        offset = placementRec.nextOffset;
+        runs.add(
+          (
+            startID: startRec.value,
+            length: lengthRec.value,
+            placement: placementRec.value,
+          ),
+        );
+      }
 
       final livenessBytes = (lengthRec.value + 7) >> 3;
       if (offset + livenessBytes > bytes.length) {
@@ -214,6 +237,7 @@ class FugueSnapshot {
       }
     }
 
+    final placements = FuguePlacements.decode(runs);
     final stamps = _readStamps(bytes, offset);
     // A blob from an older build can carry entries here. They are stepped over
     // rather than decoded: the floor comes after them.
@@ -223,6 +247,7 @@ class FugueSnapshot {
       nodes: nodes,
       stamps: stamps.value,
       live: live,
+      placements: placements,
       floor: ElementIdFloor.read(bytes, offset: afterLiveness),
     );
   }

@@ -134,6 +134,7 @@ abstract base class FugueSequenceHandler<T, V, S extends FugueState<T, V>>
       seed.nodes,
       seed.stamps,
       live: seed.live,
+      placements: seed.placements,
     );
     for (final operation in operations()) {
       applyToTree(state._tree, operation);
@@ -383,14 +384,13 @@ abstract base class FugueSequenceHandler<T, V, S extends FugueState<T, V>>
     return operation;
   }
 
-  /// The version [FugueSnapshot] writes and reads.
+  /// The version [FugueSnapshot] writes.
   @override
   int get snapshotBlobVersion => FugueSnapshot.version;
 
-  /// Equal to [snapshotBlobVersion]: [FugueSnapshot.read] accepts exactly one
-  /// layout.
+  /// The oldest version [FugueSnapshot] reads.
   @override
-  int get minReadableSnapshotBlobVersion => FugueSnapshot.version;
+  int get minReadableSnapshotBlobVersion => FugueSnapshot.oldestVersion;
 
   @override
   Uint8List getSnapshotState() {
@@ -413,6 +413,7 @@ abstract base class FugueSequenceHandler<T, V, S extends FugueState<T, V>>
         nodes: const [],
         stamps: const {},
         live: const [],
+        placements: const [],
         floor: const {},
       );
     }

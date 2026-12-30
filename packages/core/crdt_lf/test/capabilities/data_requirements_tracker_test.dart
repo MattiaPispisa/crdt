@@ -120,8 +120,6 @@ void main() {
 
     test('records the blob version of every type it snapshotted', () {
       final doc = _documentWithChanges();
-      final written =
-          doc.describeBuildCapabilities()['CRDTFugueTextHandler']!.blobVersions;
 
       final reloaded = CRDTDocument(peerId: PeerId.generate())
         ..importSnapshot(doc.takeSnapshot());
@@ -130,7 +128,7 @@ void main() {
         reloaded
             .describeDataRequirements()['CRDTFugueTextHandler']
             ?.blobVersions,
-        written,
+        const BlobVersionRange.single(2),
       );
     });
 
@@ -295,7 +293,7 @@ void main() {
       // cannot reach an endpoint, never because of a gap in the middle.
       expect(
         merged['CRDTFugueTextHandler']!.blobVersions,
-        const BlobVersionRange(1, 99),
+        const BlobVersionRange(2, 99),
       );
     });
 
@@ -316,14 +314,14 @@ void main() {
             .describeDataRequirements()
             .merge(foreign)['CRDTFugueTextHandler']!
             .blobVersions,
-        const BlobVersionRange(1, 99),
+        const BlobVersionRange(2, 99),
       );
 
       doc.takeSnapshot();
 
       expect(
         doc.describeDataRequirements()['CRDTFugueTextHandler']!.blobVersions,
-        const BlobVersionRange.single(1),
+        const BlobVersionRange.single(2),
       );
     });
 
@@ -349,7 +347,7 @@ void main() {
       final capability =
           reloaded.describeDataRequirements()['CRDTFugueTextHandler'];
       expect(capability, isNotNull);
-      expect(capability!.blobVersions, const BlobVersionRange.single(1));
+      expect(capability!.blobVersions, const BlobVersionRange.single(2));
     });
 
     test('reads the kind of a stamped operation without its flag', () {

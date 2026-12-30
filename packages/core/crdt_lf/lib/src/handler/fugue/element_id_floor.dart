@@ -24,7 +24,9 @@ class ElementIdFloor {
   /// Appends [floor] to [out].
   static void write(Map<PeerId, int> floor, BytesBuilder out) {
     UVarint.write(floor.length, out);
-    for (final entry in floor.entries) {
+    final entries = floor.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    for (final entry in entries) {
       out.add(entry.key.toUint8List());
       UVarint.write(entry.value, out);
     }

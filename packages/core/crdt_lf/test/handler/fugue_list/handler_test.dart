@@ -289,6 +289,34 @@ void main() {
       expect(h1.length, equals(2));
     });
 
+    test('a peer that compacts before a concurrent insert reads the same order',
+        () {
+      final spec = CRDTFugueListHandler.spec<String>('list');
+      final a = CRDTDocument(
+        documentId: 'doc',
+        peerId: PeerId.parse('00000000-0000-4000-8000-000000000001'),
+      );
+      final b = CRDTDocument(
+        documentId: 'doc',
+        peerId: PeerId.parse('00000000-0000-4000-8000-000000000002'),
+      );
+      final listA = a.handler(spec, 'list');
+      final listB = b.handler(spec, 'list');
+      listA.insert(0, 'A');
+      b.importChanges(a.exportChanges());
+      listA.insert(0, 'B');
+      listB.insert(0, 'C');
+      final fromA = a.exportChanges();
+      final fromB = b.exportChanges();
+
+      b.takeSnapshot();
+      a.importChanges(fromB);
+      b.importChanges(fromA);
+
+      expect(listA.value, ['B', 'C', 'A']);
+      expect(listB.value, ['B', 'C', 'A']);
+    });
+
     test('toString includes id and value', () {
       final doc = CRDTDocument();
       final handler = CRDTFugueListHandler<String>(
