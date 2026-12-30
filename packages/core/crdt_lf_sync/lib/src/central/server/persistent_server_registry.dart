@@ -91,6 +91,7 @@ class PersistentServerRegistry
         _keepSnapshots = keepSnapshots,
         _idleAfter = idleAfter,
         _onError = onError,
+        _slots = <String, _DocumentSlot>{},
         _feed = DocumentSnapshotFeed() {
     _startSnapshots();
   }
@@ -103,36 +104,14 @@ class PersistentServerRegistry
   final Duration? _idleAfter;
   final void Function(Object error, StackTrace stack)? _onError;
 
-  /// The countdown to the release of each open document, when `idleAfter` is
-  /// set.
-  final Map<String, Timer> _idleTimers = <String, Timer>{};
-
-  /// The documents that are open, and the ones being opened.
+  /// What goes on with each document, while something does.
   ///
-  /// The future is stored, not the entry: two callers arriving together share
-  /// one open instead of restoring the same document twice.
-  final Map<String, Future<_OpenDocument>> _open =
-      <String, Future<_OpenDocument>>{};
+  /// A slot stays here from its first step to its last one, see
+  /// [_dropIfUnused].
+  final Map<String, _DocumentSlot> _slots;
 
   /// [close] has run, so nothing must be opened again.
   bool _closed = false;
-
-  /// The releases still running, by document id.
-  ///
-  /// A release writes before it closes, so it takes as long as a write takes.
-  /// An open of the same document arriving in that window has to wait for it:
-  /// the storage is about to be closed, and a backend hands the same storage
-  /// back for the same document.
-  final Map<String, Future<void>> _releasing = <String, Future<void>>{};
-
-  /// The documents [_releasing] is letting go of.
-  final Map<String, Future<_OpenDocument>> _released =
-      <String, Future<_OpenDocument>>{};
-
-  /// The removals still running, by document id.
-  ///
-  /// The registry does not serve these documents, whatever the catalog says.
-  final Map<String, Future<void>> _removing = <String, Future<void>>{};
 
   /// Counts the removals that started or ended. A lookup that sees it move
   /// may have read the catalog before a removal, so it looks again.
@@ -148,10 +127,10 @@ class PersistentServerRegistry
   /// Waits until the storage of the document can bring back the version of
   /// [taken]. Throws when the document closes first.
   ///
-  /// It reads [_open] and [_released] and never [_openDocument]: a snapshot
-  /// taken while a document is released must not open it again.
+  /// It reads the slot and never calls [_openDocument]: a snapshot taken while
+  /// a document is released must not open it again.
   Future<void> _waitForStored(ServerSnapshot taken) async {
-    final opening = _open[taken.documentId] ?? _released[taken.documentId];
+    final opening = _slots[taken.documentId]?.opening;
     if (opening == null) {
       throw StateError('${taken.documentId} is not open');
     }
@@ -184,7 +163,7 @@ class PersistentServerRegistry
 
   @override
   Future<bool> hasDocument(String documentId) async {
-    if (_open.containsKey(documentId) && !_removing.containsKey(documentId)) {
+    if (_slots[documentId]?.isServed ?? false) {
       return true;
     }
     return (await _servedIds()).contains(documentId);
@@ -198,7 +177,7 @@ class PersistentServerRegistry
       final steps = _removalSteps;
       final ids = await _catalog.documentIds;
       if (steps == _removalSteps) {
-        return ids.difference(_removing.keys.toSet());
+        return ids.where((id) => _slots[id]?.removing == null).toSet();
       }
     }
   }
@@ -252,24 +231,22 @@ class PersistentServerRegistry
   /// the removal fails, the document exists again.
   @override
   Future<void> removeDocument(String documentId) {
-    final running = _removing[documentId];
-    if (running != null) {
-      return running;
-    }
-    _removalSteps++;
-    return _removing[documentId] = _remove(documentId);
+    final slot = _slots.putIfAbsent(documentId, _DocumentSlot.new);
+    return slot.remove(() => _remove(documentId, slot));
   }
 
-  Future<void> _remove(String documentId) async {
+  Future<void> _remove(String documentId, _DocumentSlot slot) async {
+    _removalSteps++;
     try {
       // A release that cannot write leaves the document open.
-      while (_releasing.containsKey(documentId)) {
-        await _releasing[documentId];
+      while (slot.releasing != null) {
+        await slot.releasing;
       }
       await _startRelease(documentId, mustWrite: false);
       await _catalog.remove(documentId);
     } finally {
-      _removing.removeWhere((id, _) => id == documentId);
+      slot.onRemoved();
+      _dropIfUnused(documentId);
       _removalSteps++;
     }
   }
@@ -295,34 +272,26 @@ class PersistentServerRegistry
   /// re-reads through [getDocument], so calling this between two requests is
   /// safe; `idleAfter` takes the same risk on a timer, which is why it should
   /// be far longer than a request takes.
-  Future<void> releaseDocument(String documentId) =>
-      _startRelease(documentId, mustWrite: true);
-
-  /// With [mustWrite], a document that cannot be written stays open.
-  Future<void> _startRelease(String documentId, {required bool mustWrite}) {
-    _idleTimers.remove(documentId)?.cancel();
-
-    final opening = _open.remove(documentId);
-    if (opening == null) {
-      // Nothing open, but a release may still be running: join it rather than
-      // reporting a document as let go while its last write is in flight.
-      return _releasing[documentId] ?? Future<void>.value();
-    }
-
-    _released[documentId] = opening;
-    final releasing = _release(documentId, opening, mustWrite: mustWrite);
-    _releasing[documentId] = releasing;
+  Future<void> releaseDocument(String documentId) {
+    final releasing = _startRelease(documentId, mustWrite: true);
+    // A failed open leaves a countdown, and nothing else. Not in
+    // [_startRelease]: a removal calls it before its slot shows the removal.
+    _dropIfUnused(documentId);
     return releasing;
   }
 
-  Future<void> _release(
-    String documentId,
-    Future<_OpenDocument> opening, {
-    required bool mustWrite,
-  }) async {
+  /// With [mustWrite], a document that cannot be written stays open.
+  Future<void> _startRelease(String documentId, {required bool mustWrite}) {
+    return _slots[documentId]
+            ?.release(() => _release(documentId, mustWrite: mustWrite)) ??
+        Future<void>.value();
+  }
+
+  Future<void> _release(String documentId, {required bool mustWrite}) async {
+    final slot = _slots[documentId]!;
     _OpenDocument? stillOpen;
     try {
-      final open = await opening;
+      final open = await slot.opening!;
       // Lets the feed see the snapshots taken so far, but not one of the last
       // write: a listener that reads its document would open it again.
       await Future<void>.delayed(Duration.zero);
@@ -333,15 +302,14 @@ class PersistentServerRegistry
         await open.dispose();
       }
     } finally {
-      if (stillOpen != null) {
-        _open[documentId] = opening;
+      slot.onReleased();
+      if (stillOpen == null) {
+        slot.letGo();
+      } else {
         _feed.track(documentId, stillOpen.document);
-        _touch(documentId);
+        _touch(documentId, slot);
       }
-      // `removeWhere`, not `remove`: the value is a future, and dropping it
-      // by name reads as an unawaited one.
-      _releasing.removeWhere((id, _) => id == documentId);
-      _released.removeWhere((id, _) => id == documentId);
+      _dropIfUnused(documentId);
     }
   }
 
@@ -354,12 +322,13 @@ class PersistentServerRegistry
   @override
   Future<void> close() async {
     _closed = true;
-    for (final timer in _idleTimers.values) {
-      timer.cancel();
+    for (final slot in _slots.values) {
+      slot.stopCountdown();
     }
 
     // First, so that nothing here writes a document after its removal.
-    for (final removing in List.of(_removing.values)) {
+    for (final removing
+        in _slots.values.map((slot) => slot.removing).nonNulls.toList()) {
       // Its caller gets the error.
       await tryCatchIgnore(() => removing);
     }
@@ -367,10 +336,17 @@ class PersistentServerRegistry
     // A loop, not one pass: an open started before `_closed` was set is still
     // in flight, and it installs its entry when it lands. A single pass over
     // the map would leave that document writing for the life of the process.
-    while (_open.isNotEmpty || _releasing.isNotEmpty) {
-      final releasing = List<Future<void>>.of(_releasing.values);
-      final opening = List<Future<_OpenDocument>>.of(_open.values);
-      _open.clear();
+    while (_slots.values.any((slot) => slot.opening != null)) {
+      final releasing =
+          _slots.values.map((slot) => slot.releasing).nonNulls.toList();
+      final opening = _slots.values
+          .where((slot) => slot.releasing == null)
+          .map((slot) => slot.opening)
+          .nonNulls
+          .toList();
+      for (final slot in _slots.values) {
+        slot.letGo();
+      }
 
       for (final release in releasing) {
         try {
@@ -389,6 +365,7 @@ class PersistentServerRegistry
       }
     }
 
+    _slots.removeWhere((_, slot) => slot.isUnused);
     await _feed.close();
   }
 
@@ -400,7 +377,7 @@ class PersistentServerRegistry
       if (!await hasDocument(documentId)) {
         return null;
       }
-      final releasing = _releasing[documentId];
+      final releasing = _slots[documentId]?.releasing;
       if (releasing != null) {
         await tryCatchIgnore(() => releasing);
       }
@@ -425,27 +402,16 @@ class PersistentServerRegistry
     // A release of this document is still writing. Opening now would hand back
     // the very document it is about to dispose, so wait and open a fresh one.
     // A removal deletes what the storage holds, so it goes first too.
-    final leaving = _removing[documentId] ?? _releasing[documentId];
+    final slot = _slots.putIfAbsent(documentId, _DocumentSlot.new);
+    final leaving = slot.removing ?? slot.releasing;
     if (leaving != null) {
       return tryCatchIgnore(() => leaving)
           .then((_) => _openDocument(documentId, author: author));
     }
 
-    _touch(documentId);
+    _touch(documentId, slot);
 
-    return _open.putIfAbsent(
-      documentId,
-      () => _restore(documentId, author).catchError(
-        (Object error, StackTrace stack) {
-          // A failed open must not be cached: the next caller retries instead
-          // of getting the same broken future for as long as the server lives.
-          // Drops the cache entry: the caller awaits this future.
-          // ignore: discarded_futures
-          _open.remove(documentId);
-          Error.throwWithStackTrace(error, stack);
-        },
-      ),
-    );
+    return slot.open(() => _restore(documentId, author));
   }
 
   Future<_OpenDocument> _restore(String documentId, PeerId? author) async {
@@ -462,19 +428,22 @@ class PersistentServerRegistry
       return _OpenDocument(open.document, open.persistence);
     } catch (_) {
       await _feed.untrack(documentId);
+      // A failed open must not be cached: the next caller retries instead of
+      // getting the same broken future for as long as the server lives.
+      _slots[documentId]?.letGo();
+      _dropIfUnused(documentId);
       rethrow;
     }
   }
 
   /// Restarts the idle countdown of [documentId], if there is one.
-  void _touch(String documentId) {
+  void _touch(String documentId, _DocumentSlot slot) {
     final idleAfter = _idleAfter;
     if (idleAfter == null || _closed) {
       return;
     }
 
-    _idleTimers.remove(documentId)?.cancel();
-    _idleTimers[documentId] = Timer(idleAfter, () async {
+    slot.startCountdown(idleAfter, () async {
       try {
         await releaseDocument(documentId);
       } catch (error, stack) {
@@ -482,6 +451,84 @@ class PersistentServerRegistry
         _onError?.call(error, stack);
       }
     });
+  }
+
+  /// Forgets the slot of [documentId] once nothing goes on there.
+  void _dropIfUnused(String documentId) {
+    if (_slots[documentId]?.isUnused ?? false) {
+      _slots.remove(documentId);
+    }
+  }
+}
+
+/// What a registry does with one document: opening it, holding it open,
+/// releasing it, removing it.
+class _DocumentSlot {
+  // The future, not the document: two callers arriving together share one open
+  // instead of restoring the same document twice. It stays during a release.
+  Future<_OpenDocument>? _opening;
+
+  // A release writes before it closes, so it takes as long as a write takes.
+  // An open arriving in that window has to wait for it: the storage is about
+  // to be closed, and a backend hands the same storage back for the same
+  // document.
+  Future<void>? _releasing;
+
+  // The registry does not serve the document meanwhile, whatever the catalog
+  // says.
+  Future<void>? _removing;
+
+  Timer? _countdown;
+
+  /// The document that is open, being opened or being released.
+  Future<_OpenDocument>? get opening => _opening;
+
+  Future<void>? get releasing => _releasing;
+
+  Future<void>? get removing => _removing;
+
+  bool get isServed =>
+      _opening != null && _releasing == null && _removing == null;
+
+  /// Whether nothing goes on. A release has its [opening], and a failed open
+  /// can leave a countdown that a shutdown must find.
+  bool get isUnused =>
+      _opening == null && _removing == null && _countdown == null;
+
+  Future<_OpenDocument> open(Future<_OpenDocument> Function() start) =>
+      _opening ??= start();
+
+  /// Forgets the document, unless a release still holds it.
+  void letGo() {
+    if (_releasing == null) {
+      _opening = null;
+    }
+  }
+
+  /// Stops the countdown, and runs [start] when the document is open.
+  ///
+  /// It joins a release that still runs, rather than reporting a document as
+  /// let go while its last write is in flight.
+  Future<void> release(Future<void> Function() start) {
+    stopCountdown();
+    return _opening == null ? Future<void>.value() : _releasing ??= start();
+  }
+
+  void onReleased() => _releasing = null;
+
+  /// Joins a removal that still runs.
+  Future<void> remove(Future<void> Function() start) => _removing ??= start();
+
+  void onRemoved() => _removing = null;
+
+  void startCountdown(Duration duration, void Function() onEnd) {
+    stopCountdown();
+    _countdown = Timer(duration, onEnd);
+  }
+
+  void stopCountdown() {
+    _countdown?.cancel();
+    _countdown = null;
   }
 }
 
