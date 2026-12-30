@@ -6,12 +6,8 @@ import 'dart:math';
 
 import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
-import 'package:crdt_lf_sync/src/common/client/client_strings.dart';
-import 'package:crdt_lf_sync/src/common/client/connection_lifecycle.dart';
-import 'package:crdt_lf_sync/src/common/client/plugin_guard.dart';
-import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
+import 'package:crdt_lf_sync/src/common/client/server_link.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
-import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/plugin/client.dart';
 import 'package:crdt_lf_sync/src/common/plugin/protocol_codec.dart';
 import 'package:crdt_lf_sync/src/relay/client/relay_client.dart';
@@ -47,7 +43,7 @@ class TransportRelayClient extends RelayClient {
     Duration? reconnectMaxDelay,
     Duration? reconnectJitter,
     List<ClientSyncPlugin>? plugins,
-  }) : this._(
+  }) : this.test(
           document: document,
           author: author,
           transportFactory: () => Transport.create(connector),
@@ -69,44 +65,6 @@ class TransportRelayClient extends RelayClient {
   /// Syncs [document] over the [Transport]s that [transportFactory] builds,
   /// one per connect. [random] drives the reconnect jitter.
   TransportRelayClient.test({
-    required CRDTDocument document,
-    required PeerId author,
-    required Transport Function() transportFactory,
-    Compressor? compressor,
-    MessageCodec<Message>? messageCodec,
-    Duration? pingInterval,
-    Duration? pingTimeout,
-    Duration? handshakeTimeout,
-    int? maxBufferSize,
-    int? maxFrameSize,
-    int? maxMessageSize,
-    int? maxReconnectAttempts,
-    Duration? reconnectBaseDelay,
-    Duration? reconnectMaxDelay,
-    Duration? reconnectJitter,
-    Random? random,
-    List<ClientSyncPlugin>? plugins,
-  }) : this._(
-          document: document,
-          author: author,
-          transportFactory: transportFactory,
-          compressor: compressor,
-          messageCodec: messageCodec,
-          pingInterval: pingInterval,
-          pingTimeout: pingTimeout,
-          handshakeTimeout: handshakeTimeout,
-          maxBufferSize: maxBufferSize,
-          maxFrameSize: maxFrameSize,
-          maxMessageSize: maxMessageSize,
-          maxReconnectAttempts: maxReconnectAttempts,
-          reconnectBaseDelay: reconnectBaseDelay,
-          reconnectMaxDelay: reconnectMaxDelay,
-          reconnectJitter: reconnectJitter,
-          random: random,
-          plugins: plugins,
-        );
-
-  TransportRelayClient._({
     required this.document,
     required this.author,
     required Transport Function() transportFactory,
@@ -124,48 +82,49 @@ class TransportRelayClient extends RelayClient {
     Duration? reconnectJitter,
     Random? random,
     super.plugins,
-  })  : _handshakeTimeout = handshakeTimeout ?? Protocol.handshakeTimeout,
-        _reconnectBaseDelay =
-            reconnectBaseDelay ?? RelayProtocol.reconnectBaseDelay,
-        _reconnectMaxDelay =
-            reconnectMaxDelay ?? RelayProtocol.reconnectMaxDelay,
-        _reconnectJitter = reconnectJitter ?? RelayProtocol.reconnectJitter,
-        _random = random ?? Random() {
+  }) {
     _syncManager = RelaySyncManager(
       document: document,
       client: this,
       maxMessageSize: maxMessageSize,
     );
-    _lifecycle = ConnectionLifecycle(
+    final jitterSource = random ?? Random();
+    _link = ServerLink(
       name: 'TransportRelayClient',
+      client: this,
       handshake: handshake,
-      status: () => connectionStatusValue,
+      send: sendMessage,
+      connect: connect,
+      disconnect: disconnect,
       updateStatus: updateConnectionStatus,
-      isUnsupported: () => isUnsupported,
+      handleError: handleErrorMessage,
       transportFactory: transportFactory,
-      codec: protocolCodec(
-        messageCodec ?? jsonProtocolCodec(RelayMessage.fromJson),
-        plugins: plugins,
-        compressor: compressor,
-      ),
+      codec: messageCodec ?? jsonProtocolCodec(RelayMessage.fromJson),
+      compressor: compressor,
       openingType: RelayMessageType.relayHello,
-      open: _performJoin,
-      reconnect: connect,
-      ping: _sendPing,
-      onConnected: () => _notifyPlugins((plugin) => plugin.onConnected()),
-      onDisconnected: () => _notifyPlugins((plugin) => plugin.onDisconnected()),
-      reconnectDelay: _reconnectDelay,
-      maxReconnectAttempts: maxReconnectAttempts,
-      pingInterval: pingInterval ?? Protocol.pingInterval,
-      pingTimeout: pingTimeout ?? Protocol.pingTimeout,
-      maxBufferSize: maxBufferSize ?? Protocol.maxBufferSize,
-      maxFrameSize: maxFrameSize ?? Protocol.maxFrameSize,
-      maxMessageSize: maxMessageSize ?? Protocol.maxMessageSize,
-      reportFault: reportSyncFault,
+      opening: _opening,
+      ping: _ping,
+      onMessage: _handleMessage,
       onConnectionLost: _syncManager.onConnectionLost,
+      reconnectDelay: (attempts) => RelayProtocol.reconnectDelay(
+        attempts,
+        baseDelay: reconnectBaseDelay ?? RelayProtocol.reconnectBaseDelay,
+        maxDelay: reconnectMaxDelay ?? RelayProtocol.reconnectMaxDelay,
+        jitter: reconnectJitter ?? RelayProtocol.reconnectJitter,
+        random: jitterSource,
+      ),
+      maxReconnectAttempts: maxReconnectAttempts,
+      // Some relay hosts, such as serverless ones with cold starts, need more
+      // than the default.
+      handshakeTimeout: handshakeTimeout,
+      pingInterval: pingInterval,
+      pingTimeout: pingTimeout,
+      maxBufferSize: maxBufferSize,
+      maxFrameSize: maxFrameSize,
+      maxMessageSize: maxMessageSize,
     );
 
-    messages.listen(_onMessage);
+    messages.listen(_link.receive);
   }
 
   @override
@@ -179,7 +138,7 @@ class TransportRelayClient extends RelayClient {
   final int? maxReconnectAttempts;
 
   @override
-  String? get sessionId => _lifecycle.sessionId;
+  String? get sessionId => _link.lifecycle.sessionId;
 
   /// Sync manager
   late final RelaySyncManager _syncManager;
@@ -190,28 +149,10 @@ class TransportRelayClient extends RelayClient {
   @override
   int get lastKnownSeq => _syncManager.lastKnownSeq;
 
-  late final ConnectionLifecycle _lifecycle;
-
-  /// Maximum time to wait for the welcome after sending the hello.
-  ///
-  /// Injectable because some relay hosts (e.g. serverless runtimes with
-  /// cold starts) may need more headroom than the default.
-  final Duration _handshakeTimeout;
-
-  /// Base delay of the exponential reconnect backoff
-  final Duration _reconnectBaseDelay;
-
-  /// Maximum delay of the exponential reconnect backoff
-  final Duration _reconnectMaxDelay;
-
-  /// Maximum random jitter added to every reconnect delay
-  final Duration _reconnectJitter;
-
-  /// Randomness for the reconnect jitter
-  final Random _random;
+  late final ServerLink _link;
 
   @override
-  Stream<Message> get messages => _lifecycle.messages;
+  Stream<Message> get messages => _link.lifecycle.messages;
 
   /// Connect to the relay
   ///
@@ -227,10 +168,10 @@ class TransportRelayClient extends RelayClient {
   ///
   /// If the join fails then the client will attempt to reconnect.
   @override
-  Future<bool> connect() => _lifecycle.connect();
+  Future<bool> connect() => _link.lifecycle.connect();
 
   @override
-  Future<void> disconnect() => _lifecycle.disconnect();
+  Future<void> disconnect() => _link.lifecycle.disconnect();
 
   /// Send a message to the relay
   ///
@@ -241,7 +182,7 @@ class TransportRelayClient extends RelayClient {
     Message message, {
     bool attemptReconnect = true,
   }) =>
-      _lifecycle.send(message, attemptReconnect: attemptReconnect);
+      _link.lifecycle.send(message, attemptReconnect: attemptReconnect);
 
   /// Enqueue [change] for the relay.
   ///
@@ -257,90 +198,24 @@ class TransportRelayClient extends RelayClient {
     await _syncManager.requestState();
   }
 
-  /// The delay before the reconnect attempt number [attempts]
-  /// ([RelayProtocol.reconnectDelay]).
-  Duration _reconnectDelay(int attempts) {
-    return RelayProtocol.reconnectDelay(
-      attempts,
-      baseDelay: _reconnectBaseDelay,
-      maxDelay: _reconnectMaxDelay,
-      jitter: _reconnectJitter,
-      random: _random,
-    );
-  }
+  // Unlike the CRDT-aware protocol, no version vector is reported:
+  // the relay could not interpret it.
+  Message _ping() => Message.ping(
+        documentId: document.documentId,
+        timestamp: clock.now().millisecondsSinceEpoch,
+      );
 
-  Future<void> _sendPing() async {
-    // Unlike the CRDT-aware protocol, no version vector is reported:
-    // the relay could not interpret it.
-    final pingMessage = Message.ping(
-      documentId: document.documentId,
-      timestamp: clock.now().millisecondsSinceEpoch,
-    );
-    await sendMessage(pingMessage);
-  }
-
-  /// Joins the room: sends a hello and waits for the welcome.
-  ///
-  /// Returns true if the join is successful, false otherwise.
-  ///
-  /// [_handshakeTimeout] is the maximum time to wait for the welcome.
-  Future<bool> _performJoin() {
+  Message _opening() {
     // A message of the last connection can be handled after its loss.
     _syncManager.onConnectionLost();
-
-    final hello = RelayHelloMessage(
+    return RelayHelloMessage(
       documentId: document.documentId,
       author: author,
       acceptsFragments: true,
     );
-
-    return handshake.perform(
-      // do not attempt to reconnect on join error
-      // because the reconnect will handle it.
-      send: () => sendMessage(hello, attemptReconnect: false),
-      timeout: _handshakeTimeout,
-    );
   }
 
-  void _notifyPlugins(void Function(ClientSyncPlugin plugin) notify) {
-    for (final plugin in plugins) {
-      guardPlugin(plugin, notify, reportFault: reportSyncFault);
-    }
-  }
-
-  Future<void> _onMessage(Message message) async {
-    // Queued before a disconnect.
-    if (!_lifecycle.wantsConnection) {
-      return;
-    }
-    try {
-      await _handleMessage(message);
-    } catch (error, stackTrace) {
-      if (!_lifecycle.wantsConnection) {
-        return;
-      }
-      reportSyncFault(
-        SyncFault(
-          reason: ClientStrings.handleMessage(message.type),
-          error: error,
-          stackTrace: stackTrace,
-        ),
-      );
-    }
-  }
-
-  /// Handles incoming messages
-  Future<void> _handleMessage(Message message) async {
-    // An error arrives on this connection, so it is about this client's one
-    // document whatever the field says. The server may not be able to name it
-    // — it answers a frame it could not read — and dropping the answer would
-    // leave the client waiting for it.
-    if (message is! ErrorMessage && message.documentId != document.documentId) {
-      return;
-    }
-
-    _notifyPlugins((plugin) => plugin.onMessage(message));
-
+  FutureOr<void> _handleMessage(Message message) {
     if (message is RelayWelcomeMessage) {
       return _handleWelcome(message);
     }
@@ -348,16 +223,7 @@ class TransportRelayClient extends RelayClient {
       return _syncManager.onAck(message);
     }
     if (message is RelayChangesMessage) {
-      return _syncManager.onChanges(message);
-    }
-    if (message is PingMessage) {
-      return _handlePingMessage(message);
-    }
-    if (message is ErrorMessage) {
-      if (handshake.inProgress) {
-        _lifecycle.markLossExplained();
-      }
-      return handleErrorMessage(message);
+      _syncManager.onChanges(message);
     }
   }
 
@@ -371,7 +237,7 @@ class TransportRelayClient extends RelayClient {
       return;
     }
 
-    _lifecycle.sessionId = message.sessionId;
+    _link.lifecycle.sessionId = message.sessionId;
 
     // Complete the join first so that the sync manager can send messages
     handshake.succeed();
@@ -381,31 +247,15 @@ class TransportRelayClient extends RelayClient {
     // refuses to push, and every local edit would queue for good. Rejoining
     // serves the same room state, so the status stays `error` instead of
     // starting a loop. Read `lastFault` for the reason.
-    await _lifecycle.importServedState(
+    await _link.lifecycle.importServedState(
       () => _syncManager.onWelcome(message),
       laterFailureIsError: true,
     );
   }
 
-  Future<void> _handlePingMessage(PingMessage message) async {
-    final pongMessage = PongMessage(
-      documentId: document.documentId,
-      originalTimestamp: message.timestamp,
-      responseTimestamp: clock.now().millisecondsSinceEpoch,
-    );
-    // A failed send reports its own fault.
-    await tryCatchIgnore(() => sendMessage(pongMessage));
-  }
-
   @override
   void dispose() {
-    // The plugins hear of the disconnect at its end: a fault of theirs still
-    // needs the stream.
-    unawaited(disconnect().whenComplete(closeClientStreams));
-
-    _notifyPlugins((plugin) => plugin.dispose());
-
-    _lifecycle.dispose();
+    _link.dispose(closeStreams: closeClientStreams);
     // Not awaited: `dispose` is synchronous, and the flag inside is set before
     // the first await, so nothing more reaches this client either way.
     unawaited(_syncManager.dispose());

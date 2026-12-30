@@ -10,6 +10,7 @@ import 'package:crdt_lf_sync/src/common/client/handshake_gate.dart';
 import 'package:crdt_lf_sync/src/common/client/incompatibility.dart';
 import 'package:crdt_lf_sync/src/common/client/latched_stream.dart';
 import 'package:crdt_lf_sync/src/common/client/plugin_guard.dart';
+import 'package:crdt_lf_sync/src/common/client/stated_capabilities.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_channel.dart';
@@ -198,7 +199,10 @@ class PeerLink {
         documentId: document.documentId,
         author: document.peerId,
         versionVector: document.getVersionVector(),
-        capabilities: _statedCapabilities,
+        capabilities: toStatedCapabilities(
+          readableCapabilities(document, _declaredCapabilities),
+          complete: _declaredCapabilities != null,
+        ),
         auth: credentials,
         maxMessageSize: _channel.frames.maxMessageSize,
       );
@@ -289,20 +293,6 @@ class PeerLink {
         StackTrace.current,
       ),
     );
-  }
-
-  SyncCapabilities? get _statedCapabilities {
-    final declared = _declaredCapabilities;
-    final stated = declared == null
-        ? document.describeBuildCapabilities()
-        : DocumentCapabilities({
-            ...CRDTDocument.builtInCapabilities.byHandlerType,
-            ...declared.byHandlerType,
-          });
-    if (stated.isEmpty) {
-      return null;
-    }
-    return SyncCapabilities(stated, complete: declared != null);
   }
 
   void _receive(List<int> data) {
