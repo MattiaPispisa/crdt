@@ -284,19 +284,24 @@ class PersistentServerRegistry
     Future<_OpenDocument> opening, {
     required bool mustWrite,
   }) async {
-    var staysOpen = false;
+    _OpenDocument? stillOpen;
     try {
       final open = await opening;
-      staysOpen = mustWrite && !await open.write();
-      if (!staysOpen) {
+      // A listener reads the document of a snapshot, which opens it again. So
+      // the feed gets the snapshots taken before the release, and not the one
+      // that its last write can take.
+      await Future<void>.delayed(Duration.zero);
+      await _feed.untrack(documentId);
+      if (mustWrite && !await open.write()) {
+        stillOpen = open;
+      } else {
         await open.dispose();
       }
     } finally {
-      if (staysOpen) {
+      if (stillOpen != null) {
         _open[documentId] = opening;
+        _feed.track(documentId, stillOpen.document);
         _touch(documentId);
-      } else {
-        await _feed.untrack(documentId);
       }
       // `removeWhere`, not `remove`: the value is a future, and dropping it
       // by name reads as an unawaited one.

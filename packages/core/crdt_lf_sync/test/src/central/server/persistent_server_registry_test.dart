@@ -493,6 +493,73 @@ void main() {
       expect(reopened.isDisposed, isFalse);
     });
 
+    group('a listener that reads the document of each snapshot', () {
+      late PersistentServerRegistry registry;
+      late List<String> reported;
+
+      /// Opens a document whose changes only a release writes.
+      Future<CRDTDocument> open({int? compactAfter}) async {
+        registry = build(
+          writeDelay: const Duration(hours: 1),
+          compactAfter: compactAfter,
+        );
+        reported = [];
+        registry.snapshots.listen((taken) {
+          reported.add(taken.documentId);
+          unawaited(registry.getDocument(taken.documentId));
+        });
+        await registry.addDocument('doc');
+        for (final change in _authored(
+          (list) => list
+            ..insert(0, 'a')
+            ..insert(1, 'b'),
+        )) {
+          await registry.applyChange('doc', change);
+        }
+        return (await registry.getDocument('doc'))!;
+      }
+
+      test('does not open again what a release compacts', () async {
+        await open(compactAfter: 1);
+
+        await registry.releaseDocument('doc');
+        await pumpEventQueue();
+
+        expect(await backend.snapshots['doc']!.getLatestSnapshot(), isNotNull);
+        expect(backend.opened, ['doc']);
+
+        await registry.removeDocument('doc');
+        await pumpEventQueue();
+        expect(await registry.hasDocument('doc'), isFalse);
+        await registry.close();
+      });
+
+      test('hears of a snapshot taken right before the release', () async {
+        final document = await open();
+
+        document.takeSnapshot();
+        await registry.releaseDocument('doc');
+        await pumpEventQueue();
+
+        expect(reported, ['doc']);
+        await registry.close();
+      });
+
+      test('hears of the next one after a release that cannot write', () async {
+        final document = await open();
+        backend.failChanges = true;
+        await registry.releaseDocument('doc');
+        expect(document.isDisposed, isFalse);
+        backend.failChanges = false;
+
+        document.takeSnapshot();
+        await pumpEventQueue();
+
+        expect(reported, ['doc']);
+        await registry.close();
+      });
+    });
+
     test('an explicit author seeds the stored id, and never beats it',
         () async {
       final chosen = PeerId.generate();
