@@ -10,6 +10,8 @@ import 'package:dart_webrtc/dart_webrtc.dart' as webrtc;
 import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
+import '../helpers/print_faults.dart';
+
 /// No ICE servers, so the test runs offline (see `dart_test.yaml`).
 const _offline = <String, dynamic>{'iceServers': <Object>[]};
 
@@ -51,6 +53,7 @@ void main() {
           createPeerConnection: webrtc.createPeerConnection,
           configuration: _offline,
         );
+        printFaultsOnFailure('${_peerId(n)}', client.faults);
         documents.add(document);
         clients.add(client);
         expect(await client.connect(), isTrue);
@@ -66,6 +69,7 @@ void main() {
           configuration: _offline,
         ),
       );
+      printFaultsOnFailure('replica', replica.client!.faults);
       addTearDown(replica.close);
       _textOf(replica.document).insert(0, 'r ');
 
@@ -105,6 +109,7 @@ void main() {
           configuration: _offline,
           plugins: [plugin],
         );
+        printFaultsOnFailure('${_peerId(i + 1)}', client.faults);
         addTearDown(() {
           client.dispose();
           document.dispose();
