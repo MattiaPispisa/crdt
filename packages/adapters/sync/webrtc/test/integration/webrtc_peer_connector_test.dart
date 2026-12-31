@@ -14,6 +14,7 @@ import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
 
 import '../helpers/fake_signaling.dart';
+import '../helpers/print_faults.dart';
 
 /// No ICE servers, so the test runs offline (see `dart_test.yaml`).
 const _offline = <String, dynamic>{'iceServers': <Object>[]};
@@ -46,6 +47,7 @@ void main() {
       createPeerConnection: create,
       configuration: _offline,
     );
+    printFaultsOnFailure('$id', connector.faults);
     addTearDown(() async {
       await connector.close();
       await signaling.close();
@@ -236,6 +238,7 @@ void main() {
             configuration: _offline,
           ),
         );
+        printFaultsOnFailure('${_peerId(n)}', client.faults);
         documents.add(document);
         clients.add(client);
         expect(await client.connect(), isTrue);

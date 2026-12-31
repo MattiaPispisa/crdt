@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_persistence/crdt_lf_persistence.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:persistence_conformance/persistence_conformance.dart';
 import 'package:test/test.dart';
 
@@ -496,30 +497,37 @@ void main() {
     });
 
     test('a failed write is retried without a flush and without a new edit',
-        () async {
+        () {
       final storage = _FailingStorage('doc', failures: 1);
-      final persistence = await CRDTDocumentPersistence.open(
-        document,
-        storage,
-        writeDelay: _now,
-        onError: (_, __) {},
-      );
+      fakeAsync((async) {
+        late final CRDTDocumentPersistence persistence;
+        unawaited(
+          CRDTDocumentPersistence.open(
+            document,
+            storage,
+            writeDelay: _now,
+            onError: (_, __) {},
+          ).then((opened) => persistence = opened),
+        );
+        async.elapse(Duration.zero);
 
-      text.insert(0, 'a');
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      expect(
-        persistence.hasUnwrittenChanges,
-        isTrue,
-        reason: 'the first write failed',
-      );
+        text.insert(0, 'a');
+        async.elapse(const Duration(milliseconds: 50));
+        expect(
+          persistence.hasUnwrittenChanges,
+          isTrue,
+          reason: 'the first write failed',
+        );
 
-      // Nothing is called here. A document that goes quiet after a failure
-      // would otherwise keep its changes in memory and nowhere else.
-      await Future<void>.delayed(const Duration(milliseconds: 500));
+        // Nothing is called here. A document that goes quiet after a failure
+        // would otherwise keep its changes in memory and nowhere else.
+        async.elapse(const Duration(milliseconds: 500));
 
-      expect(persistence.hasUnwrittenChanges, isFalse);
-      expect(await storage.changes.count, 1);
-      await persistence.dispose();
+        expect(persistence.hasUnwrittenChanges, isFalse);
+        expect(storage.changes.count, 1);
+        unawaited(persistence.dispose());
+        async.elapse(Duration.zero);
+      });
     });
 
     test('a write that keeps failing leaves the changes waiting', () async {
