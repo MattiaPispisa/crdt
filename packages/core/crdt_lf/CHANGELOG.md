@@ -13,21 +13,20 @@
 
 ### Changed
 
-- One tag, one format: a constructor or `doc.handler` that brings other formats for a declared tag,
-  or `doc.register` that brings them while a handler of that tag is open, throws
-  `HandlerAlreadyRegisteredException`. Before, only a debug build caught the constructor case.
+- One tag, one format: a constructor, `doc.handler` or `doc.register` (with a handler of the tag
+  open) that brings other formats throws `HandlerAlreadyRegisteredException`, in release builds too.
 - `takeSnapshot` no longer opens the children of open containers, so they stay out of memory.
   Open a child with `child`, `getRef` or `reconstruct` before reading it by id. [228](https://github.com/MattiaPispisa/crdt/issues/228)
-- The Fugue text, list, rich text and movable list handlers, `_ref` forms included, write version 2
-  snapshot blobs, which older builds cannot read. Behind a relay, update every client of a room. [268](https://github.com/MattiaPispisa/crdt/issues/268)
+- Fugue text, list, rich text and movable list, `_ref` forms included, write version 2 snapshot blobs.
+  Old ones still load, older builds cannot read new ones. See [Migrating to 5.6](https://mattiapispisa.it/crdt/docs/migrations/crdt_lf/v5-6). [268](https://github.com/MattiaPispisa/crdt/issues/268)
 - Some movable lists can show a new order after the update: update all peers. [268](https://github.com/MattiaPispisa/crdt/issues/268)
 
 ### Fixed
 
-- A snapshot taken after an import that pruned only a part of the history of an author no longer
-  counts the later changes of that author twice.
-- An open handler no longer shows its content in the wrong order after `importChanges` gets
-  changes written before and after a snapshot together.
+- A snapshot after an import that pruned only part of an author's history no longer counts the later
+  changes of that author twice. [153](https://github.com/MattiaPispisa/crdt/issues/153)
+- An open handler no longer shows its content in the wrong order after `importChanges` gets changes
+  written before and after a snapshot together. [153](https://github.com/MattiaPispisa/crdt/issues/153)
 - The Fugue handlers keep the order of concurrent edits after a compaction. Older snapshots can
   still diverge. `CRDTTextHandler` and `CRDTListHandler` are not fixed. [268](https://github.com/MattiaPispisa/crdt/issues/268)
 - A movable list no longer diverges between peers that never compacted. [268](https://github.com/MattiaPispisa/crdt/issues/268)

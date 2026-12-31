@@ -4,12 +4,15 @@
 
 [compare to previous release](https://github.com/MattiaPispisa/crdt/compare/crdt_socket_sync_dart_frog-v0.1.0+2...crdt_socket_sync_dart_frog-v0.2.0)
 
+A peer on `crdt_socket_sync` 0.10.x still connects. For the order to update your peers in,
+see [Migrating to 0.11.0](https://mattiapispisa.it/crdt/docs/migrations/crdt_socket_sync/v0-11).
+
 ### Breaking
 
 - `relay.dart` no longer reaches `isClientOutOfSync` and `isClientDocumentStatusCreated`, which were
-  always `false` there.
+  always `false` there. [153](https://github.com/MattiaPispisa/crdt/issues/153)
 - A server no longer prunes on its own: set `alignedCompactAfter` on `CentralSessionHost`. See
-  [History pruning](https://mattiapispisa.it/crdt/docs/migrations/crdt_socket_sync/v0-11#history-pruning).
+  [History pruning](https://mattiapispisa.it/crdt/docs/migrations/crdt_socket_sync/v0-11#history-pruning). [153](https://github.com/MattiaPispisa/crdt/issues/153)
 
 ### Changed
 
@@ -17,7 +20,7 @@
 
 ### Deprecated
 
-- `DocumentSessionHost`: use `CentralSessionHost`.
+- `DocumentSessionHost`: use `CentralSessionHost`. [153](https://github.com/MattiaPispisa/crdt/issues/153)
 
 ## [0.1.0+2](https://github.com/MattiaPispisa/crdt/tree/crdt_socket_sync_dart_frog-v0.1.0+2/packages/adapters/sync/dart_frog)
 

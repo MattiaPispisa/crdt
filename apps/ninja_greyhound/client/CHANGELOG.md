@@ -5,7 +5,7 @@
 ### Added
 
 - **Peer-to-peer sync**: everyone in a room edits the same document live, with cursors and the
-  list of who is there. No account, and no document on a server.
+  list of who is there. No account, and no document on a server. [225](https://github.com/MattiaPispisa/crdt/issues/225)
 - **Rooms with a password**: copy the invite link to let somebody in.
 - **Editor and preview** of the document.
 - **All your rooms**: the list of the rooms on this device, and their deletion.
