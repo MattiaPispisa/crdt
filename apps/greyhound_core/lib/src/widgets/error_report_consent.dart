@@ -16,60 +16,92 @@ class ErrorReportConsentCard extends StatelessWidget {
   final String? privacyUrl;
 
   @override
-  Widget build(BuildContext context) {
-    final settings = context.read<UserSettingsCubit>();
-    final l10n = context.l10n;
-    final textTheme = Theme.of(context).textTheme;
-    return BlocSelector<UserSettingsCubit, UserSettingsState, bool>(
-      selector: (state) => state.errorReports != null,
-      builder: (context, answered) => answered
-          ? const SizedBox.shrink()
-          : Card.outlined(
-              margin: const EdgeInsets.only(bottom: 24),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      l10n.errorReportsQuestion,
-                      style: textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(l10n.errorReportsExplanation),
-                    if (privacyUrl case final url?)
-                      TextButton(
-                        style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                        onPressed: () => launchUrl(
-                          Uri.parse(url),
-                          mode: LaunchMode.externalApplication,
-                        ),
-                        child: Text(l10n.linkPrivacy),
-                      )
-                    else
+  Widget build(BuildContext context) =>
+      BlocSelector<UserSettingsCubit, UserSettingsState, bool>(
+        selector: (state) => state.errorReports != null,
+        builder: (context, answered) => answered
+            ? const SizedBox.shrink()
+            : Card.outlined(
+                margin: const EdgeInsets.only(bottom: 24),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const _Question(),
+                      if (privacyUrl case final url?) _PrivacyLink(url),
                       const SizedBox(height: 12),
-                    OverflowBar(
-                      spacing: 8,
-                      overflowSpacing: 4,
-                      children: [
-                        OutlinedButton(
-                          onPressed: () =>
-                              settings.setErrorReports(value: true),
-                          child: Text(l10n.errorReportsAccept),
-                        ),
-                        OutlinedButton(
-                          onPressed: () =>
-                              settings.setErrorReports(value: false),
-                          child: Text(l10n.errorReportsRefuse),
-                        ),
-                      ],
-                    ),
-                  ],
+                      const _Answers(),
+                    ],
+                  ),
                 ),
               ),
-            ),
+      );
+}
+
+class _Question extends StatelessWidget {
+  const _Question();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          l10n.errorReportsQuestion,
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 8),
+        Text(l10n.errorReportsExplanation),
+      ],
     );
   }
+}
+
+class _PrivacyLink extends StatelessWidget {
+  const _PrivacyLink(this.url);
+
+  final String url;
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    style: TextButton.styleFrom(padding: EdgeInsets.zero),
+    onPressed: () =>
+        launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+    child: Text(context.l10n.linkPrivacy),
+  );
+}
+
+class _Answers extends StatelessWidget {
+  const _Answers();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return OverflowBar(
+      spacing: 8,
+      overflowSpacing: 4,
+      children: [
+        _Answer(l10n.errorReportsAccept, value: true),
+        _Answer(l10n.errorReportsRefuse, value: false),
+      ],
+    );
+  }
+}
+
+class _Answer extends StatelessWidget {
+  const _Answer(this.label, {required this.value});
+
+  final String label;
+  final bool value;
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton(
+    onPressed: () =>
+        context.read<UserSettingsCubit>().setErrorReports(value: value),
+    child: Text(label),
+  );
 }
 
 /// Turns the error reports on and off.

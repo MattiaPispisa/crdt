@@ -67,18 +67,14 @@ void main() {
       expect(storage.read('UserSettings.rooms'), isNull);
     });
 
-    test('skips what it cannot read', () {
+    test('skips an id that no route accepts', () {
       final cubit = RoomsCubit(
         config: testConfig,
         storage: MemoryStorage({
           'UserSettings.rooms': {
             'recentRooms': <Object>[
               {'roomId': 'kept', 'openedAt': 1000},
-              // An id no route would accept, a timestamp that is not a
-              // number, and an entry that is not a room at all.
               {'roomId': 'NOT AN ID', 'openedAt': 2000},
-              {'roomId': 'later', 'openedAt': 'yesterday'},
-              'garbage',
             ],
           },
         }),

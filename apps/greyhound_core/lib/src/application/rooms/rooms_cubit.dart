@@ -204,18 +204,36 @@ class RoomsCubit extends HydratedCubit<RoomsState> {
 
   @override
   RoomsState fromJson(Map<String, dynamic> json) =>
-      RoomsState(SavedRooms.fromJson(json).rooms);
+      _stateOf(SavedRooms.fromJson(json));
 
   @override
-  Map<String, dynamic> toJson(RoomsState state) =>
-      SavedRooms(state.recent).toJson();
+  Map<String, dynamic> toJson(RoomsState state) => SavedRooms(
+    rooms: [
+      for (final room in state.recent)
+        if (room.openedAt case final openedAt?)
+          SavedRoom(roomId: room.id, openedAt: openedAt.millisecondsSinceEpoch),
+    ],
+  ).toJson();
 }
+
+RoomsState _stateOf(SavedRooms saved) => RoomsState([
+  for (final room in saved.rooms)
+    // The route would reject an id that this app never creates.
+    if (parseRoomId(room.roomId) != null)
+      Room(
+        id: room.roomId,
+        openedAt: DateTime.fromMillisecondsSinceEpoch(
+          room.openedAt,
+          isUtc: true,
+        ),
+      ),
+]);
 
 /// The rooms that versions up to 0.14 saved with the user settings, under
 /// [settingsKey].
 RoomsState _savedInSettings(Storage storage, String settingsKey) {
   final Object? settings = storage.read(settingsKey);
-  return RoomsState(
-    settings is Map ? SavedRooms.fromJson(settings).rooms : const [],
-  );
+  return settings is Map
+      ? _stateOf(SavedRooms.fromJson(settings))
+      : const RoomsState();
 }

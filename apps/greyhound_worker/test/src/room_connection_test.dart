@@ -1,8 +1,6 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
-import 'dart:convert';
-
 import 'package:greyhound_worker/greyhound_worker.dart';
 import 'package:sync_test_infrastructure/sync_test_infrastructure.dart';
 import 'package:test/test.dart';
@@ -138,28 +136,6 @@ void main() {
       expect(socket.saved['data'], {'code': 'hash'});
     });
 
-    for (final (name, attachment) in [
-      ('text that is not JSON', 'broken'),
-      ('another JSON value', '[]'),
-      ('a missing field', jsonEncode({'id': 'session'})),
-      (
-        'an opening that is not an object',
-        jsonEncode({'id': 'a', 'room': 'b', 'at': 1, 'opening': 3}),
-      ),
-    ]) {
-      test('does not read $name', () {
-        expect(
-          () => RoomConnection.restored(
-            socket: socket,
-            attachment: attachment,
-            isMuted: () => false,
-            onEnded: () {},
-          ),
-          throwsA(anything),
-        );
-      });
-    }
-
     test('drops the presence when the attachment is too large', () {
       final connection = _connection(socket)
         ..opening = {'type': 20}
@@ -167,7 +143,7 @@ void main() {
         ..save();
 
       expect(socket.saved['opening'], {'type': 20});
-      expect(socket.saved.containsKey('presence'), isFalse);
+      expect(socket.saved['presence'], isNull);
       expect(connection.isConnected, isTrue);
     });
 

@@ -66,7 +66,7 @@ void main() {
       final ann = service.peers.value['peer1']!;
       expect(ann.name, 'Ann');
       expect(ann.color, const Color(0xFF3949AB));
-      expect(ann.base, isNull);
+      expect(ann.cursor, isNull);
     },
   );
 

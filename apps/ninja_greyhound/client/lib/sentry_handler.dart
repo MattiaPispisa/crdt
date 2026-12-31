@@ -4,6 +4,7 @@
 import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_webrtc_sync/crdt_webrtc_sync.dart' show ErrorMessage;
+import 'package:dart_time/dart_time.dart';
 import 'package:en_logger/en_logger.dart';
 import 'package:flutter/foundation.dart';
 import 'package:greyhound_core/greyhound_core.dart';
@@ -15,6 +16,7 @@ import 'package:sentry/sentry.dart';
 // Its name is its own: on the web both greyhound apps share one origin.
 const _boxName = 'ninja_error_reports';
 const _entry = 'reports';
+const _maxPerDay = 5;
 
 /// A [SentryHandler] in a release build with a [dsn], otherwise `null`.
 SentryHandler? createSentryHandler({
@@ -37,6 +39,7 @@ class SentryHandler extends EnLoggerHandler {
   final String _dsn;
   final Transport? _transport;
   SentryClient? _client;
+  Box<Object?>? _box;
   Object? _lastError;
 
   @override
@@ -52,14 +55,13 @@ class SentryHandler extends EnLoggerHandler {
     }
     _lastError = error;
     try {
-      final message = error == null
-          ? entry.message
-          : '${entry.message} (${_typeOf(error)})';
-      final frames = _frame
-          .allMatches('${entry.stackTrace ?? ''}')
-          .map((match) => match[0]!)
-          .toList();
-      if (await _count([message, ...frames.take(5)].join('\n'))) {
+      final message = _messageOf(entry);
+      final frames = _framesOf(entry);
+      final key = [message, ...frames.take(5)].join('\n');
+      final today = await _readReports();
+      if (_canSend(key, today)) {
+        // Before the sending: a report that fails is not tried again.
+        await _saveReports(today.copyWith(keys: [...today.keys, key]));
         await _send(message, frames);
       }
     } on Object catch (_) {
@@ -67,26 +69,33 @@ class SentryHandler extends EnLoggerHandler {
     }
   }
 
-  /// Counts the report of [key]; `false` when it cannot be sent today.
-  // An open box never sees what another tab writes, so each call opens it
-  // again.
-  Future<bool> _count(String key) async {
-    final today = clock.now().toUtc().toIso8601String().substring(0, 10);
-    final box = await Hive.openBox<Object?>(_boxName);
-    try {
-      final saved = SavedErrorReports.tryFromJson(box.get(_entry));
-      final reports = saved != null && saved.day == today
-          ? saved
-          : SavedErrorReports(day: today);
-      if (!reports.canSend(key)) {
-        return false;
-      }
-      await box.put(_entry, reports.withKey(key).toJson());
-      return true;
-    } finally {
-      await box.close();
-    }
+  @override
+  Future<void> onClose() async {
+    final (client, box) = (_client, _box);
+    _client = null;
+    _box = null;
+    client?.close();
+    await box?.close();
   }
+
+  bool _canSend(String key, SavedErrorReports today) =>
+      today.keys.length < _maxPerDay && !today.keys.contains(key);
+
+  /// The reports of today, in UTC.
+  Future<SavedErrorReports> _readReports() async {
+    final now = clock.now().toUtc();
+    final json = (await _openBox()).get(_entry);
+    final saved = json is Map ? SavedErrorReports.fromJson(json.cast()) : null;
+    return saved != null && saved.day.isSameDay(now)
+        ? saved
+        : SavedErrorReports(day: now);
+  }
+
+  Future<void> _saveReports(SavedErrorReports reports) async =>
+      (await _openBox()).put(_entry, reports.toJson());
+
+  Future<Box<Object?>> _openBox() async =>
+      _box ??= await Hive.openBox<Object?>(_boxName);
 
   Future<void> _send(String message, List<String> frames) async {
     final client = _client ??= await _createClient();
@@ -134,6 +143,15 @@ final _frame = RegExp(
   r'|\S*@\S+://\S+:\d+:\d+)$', // Firefox and Safari
   multiLine: true,
 );
+
+List<String> _framesOf(EnLoggerEntry entry) => [
+  for (final match in _frame.allMatches('${entry.stackTrace ?? ''}')) match[0]!,
+];
+
+String _messageOf(EnLoggerEntry entry) => switch (entry.error) {
+  null => entry.message,
+  final error => '${entry.message} (${_typeOf(error)})',
+};
 
 // dart2js minifies `runtimeType`.
 String _typeOf(Object error) => switch (error) {

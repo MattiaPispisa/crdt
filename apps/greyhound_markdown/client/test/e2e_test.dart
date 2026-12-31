@@ -79,7 +79,7 @@ void main() {
       final cursorSeen = Completer<void>();
       b.awareness.peers.addListener(() {
         final seen = b.awareness.peers.value.values.any(
-          (p) => p.name == 'Ann' && p.base != null,
+          (p) => p.name == 'Ann' && p.cursor != null,
         );
         if (seen && !cursorSeen.isCompleted) {
           cursorSeen.complete();

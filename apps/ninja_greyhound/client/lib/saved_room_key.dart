@@ -2,28 +2,33 @@
 // SPDX-License-Identifier: MIT
 
 import 'package:greyhound_core/greyhound_core.dart';
+import 'package:json_annotation/json_annotation.dart';
 
-/// The key of a room, as this device saves it.
+part 'saved_room_key.g.dart';
+
+/// The key of a room, as this device saves it: the password is in clear.
+@JsonSerializable()
 class SavedRoomKey {
+  /// Creates the object to save.
+  const SavedRoomKey({required this.password, required this.token});
+
   /// Creates the object to save [key].
-  const SavedRoomKey(this.key);
+  SavedRoomKey.fromKey(RoomKey key)
+    : this(password: key.password, token: key.token);
 
-  /// Reads what [toJson] wrote; `null` when [json] is something else.
-  static SavedRoomKey? tryFromJson(Object? json) => switch (json) {
-    {_passwordKey: final String password, _tokenKey: final String token} =>
-      SavedRoomKey(RoomKey(password: password, token: token)),
-    _ => null,
-  };
+  /// Reads what [toJson] wrote.
+  factory SavedRoomKey.fromJson(Map<String, dynamic> json) =>
+      _$SavedRoomKeyFromJson(json);
 
-  static const _passwordKey = 'password';
-  static const _tokenKey = 'token';
+  /// See [RoomKey.password].
+  final String password;
+
+  /// See [RoomKey.token].
+  final String token;
 
   /// The key.
-  final RoomKey key;
+  RoomKey toKey() => RoomKey(password: password, token: token);
 
-  /// What [tryFromJson] reads. It holds the password in clear.
-  Map<String, String> toJson() => {
-    _passwordKey: key.password,
-    _tokenKey: key.token,
-  };
+  /// What [SavedRoomKey.fromJson] reads.
+  Map<String, dynamic> toJson() => _$SavedRoomKeyToJson(this);
 }

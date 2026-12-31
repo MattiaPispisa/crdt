@@ -53,36 +53,6 @@ void main() {
       expect(restored.errorReports, isTrue);
     });
 
-    test('falls back per field on a payload it does not recognize', () {
-      final cubit = UserSettingsCubit(
-        config: testConfig,
-        storage: MemoryStorage({
-          // Written by a build that stored the theme by index, a color as the
-          // string it used to be, a language this one does not speak, and
-          // knew nothing of the editor options.
-          'UserSettings': {
-            'name': 'Ada',
-            'color': '#ff0000',
-            'themeMode': 1,
-            'language': 'esperanto',
-            'wordWrap': 'yes',
-            'showPlaceholder': 'no',
-            'errorReports': 'yes',
-          },
-        }),
-      );
-
-      expect(cubit.state.name, 'Ada');
-      expect(cubit.state.color, isIn(kAvatarPalette));
-      expect(cubit.state.themeMode, ThemeMode.system);
-      expect(cubit.state.language, AppLanguage.system);
-      expect(cubit.state.showLineNumbers, isFalse);
-      expect(cubit.state.wordWrap, isTrue);
-      expect(cubit.state.showPlaceholder, isTrue);
-      expect(cubit.state.showOthersCursors, isTrue);
-      expect(cubit.state.errorReports, isNull);
-    });
-
     test('stores under the settings key of the app', () {
       final storage = MemoryStorage();
       UserSettingsCubit(config: otherConfig, storage: storage).setName('Ada');

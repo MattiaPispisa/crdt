@@ -133,7 +133,7 @@ void main() {
             scoped.error(message, error: StateError('secret'));
           }
         });
-        // Closed after each report: another tab must see the next write.
+        // Closed with the logger.
         expect(Hive.isBoxOpen(_box), isFalse);
         handler = newHandler();
         for (final message in ['a', 'd', 'e', 'f']) {

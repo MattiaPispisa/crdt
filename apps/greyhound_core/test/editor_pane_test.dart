@@ -425,8 +425,16 @@ void main() {
 
     final anchor = text.stablePositionAt(2);
     room.awareness.peers.value = {
-      'a': PeerState(name: kDefaultUserName, color: Colors.red, base: anchor),
-      'b': PeerState(name: 'Ada', color: Colors.blue, base: anchor),
+      'a': PeerState(
+        name: kDefaultUserName,
+        color: Colors.red,
+        cursor: PeerCursor(base: anchor),
+      ),
+      'b': PeerState(
+        name: 'Ada',
+        color: Colors.blue,
+        cursor: PeerCursor(base: anchor),
+      ),
     };
     await tester.pump();
 
@@ -468,7 +476,7 @@ void main() {
           metadata: PeerState(
             name: 'Ada',
             color: Colors.blue,
-            base: text.stablePositionAt(2),
+            cursor: PeerCursor(base: text.stablePositionAt(2)),
           ).toJson(),
         ),
       ),
