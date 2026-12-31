@@ -77,13 +77,13 @@ class _EditorPaneState extends State<EditorPane> {
 
   List<CrdtTextCursor> _toCursors(Map<String, PeerState> peers) => [
     for (final entry in peers.entries)
-      if (entry.value.base != null)
+      if (entry.value.cursor case final cursor?)
         CrdtTextCursor(
           id: entry.key,
           label: peerNameLabel(context, entry.value.name),
           color: entry.value.color,
-          base: entry.value.base!,
-          extent: entry.value.extent,
+          base: cursor.base,
+          extent: cursor.extent,
         ),
   ];
 

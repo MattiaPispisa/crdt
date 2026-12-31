@@ -4,78 +4,89 @@
 import 'package:flutter/material.dart';
 import 'package:greyhound_core/src/application/user_settings/app_language.dart';
 import 'package:greyhound_core/src/application/user_settings/user_settings_cubit.dart';
+import 'package:json_annotation/json_annotation.dart';
+
+part 'saved_user_settings.g.dart';
 
 /// The user settings, as this device saves them.
 ///
 /// Enums are saved by name, so a new order of their values cannot change a
 /// saved choice.
+@JsonSerializable()
 class SavedUserSettings {
+  /// Creates the object to save.
+  const SavedUserSettings({
+    this.name,
+    this.color,
+    this.themeMode,
+    this.language,
+    this.showLineNumbers,
+    this.wordWrap,
+    this.showPlaceholder,
+    this.showOthersCursors,
+    this.errorReports,
+  });
+
   /// Creates the object to save [state].
   SavedUserSettings.fromState(UserSettingsState state)
-    : _name = state.name,
-      _color = state.color,
-      _themeMode = state.themeMode,
-      _language = state.language,
-      _showLineNumbers = state.showLineNumbers,
-      _wordWrap = state.wordWrap,
-      _showPlaceholder = state.showPlaceholder,
-      _showOthersCursors = state.showOthersCursors;
+    : this(
+        name: state.name,
+        color: state.color.toARGB32(),
+        themeMode: state.themeMode,
+        language: state.language,
+        showLineNumbers: state.showLineNumbers,
+        wordWrap: state.wordWrap,
+        showPlaceholder: state.showPlaceholder,
+        showOthersCursors: state.showOthersCursors,
+        errorReports: state.errorReports,
+      );
 
-  /// Reads what [toJson] wrote. A field it cannot read is left out.
-  SavedUserSettings.fromJson(Map<String, dynamic> json)
-    : _name = _as(json[_nameKey]),
-      _color = switch (json[_colorKey]) {
-        final int argb => Color(argb),
-        _ => null,
-      },
-      _themeMode = ThemeMode.values.asNameMap()[json[_themeModeKey]],
-      _language = AppLanguage.values.asNameMap()[json[_languageKey]],
-      _showLineNumbers = _as(json[_showLineNumbersKey]),
-      _wordWrap = _as(json[_wordWrapKey]),
-      _showPlaceholder = _as(json[_showPlaceholderKey]),
-      _showOthersCursors = _as(json[_showOthersCursorsKey]);
+  /// Reads what [toJson] wrote.
+  factory SavedUserSettings.fromJson(Map<String, dynamic> json) =>
+      _$SavedUserSettingsFromJson(json);
 
-  static const _nameKey = 'name';
-  static const _colorKey = 'color';
-  static const _themeModeKey = 'themeMode';
-  static const _languageKey = 'language';
-  static const _showLineNumbersKey = 'showLineNumbers';
-  static const _wordWrapKey = 'wordWrap';
-  static const _showPlaceholderKey = 'showPlaceholder';
-  static const _showOthersCursorsKey = 'showOthersCursors';
+  /// See [UserSettingsState.name].
+  final String? name;
 
-  final String? _name;
-  final Color? _color;
-  final ThemeMode? _themeMode;
-  final AppLanguage? _language;
-  final bool? _showLineNumbers;
-  final bool? _wordWrap;
-  final bool? _showPlaceholder;
-  final bool? _showOthersCursors;
+  /// See [UserSettingsState.color]; as ARGB.
+  final int? color;
 
-  /// These settings, with the fields left out taken from [fallback].
+  /// See [UserSettingsState.themeMode].
+  @JsonKey(unknownEnumValue: JsonKey.nullForUndefinedEnumValue)
+  final ThemeMode? themeMode;
+
+  /// See [UserSettingsState.language].
+  @JsonKey(unknownEnumValue: JsonKey.nullForUndefinedEnumValue)
+  final AppLanguage? language;
+
+  /// See [UserSettingsState.showLineNumbers].
+  final bool? showLineNumbers;
+
+  /// See [UserSettingsState.wordWrap].
+  final bool? wordWrap;
+
+  /// See [UserSettingsState.showPlaceholder].
+  final bool? showPlaceholder;
+
+  /// See [UserSettingsState.showOthersCursors].
+  final bool? showOthersCursors;
+
+  /// See [UserSettingsState.errorReports].
+  final bool? errorReports;
+
+  /// These settings, with the missing fields taken from [fallback].
   UserSettingsState toState(UserSettingsState fallback) => fallback.copyWith(
-    name: _name,
-    color: _color,
-    themeMode: _themeMode,
-    language: _language,
-    showLineNumbers: _showLineNumbers,
-    wordWrap: _wordWrap,
-    showPlaceholder: _showPlaceholder,
-    showOthersCursors: _showOthersCursors,
+    name: name,
+    color: color == null ? null : Color(color!),
+    themeMode: themeMode,
+    language: language,
+    showLineNumbers: showLineNumbers,
+    wordWrap: wordWrap,
+    showPlaceholder: showPlaceholder,
+    showOthersCursors: showOthersCursors,
+    errorReports: errorReports,
   );
 
   /// What [SavedUserSettings.fromJson] reads.
-  Map<String, dynamic> toJson() => {
-    _nameKey: _name,
-    _colorKey: _color?.toARGB32(),
-    _themeModeKey: _themeMode?.name,
-    _languageKey: _language?.name,
-    _showLineNumbersKey: _showLineNumbers,
-    _wordWrapKey: _wordWrap,
-    _showPlaceholderKey: _showPlaceholder,
-    _showOthersCursorsKey: _showOthersCursors,
-  };
-
-  static T? _as<T>(Object? value) => value is T ? value : null;
+  Map<String, dynamic> toJson() => _$SavedUserSettingsToJson(this);
 }

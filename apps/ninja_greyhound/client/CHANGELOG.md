@@ -16,3 +16,5 @@
 - **Invites open the Android app**: tap an invite link to join the room.
 - **Cursors switch**: Settings can hide the cursors of the others on this device.
 - **About page**: a button on the home says what the app is.
+- **Error reports**: off until you turn them on, they tell the developer when something goes
+  wrong.

@@ -23,6 +23,9 @@ class FakeBackend implements CRDTStorageBackend {
   /// Thrown by every deletion while set.
   Object? deleteError;
 
+  /// Thrown by every listing while set.
+  Object? listError;
+
   /// How many times a backend was closed.
   int closes = 0;
 
@@ -33,7 +36,15 @@ class FakeBackend implements CRDTStorageBackend {
   Completer<void> block(String roomId) => blocked[roomId] = Completer<void>();
 
   @override
-  Future<Set<String>> get documentIds async => {...ids};
+  Future<Set<String>> get documentIds async {
+    final error = listError;
+    if (error != null) {
+      // Any object a storage throws.
+      // ignore: only_throw_errors
+      throw error;
+    }
+    return {...ids};
+  }
 
   @override
   Future<void> deleteDocument(String documentId) async {

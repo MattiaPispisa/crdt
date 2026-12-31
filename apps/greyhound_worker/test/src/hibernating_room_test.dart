@@ -442,7 +442,7 @@ void main() {
 
         expect(a.isClosed, isTrue);
         expect(a.attachment, isNull);
-        expect(a.written.nonNulls, everyElement(isNot(contains('opening'))));
+        expect(a.written.nonNulls, everyElement(contains('"opening":null')));
       });
     });
 
@@ -495,7 +495,7 @@ void main() {
           utf8.encode('{"type":20,"documentId":"room","author":"nobody"}'),
         );
         expect(a.isClosed, isFalse);
-        expect(a.saved.containsKey('opening'), isFalse);
+        expect(a.saved['opening'], isNull);
         expect(
           a.received<ErrorMessage>().single.code,
           Protocol.errorInvalidMessage,
@@ -544,7 +544,7 @@ void main() {
 
         await app.show(a, 'id-a', 1);
 
-        expect(a.saved.containsKey('presence'), isFalse);
+        expect(a.saved['presence'], isNull);
         expect(app.errors, isEmpty);
       });
     });
@@ -560,7 +560,7 @@ void main() {
 
         expect(a.isClosed, isFalse);
         expect(a.saved['opening'], isNotNull);
-        expect(a.saved.containsKey('presence'), isFalse);
+        expect(a.saved['presence'], isNull);
 
         app.worker.hibernate();
         await app.push(a, 'change');

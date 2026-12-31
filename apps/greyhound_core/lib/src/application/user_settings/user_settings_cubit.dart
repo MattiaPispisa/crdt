@@ -88,6 +88,18 @@ class UserSettingsCubit extends HydratedCubit<UserSettingsState> {
     emit(state.copyWith(showOthersCursors: value));
   }
 
+  /// Sets whether the app can send error reports.
+  void setErrorReports({required bool value}) {
+    _logger.info('Error reports: $value');
+    emit(state.copyWith(errorReports: value));
+    applyErrorReports();
+  }
+
+  /// Turns the error reports of the app loggers on or off, as the user chose.
+  void applyErrorReports() => _logger.applyConfig(
+    appLoggerConfig(errorReports: state.errorReports ?? false),
+  );
+
   @override
   UserSettingsState fromJson(Map<String, dynamic> json) =>
       SavedUserSettings.fromJson(json).toState(UserSettingsState.initial());

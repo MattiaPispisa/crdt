@@ -302,4 +302,72 @@ void main() {
       }
     });
   });
+
+  group('HomeScreen of an app with error reports', () {
+    final question = find.text('Help fix problems?');
+
+    bool? consentOf(GoRouter router) =>
+        contextOf(router).read<UserSettingsCubit>().state.errorReports;
+
+    testWidgets('asks nothing without a handler', (tester) async {
+      await useOtherConfig();
+      await pumpRouterApp(tester);
+
+      expect(question, findsNothing);
+    });
+
+    testWidgets('asks nothing after an answer', (tester) async {
+      for (final consent in [true, false]) {
+        await useOtherConfig(handler: RecordingReportHandler());
+        await pumpRouterApp(tester, stored: {'errorReports': consent});
+
+        expect(question, findsNothing, reason: '$consent');
+      }
+    });
+
+    testWidgets('asks between the about button and the name', (tester) async {
+      await useOtherConfig(handler: RecordingReportHandler());
+      await pumpRouterApp(tester, stored: {'name': 'Ada'});
+
+      expect(
+        tester.getTopLeft(question).dy,
+        inExclusiveRange(
+          tester.getBottomLeft(find.text('What is Other App?')).dy,
+          tester.getTopLeft(_nameField).dy,
+        ),
+      );
+      expect(FocusManager.instance.primaryFocus, isA<FocusScopeNode>());
+    });
+
+    for (final (label, consent) in [
+      ('Send reports', true),
+      ('No, thanks', false),
+    ]) {
+      testWidgets('"$label" saves $consent on a phone', (tester) async {
+        tester.view
+          ..physicalSize = const Size(360, 640)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await useOtherConfig(handler: RecordingReportHandler());
+        final router = await pumpRouterApp(tester);
+        await tester.pumpAndSettle();
+
+        await tester.enterText(_nameField, 'Ada');
+        await tester.ensureVisible(find.text(label));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+
+        expect(consentOf(router), consent);
+        expect(question, findsNothing);
+        expect(find.widgetWithText(TextField, 'Ada'), findsOneWidget);
+        final create = find.text('Create a new room');
+        await tester.ensureVisible(create);
+        await tester.pumpAndSettle();
+        await tester.tap(create);
+        await tester.pumpAndSettle();
+        expect(locationOf(router), startsWith('/room/'));
+      });
+    }
+  });
 }

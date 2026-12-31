@@ -4,7 +4,9 @@
 import 'dart:async';
 
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf_sync/peer.dart';
 import 'package:crdt_lf_sync/replica.dart';
+import 'package:crdt_lf_sync/signaling.dart';
 import 'package:en_logger/en_logger.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -21,6 +23,21 @@ import 'package:greyhound_core/src/services/room/room_session.dart';
 
 /// How often a client that is connecting is asked for its refusal.
 const _refusalPollInterval = Duration(seconds: 1);
+
+const _normalRefusals = {
+  SignalingProtocol.errorJoinRefused,
+  SignalingProtocol.errorRoomFull,
+  SignalingProtocol.errorPeerReplaced,
+};
+
+bool _isNormal(SyncFault fault) => switch (fault.kind) {
+  SyncFaultKind.connection => true,
+  SyncFaultKind.refusal => _normalRefusals.contains(switch (fault.error) {
+    ErrorMessage(:final code) || SyncIncompatibility(:final code) => code,
+    _ => null,
+  }),
+  SyncFaultKind.data || SyncFaultKind.plugin => false,
+};
 
 /// Opens a room and keeps it alive for as long as the [State] using it is in
 /// the tree.
@@ -106,9 +123,10 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
         _key = await _config.access!.createKey(roomId, password);
       } catch (error, stackTrace) {
         _roomLogger.error(
-          'Cannot create the key of room $roomId',
+          'Cannot create the room key',
           error: error,
           stackTrace: stackTrace,
+          tags: {'room': roomId},
         );
       }
       if (!mounted) {
@@ -162,13 +180,7 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
             ? _config.createClient(document, plugins)
             : access.createClient(document, plugins, _key!);
         // Here, before the replica connects it: `faults` replays nothing.
-        client.faults.listen(
-          (fault) => _syncLogger.error(
-            'Room $room: ${fault.kind.name} fault, ${fault.reason}',
-            error: fault.error,
-            stackTrace: fault.stackTrace,
-          ),
-        );
+        client.faults.listen((fault) => _logFault(room, fault));
         return client;
       },
       // A device that cannot read its storage still edits the room. It starts
@@ -176,6 +188,22 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
       // launch.
       onStorageError: reportRoomError,
     );
+  }
+
+  void _logFault(String room, SyncFault fault) {
+    final kind = fault.kind.name;
+    if (_isNormal(fault)) {
+      _syncLogger.warning(
+        'Room $room: $kind fault, ${fault.reason}: ${fault.error}',
+      );
+    } else {
+      _syncLogger.error(
+        'Sync fault: $kind',
+        error: fault.error,
+        stackTrace: fault.stackTrace,
+        tags: {'room': room, 'reason': fault.reason},
+      );
+    }
   }
 
   Future<void> _showRoom(_OpenRoom open) async {
@@ -277,9 +305,10 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
       await access.saveKey(roomId, key);
     } catch (error, stackTrace) {
       _roomLogger.error(
-        'Cannot save the key of room $roomId',
+        'Cannot save the room key',
         error: error,
         stackTrace: stackTrace,
+        tags: {'room': roomId},
       );
     }
   }
@@ -291,9 +320,10 @@ mixin RoomHost<T extends StatefulWidget> on State<T> {
   @protected
   void reportRoomError(Object error, StackTrace stackTrace) {
     _roomLogger.error(
-      'Local storage of room $roomId failed',
+      'Room storage failed',
       error: error,
       stackTrace: stackTrace,
+      tags: {'room': roomId},
     );
     FlutterError.reportError(
       FlutterErrorDetails(

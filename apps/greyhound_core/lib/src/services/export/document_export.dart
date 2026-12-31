@@ -83,9 +83,10 @@ class DocumentExporter {
       return saved;
     } catch (error, stackTrace) {
       _logger.error(
-        'Export of $file failed',
+        'Cannot export the document',
         error: error,
         stackTrace: stackTrace,
+        tags: {'file': file},
       );
       rethrow;
     }

@@ -111,5 +111,12 @@
   "tryAgain": "Réessayer",
   "changePassword": "Utiliser un autre mot de passe",
   "useHere": "Reprendre ici",
-  "aboutApp": "Qu’est-ce que {appName} ?"
+  "aboutApp": "Qu’est-ce que {appName} ?",
+
+  "errorReports": "Rapports d’erreur",
+  "errorReportsSubtitle": "Prévient le développeur en cas de problème, sans documents, mots de passe, noms ni ID de salons",
+  "errorReportsQuestion": "Voulez-vous aider à résoudre les problèmes ?",
+  "errorReportsExplanation": "En cas de problème, l’app peut envoyer au développeur un rapport avec l’erreur, la version de l’app et le système d’exploitation que vous utilisez. Vos documents, mots de passe, noms et ID de salons n’y figurent jamais.",
+  "errorReportsAccept": "Envoyer les rapports",
+  "errorReportsRefuse": "Non, merci"
 }

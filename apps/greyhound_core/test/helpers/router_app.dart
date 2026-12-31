@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:greyhound_core/l10n/gen/app_l10n.dart';
 import 'package:greyhound_core/src/application/application.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
+import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/routing/app_router.dart';
 import 'package:greyhound_core/src/screens/editor_screen.dart';
 import 'package:greyhound_core/src/screens/history_screen.dart';
@@ -34,12 +35,13 @@ Future<GoRouter> pumpRouterApp(
   Widget Function(String roomId)? roomBuilder,
   Widget Function(String roomId)? historyBuilder,
 }) async {
+  final config = getIt<GreyhoundConfig>();
   final storage = MemoryStorage({
-    'UserSettings': ?stored,
-    'UserSettings.rooms': recentRoomsJson(opened),
+    config.settingsKey: ?stored,
+    '${config.settingsKey}.rooms': recentRoomsJson(opened),
   });
   final router = createAppRouter(
-    config: getIt(),
+    config: config,
     initialLocation: initialLocation,
     roomShell: roomShell ?? (roomId, child) => child,
     roomBuilder:
@@ -52,10 +54,10 @@ Future<GoRouter> pumpRouterApp(
     MultiBlocProvider(
       providers: [
         BlocProvider(
-          create: (_) => rooms ?? RoomsCubit(config: getIt(), storage: storage),
+          create: (_) => rooms ?? RoomsCubit(config: config, storage: storage),
         ),
         BlocProvider(
-          create: (_) => UserSettingsCubit(config: getIt(), storage: storage),
+          create: (_) => UserSettingsCubit(config: config, storage: storage),
         ),
         BlocProvider(create: (_) => OfferedPasswordCubit()),
       ],

@@ -5,9 +5,11 @@
 library;
 
 import 'dart:io';
+import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:greyhound_core/greyhound_core.dart';
@@ -16,6 +18,7 @@ import 'package:greyhound_core/src/widgets/export_menu.dart';
 import 'package:hive/hive.dart';
 import 'package:hydrated_bloc/hydrated_bloc.dart';
 
+import 'helpers/fake_access.dart';
 import 'helpers/memory_storage.dart';
 import 'helpers/test_config.dart';
 
@@ -77,9 +80,15 @@ void main() {
     );
     // `runGreyhound` registers the services itself.
     await getIt.reset();
+    final flutterHook = FlutterError.onError;
+    final platformHook = PlatformDispatcher.instance.onError;
 
     await tester.runAsync(() => runGreyhound(otherConfig));
     await tester.pump();
+
+    // No error report to send: nobody listens for the uncaught errors.
+    expect(FlutterError.onError, same(flutterHook));
+    expect(PlatformDispatcher.instance.onError, same(platformHook));
 
     expect(getIt<GoRouter>().state.uri.toString(), '/rooms');
     getIt<GoRouter>().go('/');
@@ -115,5 +124,49 @@ void main() {
     // Leaving the room closes its storage.
     getIt<GoRouter>().go('/');
     await _pumpUntil(tester, () => !Hive.isBoxOpen('other_documents'));
+  });
+  testWidgets('reports the uncaught errors after a restart with a saved yes, '
+      'and stops on a no', (tester) async {
+    final support = Directory.systemTemp.createTempSync('greyhound_core');
+    addTearDown(() => support.deleteSync(recursive: true));
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (call) async => support.path,
+    );
+    // The session before this one.
+    await tester.runAsync(() async {
+      final storage = await HydratedStorage.build(
+        storageDirectory: HydratedStorageDirectory(support.path),
+      );
+      await storage.write('OtherUserSettings', {'errorReports': true});
+      await storage.close();
+    });
+    await getIt.reset();
+    // An app starts once: the test before this one registered them.
+    Hive.resetAdapters();
+    final handler = RecordingReportHandler();
+    final flutterHook = FlutterError.onError;
+    final platformHook = PlatformDispatcher.instance.onError;
+    addTearDown(() => PlatformDispatcher.instance.onError = platformHook);
+    final void Function(FlutterErrorDetails)? newHook;
+    try {
+      await tester.runAsync(() => runGreyhound(reportingConfig(handler)));
+      newHook = FlutterError.onError;
+    } finally {
+      FlutterError.onError = flutterHook;
+    }
+    addTearDown(getIt<GoRouter>().dispose);
+    await tester.pump();
+
+    newHook!(FlutterErrorDetails(exception: StateError('a')));
+    await _pumpUntil(tester, () => handler.reports.isNotEmpty);
+    tester
+        .element(find.byType(MaterialApp))
+        .read<UserSettingsCubit>()
+        .setErrorReports(value: false);
+    newHook(FlutterErrorDetails(exception: StateError('b')));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(handler.reports, ['Uncaught error']);
   });
 }

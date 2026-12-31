@@ -19,6 +19,10 @@ final GetIt getIt = GetIt.instance;
 void setupServiceLocator(GreyhoundConfig config) {
   getIt.registerSingleton<GreyhoundConfig>(config);
   final logger = createAppLogger();
+  // Before the scoped loggers: they copy the handlers of the root one.
+  if (config.errorReportHandler case final handler?) {
+    logger.addHandler(handler);
+  }
   getIt.registerSingleton<EnLogger>(logger);
   for (final scope in LogScope.values) {
     getIt.registerLazySingleton<EnLogger>(

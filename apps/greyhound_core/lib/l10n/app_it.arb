@@ -118,5 +118,12 @@
   "tryAgain": "Riprova",
   "changePassword": "Usa un’altra password",
   "useHere": "Usa qui",
-  "aboutApp": "Che cos’è {appName}?"
+  "aboutApp": "Che cos’è {appName}?",
+
+  "errorReports": "Segnalazioni di errori",
+  "errorReportsSubtitle": "Avvisa lo sviluppatore quando qualcosa non funziona, senza documenti, password, nomi o ID delle stanze",
+  "errorReportsQuestion": "Vuoi aiutare a risolvere i problemi?",
+  "errorReportsExplanation": "Quando qualcosa non funziona, l’app può inviare allo sviluppatore una segnalazione con l’errore, la versione dell’app e il sistema operativo che usi. Non contiene mai i tuoi documenti, le password, i nomi o gli ID delle stanze.",
+  "errorReportsAccept": "Invia segnalazioni",
+  "errorReportsRefuse": "No, grazie"
 }

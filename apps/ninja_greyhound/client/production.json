@@ -1,3 +1,4 @@
 {
-  "NINJA_SIGNALING": "wss://ninja-greyhound-signaling.mattia-pispisa.workers.dev"
+  "NINJA_SIGNALING": "wss://ninja-greyhound-signaling.mattia-pispisa.workers.dev",
+  "NINJA_SENTRY_DSN": "https://7ba4618fec48dda571e9b8968447f8b7@o4512690789285888.ingest.de.sentry.io/4512690791841872"
 }

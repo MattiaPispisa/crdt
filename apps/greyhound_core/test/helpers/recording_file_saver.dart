@@ -22,6 +22,9 @@ class RecordingFileSaver extends FileSaver {
   /// How many files were saved.
   int saves = 0;
 
+  /// Thrown by [save] while set.
+  Error? error;
+
   /// Set to `true` to act like a user who closed the save dialog.
   bool cancel = false;
 
@@ -31,6 +34,10 @@ class RecordingFileSaver extends FileSaver {
     required Uint8List bytes,
     required String mimeType,
   }) async {
+    final error = this.error;
+    if (error != null) {
+      throw error;
+    }
     if (cancel) {
       return false;
     }

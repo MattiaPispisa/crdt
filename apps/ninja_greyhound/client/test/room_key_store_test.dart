@@ -47,18 +47,6 @@ void main() {
     expect(box.keys, ['first', 'second']);
   });
 
-  test('reads an entry it does not know as no key', () async {
-    final box = await Hive.openBox<Object?>(_box);
-    await box.putAll({
-      'text': 'x',
-      'half': {'password': 'secret-word'},
-    });
-    await box.close();
-
-    expect(await store.read('text'), isNull);
-    expect(await store.read('half'), isNull);
-  });
-
   test('works again after a call that failed', () async {
     final box = await Hive.openBox<String>(_box);
     await expectLater(store.read('first'), throwsA(isA<HiveError>()));

@@ -11,6 +11,7 @@ import 'package:greyhound_core/src/application/application.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/greyhound_config.dart';
 import 'package:greyhound_core/src/logging/app_logger.dart';
+import 'package:greyhound_core/src/logging/uncaught_errors.dart';
 import 'package:greyhound_core/src/widgets/code_element_builder.dart'
     show warmUpHighlight;
 import 'package:hive/hive.dart';
@@ -20,10 +21,18 @@ import 'package:path_provider/path_provider.dart';
 /// Starts the app that [config] describes: registers the services, opens the
 /// storage and runs [GreyhoundApp].
 ///
-/// Call it once, from `main`.
-Future<void> runGreyhound(GreyhoundConfig config) async {
-  WidgetsFlutterBinding.ensureInitialized();
+/// Call it once, from `main`. With a [GreyhoundConfig.errorReportHandler], it
+/// also logs the uncaught errors.
+Future<void> runGreyhound(GreyhoundConfig config) {
   setupServiceLocator(config);
+  Future<void> start() => _start(config);
+  return config.errorReportHandler == null
+      ? start()
+      : logUncaughtErrors(loggerFor(LogScope.app), start);
+}
+
+Future<void> _start(GreyhoundConfig config) async {
+  WidgetsFlutterBinding.ensureInitialized();
   // Now, so a link that arrives while the storage opens is not lost.
   getIt<GoRouter>();
   final logger = loggerFor(LogScope.app);
@@ -79,7 +88,9 @@ class GreyhoundApp extends StatelessWidget {
       providers: [
         // First and not lazy: it reads what the settings are about to drop.
         BlocProvider(create: (_) => RoomsCubit(config: config), lazy: false),
-        BlocProvider(create: (_) => UserSettingsCubit(config: config)),
+        BlocProvider(
+          create: (_) => UserSettingsCubit(config: config)..applyErrorReports(),
+        ),
         BlocProvider(create: (_) => OfferedPasswordCubit()),
       ],
       // Only what the MaterialApp itself needs is read here, so typing a name

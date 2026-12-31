@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:crdt_lf_sync/transport.dart';
+import 'package:greyhound_worker/src/room_attachment.dart';
 import 'package:greyhound_worker/src/worker_socket.dart';
 
 /// One socket of a room.
@@ -60,18 +61,20 @@ class RoomConnection implements TransportConnection {
     required bool Function() isMuted,
     required void Function() onEnded,
   }) {
-    final json = jsonDecode(attachment) as Map<String, dynamic>;
+    final saved = RoomAttachment.fromJson(
+      jsonDecode(attachment) as Map<String, dynamic>,
+    );
     return RoomConnection._(
       socket: socket,
-      sessionId: json['id'] as String,
-      room: json['room'] as String,
+      sessionId: saved.id,
+      room: saved.room,
       isMuted: isMuted,
       onEnded: onEnded,
-      address: json['address'] as String?,
-      lastMessageAt: DateTime.fromMillisecondsSinceEpoch(json['at'] as int),
-      data: json['data'] as Map<String, dynamic>? ?? {},
-      opening: json['opening'] as Map<String, dynamic>?,
-      presence: json['presence'] as Map<String, dynamic>?,
+      address: saved.address,
+      lastMessageAt: DateTime.fromMillisecondsSinceEpoch(saved.at),
+      data: saved.data ?? {},
+      opening: saved.opening,
+      presence: saved.presence,
     );
   }
 
@@ -124,15 +127,17 @@ class RoomConnection implements TransportConnection {
   }
 
   bool _write() {
-    final attachment = jsonEncode({
-      'id': sessionId,
-      'room': room,
-      'at': lastMessageAt.millisecondsSinceEpoch,
-      if (address != null) 'address': address,
-      if (opening != null) 'opening': opening,
-      if (presence != null) 'presence': presence,
-      if (_data.isNotEmpty) 'data': _data,
-    });
+    final attachment = jsonEncode(
+      RoomAttachment(
+        id: sessionId,
+        room: room,
+        at: lastMessageAt.millisecondsSinceEpoch,
+        address: address,
+        opening: opening,
+        presence: presence,
+        data: _data.isEmpty ? null : _data,
+      ).toJson(),
+    );
     try {
       _socket.attachment = attachment;
       return true;

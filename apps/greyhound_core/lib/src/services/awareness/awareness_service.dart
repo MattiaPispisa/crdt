@@ -9,51 +9,11 @@ import 'package:crdt_lf_sync/plugins.dart';
 import 'package:en_logger/en_logger.dart';
 import 'package:flutter/foundation.dart';
 
-import 'package:greyhound_core/src/config.dart';
 import 'package:greyhound_core/src/di/service_locator.dart';
 import 'package:greyhound_core/src/logging/app_logger.dart';
+import 'package:greyhound_core/src/services/awareness/peer_state.dart';
 
-/// Presence state of a remote peer: identity plus an optional text cursor
-/// anchored to stable fugue positions.
-@immutable
-class PeerState {
-  const PeerState({
-    required this.name,
-    required this.color,
-    this.base,
-    this.extent,
-  });
-
-  factory PeerState.fromJson(Map<String, dynamic> json) {
-    final cursor = json['cursor'] as Map<String, dynamic>?;
-    return PeerState(
-      name: json['name'] as String? ?? kDefaultUserName,
-      color: Color(json['color'] as int? ?? 0xFF888888),
-      base: cursor == null
-          ? null
-          : FugueElementID.fromJson(cursor['base'] as Map<String, dynamic>),
-      extent: cursor?['extent'] == null
-          ? null
-          : FugueElementID.fromJson(cursor!['extent'] as Map<String, dynamic>),
-    );
-  }
-
-  final String name;
-  final Color color;
-  final FugueElementID? base;
-  final FugueElementID? extent;
-
-  Map<String, dynamic> toJson() => {
-    'name': name,
-    'color': color.toARGB32(),
-    'cursor': base == null
-        ? null
-        : {
-            'base': base!.toJson(),
-            if (extent != null) 'extent': extent!.toJson(),
-          },
-  };
-}
+export 'package:greyhound_core/src/services/awareness/peer_state.dart';
 
 /// Ephemeral presence, adapting the package's [ClientAwarenessPlugin] to the
 /// UI: exposes remote peers as a [ValueNotifier] of [PeerState]s and
@@ -117,10 +77,7 @@ class AwarenessService {
     plugin.updateLocalState({
       'cursor': base == null
           ? null
-          : {
-              'base': base.toJson(),
-              if (extent != null) 'extent': extent.toJson(),
-            },
+          : PeerCursor(base: base, extent: extent).toJson(),
     });
   }
 

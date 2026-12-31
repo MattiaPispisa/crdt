@@ -78,9 +78,10 @@ class _RoomGateState extends State<RoomGate> {
       _saved = await widget.access.savedKey(widget.roomId);
     } catch (error, stackTrace) {
       _logger.error(
-        'Cannot read the key of room ${widget.roomId}',
+        'Cannot read the room key',
         error: error,
         stackTrace: stackTrace,
+        tags: {'room': widget.roomId},
       );
     }
     _choose();
@@ -118,9 +119,10 @@ class _RoomGateState extends State<RoomGate> {
       key = await access.createKey(roomId, password);
     } catch (error, stackTrace) {
       _logger.error(
-        'Cannot create the key of room $roomId',
+        'Cannot create the room key',
         error: error,
         stackTrace: stackTrace,
+        tags: {'room': roomId},
       );
       if (mounted) {
         setState(() => _step = _Step.askPassword);
@@ -136,9 +138,10 @@ class _RoomGateState extends State<RoomGate> {
         await access.saveKey(roomId, key);
       } catch (error, stackTrace) {
         _logger.error(
-          'Cannot save the key of room $roomId',
+          'Cannot save the room key',
           error: error,
           stackTrace: stackTrace,
+          tags: {'room': roomId},
         );
       }
       if (!mounted) {

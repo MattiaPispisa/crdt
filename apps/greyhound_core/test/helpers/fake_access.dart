@@ -39,6 +39,11 @@ class FakeAccess extends RoomAccess {
   /// While set, [createKey] waits for it.
   Completer<void>? deriving;
 
+  /// While set, [savedKey], [createKey] and [saveKey] throw it.
+  Error? readError;
+  Error? createError;
+  Error? saveError;
+
   /// While set, every client created reports it as soon as it connects.
   SyncFault? connectFault;
 
@@ -61,18 +66,28 @@ class FakeAccess extends RoomAccess {
   Future<RoomKey> createKey(String roomId, String password) async {
     derived.add(password);
     await deriving?.future;
+    _throwIfSet(createError);
     return _key(password);
   }
 
   @override
   Future<RoomKey?> savedKey(String roomId) async {
+    _throwIfSet(readError);
     final password = saved[roomId];
     return password == null ? null : _key(password);
   }
 
   @override
-  Future<void> saveKey(String roomId, RoomKey key) async =>
-      saved[roomId] = key.password;
+  Future<void> saveKey(String roomId, RoomKey key) async {
+    _throwIfSet(saveError);
+    saved[roomId] = key.password;
+  }
+
+  void _throwIfSet(Error? error) {
+    if (error != null) {
+      throw error;
+    }
+  }
 
   @override
   String inviteTo(String roomId, String password) =>
@@ -203,10 +218,12 @@ class RecordingBackend extends InMemoryStorageBackend {
 /// [access], and returns the openings and closings of its storage.
 ///
 /// A deleted room loses its password in [access]. [createClient] replaces the
-/// one of [testConfig] when there is no [access].
+/// one of [testConfig] when there is no [access]. With a
+/// [storageError] the storage does not open.
 Future<List<String>> useAccess(
   RoomAccess? access, {
   CRDTSyncClient Function(CRDTDocument, List<ClientSyncPlugin>)? createClient,
+  Error? storageError,
 }) async {
   final events = <String>[];
   final shared = InMemoryStorageBackend();
@@ -231,6 +248,9 @@ Future<List<String>> useAccess(
       deleteRoomNotice: testConfig.deleteRoomNotice,
       settingsKey: testConfig.settingsKey,
       openRoomStorage: () async {
+        if (storageError != null) {
+          throw storageError;
+        }
         events.add('open');
         return RecordingBackend(events: events, shared: shared);
       },
@@ -272,6 +292,28 @@ Future<List<String>> recordLogs({List<EnLoggerEntry>? entries}) async {
     );
   }
   return messages;
+}
+
+/// The errors in [entries]: message, room in the tags, and error.
+List<(String, Object?, Object?)> loggedErrors(List<EnLoggerEntry> entries) => [
+  for (final entry in entries)
+    if (entry.severity == Severity.error)
+      (entry.message, entry.tags['room'], entry.error),
+];
+
+/// Keeps the messages of the error reports it is asked to send.
+class RecordingReportHandler extends EnLoggerHandler {
+  /// Has nothing at first.
+  RecordingReportHandler() : super(handlerId: errorReportHandlerId);
+
+  final List<String> reports = [];
+
+  @override
+  bool can({required Severity severity, String? prefix}) =>
+      severity.atLeastError;
+
+  @override
+  void write(EnLoggerEntry entry) => reports.add(entry.message);
 }
 
 class _RecordingHandler extends EnLoggerHandler {

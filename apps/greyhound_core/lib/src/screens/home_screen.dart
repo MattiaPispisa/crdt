@@ -14,6 +14,7 @@ import 'package:greyhound_core/src/routing/app_navigation.dart';
 import 'package:greyhound_core/src/services/room/room_access.dart';
 import 'package:greyhound_core/src/widgets/app_footer.dart';
 import 'package:greyhound_core/src/widgets/dismiss_keyboard.dart';
+import 'package:greyhound_core/src/widgets/error_report_consent.dart';
 import 'package:greyhound_core/src/widgets/password_form.dart';
 import 'package:greyhound_core/src/widgets/recent_rooms.dart';
 import 'package:greyhound_core/src/widgets/user_color_picker.dart';
@@ -146,6 +147,10 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                           ),
                           const SizedBox(height: 16),
+                          if (_config.errorReportHandler != null)
+                            ErrorReportConsentCard(
+                              privacyUrl: _config.privacyUrl,
+                            ),
                           TextField(
                             controller: _nameController,
                             // The only field the page focuses on its own, and

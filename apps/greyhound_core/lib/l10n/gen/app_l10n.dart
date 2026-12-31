@@ -758,6 +758,42 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'What is {appName}?'**
   String aboutApp(String appName);
+
+  /// Settings section, with one switch, about sending error reports to the developer.
+  ///
+  /// In en, this message translates to:
+  /// **'Error reports'**
+  String get errorReports;
+
+  /// The switch of the error reports section. It is off until the user turns it on.
+  ///
+  /// In en, this message translates to:
+  /// **'Tell the developer when something goes wrong, without documents, passwords, names or room IDs'**
+  String get errorReportsSubtitle;
+
+  /// Title of the home screen card asking, once, whether to send error reports.
+  ///
+  /// In en, this message translates to:
+  /// **'Help fix problems?'**
+  String get errorReportsQuestion;
+
+  /// What the card offers. It must promise no more and no less than what a report holds. The link to the privacy policy follows it.
+  ///
+  /// In en, this message translates to:
+  /// **'When something goes wrong, the app can send the developer a report with the error, the app version and the operating system you use. It never contains your documents, passwords, names or room IDs.'**
+  String get errorReportsExplanation;
+
+  /// Button of the card: turns the error reports on.
+  ///
+  /// In en, this message translates to:
+  /// **'Send reports'**
+  String get errorReportsAccept;
+
+  /// Button of the card: leaves the error reports off. The card does not come back.
+  ///
+  /// In en, this message translates to:
+  /// **'No, thanks'**
+  String get errorReportsRefuse;
 }
 
 class _AppL10nDelegate extends LocalizationsDelegate<AppL10n> {

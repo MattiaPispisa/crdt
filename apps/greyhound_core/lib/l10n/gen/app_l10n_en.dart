@@ -389,4 +389,24 @@ class AppL10nEn extends AppL10n {
   String aboutApp(String appName) {
     return 'What is $appName?';
   }
+
+  @override
+  String get errorReports => 'Error reports';
+
+  @override
+  String get errorReportsSubtitle =>
+      'Tell the developer when something goes wrong, without documents, passwords, names or room IDs';
+
+  @override
+  String get errorReportsQuestion => 'Help fix problems?';
+
+  @override
+  String get errorReportsExplanation =>
+      'When something goes wrong, the app can send the developer a report with the error, the app version and the operating system you use. It never contains your documents, passwords, names or room IDs.';
+
+  @override
+  String get errorReportsAccept => 'Send reports';
+
+  @override
+  String get errorReportsRefuse => 'No, thanks';
 }

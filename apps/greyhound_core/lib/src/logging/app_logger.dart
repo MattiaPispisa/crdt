@@ -38,6 +38,17 @@ enum LogScope {
 /// The handler that keeps the logs visible in a release build.
 const _printHandlerId = 'print';
 
+/// The [EnLoggerHandler.handlerId] of `GreyhoundConfig.errorReportHandler`.
+const errorReportHandlerId = 'errorReports';
+
+/// The configuration of the app loggers, with the error reports on or off.
+EnLoggerConfig appLoggerConfig({required bool errorReports}) => EnLoggerConfig(
+  handlers: {
+    _printHandlerId: const EnLoggerHandlerConfig(minSeverity: Severity.warning),
+    errorReportHandlerId: EnLoggerHandlerConfig(enabled: errorReports),
+  },
+);
+
 /// The root logger of the app: it writes to the developer console with
 /// `[SNAKE_CASE]` prefixes.
 ///
@@ -50,11 +61,7 @@ EnLogger createAppLogger({
 }) {
   final logger = EnLogger(
     defaultPrefixFormat: const PrefixFormat.snakeSquare(),
-    config: const EnLoggerConfig(
-      handlers: {
-        _printHandlerId: EnLoggerHandlerConfig(minSeverity: Severity.warning),
-      },
-    ),
+    config: appLoggerConfig(errorReports: false),
   )..addHandler(DevLogHandler());
   if (release) {
     logger.addHandler(

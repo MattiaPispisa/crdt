@@ -4,6 +4,7 @@
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_hive/crdt_lf_hive.dart';
 import 'package:crdt_lf_sync/plugins.dart';
+import 'package:en_logger/en_logger.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:greyhound_core/src/l10n/about_text.dart';
@@ -41,6 +42,7 @@ class GreyhoundConfig {
     createClient,
     this.access,
     this.privacyUrl,
+    this.errorReportHandler,
   }) : assert(
          (createClient == null) != (access == null),
          'give either createClient or access',
@@ -114,6 +116,12 @@ class GreyhoundConfig {
 
   /// The page with the privacy policy; `null` when the app has none.
   final String? privacyUrl;
+
+  /// Sends the error reports, once the user agrees; `null` when the app sends
+  /// none.
+  ///
+  /// Its [EnLoggerHandler.handlerId] is `errorReportHandlerId`.
+  final EnLoggerHandler? errorReportHandler;
 
   static CRDTSyncClient _needsKey(
     CRDTDocument document,

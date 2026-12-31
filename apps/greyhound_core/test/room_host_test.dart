@@ -3,7 +3,8 @@
 
 import 'dart:async';
 
-import 'package:crdt_lf_sync/replica.dart';
+import 'package:crdt_lf_sync/peer.dart';
+import 'package:crdt_lf_sync/signaling.dart';
 import 'package:en_logger/en_logger.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -67,6 +68,9 @@ void _hideAndShow(WidgetTester tester) {
     tester.binding.handleAppLifecycleStateChanged(state);
   }
 }
+
+ErrorMessage _refusal(String code) =>
+    ErrorMessage(documentId: 'abc123', code: code, message: 'no');
 
 void main() {
   group('RoomHost.reopen', () {
@@ -270,7 +274,7 @@ void main() {
         await settleRoom(tester);
       }
 
-      final logged = entries.where((e) => e.severity == Severity.error);
+      final logged = entries.where((e) => e.severity == Severity.warning);
       expect(logged, hasLength(protected ? 1 : 2), reason: '$protected');
       for (final entry in logged) {
         expect(
@@ -279,11 +283,75 @@ void main() {
             contains('abc123'),
             contains('connection'),
             contains('connect to the server'),
+            contains('${fault.error}'),
           ),
         );
-        expect(entry.error, same(fault.error));
-        expect(entry.stackTrace, same(fault.stackTrace));
       }
+      expect(loggedErrors(entries), isEmpty);
+      await tester.pumpWidget(const SizedBox());
+      await settleRoom(tester);
+    }
+  });
+
+  testRoom('logs an error with a fixed message', (tester) async {
+    final storageError = StateError('storage');
+    final createError = StateError('create');
+    final fault = SyncFault(
+      reason: 'apply the changes',
+      error: StateError('fault'),
+    );
+    final access = FakeAccess()..connectFault = fault;
+    await useAccess(access, storageError: storageError);
+    final entries = <EnLoggerEntry>[];
+    await recordLogs(entries: entries);
+    final room = await _pumpRoom(tester);
+    expect(tester.takeException(), same(storageError));
+
+    access
+      ..connectFault = null
+      ..createError = createError;
+    unawaited(room()!.reopen(password: 'second-one'));
+    await settleRoom(tester);
+    expect(tester.takeException(), same(storageError));
+
+    expect(
+      loggedErrors(entries),
+      unorderedEquals([
+        ('Room storage failed', 'abc123', storageError),
+        ('Sync fault: data', 'abc123', fault.error),
+        ('Cannot create the room key', 'abc123', createError),
+        ('Room storage failed', 'abc123', storageError),
+      ]),
+    );
+    expect(
+      entries.singleWhere((e) => e.error == fault.error).tags['reason'],
+      fault.reason,
+    );
+  });
+
+  testRoom('logs only a normal refusal as a warning', (tester) async {
+    for (final (error, severity) in [
+      for (final code in [
+        SignalingProtocol.errorJoinRefused,
+        SignalingProtocol.errorRoomFull,
+        SignalingProtocol.errorPeerReplaced,
+      ])
+        (_refusal(code), Severity.warning),
+      (_refusal(PeerProtocol.errorPeerRefused), Severity.error),
+      (StateError('no'), Severity.error),
+    ]) {
+      final fault = SyncFault(
+        kind: SyncFaultKind.refusal,
+        reason: 'join the room',
+        error: error,
+      );
+      await useAccess(FakeAccess()..connectFault = fault);
+      final entries = <EnLoggerEntry>[];
+      await recordLogs(entries: entries);
+      await _pumpRoom(tester);
+
+      final logged = entries.where((e) => e.message.contains('refusal'));
+      expect(logged.single.severity, severity, reason: '$error');
       await tester.pumpWidget(const SizedBox());
       await settleRoom(tester);
     }

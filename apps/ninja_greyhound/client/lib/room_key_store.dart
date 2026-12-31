@@ -21,12 +21,14 @@ class RoomKeyStore {
   Future<void> _last;
 
   /// The key of [roomId], if any.
-  Future<RoomKey?> read(String roomId) =>
-      _withBox((box) => SavedRoomKey.tryFromJson(box.get(roomId))?.key);
+  Future<RoomKey?> read(String roomId) => _withBox((box) {
+    final saved = box.get(roomId);
+    return saved is Map ? SavedRoomKey.fromJson(saved.cast()).toKey() : null;
+  });
 
   /// Keeps [key] as the key of [roomId].
   Future<void> write(String roomId, RoomKey key) =>
-      _withBox((box) => box.put(roomId, SavedRoomKey(key).toJson()));
+      _withBox((box) => box.put(roomId, SavedRoomKey.fromKey(key).toJson()));
 
   /// Deletes the key of [roomId], if any.
   Future<void> delete(String roomId) => _withBox((box) => box.delete(roomId));

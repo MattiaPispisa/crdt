@@ -1,6 +1,7 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
+import 'package:en_logger/en_logger.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -160,6 +161,38 @@ void main() {
       expect(access.clients.last.token, 'token of secret-word');
       expect(access.saved, {'abc123': 'secret-word'});
     });
+  });
+
+  testRoom('logs each failure of a key', (tester) async {
+    final access = FakeAccess()
+      ..readError = StateError('read')
+      ..createError = StateError('create')
+      ..saveError = StateError('save');
+    await useAccess(access);
+    final entries = <EnLoggerEntry>[];
+    await recordLogs(entries: entries);
+    final router = await pumpRealRoom(
+      tester,
+      initialLocation: '/room/abc123?key=secret-word',
+    );
+    await settleRoom(tester);
+    expect(loggedErrors(entries), [
+      ('Cannot read the room key', 'abc123', access.readError),
+      ('Cannot create the room key', 'abc123', access.createError),
+    ]);
+
+    entries.clear();
+    access.createError = null;
+    contextOf(
+      router,
+    ).read<OfferedPasswordCubit>().offer('abc123', 'secret-word');
+    await settleRoom(tester);
+
+    // The gate, then the room once it is open.
+    expect(loggedErrors(entries), [
+      ('Cannot save the room key', 'abc123', access.saveError),
+      ('Cannot save the room key', 'abc123', access.saveError),
+    ]);
   });
 
   testRoom('no log of the whole way in shows the password', (tester) async {
