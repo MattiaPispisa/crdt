@@ -113,8 +113,7 @@ and
 - [Server frameworks](https://mattiapispisa.it/crdt/docs/connectors/sync/server-frameworks): Dart Frog and Serverpod
 - [Central mode](https://mattiapispisa.it/crdt/docs/connectors/sync/central) and
   [server registry](https://mattiapispisa.it/crdt/docs/connectors/sync/server-registry)
-- [Relay mode](https://mattiapispisa.it/crdt/docs/connectors/sync/relay) and
-  [relay protocol](https://mattiapispisa.it/crdt/docs/connectors/sync/relay-protocol)
+- [Relay mode](https://mattiapispisa.it/crdt/docs/connectors/sync/relay)
 - [Plugins and awareness](https://mattiapispisa.it/crdt/docs/connectors/sync/plugins),
   [connection and errors](https://mattiapispisa.it/crdt/docs/connectors/sync/connection),
   [compatibility](https://mattiapispisa.it/crdt/docs/connectors/sync/compatibility)

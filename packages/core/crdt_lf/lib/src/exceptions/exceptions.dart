@@ -18,6 +18,9 @@ class CrdtException implements Exception {
 /// {@template causally_not_ready_exception}
 /// Thrown when a change cannot be applied because its causal dependencies
 /// (previous changes) are not yet present in the document's history.
+///
+/// Apply the missing changes first, or use `CRDTDocument.importChanges`, which
+/// skips the changes it cannot apply.
 /// {@endtemplate}
 class CausallyNotReadyException extends CrdtException {
   /// {@macro causally_not_ready_exception}
@@ -54,6 +57,10 @@ class MissingDependencyException extends CrdtException {
 /// {@template unknown_operation_kind_exception}
 /// Thrown when a change **addressed to this handler** carries an operation kind
 /// this build cannot decode.
+///
+/// The change comes from a newer peer: update the app. A sync layer can refuse
+/// such peers before they send data, see
+/// `CRDTDocument.describeBuildCapabilities`.
 /// {@endtemplate}
 class UnknownOperationKindException extends CrdtException {
   /// {@macro unknown_operation_kind_exception}
@@ -75,7 +82,16 @@ class UnknownOperationKindException extends CrdtException {
 }
 
 /// {@template handler_already_registered_exception}
-/// Thrown when attempting to register a handler that already exists.
+/// Thrown when a handler or its kind clashes with one the document already has:
+///
+/// - a handler constructor runs for an id that is already open;
+/// - `CRDTDocument.handler` finds the id open as another kind;
+/// - a constructor, `CRDTDocument.handler` or `CRDTDocument.register` brings
+///   other formats for a type tag the document already knows.
+///
+/// Open a handler once and keep it, or use `CRDTDocument.handler`, which
+/// returns the open one. Give each format its own tag: for example one per
+/// counter scale, and one per aggregate version.
 /// {@endtemplate}
 class HandlerAlreadyRegisteredException extends CrdtException {
   /// {@macro handler_already_registered_exception}
@@ -83,7 +99,10 @@ class HandlerAlreadyRegisteredException extends CrdtException {
 }
 
 /// {@template read_only_document_exception}
-/// Thrown when attempting to execute a method on a read-only document.
+/// Thrown when attempting to execute a method on a read-only document, such as
+/// a write on the copy that `CRDTDocument.toTimeTravel` returns.
+///
+/// Write on the live document instead.
 /// {@endtemplate}
 class ReadOnlyDocumentException extends CrdtException {
   /// {@macro read_only_document_exception}
@@ -94,6 +113,8 @@ class ReadOnlyDocumentException extends CrdtException {
 
 /// {@template document_disposed_exception}
 /// Thrown when attempting to execute a method on a disposed document.
+///
+/// After `dispose`, stop using the document and the handlers built on it.
 /// {@endtemplate}
 class DocumentDisposedException extends CrdtException {
   /// {@macro document_disposed_exception}
@@ -103,7 +124,12 @@ class DocumentDisposedException extends CrdtException {
 }
 
 /// {@template concurrent_snapshot_exception}
-/// Thrown when two snapshots hold the same handler at concurrent versions.
+/// Thrown when two snapshots of concurrent histories hold the same handler with
+/// different bytes, on `CRDTDocument.mergeSnapshot` or on `CRDTDocument.import`
+/// with `merge: true`.
+///
+/// The document stays as it was. Between concurrent histories, exchange changes
+/// instead of snapshots.
 /// {@endtemplate}
 class ConcurrentSnapshotException extends CrdtException {
   /// {@macro concurrent_snapshot_exception}
@@ -123,6 +149,8 @@ class ConcurrentSnapshotException extends CrdtException {
 /// {@template handler_deleted_exception}
 /// Thrown when writing to, opening or building a handler that was deleted with
 /// `CRDTDocument.deleteHandler`.
+///
+/// Check `CRDTDocument.isDeleted` before you open an id again.
 /// {@endtemplate}
 class HandlerDeletedException extends CrdtException {
   /// {@macro handler_deleted_exception}

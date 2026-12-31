@@ -56,7 +56,7 @@ Renamed or removed symbols:
 | `registerDefaultFactories()`                        | removed                                                        | There is no privileged set of kinds any more. Open a handler of the kind, or `register(CRDTMapRefHandler.spec)`.              |
 | `registerHandler(handler)`                          | removed                                                        | The constructor registers the handler on the document it is given.                                                            |
 | `HandlerFactory`                                    | `HandlerBuilder<T>`                                            | Same shape, `(doc, id) => handler`, with the handler type on the signature.                                                   |
-| a custom handler's `MyHandler(super.doc, this.id);` | `MyHandler(super.doc, this.id) : super(spec: MyHandler.spec);` | A handler cannot exist without naming its kind. See [Custom handlers](../../deep-dive/custom-handlers.mdx).                                      |
+| a custom handler's `MyHandler(super.doc, this.id);` | `MyHandler(super.doc, this.id) : super(spec: MyHandler.spec);` | A handler cannot exist without naming its kind. See [Handler specs](../../deep-dive/handler-specs.mdx).                                      |
 
 A 5.0 snapshot carries one extra reserved `data` entry (`crdt_lf/capabilities`),
 which records what the blobs are written in so a pruned document can still say

@@ -159,8 +159,7 @@ handshake check is a safety net, not the only defense.
   `OperationType.stamped`. It travels in bit 7 of each operation's kind byte,
   so two builds that disagree about one kind pass the handshake and meet at
   decode time, with the `FormatException` that `crdt_lf` raises for exactly
-  that (see
-  [Custom handlers](../../deep-dive/custom-handlers.mdx#when-to-turn-stamped-on)).
+  that.
 
 ## Wire format
 
@@ -185,7 +184,7 @@ Message type codes follow a convention:
 | Codes | Used by |
 | --- | --- |
 | `0-19` | core protocol, with the messages every mode shares (ping, pong, error) |
-| `20-39` | [relay protocol](./relay-protocol.mdx) |
+| `20-39` | relay protocol |
 | `40-59` | peer-to-peer |
 | `60-79` | signaling |
 | `100+` | plugins (the awareness plugin uses `100-102`) |

@@ -1,6 +1,6 @@
 ---
 title: Server registry
-description: Where a central server keeps its documents — in memory, on disk with any storage adapter, or your own.
+description: Where a central server keeps its documents — in memory, or on disk with any storage adapter.
 ---
 
 import NextSteps from '@site/src/components/NextSteps';
@@ -14,8 +14,6 @@ A [central server](./central.mdx) stores its documents through a
 | --- | --- | --- |
 | `InMemoryCRDTServerRegistry` | in memory: lost on restart | tests, demos |
 | `PersistentServerRegistry` | on disk, through any [storage adapter](../persistence/index.mdx) | production |
-
-Write your own only if neither fits (see [below](#a-registry-of-your-own)).
 
 ## A durable registry
 
@@ -154,63 +152,6 @@ a `PersistentServerRegistry`. The example server of the package puts all of
 this together too:
 [`registry.dart`](https://github.com/MattiaPispisa/crdt/blob/main/packages/adapters/sync/socket/example/lib/src/registry.dart).
 
-## A registry of your own
-
-Mix in `CRDTServerRegistryDocuments`: it applies changes, takes snapshots and
-counts documents. You say where the documents live. A `DocumentSnapshotFeed`
-reports the snapshots your documents take: track each document you open, and
-untrack it when you let it go. If you store snapshots, pass `onSnapshot` to
-`start`: the feed reports a snapshot once the future it returns completes.
-
-```dart
-class CustomServerRegistry
-    with CRDTServerRegistryDocuments
-    implements CRDTServerRegistry {
-  CustomServerRegistry()
-      : _documents = {},
-        _feed = DocumentSnapshotFeed() {
-    _feed.start();
-  }
-
-  final Map<String, CRDTDocument> _documents;
-  final DocumentSnapshotFeed _feed;
-
-  @override
-  Future<void> addDocument(String documentId, {PeerId? author}) async {
-    final document = _documents[documentId] = CRDTDocument(
-      peerId: author ?? PeerId.generate(),
-      documentId: documentId,
-    );
-    _feed.track(documentId, document);
-  }
-
-  @override
-  Future<CRDTDocument?> getDocument(String documentId) async =>
-      _documents[documentId];
-
-  @override
-  Future<bool> hasDocument(String documentId) async =>
-      _documents.containsKey(documentId);
-
-  @override
-  Future<Set<String>> get documentIds async => _documents.keys.toSet();
-
-  @override
-  Stream<ServerSnapshot> get snapshots => _feed.snapshots;
-
-  // ... removeDocument (with _feed.untrack), getLatestSnapshot, and close
-  //     (with _feed.close).
-}
-```
-
-:::danger[Let errors through]
-`applyChange` returns `false` only for a duplicate, and `false` is silent.
-Every error **must** propagate: the server reports it as an `error` event. On a
-`CausallyNotReadyException` or a `MissingDependencyException` the server also
-asks the client to sync again. On any other error it closes the connection a
-short time later: the client connects again and sends the changes again.
-:::
-
 ## The relay is different
 
 The [relay](./relay.mdx) uses none of this. A `RelayStore` keeps opaque blobs
@@ -231,11 +172,6 @@ welcome pushes whatever the relay is missing.
       title: 'Persistence',
       to: '/docs/connectors/persistence',
       description: 'Pick the backend for the registry.',
-    },
-    {
-      title: 'Shared topics',
-      to: '/docs/connectors/sync/shared',
-      description: 'Frameworks, plugins, connection, compatibility.',
     },
   ]}
 />

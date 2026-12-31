@@ -18,7 +18,7 @@ its session hosts: you add the connection.
 
 </div>
 
-> **📖 How to put the sync on your own transport is on [mattiapispisa.it/crdt](https://mattiapispisa.it/crdt/docs/connectors/sync/custom-transport).**
+> **📖 How the sync layer works is on [mattiapispisa.it/crdt](https://mattiapispisa.it/crdt/docs/deep-dive/sync-architecture).**
 
 ## Who it is for
 
@@ -45,8 +45,8 @@ its session hosts: you add the connection.
 
 ## Documentation
 
-- [Custom transport](https://mattiapispisa.it/crdt/docs/connectors/sync/custom-transport): a server or a
-  client on a transport of your own
+- [Sync architecture](https://mattiapispisa.it/crdt/docs/deep-dive/sync-architecture): the parts, and how a
+  connection starts and comes back
 - [Sync overview](https://mattiapispisa.it/crdt/docs/connectors/sync): central, relay and peer-to-peer
 
 ## Roadmap
@@ -94,6 +94,6 @@ Other bricks of the crdt "system" are:
 [pub_publisher]: https://img.shields.io/pub/publisher/crdt_lf_sync
 [pub_publisher_link]: https://pub.dev/packages?q=publisher%3Amattiapispisa.it
 [docs_badge]: https://img.shields.io/badge/%F0%9F%93%96%20Read%20the%20full%20documentation-mattiapispisa.it%2Fcrdt-d04848?style=for-the-badge
-[docs_link]: https://mattiapispisa.it/crdt/docs/connectors/sync/custom-transport
+[docs_link]: https://mattiapispisa.it/crdt/docs/deep-dive/sync-architecture
 [roadmap_badge]: https://img.shields.io/badge/%F0%9F%97%BA%EF%B8%8F%20Roadmap-done%20%C2%B7%20in%20progress%20%C2%B7%20to%20do-d04848?style=for-the-badge
 [roadmap_link]: https://github.com/users/MattiaPispisa/projects/1

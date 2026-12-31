@@ -152,9 +152,6 @@ the others. Most built-in handlers are invertible. Two are not:
 have no element identity to anchor an inverse to. A `CRDTAggregateHandler` is
 invertible when its definition is an `InvertibleAggregateDefinition`.
 
-A handler of your own can be undoable too: see
-[Custom handlers](../deep-dive/custom-handlers.mdx#making-a-handler-undoable).
-
 <Greyhound source="greyhound_core/lib/src/widgets/markdown_shortcuts.dart">
 
 The room owns the undo manager, not the editor pane, so the history survives

@@ -60,7 +60,7 @@ breaks.
 ## Storage and editors keep a contract too
 
 - Every storage adapter (Hive, SQLite, Drift) passes the
-  [persistence conformance suite](./connectors/persistence/build-your-own.mdx#check-it-against-the-conformance-suite):
+  [persistence conformance suite](https://github.com/MattiaPispisa/crdt/tree/main/packages/_internal/persistence_conformance):
   changes and snapshots come back byte for byte, and every handler survives a
   trip through the change log and through a snapshot.
 - Every editor binding (the Flutter text field, the rich text field, Quill)

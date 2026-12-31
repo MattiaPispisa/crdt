@@ -58,8 +58,7 @@ Wire protocol: the `crdt_socket_sync` relay protocol (JSON envelopes typed by
 integer codes, CRDT binary blobs as base64). The server (`server/`)
 speaks hello/welcome, push/ack, changes, snapshotUpload/compaction, ping/pong
 and awareness (100–102) — see
-[Relay protocol](https://mattiapispisa.it/crdt/docs/connectors/sync/relay-protocol)
-for the message contract. Neither side has a hand-written protocol: the client
+[Relay mode](https://mattiapispisa.it/crdt/docs/connectors/sync/relay). Neither side has a hand-written protocol: the client
 drives `WebSocketRelayClient`, and the servers run `RelaySessionHost`.
 
 This app shows that the same relay host runs in several places: a Cloudflare

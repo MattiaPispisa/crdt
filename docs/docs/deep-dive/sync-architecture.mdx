@@ -32,8 +32,7 @@ An arrow means "imports". The modes share only `common`, so each one can change
 alone. Signaling lives inside `peer`, the only mode that uses it.
 
 An adapter adds the transport: it implements `TransportConnection`, and the
-connector that opens it. See
-[Custom transport](../connectors/sync/custom-transport.mdx).
+connector that opens it.
 
 ## From a message to the wire
 
@@ -245,11 +244,6 @@ A signaling client also stops there, but it can join again when the app asks.
       title: 'Sync',
       to: '/docs/connectors/sync',
       description: 'Pick a mode and set it up.',
-    },
-    {
-      title: 'Custom transport',
-      to: '/docs/connectors/sync/custom-transport',
-      description: 'Run the same sync over a transport of your own.',
     },
     {
       title: 'Connection and errors',

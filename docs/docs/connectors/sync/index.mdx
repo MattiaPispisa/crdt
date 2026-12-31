@@ -37,7 +37,6 @@ protocol runs inside the backend framework you already use:
 | [Dart Frog](https://dart-frog.dev) | [`crdt_socket_sync_dart_frog`](https://pub.dev/packages/crdt_socket_sync_dart_frog): handlers ready to return from a route |
 | [Serverpod](https://serverpod.dev) | [`crdt_socket_sync_serverpod`](https://pub.dev/packages/crdt_socket_sync_serverpod): web routes ready to add to your pod |
 | plain `dart:io` | `WebSocketServer` / `WebSocketRelayServer`, included in `crdt_socket_sync` |
-| anything else | a [transport of your own](./custom-transport.mdx), or a [relay in any language](./relay-protocol.mdx) |
 
 Your authentication, routing and deployment stay the framework's. The
 [server frameworks](./server-frameworks.mdx) page shows both, side by side. The
@@ -82,8 +81,8 @@ graph TB
 
 ## How this section is organized
 
-Pick a mode with the table above, then read **its** group and the shared one.
-You can skip the groups of the other modes.
+Pick a mode with the table above, then read **its** group and the pages for
+more than one mode. You can skip the groups of the other modes.
 
 ### Central mode
 
@@ -106,8 +105,6 @@ A server that stores and forwards opaque blobs. The clients do all the merging.
 
 - [Relay mode](./relay.mdx): quick start, join and push, log compaction, and
   how Greyhound Markdown uses it.
-- [Relay protocol](./relay-protocol.mdx): the JSON contract, to write a relay
-  on any runtime.
 - Example: [Greyhound Markdown](https://mattiapispisa.it/crdt/greyhound_markdown/)
   syncs through a relay, live and on your machine. The live app talks to a
   Cloudflare Worker that runs `RelaySessionHost`. Locally, the same client
@@ -124,16 +121,13 @@ A server that stores and forwards opaque blobs. The clients do all the merging.
 - Recipe: [a shared text, peer to peer](../../recipes/peer-to-peer-text.mdx), a
   Flutter app and its signaling server, ready to copy.
 
-### Shared topics
-
-[Shared topics](./shared.mdx) lists the pages that more than one mode uses, and
-says which modes each one applies to:
+### For more than one mode
 
 - [Server frameworks](./server-frameworks.mdx): Dart Frog and Serverpod, one
   section per server mode.
 - [Plugins and awareness](./plugins.mdx), [connection and errors](./connection.mdx),
-  [versions and compatibility](./compatibility.mdx),
-  [compression](./compression.mdx) and [custom transport](./custom-transport.mdx).
+  [versions and compatibility](./compatibility.mdx) and
+  [compression](./compression.mdx).
 - [Open a replica](../replica.mdx): the client side of an app, with any client.
 
 ## Imports
@@ -144,7 +138,7 @@ Pick the package by transport:
 - `crdt_webrtc_sync` for [peer-to-peer](./peer-to-peer.mdx): it adds the WebRTC
   client and the signaling server.
 - [`crdt_lf_sync`](https://pub.dev/packages/crdt_lf_sync) for any
-  [other transport](./custom-transport.mdx): it holds the protocol, the hosts,
+  other transport: it holds the protocol, the hosts,
   the clients and the replica. `crdt_socket_sync` and `crdt_webrtc_sync` build
   on it.
 
@@ -205,9 +199,9 @@ Runnable Dart Frog and Serverpod servers, one per mode, are listed in
       description: 'No server keeps the data.',
     },
     {
-      title: 'Shared topics',
-      to: '/docs/connectors/sync/shared',
-      description: 'Connection, compatibility, compression and more.',
+      title: 'Connection and errors',
+      to: '/docs/connectors/sync/connection',
+      description: 'Status, reconnection, faults.',
     },
   ]}
 />

@@ -40,7 +40,7 @@ Every handler class exposes its spec as `spec`.
 | not generic: the texts, the reference containers | `X.spec` | the class name, fixed |
 | generic: the lists, the maps, the set, the register | `X.spec<T>(tag, valueCodec: …)` | yours |
 | `CRDTAggregateHandler` | `CRDTAggregateHandler.spec(definition)` | `definition.handlerType` |
-| a handler of your own | the `spec` you write | yours (see [Custom handlers](./custom-handlers.mdx#the-class-and-its-spec)) |
+| a handler of your own | the `spec` you write | yours |
 
 A **generic** handler needs a tag of yours, on the constructor (`handlerType:`)
 and on `spec` alike. Its default would carry the type argument
@@ -126,11 +126,6 @@ peer creates, registers the specs it will need at startup.
       title: 'Nested data',
       to: '/docs/use-cases/containers',
       description: 'Containers, references and children.',
-    },
-    {
-      title: 'Custom handlers',
-      to: '/docs/deep-dive/custom-handlers',
-      description: 'Write the spec of a kind of your own.',
     },
   ]}
 />

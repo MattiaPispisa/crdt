@@ -1,27 +1,16 @@
 ---
-title: Building an editor binding
-description: The layers between a handler and an editor — subscription, binding, binder — and how to bind an editor of your own.
+title: Editor bindings
+description: The layers between a handler and an editor — subscription, binding, binder.
 ---
 
 import NextSteps from '@site/src/components/NextSteps';
 
-# Building an editor binding
+# Editor bindings
 
 An editor keeps a document model of its own: a `TextEditingController`, a
 Quill `Document`, the nodes of a block editor. To make it collaborative, that
 model and a handler must stay in step in both directions. This page shows the
-layers that do it in `crdt_lf_flutter`, and how to put an editor of your own on
-top of them.
-
-:::tip[Ask before you build]
-Building a binding is real work: carets, IME, echoes, undo, emoji. Before you
-start, check the [editors](../connectors/flutter/editors/index.mdx) that are
-ready, and if yours is missing,
-[open an issue](https://github.com/MattiaPispisa/crdt/issues/new/choose) to
-ask for it. A binding in this repository runs the shared editor conformance
-suite, and every user of that editor benefits from it. Your issue may also
-find someone who is already building it.
-:::
+layers that do it in `crdt_lf_flutter`.
 
 ## The layers
 
@@ -34,21 +23,17 @@ graph TB
     E["<b>TextFieldEngine</b> — private<br/>the loop of a TextEditingController"]
     Q["<b>CrdtQuillBinder</b> + <b>CrdtQuillBinding</b><br/>crdt_lf_quill"]
     TF["<b>CrdtTextFieldBuilder</b><br/><b>CrdtRichTextFieldBuilder</b>"]
-    Y["<b>Your adapter</b>"]
     QC[QuillController]
     TC[TextEditingController]
-    YE[your editor]
 
     H -->|HandlerUpdate#lt;D#gt;| S
     S --> B
     B -->|used by| BI
     B -->|used by| E
     BI --> Q
-    BI --> Y
     E --> TF
     Q --> QC
     TF --> TC
-    Y --> YE
 ```
 
 From the bottom:
@@ -251,76 +236,6 @@ sequenceDiagram
 `RichTextWriter` and `RichTextEcho` are public in `crdt_lf_flutter` so that
 another adapter can use them: the first writes a `RichTextDelta` into the
 handler, the second tells the echo of that write apart.
-
-## Your own adapter
-
-Any editor (super_editor, AppFlowy, a canvas, …) follows the same scheme: an
-adapter with the three callbacks, plus `push`, inside a `CrdtEditorBinder`.
-
-```dart
-class MyEditorAdapter {
-  MyEditorAdapter(this.editor);
-
-  final MyEditor editor;
-  late CrdtEditorBinding<List<RichTextSpan>, RichTextDelta> binding;
-
-  static const writer = RichTextWriter(
-    expandOf: myExpandOf, // how each key grows at the edges
-    isBlockKey: myBlockKey, // which keys mark a line
-  );
-
-  // handler → editor
-  void onReset(List<RichTextSpan> spans, ResetCause cause) =>
-      editor.load(spans, keepSelection: true);
-
-  void onRemoteDelta(HandlerDelta<RichTextDelta> event) =>
-      editor.applyRemote(event.delta);
-
-  bool verifyProjection() => editor.length == handler.length;
-
-  // editor → handler: call it for the user's edits only
-  void onLocalEdit(RichTextDelta delta, {required bool isFormat}) {
-    final echo = RichTextEcho(writer)..add(delta);
-    binding.push(
-      () => binding.document!.runInTransaction(
-        () => writer.write(handler, delta),
-      ),
-      isEcho: echo.echoes,
-      ownStep: isFormat ? undoManager : null,
-    );
-  }
-}
-
-CrdtEditorBinder<List<RichTextSpan>, RichTextDelta>(
-  id: 'page',
-  onReset: adapter.onReset,
-  onRemoteDelta: adapter.onRemoteDelta,
-  verifyProjection: adapter.verifyProjection,
-  anchors: adapter.anchors,
-  builder: (context, binding) {
-    adapter.binding = binding;
-    return MyEditorWidget(editor: adapter.editor);
-  },
-);
-```
-
-The code above is a sketch: `MyEditor`, `myExpandOf`, `handler` and
-`undoManager` stand for your own pieces. A real `verifyProjection` compares two
-numbers it can read in `O(1)`. Before you call it done, check each point:
-
-- **Echo.** The editor must never apply its own edit twice. Write inside
-  `push`, and pass `isEcho` for rich text.
-- **Remote edits are not user edits.** Apply them with the editor's "remote"
-  or "silent" source, so they do not come back as a local edit, and so the
-  editor's own undo history does not record them.
-- **Positions.** The handler counts runes; most editors count UTF-16 code
-  units. Convert at the boundary (see [Text positions](./text-positions.mdx)).
-- **Carets.** Keep the selection as Fugue anchors (`SelectionAnchors`), and
-  put it back after a remote change or a reset.
-- **What the handler refuses.** Check embeds and attributes before you push
-  (`checkEmbed`, `checkAttribute`), and tell the user instead of throwing.
-- **Undo.** Route the editor's undo to a `CRDTUndoManager`, so an undo takes
-  back this peer's edits only (see [Undo and redo](../use-cases/undo-redo.mdx)).
 
 The usage side, with the `push` options, is on the
 [Editors](../connectors/flutter/editors/index.mdx) page.

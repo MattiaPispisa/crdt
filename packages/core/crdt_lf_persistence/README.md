@@ -17,7 +17,7 @@ persistence adapters, and the code that keeps a document on disk as it changes.
 
 </div>
 
-> **📖 The full persistence guide — choosing an adapter, history, backups, compaction, writing an adapter — is on [mattiapispisa.it/crdt](https://mattiapispisa.it/crdt/docs/connectors/persistence).**
+> **📖 The full persistence guide — choosing an adapter, history, backups, compaction — is on [mattiapispisa.it/crdt](https://mattiapispisa.it/crdt/docs/connectors/persistence).**
 
 > ⚠️ **Do not put this package in your `pubspec.yaml`.** Pick an adapter: it
 > re-exports this whole API.
@@ -27,7 +27,7 @@ persistence adapters, and the code that keeps a document on disk as it changes.
 | [`crdt_lf_hive`](https://pub.dev/packages/crdt_lf_hive) | Hive (NoSQL, runs on the web with no setup) |
 | [`crdt_lf_sqlite`](https://pub.dev/packages/crdt_lf_sqlite) | sqlite3 (SQL, synchronous) |
 | [`crdt_lf_drift`](https://pub.dev/packages/crdt_lf_drift) | Drift (SQL, asynchronous, web through a web executor) |
-| … | [all the adapters](https://mattiapispisa.it/crdt/docs/connectors/persistence/adapters), or [build your own](https://mattiapispisa.it/crdt/docs/connectors/persistence/build-your-own) |
+| … | [all the adapters](https://mattiapispisa.it/crdt/docs/connectors/persistence/adapters), or build your own on the [storage contract](https://pub.dev/documentation/crdt_lf_persistence/latest/) |
 
 ## Features
 
@@ -73,8 +73,7 @@ Run it again and the text is there. The complete program, tested in CI, is the
   history, backups, compaction, …
 - [How it works](https://mattiapispisa.it/crdt/docs/connectors/persistence/how-it-works): batching, retries,
   durability, peer identity
-- [Build your own adapter](https://mattiapispisa.it/crdt/docs/connectors/persistence/build-your-own): the
-  contract and the conformance suite
+- [API reference](https://pub.dev/documentation/crdt_lf_persistence/latest/): the storage contract
 
 ## Roadmap
 

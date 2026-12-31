@@ -23,7 +23,5 @@ keyPoints:
 related:
   - title: Relay mode
     to: /docs/connectors/sync/relay
-  - title: Relay protocol
-    to: /docs/connectors/sync/relay-protocol
   - title: Connection and errors
     to: /docs/connectors/sync/connection

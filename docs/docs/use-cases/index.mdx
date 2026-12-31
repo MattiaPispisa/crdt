@@ -93,7 +93,6 @@ Both as complete apps: [model B](../recipes/todo-list.mdx) and
 | Drag-to-reorder, with no duplicates on concurrent moves? | `CRDTMovableListRefHandler` / `CRDTFugueMovableListHandler` |
 | Order matters, and peers insert at the same spot? | A Fugue list (less interleaving) |
 | An object changed by domain events, as one unit? | `CRDTAggregateHandler` — model C |
-| A kind of data none of these covers? | [Write your own handler](../deep-dive/custom-handlers.mdx) |
 
 <NextSteps
   items={[

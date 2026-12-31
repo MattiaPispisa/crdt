@@ -14,10 +14,8 @@ change blobs per room, and never interprets CRDT data. All the merging happens
 on the clients. The room is identified by the document id, and one relay
 server hosts many rooms.
 
-This group has two pages: this one and the
-[relay protocol](./relay-protocol.mdx). Plugins, connection, compatibility and
-the framework adapters work the same in the central mode: see
-[Shared topics](./shared.mdx).
+Plugins, connection, compatibility and the framework adapters work the same in
+the central mode.
 
 Pick it for a backend with **no `crdt_lf` on it**: cheap rooms that scale out,
 and a server that is easy to port to other runtimes, including serverless.
@@ -208,13 +206,6 @@ The client gets the matching `ClientAwarenessPlugin`: see
 Awareness state is ephemeral: it is rebroadcast to the room, never stored in
 the `RelayStore`.
 
-## A relay in another language
-
-`WebSocketRelayServer` is only *one* implementation of the relay contract.
-Because the server never parses CRDT data, the relay side is a JSON message
-contract over a WebSocket, and it can run on any runtime. See
-[Relay protocol](./relay-protocol.mdx).
-
 ## Greyhound Markdown on a relay
 
 [Greyhound Markdown](https://mattiapispisa.it/crdt/greyhound_markdown/) uses the
@@ -324,11 +315,6 @@ server.
 
 <NextSteps
   items={[
-    {
-      title: 'Relay protocol',
-      to: '/docs/connectors/sync/relay-protocol',
-      description: 'Write a relay server on any runtime.',
-    },
     {
       title: 'Plugins and awareness',
       to: '/docs/connectors/sync/plugins',
