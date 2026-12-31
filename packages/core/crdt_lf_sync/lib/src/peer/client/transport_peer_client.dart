@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/client/incompatibility.dart';
+import 'package:crdt_lf_sync/src/common/client/latched_stream.dart';
 import 'package:crdt_lf_sync/src/common/client/plugin_client.dart';
 import 'package:crdt_lf_sync/src/common/client/plugin_guard.dart';
 import 'package:crdt_lf_sync/src/common/client/status.dart';
@@ -100,11 +101,10 @@ class TransportPeerClient implements PluginClient {
         _maxMessageSize = maxMessageSize,
         _slots = {},
         _present = {},
-        _linked = {},
         _announced = {},
-        _status = StreamController<ConnectionStatus>.broadcast(),
-        _faults = StreamController<SyncFault>.broadcast(),
-        _peers = StreamController<Set<PeerId>>.broadcast() {
+        _status = LatchedStream(ConnectionStatus.disconnected),
+        _faults = LatchedStream(),
+        _peers = LatchedStream(const {}) {
     FrameFragmenter.checkMaxFrameSize(maxFrameSize ?? Protocol.maxFrameSize);
     attachPlugins(this, this.plugins);
   }
@@ -134,16 +134,13 @@ class TransportPeerClient implements PluginClient {
 
   // The other peers in the room, as the signaling events told.
   final Set<PeerId> _present;
-  Set<PeerId> _linked;
 
   // The peers the plugins know as connected.
   final Set<PeerId> _announced;
-  final StreamController<ConnectionStatus> _status;
-  final StreamController<SyncFault> _faults;
-  final StreamController<Set<PeerId>> _peers;
+  final LatchedStream<ConnectionStatus> _status;
+  final LatchedStream<SyncFault> _faults;
+  final LatchedStream<Set<PeerId>> _peers;
 
-  ConnectionStatus _statusValue = ConnectionStatus.disconnected;
-  SyncFault? _lastFault;
   SyncIncompatibility? _incompatibility;
   bool _wantsConnection = false;
   bool _disposed = false;
@@ -159,7 +156,7 @@ class TransportPeerClient implements PluginClient {
   String get sessionId => document.peerId.toString();
 
   @override
-  ConnectionStatus get connectionStatusValue => _statusValue;
+  ConnectionStatus get connectionStatusValue => _status.value!;
 
   /// [ConnectionStatus.connected] once in the room, also when alone.
   @override
@@ -169,7 +166,7 @@ class TransportPeerClient implements PluginClient {
   Stream<SyncFault> get faults => _faults.stream;
 
   @override
-  SyncFault? get lastFault => _lastFault;
+  SyncFault? get lastFault => _faults.value;
 
   /// Set when a peer or the signaling host refused this build: this peer
   /// must update. Links with other peers keep syncing.
@@ -184,7 +181,7 @@ class TransportPeerClient implements PluginClient {
   ErrorMessage? get signalingRefusal => _signaling.refusal;
 
   /// The peers with an open link.
-  Set<PeerId> get peersValue => Set.unmodifiable(_linked);
+  Set<PeerId> get peersValue => Set.unmodifiable(_peers.value!);
 
   /// The changes of [peersValue].
   Stream<Set<PeerId>> get peers => _peers.stream;
@@ -285,7 +282,7 @@ class TransportPeerClient implements PluginClient {
 
   void _disposePlugins() {
     _announceDepartures();
-    if (_statusValue.isConnected) {
+    if (connectionStatusValue.isConnected) {
       _notifyPlugins((plugin) => plugin.onDisconnected());
     }
     _notifyPlugins((plugin) => plugin.dispose());
@@ -430,7 +427,7 @@ class TransportPeerClient implements PluginClient {
       if (generation == slot.generation) {
         // With the signaling down every dial fails, for a cause already told.
         if (_signaling.connectionStatusValue.isConnected) {
-          _reportFault(
+          _faults.add(
             SyncFault(
               reason: PeerStrings.dialFailed(peer),
               error: error,
@@ -582,14 +579,11 @@ class TransportPeerClient implements PluginClient {
         );
       }
     }
-    if (status == _statusValue) {
+    if (status == connectionStatusValue) {
       return;
     }
-    final wasConnected = _statusValue.isConnected;
-    _statusValue = status;
-    if (!_status.isClosed) {
-      _status.add(status);
-    }
+    final wasConnected = connectionStatusValue.isConnected;
+    _status.add(status);
     if (status.isConnected) {
       _notifyPlugins((plugin) => plugin.onConnected());
     } else if (wasConnected) {
@@ -624,7 +618,7 @@ class TransportPeerClient implements PluginClient {
       if (_pluginsDisposed) {
         return;
       }
-      guardPlugin(plugin, notify, reportFault: _reportFault);
+      guardPlugin(plugin, notify, reportFault: _faults.add);
     }
   }
 
@@ -634,10 +628,10 @@ class TransportPeerClient implements PluginClient {
       for (final MapEntry(key: peer, value: slot) in _slots.entries)
         if (slot.link?.state == PeerLinkState.open) peer,
     };
-    if (linked.length == _linked.length && linked.containsAll(_linked)) {
+    final last = _peers.value!;
+    if (linked.length == last.length && linked.containsAll(last)) {
       return;
     }
-    _linked = linked;
     _peers.add(Set.unmodifiable(linked));
   }
 
@@ -645,12 +639,7 @@ class TransportPeerClient implements PluginClient {
   /// this client is leaving.
   void _forwardFault(SyncFault fault) {
     if (_wantsConnection) {
-      _reportFault(fault);
+      _faults.add(fault);
     }
-  }
-
-  void _reportFault(SyncFault fault) {
-    _lastFault = fault;
-    _faults.add(fault);
   }
 }

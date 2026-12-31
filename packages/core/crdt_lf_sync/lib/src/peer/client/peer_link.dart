@@ -8,15 +8,19 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/client/client_strings.dart';
 import 'package:crdt_lf_sync/src/common/client/handshake_gate.dart';
 import 'package:crdt_lf_sync/src/common/client/incompatibility.dart';
+import 'package:crdt_lf_sync/src/common/client/latched_stream.dart';
 import 'package:crdt_lf_sync/src/common/client/plugin_guard.dart';
+import 'package:crdt_lf_sync/src/common/client/stated_capabilities.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_channel.dart';
 import 'package:crdt_lf_sync/src/common/common/message.dart'
     show MessageUrgency;
+import 'package:crdt_lf_sync/src/common/common/message_channel.dart';
+import 'package:crdt_lf_sync/src/common/common/serial_queue.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/plugin/client.dart';
-import 'package:crdt_lf_sync/src/common/plugin/common.dart';
+import 'package:crdt_lf_sync/src/common/plugin/protocol_codec.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_authenticator.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_strings.dart';
 import 'package:crdt_lf_sync/src/peer/client/peer_sync_manager.dart';
@@ -75,31 +79,27 @@ class PeerLink {
         _declaredCapabilities = capabilities,
         _plugins = List.unmodifiable(plugins ?? const <ClientSyncPlugin>[]),
         _onOpen = onOpen,
-        _codec = CompressedCodec<Message>(
-          PluginAwareMessageCodec.fromPlugins(
-            plugins: plugins ?? const [],
-            defaultCodec: JsonMessageCodec<Message>(
-              toJson: (message) => message.toJson(),
-              fromJson: (json) =>
-                  PeerMessage.fromJson(json) ?? Message.fromJson(json),
-            ),
-          ),
-          compressor: compressor ?? NoCompression.instance,
-        ),
         _handshakeTimeout = handshakeTimeout ?? Protocol.handshakeTimeout,
         _pingInterval = pingInterval ?? Protocol.pingInterval,
-        _channel = FrameChannel(
-          onSend: connection.send,
-          timeout: pingTimeout ?? Protocol.pingTimeout,
-          maxBufferSize: maxBufferSize ?? Protocol.maxBufferSize,
-          maxFrameSize: maxFrameSize ?? Protocol.maxFrameSize,
-          maxMessageSize: maxMessageSize ?? Protocol.maxMessageSize,
-          peerJoinsFragments: true,
+        _channel = MessageChannel(
+          frames: FrameChannel(
+            onSend: connection.send,
+            timeout: pingTimeout ?? Protocol.pingTimeout,
+            maxBufferSize: maxBufferSize ?? Protocol.maxBufferSize,
+            maxFrameSize: maxFrameSize ?? Protocol.maxFrameSize,
+            maxMessageSize: maxMessageSize ?? Protocol.maxMessageSize,
+            peerJoinsFragments: true,
+          ),
+          codec: protocolCodec(
+            jsonProtocolCodec(PeerMessage.fromJson),
+            plugins: plugins ?? const [],
+            compressor: compressor,
+          ),
         ),
         _gate = HandshakeGate(),
-        _faults = StreamController<SyncFault>.broadcast(),
+        _faults = LatchedStream(),
         _done = Completer<void>(),
-        _inbox = Future<void>.value() {
+        _inbox = SerialQueue() {
     _syncManager = PeerSyncManager(
       document: document,
       send: _send,
@@ -119,21 +119,19 @@ class PeerLink {
   final DocumentCapabilities? _declaredCapabilities;
   final List<ClientSyncPlugin> _plugins;
   final void Function(PeerId peer)? _onOpen;
-  final CompressedCodec<Message> _codec;
   final Duration _handshakeTimeout;
   final Duration _pingInterval;
-  final FrameChannel _channel;
+  final MessageChannel _channel;
   final HandshakeGate _gate;
-  final StreamController<SyncFault> _faults;
+  final LatchedStream<SyncFault> _faults;
   final Completer<void> _done;
   late final PeerSyncManager _syncManager;
 
   // Incoming messages are handled one at a time, in order, behind this.
-  Future<void> _inbox;
+  final SerialQueue _inbox;
 
   PeerLinkState _state = PeerLinkState.idle;
   PeerId? _remotePeer;
-  SyncFault? _lastFault;
   SyncIncompatibility? _incompatibility;
   ErrorMessage? _refusal;
   bool _refusalReported = false;
@@ -154,7 +152,7 @@ class PeerLink {
   Stream<SyncFault> get faults => _faults.stream;
 
   /// The last fault, `null` while there has been none.
-  SyncFault? get lastFault => _lastFault;
+  SyncFault? get lastFault => _faults.value;
 
   /// Why this peer cannot sync with the other one until it is updated, `null`
   /// while it can.
@@ -177,7 +175,7 @@ class PeerLink {
     // The other peer's messages wait until this hello is queued, so it always
     // goes before anything this peer answers.
     final helloQueued = Completer<void>();
-    _inbox = helloQueued.future;
+    unawaited(_inbox.run(() => helloQueued.future));
     _incoming = _connection.incoming.listen(
       _receive,
       onError: (Object error, StackTrace stackTrace) => unawaited(
@@ -201,11 +199,14 @@ class PeerLink {
         documentId: document.documentId,
         author: document.peerId,
         versionVector: document.getVersionVector(),
-        capabilities: _statedCapabilities,
+        capabilities: toStatedCapabilities(
+          readableCapabilities(document, _declaredCapabilities),
+          complete: _declaredCapabilities != null,
+        ),
         auth: credentials,
-        maxMessageSize: _channel.maxMessageSize,
+        maxMessageSize: _channel.frames.maxMessageSize,
       );
-      data = _codec.encode(hello)!;
+      data = _channel.codec.encode(hello)!;
     } catch (error, stackTrace) {
       _reportFault(
         PeerStrings.prepareHello,
@@ -253,7 +254,7 @@ class PeerLink {
 
     final List<int>? data;
     try {
-      data = _codec.encode(message);
+      data = _channel.codec.encode(message);
     } catch (error, stackTrace) {
       _reportEncodeFault(message, error, stackTrace);
       rethrow;
@@ -294,88 +295,49 @@ class PeerLink {
     );
   }
 
-  SyncCapabilities? get _statedCapabilities {
-    final declared = _declaredCapabilities;
-    final stated = declared == null
-        ? document.describeBuildCapabilities()
-        : DocumentCapabilities({
-            ...CRDTDocument.builtInCapabilities.byHandlerType,
-            ...declared.byHandlerType,
-          });
-    if (stated.isEmpty) {
-      return null;
-    }
-    return SyncCapabilities(stated, complete: declared != null);
-  }
-
   void _receive(List<int> data) {
     if (_state == PeerLinkState.closed) {
       return;
     }
 
-    final List<int>? frame;
-    try {
-      frame = _channel.receive(data);
-    } on FragmentReassemblyException catch (error, stackTrace) {
-      if (error.tooLarge && !_helloReceived) {
+    switch (_channel.receive(data)) {
+      case IncompleteFrame():
+        // A long transfer must not trip the handshake timeout when it carries
+        // the hello.
+        _gate.progress();
+      case DroppedFragments(:final error, :final stackTrace)
+          when error.tooLarge && !_helloReceived:
         _refuseLargeHello(error, stackTrace);
-        return;
-      }
-      _reportFault(ClientStrings.joinFragments, error, stackTrace);
-      unawaited(
-        _send(
-          Message.error(
-            documentId: document.documentId,
-            code: error.tooLarge
-                ? Protocol.errorMessageTooLarge
-                : Protocol.errorInvalidMessage,
-            message: error.message,
-          ),
-        ),
-      );
-      return;
+      case final DroppedFragments dropped:
+        _reportFault(
+          ClientStrings.joinFragments,
+          dropped.error,
+          dropped.stackTrace,
+        );
+        unawaited(_send(dropped.reply(document.documentId)));
+      case UnreadableFrame(:final error, :final stackTrace):
+        _reportFault(PeerStrings.readFrame, error, stackTrace);
+      case UnknownFrame(:final type):
+        // A plugin this peer does not have is a difference in setup.
+        if (type == null || type < MessageTypeValue.firstPluginValue) {
+          _reportFault(
+            PeerStrings.readFrame,
+            StateError(PeerStrings.notAPeerMessage),
+            StackTrace.current,
+          );
+        }
+      case ReceivedMessage(:final message):
+        if (message is PeerHelloMessage) {
+          _helloReceived = true;
+        }
+        if (message is ErrorMessage &&
+            PeerProtocol.refusalErrors.contains(message.code)) {
+          // Not behind the inbox: the connection can close while an `accept`
+          // still holds it.
+          _recordRefusal(message);
+        }
+        unawaited(_inbox.run(() => _handle(message)));
     }
-    if (frame == null) {
-      // A long transfer must not trip the handshake timeout when it carries
-      // the hello.
-      _gate.progress();
-      return;
-    }
-
-    final Message? message;
-    try {
-      message = _codec.decode(frame);
-    } catch (error, stackTrace) {
-      _reportFault(PeerStrings.readFrame, error, stackTrace);
-      return;
-    }
-
-    if (message == null) {
-      final type = Message.getTypeOrNull(_codec.tryFrameOf(frame));
-      if (type != null && type >= MessageTypeValue.firstPluginValue) {
-        // From a plugin this peer does not have.
-        return;
-      }
-      _reportFault(
-        PeerStrings.readFrame,
-        StateError(PeerStrings.notAPeerMessage),
-        StackTrace.current,
-      );
-      return;
-    }
-
-    if (message is PeerHelloMessage) {
-      _helloReceived = true;
-    }
-    if (message is ErrorMessage &&
-        PeerProtocol.refusalErrors.contains(message.code)) {
-      // Not behind the inbox: the connection can close while an `accept`
-      // still holds it.
-      _recordRefusal(message);
-    }
-
-    final received = message;
-    _inbox = _inbox.then((_) => _handle(received));
   }
 
   /// Refuses the peer: each new link would download its hello again.
@@ -383,7 +345,7 @@ class PeerLink {
     FragmentReassemblyException error,
     StackTrace stackTrace,
   ) {
-    final max = _channel.maxMessageSize;
+    final max = _channel.frames.maxMessageSize;
     unawaited(
       _refuse(
         code: PeerProtocol.errorHelloTooLarge,
@@ -589,7 +551,7 @@ class PeerLink {
   }
 
   void _ping() {
-    if (_channel.isExpired) {
+    if (_channel.frames.isExpired) {
       unawaited(
         _fail(
           PeerStrings.connectionLost(_peerLabel),
@@ -620,7 +582,7 @@ class PeerLink {
     }
     final List<int> data;
     try {
-      data = _codec.encode(message)!;
+      data = _channel.codec.encode(message)!;
     } catch (error, stackTrace) {
       return _fail(
         PeerStrings.encodeFor(_peerLabel, message.type),
@@ -634,7 +596,7 @@ class PeerLink {
 
   Future<void> _sendFrame(List<int> data, {required bool urgent}) async {
     try {
-      await _channel.send(data, urgent: urgent);
+      await _channel.frames.send(data, urgent: urgent);
     } catch (error, stackTrace) {
       if (!_connection.isConnected) {
         // It is ending: `incoming` tells why, and closes the link.
@@ -724,7 +686,6 @@ class PeerLink {
     if (_state == PeerLinkState.closed) {
       return;
     }
-    _lastFault = fault;
     _faults.add(fault);
   }
 
@@ -735,7 +696,7 @@ class PeerLink {
     _state = PeerLinkState.closed;
     _gate.reset();
     _pingTimer?.cancel();
-    _channel.close();
+    _channel.frames.close();
     await _syncManager.dispose();
     await _incoming?.cancel();
     await tryCatchIgnore(_connection.close);

@@ -3,16 +3,16 @@
 
 import 'dart:async';
 
-import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/central/common/common.dart';
 import 'package:crdt_lf_sync/src/central/server/central_server_strings.dart';
 import 'package:crdt_lf_sync/src/central/server/registry.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
+import 'package:crdt_lf_sync/src/common/common/serial_queue.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
+import 'package:crdt_lf_sync/src/common/plugin/protocol_codec.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
-import 'package:crdt_lf_sync/src/common/server/server_strings.dart';
 
 /// {@template central_client_session}
 /// CRDT-aware client session on server.
@@ -41,21 +41,18 @@ class CentralClientSession extends ClientSession {
     super.maxMessageSize,
     super.plugins,
   })  : _serverRegistry = serverRegistry,
-        _lastQueued = Future<void>.value(),
+        _queue = SerialQueue(),
         _hasFailed = false,
         super.base(
-          messageCodec: messageCodec ??
-              JsonMessageCodec<Message>(
-                toJson: (message) => message.toJson(),
-                fromJson: (json) =>
-                    CentralMessage.fromJson(json) ?? Message.fromJson(json),
-              ),
+          messageCodec:
+              messageCodec ?? jsonProtocolCodec(CentralMessage.fromJson),
         );
 
   /// The server registry
   final CRDTServerRegistry _serverRegistry;
 
-  Future<void> _lastQueued;
+  // Handshakes, changes and status requests.
+  final SerialQueue _queue;
 
   // Whether a change failed. Applied without it, a later one would hide that
   // it is missing: the next session gets them all.
@@ -107,25 +104,23 @@ class CentralClientSession extends ClientSession {
         );
 
       case MessageType.ping:
-        return _handlePingMessage(message as PingMessage);
+        final ping = message as PingMessage;
+        if (ping.versionVector != null) {
+          _lastKnownVersionVector = ping.versionVector;
+        }
+        return answerPing(ping);
     }
   }
 
-  Future<void> _queue(Future<void> Function() work) {
-    final done = _lastQueued.then((_) => work());
-    _lastQueued = tryCatchIgnore(() => done);
-    return done;
-  }
-
   Future<void> _queueRequest(Future<void> Function() work) =>
-      _queue(() async => isClosed ? null : await work());
+      _queue.run(() async => isClosed ? null : await work());
 
   Future<void> _queueChanges({
     required List<Change> changes,
     required String documentId,
   }) =>
       outliveSession(
-        () => _queue(
+        () => _queue.run(
           () => _handleChangesMessage(
             changes: changes,
             documentId: documentId,
@@ -253,28 +248,20 @@ class CentralClientSession extends ClientSession {
     }
 
     if (!hasDocument) {
-      addSessionEvent(
-        SessionEventGeneric(
-          sessionId: id,
-          type: SessionEventType.error,
-          message: CentralServerStrings.noDocumentForChanges(
-            documentId,
-            changes.map((c) => c.id),
-          ),
+      addErrorEvent(
+        CentralServerStrings.noDocumentForChanges(
+          documentId,
+          changes.map((c) => c.id),
         ),
       );
       return;
     }
 
     if (!isSubscribedTo(documentId)) {
-      addSessionEvent(
-        SessionEventGeneric(
-          sessionId: id,
-          type: SessionEventType.error,
-          message: CentralServerStrings.notSubscribed(
-            documentId,
-            changes.map((c) => c.id),
-          ),
+      addErrorEvent(
+        CentralServerStrings.notSubscribed(
+          documentId,
+          changes.map((c) => c.id),
         ),
       );
       return;
@@ -299,14 +286,10 @@ class CentralClientSession extends ClientSession {
       } on MissingDependencyException {
         _askResync(documentId);
       } catch (e, stackTrace) {
-        addSessionEvent(
-          SessionEventGeneric(
-            sessionId: id,
-            type: SessionEventType.error,
-            message: CentralServerStrings.applyFailed(change.id, e),
-            error: e,
-            stackTrace: stackTrace,
-          ),
+        addErrorEvent(
+          CentralServerStrings.applyFailed(change.id, e),
+          error: e,
+          stackTrace: stackTrace,
         );
         return _onRegistryFailure();
       }
@@ -349,13 +332,7 @@ class CentralClientSession extends ClientSession {
     }
 
     if (document == null) {
-      addSessionEvent(
-        SessionEventGeneric(
-          sessionId: id,
-          type: SessionEventType.error,
-          message: CentralServerStrings.noDocumentForSnapshot(documentId),
-        ),
-      );
+      addErrorEvent(CentralServerStrings.noDocumentForSnapshot(documentId));
       return _replyNotFound(documentId);
     }
 
@@ -384,27 +361,6 @@ class CentralClientSession extends ClientSession {
           'documentId': documentId,
           'peerId': _clientAuthor.toString(),
         },
-      ),
-    );
-  }
-
-  Future<void> _handlePingMessage(PingMessage message) async {
-    if (message.versionVector != null) {
-      _lastKnownVersionVector = message.versionVector;
-    }
-
-    final pongMessage = Message.pong(
-      documentId: message.documentId,
-      originalTimestamp: message.timestamp,
-      responseTimestamp: clock.now().millisecondsSinceEpoch,
-    );
-    await sendMessage(pongMessage);
-
-    addSessionEvent(
-      SessionEventGeneric(
-        sessionId: id,
-        type: SessionEventType.pingReceived,
-        message: SessionStrings.pingReceived,
       ),
     );
   }

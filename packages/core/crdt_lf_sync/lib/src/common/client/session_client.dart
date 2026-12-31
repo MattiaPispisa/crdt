@@ -7,6 +7,7 @@ import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/client/client_strings.dart';
 import 'package:crdt_lf_sync/src/common/client/handshake_gate.dart';
 import 'package:crdt_lf_sync/src/common/client/incompatibility.dart';
+import 'package:crdt_lf_sync/src/common/client/latched_stream.dart';
 import 'package:crdt_lf_sync/src/common/client/plugin_client.dart';
 import 'package:crdt_lf_sync/src/common/client/status.dart';
 import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
@@ -23,7 +24,9 @@ abstract class CRDTSessionClient implements PluginClient {
   /// [plugins] extend what the client does with the frames it exchanges.
   CRDTSessionClient({
     List<ClientSyncPlugin>? plugins,
-  }) : plugins = List.unmodifiable(plugins ?? <ClientSyncPlugin>[]) {
+  })  : plugins = List.unmodifiable(plugins ?? <ClientSyncPlugin>[]),
+        _status = LatchedStream(ConnectionStatus.disconnected),
+        _faults = LatchedStream() {
     attachPlugins(this, this.plugins);
   }
 
@@ -38,13 +41,8 @@ abstract class CRDTSessionClient implements PluginClient {
   @protected
   final HandshakeGate handshake = HandshakeGate();
 
-  final StreamController<ConnectionStatus> _connectionStatus =
-      StreamController<ConnectionStatus>.broadcast();
-
-  ConnectionStatus _connectionStatusValue = ConnectionStatus.disconnected;
-
-  final StreamController<SyncFault> _faults =
-      StreamController<SyncFault>.broadcast();
+  final LatchedStream<ConnectionStatus> _status;
+  final LatchedStream<SyncFault> _faults;
 
   /// The failures of this client, each one once. See [SyncFault].
   ///
@@ -57,25 +55,18 @@ abstract class CRDTSessionClient implements PluginClient {
   @override
   Stream<SyncFault> get faults => _faults.stream;
 
-  SyncFault? _lastFault;
-
   /// The last fault, or `null` while there has been none.
   ///
   /// [faults] replays nothing, so a listener attached after the fact reads
   /// this instead. Like [incompatibility] it is never cleared: it says what
   /// failed, not what is failing now.
   @override
-  SyncFault? get lastFault => _lastFault;
+  SyncFault? get lastFault => _faults.value;
 
   /// Reports [fault] on [faults] and latches it on [lastFault].
   ///
   /// {@macro sync_fault_not_thrown}
-  void reportSyncFault(SyncFault fault) {
-    _lastFault = fault;
-    if (!_faults.isClosed) {
-      _faults.add(fault);
-    }
-  }
+  void reportSyncFault(SyncFault fault) => _faults.add(fault);
 
   SyncIncompatibility? _incompatibility;
 
@@ -211,21 +202,14 @@ abstract class CRDTSessionClient implements PluginClient {
     if (isUnsupported && !status.isUnsupported) {
       return;
     }
-    if (status == _connectionStatusValue) {
-      return;
-    }
-
-    _connectionStatusValue = status;
-    if (!_connectionStatus.isClosed) {
-      _connectionStatus.add(status);
-    }
+    _status.addIfChanged(status);
   }
 
   /// Ends [faults] and [connectionStatus]. Call it from `dispose`.
   @protected
   void closeClientStreams() {
     unawaited(_faults.close());
-    unawaited(_connectionStatus.close());
+    unawaited(_status.close());
   }
 
   /// The local CRDT document
@@ -248,12 +232,12 @@ abstract class CRDTSessionClient implements PluginClient {
   /// Broadcast, and nothing is replayed: read [connectionStatusValue] for the
   /// status a late listener missed.
   @override
-  Stream<ConnectionStatus> get connectionStatus => _connectionStatus.stream;
+  Stream<ConnectionStatus> get connectionStatus => _status.stream;
 
   /// The current connection status. [ConnectionStatus.disconnected] until the
   /// first move.
   @override
-  ConnectionStatus get connectionStatusValue => _connectionStatusValue;
+  ConnectionStatus get connectionStatusValue => _status.value!;
 
   /// Stream of incoming server messages
   Stream<Message> get messages;

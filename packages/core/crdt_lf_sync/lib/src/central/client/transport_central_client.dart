@@ -7,15 +7,13 @@ import 'package:clock/clock.dart';
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/central/client/central_sync_manager.dart';
 import 'package:crdt_lf_sync/src/central/common/common.dart';
-import 'package:crdt_lf_sync/src/common/client/client_strings.dart';
-import 'package:crdt_lf_sync/src/common/client/connection_lifecycle.dart';
-import 'package:crdt_lf_sync/src/common/client/plugin_guard.dart';
+import 'package:crdt_lf_sync/src/common/client/server_link.dart';
 import 'package:crdt_lf_sync/src/common/client/session_client.dart';
-import 'package:crdt_lf_sync/src/common/client/sync_fault.dart';
+import 'package:crdt_lf_sync/src/common/client/stated_capabilities.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/plugin/client.dart';
-import 'package:crdt_lf_sync/src/common/plugin/common.dart';
+import 'package:crdt_lf_sync/src/common/plugin/protocol_codec.dart';
 
 /// The client of the server–client mode, on any transport.
 ///
@@ -56,7 +54,7 @@ class TransportCentralClient extends CRDTSessionClient {
     int? maxMessageSize,
     List<ClientSyncPlugin>? plugins,
     DocumentCapabilities? capabilities,
-  }) : this._(
+  }) : this.test(
           document: document,
           author: author,
           transportFactory: () => Transport.create(connector),
@@ -74,34 +72,6 @@ class TransportCentralClient extends CRDTSessionClient {
   /// Syncs [document] over the [Transport]s that [transportFactory] builds,
   /// one per connect.
   TransportCentralClient.test({
-    required CRDTDocument document,
-    required PeerId author,
-    required Transport Function() transportFactory,
-    Compressor? compressor,
-    MessageCodec<Message>? messageCodec,
-    Duration? pingInterval,
-    Duration? pingTimeout,
-    int? maxBufferSize,
-    int? maxFrameSize,
-    int? maxMessageSize,
-    List<ClientSyncPlugin>? plugins,
-    DocumentCapabilities? capabilities,
-  }) : this._(
-          document: document,
-          author: author,
-          transportFactory: transportFactory,
-          compressor: compressor,
-          messageCodec: messageCodec,
-          pingInterval: pingInterval,
-          pingTimeout: pingTimeout,
-          maxBufferSize: maxBufferSize,
-          maxFrameSize: maxFrameSize,
-          maxMessageSize: maxMessageSize,
-          plugins: plugins,
-          capabilities: capabilities,
-        );
-
-  TransportCentralClient._({
     required this.document,
     required this.author,
     required Transport Function() transportFactory,
@@ -116,42 +86,34 @@ class TransportCentralClient extends CRDTSessionClient {
     DocumentCapabilities? capabilities,
   }) : _declaredCapabilities = capabilities {
     _syncManager = CentralSyncManager(document: document, client: this);
-    _lifecycle = ConnectionLifecycle(
+    _link = ServerLink(
       name: 'TransportCentralClient',
+      client: this,
       handshake: handshake,
-      status: () => connectionStatusValue,
+      send: sendMessage,
+      connect: connect,
+      disconnect: disconnect,
       updateStatus: updateConnectionStatus,
-      isUnsupported: () => isUnsupported,
+      handleError: handleErrorMessage,
       transportFactory: transportFactory,
-      codec: CompressedCodec<Message>(
-        PluginAwareMessageCodec.fromPlugins(
-          plugins: plugins,
-          defaultCodec: messageCodec ??
-              JsonMessageCodec<Message>(
-                toJson: (message) => message.toJson(),
-                fromJson: (json) =>
-                    CentralMessage.fromJson(json) ?? Message.fromJson(json),
-              ),
-        ),
-        compressor: compressor ?? NoCompression.instance,
-      ),
+      codec: messageCodec ?? jsonProtocolCodec(CentralMessage.fromJson),
+      compressor: compressor,
       openingType: CentralMessageType.handshakeRequest,
-      open: _performHandshake,
-      reconnect: connect,
-      ping: _sendPing,
-      onConnected: () => _notifyPlugins((plugin) => plugin.onConnected()),
-      onDisconnected: () => _notifyPlugins((plugin) => plugin.onDisconnected()),
+      opening: _opening,
+      ping: _ping,
+      onMessage: _handleMessage,
+      // A resync can close a gap, and the connection stays up.
+      ownErrors: {CentralProtocol.errorOutOfSync: _syncManager.onOutOfSync},
       reconnectDelay: (_) => CentralProtocol.reconnectInterval,
       maxReconnectAttempts: CentralProtocol.maxReconnectAttempts,
-      pingInterval: pingInterval ?? Protocol.pingInterval,
-      pingTimeout: pingTimeout ?? Protocol.pingTimeout,
-      maxBufferSize: maxBufferSize ?? Protocol.maxBufferSize,
-      maxFrameSize: maxFrameSize ?? Protocol.maxFrameSize,
-      maxMessageSize: maxMessageSize ?? Protocol.maxMessageSize,
-      reportFault: reportSyncFault,
+      pingInterval: pingInterval,
+      pingTimeout: pingTimeout,
+      maxBufferSize: maxBufferSize,
+      maxFrameSize: maxFrameSize,
+      maxMessageSize: maxMessageSize,
     );
 
-    messages.listen(_onMessage);
+    messages.listen(_link.receive);
   }
 
   @override
@@ -175,39 +137,28 @@ class TransportCentralClient extends CRDTSessionClient {
   ///
   /// One passed at construction also names
   /// [CRDTDocument.builtInCapabilities], which every build reads.
-  DocumentCapabilities get capabilities {
-    final declared = _declaredCapabilities;
-    if (declared == null) {
-      return document.describeBuildCapabilities();
-    }
-    return DocumentCapabilities({
-      ...CRDTDocument.builtInCapabilities.byHandlerType,
-      ...declared.byHandlerType,
-    });
-  }
+  DocumentCapabilities get capabilities =>
+      readableCapabilities(document, _declaredCapabilities);
 
   /// [capabilities] as the peer states them, or `null` when they claim nothing.
   ///
   /// Complete when they were passed at construction, incomplete when they come
   /// from the document; see [capabilities].
-  SyncCapabilities? get statedCapabilities {
-    final stated = capabilities;
-    if (stated.isEmpty) {
-      return null;
-    }
-    return SyncCapabilities(stated, complete: _declaredCapabilities != null);
-  }
+  SyncCapabilities? get statedCapabilities => toStatedCapabilities(
+        capabilities,
+        complete: _declaredCapabilities != null,
+      );
 
   @override
-  String? get sessionId => _lifecycle.sessionId;
+  String? get sessionId => _link.lifecycle.sessionId;
 
   /// Sync manager
   late final CentralSyncManager _syncManager;
 
-  late final ConnectionLifecycle _lifecycle;
+  late final ServerLink _link;
 
   @override
-  Stream<Message> get messages => _lifecycle.messages;
+  Stream<Message> get messages => _link.lifecycle.messages;
 
   /// Connect to the server
   ///
@@ -223,10 +174,10 @@ class TransportCentralClient extends CRDTSessionClient {
   ///
   /// If the handshake fails then the client will attempt to reconnect
   @override
-  Future<bool> connect() => _lifecycle.connect();
+  Future<bool> connect() => _link.lifecycle.connect();
 
   @override
-  Future<void> disconnect() => _lifecycle.disconnect();
+  Future<void> disconnect() => _link.lifecycle.disconnect();
 
   /// Send a message to the server
   ///
@@ -237,7 +188,7 @@ class TransportCentralClient extends CRDTSessionClient {
     Message message, {
     bool attemptReconnect = true,
   }) =>
-      _lifecycle.send(message, attemptReconnect: attemptReconnect);
+      _link.lifecycle.send(message, attemptReconnect: attemptReconnect);
 
   @override
   Future<void> sendChange(Change change) async {
@@ -251,102 +202,40 @@ class TransportCentralClient extends CRDTSessionClient {
     });
   }
 
-  Future<void> _sendPing() async {
-    final pingMessage = Message.ping(
-      documentId: document.documentId,
-      timestamp: clock.now().millisecondsSinceEpoch,
-      // Report our version vector so the server can coordinate snapshots
-      // once every client has confirmed a common frontier.
-      versionVector: document.getVersionVector(),
-    );
-    await sendMessage(pingMessage);
-  }
+  Message _ping() => Message.ping(
+        documentId: document.documentId,
+        timestamp: clock.now().millisecondsSinceEpoch,
+        // Report our version vector so the server can coordinate snapshots
+        // once every client has confirmed a common frontier.
+        versionVector: document.getVersionVector(),
+      );
 
-  /// Performs the handshake with the server
-  ///
-  /// Returns true if the handshake is successful, false otherwise
-  ///
-  /// [Protocol.handshakeTimeout] is the maximum time to wait
-  /// for the handshake response
-  ///
-  /// Handshake is not attempted to reconnect
-  Future<bool> _performHandshake() {
+  Message _opening() {
     _syncManager.onOpening();
-    final handshakeRequest = HandshakeRequestMessage(
+    return HandshakeRequestMessage(
       versionVector: document.getVersionVector(),
       documentId: document.documentId,
       author: author,
       capabilities: statedCapabilities,
       acceptsFragments: true,
     );
-
-    return handshake.perform(
-      // do not attempt to reconnect on handshake error
-      // because the reconnect will handle it.
-      send: () => sendMessage(handshakeRequest, attemptReconnect: false),
-      timeout: Protocol.handshakeTimeout,
-    );
   }
 
-  void _notifyPlugins(void Function(ClientSyncPlugin plugin) notify) {
-    for (final plugin in plugins) {
-      guardPlugin(plugin, notify, reportFault: reportSyncFault);
-    }
-  }
-
-  Future<void> _onMessage(Message message) async {
-    // Queued before a disconnect.
-    if (!_lifecycle.wantsConnection) {
-      return;
-    }
-    try {
-      await _handleMessage(message);
-    } catch (error, stackTrace) {
-      if (!_lifecycle.wantsConnection) {
-        return;
-      }
-      reportSyncFault(
-        SyncFault(
-          reason: ClientStrings.handleMessage(message.type),
-          error: error,
-          stackTrace: stackTrace,
-        ),
-      );
-    }
-  }
-
-  /// Handles incoming messages
-  Future<void> _handleMessage(Message message) async {
-    // An error arrives on this connection, so it is about this client's one
-    // document whatever the field says. The server may not be able to name it
-    // — it answers a frame it could not read — and dropping the answer would
-    // leave the client waiting for it.
-    if (message is! ErrorMessage && message.documentId != document.documentId) {
-      return;
-    }
-
-    _notifyPlugins((plugin) => plugin.onMessage(message));
-
+  FutureOr<void> _handleMessage(Message message) {
     switch (message.type) {
       case CentralMessageType.handshakeResponse:
-        await _handleHandshakeResponse(message as HandshakeResponseMessage);
+        return _handleHandshakeResponse(message as HandshakeResponseMessage);
 
       case CentralMessageType.change:
-        _handleChangeMessage(message as ChangeMessage);
+        _syncManager.applyChange((message as ChangeMessage).change);
 
       case CentralMessageType.documentStatus:
-        await _handleDocumentStatusMessage(message as DocumentStatusMessage);
-
-      case MessageType.ping:
-        await _handlePingMessage(message as PingMessage);
-
-      case MessageType.error:
-        _handleErrorMessage(message as ErrorMessage);
-
-      case MessageType.pong:
-      case CentralMessageType.handshakeRequest:
-      case CentralMessageType.documentStatusRequest:
-        break;
+        final status = message as DocumentStatusMessage;
+        return _importServedState(
+          changes: status.changes,
+          snapshot: status.snapshot,
+          serverVersionVector: status.versionVector,
+        );
     }
   }
 
@@ -361,7 +250,7 @@ class TransportCentralClient extends CRDTSessionClient {
       return;
     }
 
-    _lifecycle.sessionId = message.sessionId;
+    _link.lifecycle.sessionId = message.sessionId;
 
     // Complete the handshake first so that merge can send messages
     handshake.succeed();
@@ -384,7 +273,7 @@ class TransportCentralClient extends CRDTSessionClient {
     required Snapshot? snapshot,
     required VersionVector serverVersionVector,
   }) =>
-      _lifecycle.importServedState(
+      _link.lifecycle.importServedState(
         () => _syncManager.import(
           changes: changes,
           snapshot: snapshot,
@@ -393,53 +282,9 @@ class TransportCentralClient extends CRDTSessionClient {
         holdsError: () => _syncManager.isStopped,
       );
 
-  void _handleChangeMessage(ChangeMessage message) {
-    _syncManager.applyChange(message.change);
-  }
-
-  Future<void> _handleDocumentStatusMessage(
-    DocumentStatusMessage message,
-  ) async {
-    await _importServedState(
-      changes: message.changes,
-      snapshot: message.snapshot,
-      serverVersionVector: message.versionVector,
-    );
-  }
-
-  Future<void> _handlePingMessage(PingMessage message) async {
-    final pongMessage = PongMessage(
-      documentId: document.documentId,
-      originalTimestamp: message.timestamp,
-      responseTimestamp: clock.now().millisecondsSinceEpoch,
-    );
-    // A failed send reports its own fault.
-    await tryCatchIgnore(() => sendMessage(pongMessage));
-  }
-
-  void _handleErrorMessage(ErrorMessage message) {
-    // The one code this mode answers by itself: a resync can close a gap, and
-    // the connection stays up.
-    if (message.code == CentralProtocol.errorOutOfSync) {
-      _syncManager.onOutOfSync();
-      return;
-    }
-
-    if (handshake.inProgress) {
-      _lifecycle.markLossExplained();
-    }
-    handleErrorMessage(message);
-  }
-
   @override
   void dispose() {
-    // The plugins hear of the disconnect at its end: a fault of theirs still
-    // needs the stream.
-    unawaited(disconnect().whenComplete(closeClientStreams));
-
-    _notifyPlugins((plugin) => plugin.dispose());
-
-    _lifecycle.dispose();
+    _link.dispose(closeStreams: closeClientStreams);
     _syncManager.dispose();
   }
 }

@@ -7,9 +7,10 @@ import 'package:clock/clock.dart';
 import 'package:crdt_lf_sync/src/common/common/common.dart';
 import 'package:crdt_lf_sync/src/common/common/frame_channel.dart';
 import 'package:crdt_lf_sync/src/common/common/message.dart'
-    show MessageUrgency, OpeningMessage;
+    show MessageUrgency;
+import 'package:crdt_lf_sync/src/common/common/message_channel.dart';
 import 'package:crdt_lf_sync/src/common/common/utils.dart';
-import 'package:crdt_lf_sync/src/common/plugin/common.dart';
+import 'package:crdt_lf_sync/src/common/plugin/protocol_codec.dart';
 import 'package:crdt_lf_sync/src/common/plugin/server.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
 import 'package:crdt_lf_sync/src/common/server/server_strings.dart';
@@ -51,25 +52,21 @@ abstract class ClientSession {
         _workInProgress = 0,
         _connection = connection,
         _plugins = plugins,
-        _channel = FrameChannel(
-          onSend: connection.send,
-          timeout: Protocol.clientTimeout,
-          maxBufferSize: maxBufferSize ?? Protocol.maxBufferSize,
-          maxFrameSize: maxFrameSize ?? Protocol.maxFrameSize,
-          maxMessageSize: maxMessageSize ?? Protocol.maxMessageSize,
-        ),
-        _sessionEventController = StreamController<SessionEvent>.broadcast(),
-        _messageCodec = CompressedCodec<Message>(
-          PluginAwareMessageCodec.fromPlugins(
-            plugins: plugins,
-            defaultCodec: messageCodec ??
-                JsonMessageCodec<Message>(
-                  toJson: (message) => message.toJson(),
-                  fromJson: Message.fromJson,
-                ),
+        _channel = MessageChannel(
+          frames: FrameChannel(
+            onSend: connection.send,
+            timeout: Protocol.clientTimeout,
+            maxBufferSize: maxBufferSize ?? Protocol.maxBufferSize,
+            maxFrameSize: maxFrameSize ?? Protocol.maxFrameSize,
+            maxMessageSize: maxMessageSize ?? Protocol.maxMessageSize,
           ),
-          compressor: compressor ?? NoCompression.instance,
-        ) {
+          codec: protocolCodec(
+            messageCodec ?? jsonProtocolCodec(),
+            plugins: plugins,
+            compressor: compressor,
+          ),
+        ),
+        _sessionEventController = StreamController<SessionEvent>.broadcast() {
     _connection.incoming.listen(
       _handleData,
       onError: _handleConnectionError,
@@ -100,8 +97,9 @@ abstract class ClientSession {
   /// Timer for monitoring client heartbeat
   Timer? _heartbeatTimer;
 
-  /// Sends and receives whole frames, and tells whether the client is alive
-  final FrameChannel _channel;
+  /// Reads the messages, sends whole frames, and tells whether the client is
+  /// alive
+  final MessageChannel _channel;
 
   /// How often the client liveness is checked
   static const Duration _heartbeatInterval = Duration(seconds: 30);
@@ -135,9 +133,6 @@ abstract class ClientSession {
   /// The documents the client is subscribed to
   List<String> get subscribedDocuments => _subscribedDocuments.toList();
 
-  /// Message codec
-  final CompressedCodec<Message> _messageCodec;
-
   /// Refuses the client with [code] and [reason], and closes the session.
   ///
   /// A refusal is permanent: the client is told why, the server records it,
@@ -152,13 +147,7 @@ abstract class ClientSession {
       Message.error(documentId: documentId, code: code, message: reason),
     );
 
-    addSessionEvent(
-      SessionEventGeneric(
-        sessionId: id,
-        type: SessionEventType.error,
-        message: SessionStrings.refused(documentId, reason),
-      ),
-    );
+    addErrorEvent(SessionStrings.refused(documentId, reason));
 
     await close();
   }
@@ -194,45 +183,54 @@ abstract class ClientSession {
     await _send(message);
   }
 
+  /// Like [sendMessage], and ignores a failure: the session reports it.
+  @internal
+  Future<void> sendOrDrop(Message message) =>
+      tryCatchIgnore(() => sendMessage(message));
+
+  /// Answers [ping], then emits [SessionEventType.pingReceived].
+  @internal
+  Future<void> answerPing(PingMessage ping) async {
+    await sendMessage(
+      Message.pong(
+        documentId: ping.documentId,
+        originalTimestamp: ping.timestamp,
+        responseTimestamp: clock.now().millisecondsSinceEpoch,
+      ),
+    );
+
+    addSessionEvent(
+      SessionEventGeneric(
+        sessionId: id,
+        type: SessionEventType.pingReceived,
+        message: SessionStrings.pingReceived,
+      ),
+    );
+  }
+
   Future<bool> _send(Message message) async {
     if (_isClosed) {
-      addSessionEvent(
-        SessionEventGeneric(
-          sessionId: id,
-          type: SessionEventType.error,
-          message: SessionStrings.alreadyClosed,
-        ),
-      );
+      addErrorEvent(SessionStrings.alreadyClosed);
       return false;
     }
 
     try {
-      final data = _messageCodec.encode(message);
+      final data = _channel.codec.encode(message);
 
       if (data == null) {
-        addSessionEvent(
-          SessionEventGeneric(
-            sessionId: id,
-            type: SessionEventType.error,
-            message: SessionStrings.cannotEncode(message.type.value),
-          ),
-        );
+        addErrorEvent(SessionStrings.cannotEncode(message.type.value));
         return false;
       }
 
-      return await _channel.send(
+      return await _channel.frames.send(
         data,
         urgent: message.isUrgent,
       );
     } catch (e, stackTrace) {
-      addSessionEvent(
-        SessionEventGeneric(
-          sessionId: id,
-          type: SessionEventType.error,
-          message: SessionStrings.sendFailed(e),
-          error: e,
-          stackTrace: stackTrace,
-        ),
+      addErrorEvent(
+        SessionStrings.sendFailed(e),
+        error: e,
+        stackTrace: stackTrace,
       );
 
       // If we can't send, assume connection is dead
@@ -295,98 +293,50 @@ abstract class ClientSession {
 
   /// Handle incoming data from the transport
   void _handleData(List<int> data) {
-    final List<int>? frame;
-    try {
-      frame = _channel.receive(data);
-    } on FragmentReassemblyException catch (e, stackTrace) {
-      _handleFragmentError(e, stackTrace);
-      return;
-    }
-    if (frame == null) {
-      return;
-    }
-
-    final Message? message;
-    try {
-      message = _messageCodec.decode(frame);
-    } catch (e, stackTrace) {
-      addSessionEvent(
-        SessionEventGeneric(
-          sessionId: id,
-          type: SessionEventType.error,
-          message: SessionStrings.decodeFailed(e),
+    switch (_channel.receive(data)) {
+      case IncompleteFrame():
+        break;
+      case final DroppedFragments dropped:
+        addErrorEvent(
+          SessionStrings.joinFailed(dropped.error),
+          error: dropped.error,
+          stackTrace: dropped.stackTrace,
+        );
+        unawaited(sendOrDrop(dropped.reply('')));
+      case UnreadableFrame(:final frame, :final error, :final stackTrace):
+        addErrorEvent(
+          SessionStrings.decodeFailed(error),
           data: {
             'stackTrace': stackTrace,
           },
-          error: e,
+          error: error,
           stackTrace: stackTrace,
-        ),
-      );
-      // A frame that throws on the way in is as undecodable as one that
-      // decodes to nothing, and the peer is owed the same answer. Without it
-      // the client sits on a connection that works and waits for a reply that
-      // is never coming.
-      _undecodableReported = true;
-      _handleUndecodable(frame);
-      _undecodableReported = false;
-      return;
+        );
+        // A frame that throws on the way in is as undecodable as one that
+        // decodes to nothing, and the peer is owed the same answer. Without it
+        // the client sits on a connection that works and waits for a reply that
+        // is never coming.
+        _undecodableReported = true;
+        _handleUndecodable(frame);
+        _undecodableReported = false;
+      case UnknownFrame(:final frame):
+        _handleUndecodable(frame);
+      case ReceivedMessage(:final message):
+        unawaited(_handleMessage(message));
     }
-
-    if (message == null) {
-      _handleUndecodable(frame);
-      return;
-    }
-    if (message case final OpeningMessage opening) {
-      _channel.peerJoinsFragments = opening.acceptsFragments;
-    }
-    unawaited(_handleMessage(message));
   }
 
   /// Runs [handleUndecodable]; what it throws becomes an event.
   void _handleUndecodable(List<int> frame) {
     try {
-      handleUndecodable(_messageCodec.tryFrameOf(frame));
+      handleUndecodable(frame);
     } catch (e, stackTrace) {
-      addSessionEvent(
-        SessionEventGeneric(
-          sessionId: id,
-          type: SessionEventType.error,
-          message: SessionStrings.undecodableFailed(e),
-          error: e,
-          stackTrace: stackTrace,
-        ),
+      addErrorEvent(
+        SessionStrings.undecodableFailed(e),
+        error: e,
+        stackTrace: stackTrace,
       );
     }
-  }
-
-  /// Drops a fragmented message and tells the client.
-  void _handleFragmentError(
-    FragmentReassemblyException error,
-    StackTrace stackTrace,
-  ) {
-    addSessionEvent(
-      SessionEventGeneric(
-        sessionId: id,
-        type: SessionEventType.error,
-        message: SessionStrings.joinFailed(error),
-        error: error,
-        stackTrace: stackTrace,
-      ),
-    );
-
-    unawaited(
-      tryCatchIgnore(
-        () => sendMessage(
-          Message.error(
-            documentId: '',
-            code: error.tooLarge
-                ? Protocol.errorMessageTooLarge
-                : Protocol.errorInvalidMessage,
-            message: error.message,
-          ),
-        ),
-      ),
-    );
   }
 
   /// Handle connection error
@@ -395,14 +345,10 @@ abstract class ClientSession {
       return;
     }
 
-    addSessionEvent(
-      SessionEventGeneric(
-        sessionId: id,
-        type: SessionEventType.error,
-        message: SessionStrings.connectionError(error),
-        error: error,
-        stackTrace: stackTrace,
-      ),
+    addErrorEvent(
+      SessionStrings.connectionError(error),
+      error: error,
+      stackTrace: stackTrace,
     );
 
     // Close the session on connection error
@@ -432,11 +378,27 @@ abstract class ClientSession {
   /// Emits the event of a message whose handling failed with [error].
   @internal
   void reportHandleFailure(Object error, StackTrace stackTrace) {
+    addErrorEvent(
+      SessionStrings.handleFailed(error),
+      error: error,
+      stackTrace: stackTrace,
+    );
+  }
+
+  /// Emits a [SessionEventType.error] event.
+  @internal
+  void addErrorEvent(
+    String message, {
+    Object? error,
+    StackTrace? stackTrace,
+    Map<String, dynamic>? data,
+  }) {
     addSessionEvent(
       SessionEventGeneric(
         sessionId: id,
         type: SessionEventType.error,
-        message: SessionStrings.handleFailed(error),
+        message: message,
+        data: data,
         error: error,
         stackTrace: stackTrace,
       ),
@@ -490,13 +452,7 @@ abstract class ClientSession {
     final type = Message.getTypeOrNull(data);
 
     if (!_undecodableReported) {
-      addSessionEvent(
-        SessionEventGeneric(
-          sessionId: id,
-          type: SessionEventType.error,
-          message: SessionStrings.undecodable(type: type, bytes: data.length),
-        ),
-      );
+      addErrorEvent(SessionStrings.undecodable(type: type, bytes: data.length));
     }
 
     // Only for a frame that belongs to the protocol. A plugin frame this build
@@ -508,16 +464,14 @@ abstract class ClientSession {
     }
 
     unawaited(
-      tryCatchIgnore(
-        () => sendMessage(
-          Message.error(
-            // Names no document, because this answer is not about one: the
-            // frame it answers did not decode, and it is the frame that would
-            // have said which. A client takes an error that names none.
-            documentId: '',
-            code: Protocol.errorInvalidMessage,
-            message: SessionStrings.unreadableFrame,
-          ),
+      sendOrDrop(
+        Message.error(
+          // Names no document, because this answer is not about one: the
+          // frame it answers did not decode, and it is the frame that would
+          // have said which. A client takes an error that names none.
+          documentId: '',
+          code: Protocol.errorInvalidMessage,
+          message: SessionStrings.unreadableFrame,
         ),
       ),
     );
@@ -558,34 +512,30 @@ abstract class ClientSession {
 
   /// Check if client is still alive based on last activity
   void _checkClientHeartbeat() {
-    if (_isClosed || !_channel.isExpired) {
+    if (_isClosed || !_channel.frames.isExpired) {
       return;
     }
 
-    final timeSinceLastActivity = clock.now().difference(_channel.lastActivity);
+    final timeSinceLastActivity =
+        clock.now().difference(_channel.frames.lastActivity);
 
-    addSessionEvent(
-      SessionEventGeneric(
-        sessionId: id,
-        type: SessionEventType.error,
-        message: SessionStrings.inactive(timeSinceLastActivity.inSeconds),
-        data: {
-          'timeoutThreshold': Protocol.clientTimeout.inSeconds,
-          'lastActivity': _channel.lastActivity.toIso8601String(),
-        },
-        error: TimeoutException(
-          SessionStrings.silent,
-          Protocol.clientTimeout,
-        ),
-        stackTrace: StackTrace.current,
+    addErrorEvent(
+      SessionStrings.inactive(timeSinceLastActivity.inSeconds),
+      data: {
+        'timeoutThreshold': Protocol.clientTimeout.inSeconds,
+        'lastActivity': _channel.frames.lastActivity.toIso8601String(),
+      },
+      error: TimeoutException(
+        SessionStrings.silent,
+        Protocol.clientTimeout,
       ),
+      stackTrace: StackTrace.current,
     );
 
     unawaited(_closeSession(reason: SessionStrings.clientTimeout));
   }
 
-  /// Close the session with reason
-  /// Ends the session and closes its connection. Runs once.
+  /// Ends the session with [reason] and closes its connection. Runs once.
   Future<void> _closeSession({
     required String reason,
   }) async {
@@ -596,7 +546,7 @@ abstract class ClientSession {
     _isClosed = true;
     _heartbeatTimer?.cancel();
     _closeTimer?.cancel();
-    _channel.close();
+    _channel.frames.close();
 
     _notifyPlugins('onSessionClosed', (plugin) => plugin.onSessionClosed(this));
 
@@ -606,9 +556,9 @@ abstract class ClientSession {
         type: SessionEventType.disconnected,
         message: reason,
         data: {
-          'lastActivity': _channel.lastActivity.toIso8601String(),
+          'lastActivity': _channel.frames.lastActivity.toIso8601String(),
           'sessionDuration':
-              clock.now().difference(_channel.lastActivity).inSeconds,
+              clock.now().difference(_channel.frames.lastActivity).inSeconds,
         },
       ),
     );
