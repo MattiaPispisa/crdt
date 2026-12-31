@@ -32,7 +32,7 @@ class FugueSnapshotData<T> {
   final List<bool> live;
 
   /// The elements of [nodes] that are not the right child of the one before,
-  /// in sequence order. Empty for a version 1 blob.
+  /// in sequence order. Empty when the tree is one chain of right children.
   final List<FuguePlacement> placements;
 
   /// The highest counter each peer is known to have spent.
@@ -47,7 +47,7 @@ class FugueSnapshotData<T> {
 /// - repeated `runCount` times:
 ///   - `startID:` [FugueElementID] bytes
 ///   - `length: uvarint` — elements `c0 … c0 + length - 1`
-///   - `placement: uvarint`, from version 2 — where the first element hangs:
+///   - `placement: uvarint` — where the first element hangs:
 ///     `0` for the right child of the element before it, or of the root at the
 ///     start; otherwise `1 + 2 * parent + side`, where `parent` is `0` for the
 ///     root or `1 +` the index of the parent in the sequence, tombstones
@@ -57,7 +57,7 @@ class FugueSnapshotData<T> {
 ///   - `blobLen: uvarint`
 ///   - `blob: bytes` — the run values, encoded by the handler
 /// - `stampCount: uvarint`
-/// - repeated `stampCount` times, by element id from version 2:
+/// - repeated `stampCount` times, by element id:
 ///   - `nodeID:` [FugueElementID] bytes
 ///   - `stamp:` [OperationId.byteLength] bytes
 /// - `livenessCount: uvarint`
@@ -65,18 +65,14 @@ class FugueSnapshotData<T> {
 /// - `floor:` [ElementIdFloor]
 ///
 /// The liveness table is a **hole in the layout**, kept so the byte offsets
-/// stay put. This build writes it empty and skips it on the way in. It used to
-/// carry, per tombstone, the stamp of the command that removed it; nothing ever
-/// read one, because a deletion wins over everything, so the table cost more
-/// than the elements it described. The bits that say which elements are gone
-/// live in each run's `liveness` bitmap, not here.
+/// stay put. This build writes it empty and skips it on the way in. The bits
+/// that say which elements are gone live in each run's `liveness` bitmap, not
+/// here.
 ///
 /// A **run** is a stretch of elements, adjacent in sequence order, written by
 /// the same peer with consecutive counters, each the right child of the one
-/// before. Version 1 does not record the parents: it reads as one chain of
-/// right children. A single peer typing into a document produces one run for
-/// the whole text, so the ids cost a handful of bytes instead of one id per
-/// element.
+/// before. A single peer typing into a document produces one run for the whole
+/// text, so the ids cost a handful of bytes instead of one id per element.
 ///
 /// Tombstones sit in the runs too, holding the value they were deleted with.
 /// An element that leaves the sequence keeps its identity, its place and its

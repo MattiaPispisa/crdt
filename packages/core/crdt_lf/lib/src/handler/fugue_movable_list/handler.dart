@@ -758,11 +758,6 @@ base class CRDTFugueMovableListHandler<T>
   ///
   /// A hidden slot, left by a move or by a deleted element, keeps only its
   /// place in the tree.
-  ///
-  /// Version 1 has no peer table and holds the visible elements only: a count,
-  /// then per element the identity, the slot id and the last four fields above.
-  /// Its ids are [FugueElementID] bytes and its stamps [OperationId] bytes. It
-  /// reads as one chain of right children.
   @override
   Uint8List getSnapshotState() {
     final state = cachedOrComputedState();
