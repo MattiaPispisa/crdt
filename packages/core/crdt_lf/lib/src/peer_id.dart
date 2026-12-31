@@ -27,14 +27,16 @@ class PeerId implements Comparable<PeerId> {
   /// Generates a random [PeerId]
   factory PeerId.generate() => PeerId.parse(generateUuid());
 
-  /// Parses a [PeerId] from a string
+  /// Parses a [PeerId] from a string.
+  ///
+  /// The id is stored in lowercase, whatever the case of [value].
   factory PeerId.parse(String value) {
     // Check if the string matches UUID v4 format
     if (!peerIdRegex.hasMatch(value)) {
       throw FormatException('Invalid PeerId format: $value');
     }
 
-    return PeerId._(value);
+    return PeerId._(value.toLowerCase());
   }
 
   /// Decodes a [PeerId] from a 16-byte buffer.

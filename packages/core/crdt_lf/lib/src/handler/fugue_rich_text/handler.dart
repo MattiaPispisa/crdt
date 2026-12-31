@@ -154,7 +154,8 @@ base class CRDTFugueRichTextHandler
       _kindEmbed,
       _kindEmbedUpdate,
     },
-    blobVersions: BlobVersionRange.single(FugueSnapshot.version),
+    blobVersions:
+        BlobVersionRange(FugueSnapshot.oldestVersion, FugueSnapshot.version),
   );
 
   /// The operation type of a format.

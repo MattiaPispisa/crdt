@@ -10,7 +10,10 @@ import 'package:crdt_lf/src/algorithm/fugue/value_node.dart';
 import 'package:crdt_lf/src/handler/fugue/element_id_floor.dart';
 import 'package:crdt_lf/src/handler/fugue/fugue_cache.dart';
 import 'package:crdt_lf/src/handler/fugue/fugue_delta.dart';
+import 'package:crdt_lf/src/handler/fugue/fugue_placements.dart';
 import 'package:crdt_lf/src/handler/fugue/fugue_restore_runs.dart';
+import 'package:crdt_lf/src/handler/fugue/fugue_snapshot.dart';
+import 'package:hlc_dart/hlc_dart.dart';
 
 part 'operation.dart';
 
@@ -488,9 +491,10 @@ base class CRDTFugueMovableListHandler<T>
     // Identities and positions allocated for this peer must all be considered
     // when seeding the counter, otherwise we could re-issue an id already in
     // use.
-    for (final entry in _seedFromSnapshot().entries) {
-      yield entry.key;
-      yield entry.value.position;
+    final seed = _readSnapshot();
+    if (seed != null) {
+      yield* seed.slots.map((slot) => slot.id);
+      yield* seed.elements.keys;
     }
     for (final op in operations()) {
       if (op is _MovableListInsertOperation<T>) {
@@ -508,24 +512,13 @@ base class CRDTFugueMovableListHandler<T>
   FugueMovableListState<T> computeState() {
     final state = FugueMovableListState<T>.empty();
 
-    // Seed from the snapshot (if any).
-    final seeded = _seedFromSnapshot();
-    if (seeded.isNotEmpty) {
-      // Insert each identity's current slot in traversal order: the snapshot
-      // stores them in the order they appeared in the source list.
-      for (final entry in seeded.entries) {
-        state._elements[entry.key] = entry.value;
-      }
-      // Slots are inserted as a single Fugue iterable starting at index 0 so
-      // the seeded list keeps the same total order as it had in the snapshot.
-      state._tree.iterableInsert(
-        0,
-        seeded.entries.map(
-          (e) => FugueValueNode<FugueElementID>(
-            id: e.value.position,
-            value: e.key,
-          ),
-        ),
+    final seed = _readSnapshot();
+    if (seed != null) {
+      state._elements.addAll(seed.elements);
+      state._tree.bulkSeed(
+        seed.slots,
+        const {},
+        placements: seed.placements,
       );
     }
 
@@ -725,118 +718,225 @@ base class CRDTFugueMovableListHandler<T>
       OperationType.kindUpdate,
       OperationType.kindDelete,
     },
-    blobVersions: BlobVersionRange.single(_blobVersion),
+    blobVersions: BlobVersionRange(_firstBlobVersion, _blobVersion),
   );
 
-  /// The version of the snapshot blob this build writes and reads.
   /// The version [getSnapshotState] writes at the head of its blob.
-  static const int _blobVersion = 1;
+  static const int _blobVersion = 2;
+
+  static const int _firstBlobVersion = 1;
 
   @override
   int get snapshotBlobVersion => _blobVersion;
 
+  @override
+  int get minReadableSnapshotBlobVersion => _firstBlobVersion;
+
   /// Snapshot layout:
   /// - version: u8
-  /// - elementsCount: uvarint
-  /// - repeated `elementsCount` times:
-  ///   - identityID: [FugueElementID] bytes
-  ///   - position: [FugueElementID] bytes
-  ///   - positionStamp: [OperationId.byteLength] bytes
-  ///   - valueStamp: [OperationId.byteLength] bytes
-  ///   - valueLen: uvarint
-  ///   - value: [ValueCodec] bytes
+  /// - peerCount: uvarint
+  /// - repeated `peerCount` times: [PeerId] bytes, in ascending order, each
+  ///   peer that a slot, an identity or a stamp below names
+  /// - runCount: uvarint
+  /// - repeated `runCount` times, over every slot of the tree in order:
+  ///   - startID: the id of the first slot
+  ///   - length: uvarint
+  ///   - placement: uvarint, where the first slot hangs; see [FugueSnapshot]
+  ///   - visibility: `ceil(length / 8)` bytes, bit `i` set when slot `i` holds
+  ///     a visible element, least significant bit first
+  ///   - for each visible slot of the run:
+  ///     - identityID
+  ///     - positionStamp
+  ///     - valueStamp
+  ///     - valueLen: uvarint
+  ///     - value: [ValueCodec] bytes
   /// - floor: [ElementIdFloor]
   ///
-  /// Only the visible elements go out, so every element comes back live.
+  /// An id is `peerIndex: uvarint`, the index of its peer in the table, then
+  /// `counter: uvarint`. A stamp is `peerIndex: uvarint`, then the 8 bytes of
+  /// its [HybridLogicalClock].
   ///
-  /// The Fugue tree is not encoded directly: it is rebuilt at restore time by
-  /// inserting the snapshot identities at their winning positions in
-  /// traversal order, which is sufficient to keep the projected list value
-  /// stable across the snapshot boundary.
+  /// A hidden slot, left by a move or by a deleted element, keeps only its
+  /// place in the tree.
   @override
   Uint8List getSnapshotState() {
     final state = cachedOrComputedState();
-    final visible = state.visiblePositions;
-
-    final out = snapshotHeader();
-    UVarint.write(visible.length, out);
-    for (final positionID in visible) {
-      final identityID = _identityForPosition(state, positionID)!;
+    final runs = FuguePlacements.runsOf(state._tree);
+    final named = {for (final run in runs) run.startID.replicaID};
+    for (final identityID in state.visibleIdentities()) {
       final element = state._elements[identityID]!;
-
-      out
-        ..add(identityID.toBytes())
-        ..add(element.position.toBytes())
-        ..add(element.positionStamp.toUint8List())
-        ..add(element.valueStamp.toUint8List());
-
-      UVarint.writeBytes(_valueCodec.encode(element.value), out);
+      named
+        ..add(identityID.replicaID)
+        ..add(element.positionStamp.peerId)
+        ..add(element.valueStamp.peerId);
     }
+    final peers = _PeerTable(named);
+    final out = snapshotHeader();
+    peers.write(out);
+    UVarint.write(runs.length, out);
+
+    var run = 0;
+    final visible = <bool>[];
+    final elements = BytesBuilder(copy: false);
+    state._tree.forEachNode((slotID, identityID, {required deleted}) {
+      final element = state._elementAt(slotID, identityID);
+      visible.add(element != null);
+      if (element != null) {
+        peers
+          ..writeID(identityID, elements)
+          ..writeStamp(element.positionStamp, elements)
+          ..writeStamp(element.valueStamp, elements);
+        UVarint.writeBytes(_valueCodec.encode(element.value), elements);
+      }
+      if (visible.length < runs[run].length) {
+        return;
+      }
+      peers.writeID(runs[run].startID, out);
+      UVarint.write(visible.length, out);
+      UVarint.write(runs[run].placement, out);
+      out
+        ..add(FugueSnapshot.packLiveness(visible))
+        ..add(elements.takeBytes());
+      visible.clear();
+      run += 1;
+    });
+
     ElementIdFloor.write(elementIdFloorForSnapshot(), out);
     return out.toBytes();
   }
 
-  /// Decodes the snapshot and returns the seeded element map, preserving
-  /// the original traversal order so [computeState] can rebuild the tree.
+  /// Decodes the last snapshot, or returns `null` when there is none.
   ///
   /// Also seeds the element id floor from the snapshot trailer, so counters
-  /// spent on identities and positions that were deleted and pruned are never
-  /// reissued.
-  Map<FugueElementID, _MovableElement<T>> _seedFromSnapshot() {
+  /// spent on identities that were deleted and pruned are never reissued.
+  _MovableListSeed<T>? _readSnapshot() {
     final snapshot = lastSnapshot();
     if (snapshot == null) {
-      return <FugueElementID, _MovableElement<T>>{};
+      return null;
     }
 
-    var offset = readSnapshotHeader(snapshot).offset;
-    final countRec = UVarint.read(snapshot, offset: offset);
-    offset = countRec.nextOffset;
+    final header = readSnapshotHeader(snapshot);
+    var offset = header.offset;
 
-    final result = <FugueElementID, _MovableElement<T>>{};
-    for (var i = 0; i < countRec.value; i += 1) {
-      final identityRec = FugueElementID.readFromBytes(
-        snapshot,
-        offset: offset,
-      );
-      offset = identityRec.nextOffset;
+    int readCount() {
+      final record = UVarint.read(snapshot, offset: offset);
+      offset = record.nextOffset;
+      return record.value;
+    }
 
-      final positionRec = FugueElementID.readFromBytes(
-        snapshot,
-        offset: offset,
-      );
-      offset = positionRec.nextOffset;
+    final peers = <PeerId>[];
+    if (header.version >= 2) {
+      final peerCount = readCount();
+      for (var i = 0; i < peerCount; i += 1) {
+        if (offset + 16 > snapshot.length) {
+          throw const FormatException('Truncated movable list peers');
+        }
+        final peer = PeerId.fromUint8List(snapshot, offset: offset);
+        offset += 16;
+        if (peers.isNotEmpty && peers.last.compareTo(peer) >= 0) {
+          throw const FormatException('Movable list peers out of order');
+        }
+        peers.add(peer);
+      }
+    }
 
-      final positionStamp = OperationId.readFromBytes(
-        snapshot,
-        offset: offset,
-      );
+    PeerId readPeer() {
+      final index = readCount();
+      if (index >= peers.length) {
+        throw const FormatException('Movable list peer outside the table');
+      }
+      return peers[index];
+    }
+
+    FugueElementID readID() {
+      if (header.version >= 2) {
+        final peer = readPeer();
+        return FugueElementID(peer, readCount());
+      }
+      final record = FugueElementID.readFromBytes(snapshot, offset: offset);
+      offset = record.nextOffset;
+      if (record.value.isNull) {
+        throw const FormatException('Movable list snapshot with a null id');
+      }
+      return record.value;
+    }
+
+    OperationId readStamp() {
+      if (header.version >= 2) {
+        final peer = readPeer();
+        if (offset + 8 > snapshot.length) {
+          throw const FormatException('Truncated movable list stamp');
+        }
+        final hlc = HybridLogicalClock.fromUint8List(snapshot, offset: offset);
+        offset += 8;
+        return OperationId(peer, hlc);
+      }
+      final stamp = OperationId.readFromBytes(snapshot, offset: offset);
       offset += OperationId.byteLength;
+      return stamp;
+    }
 
-      final valueStamp = OperationId.readFromBytes(
-        snapshot,
-        offset: offset,
-      );
-      offset += OperationId.byteLength;
+    final runs = <FuguePlacedRun>[];
+    final slots = <FugueValueNode<FugueElementID>>[];
+    final elements = <FugueElementID, _MovableElement<T>>{};
 
+    void readElement(FugueElementID identityID, FugueElementID slotID) {
+      final positionStamp = readStamp();
+      final valueStamp = readStamp();
       final valueRecord = UVarint.readBytes(
         snapshot,
         offset: offset,
         what: 'movable list snapshot value',
       );
-      final value = _valueCodec.decode(valueRecord.value);
       offset = valueRecord.nextOffset;
 
-      result[identityRec.value] = _MovableElement<T>(
-        value: value,
+      if (elements.containsKey(identityID)) {
+        throw const FormatException('Movable list identity repeated');
+      }
+      elements[identityID] = _MovableElement<T>(
+        value: _valueCodec.decode(valueRecord.value),
         valueStamp: valueStamp,
-        position: positionRec.value,
+        position: slotID,
         positionStamp: positionStamp,
-        // A snapshot holds the visible elements only.
         deleted: false,
       );
+      slots.add(FugueValueNode(id: slotID, value: identityID));
     }
+
+    final runCount = readCount();
+    for (var run = 0; run < runCount; run += 1) {
+      if (header.version < 2) {
+        final identityID = readID();
+        final slotID = readID();
+        runs.add((startID: slotID, length: 1, placement: 0));
+        readElement(identityID, slotID);
+        continue;
+      }
+
+      final startID = readID();
+      final length = readCount();
+      runs.add((startID: startID, length: length, placement: readCount()));
+
+      final visibility = offset;
+      offset += (length + 7) ~/ 8;
+      if (offset > snapshot.length) {
+        throw const FormatException('Truncated movable list visibility');
+      }
+      for (var i = 0; i < length; i += 1) {
+        final slotID = FugueElementID(startID.replicaID, startID.counter! + i);
+        if (snapshot[visibility + (i >> 3)] & (1 << (i & 7)) != 0) {
+          readElement(readID(), slotID);
+        } else {
+          slots.add(
+            FugueValueNode(id: slotID, value: FugueElementID.nullID()),
+          );
+        }
+      }
+    }
+
+    final placements = FuguePlacements.decode(runs);
     seedElementIdFloor(ElementIdFloor.read(snapshot, offset: offset));
-    return result;
+    return (slots: slots, elements: elements, placements: placements);
   }
 
   @override
@@ -847,6 +947,40 @@ base class CRDTFugueMovableListHandler<T>
     return 'CRDTFugueMovableList($id, $value)';
   }
 }
+
+class _PeerTable {
+  _PeerTable(Set<PeerId> peers) : _peers = peers.toList()..sort() {
+    for (var i = 0; i < _peers.length; i += 1) {
+      _indexes[_peers[i]] = i;
+    }
+  }
+
+  final List<PeerId> _peers;
+  final Map<PeerId, int> _indexes = {};
+
+  void write(BytesBuilder out) {
+    UVarint.write(_peers.length, out);
+    for (final peer in _peers) {
+      out.add(peer.toUint8List());
+    }
+  }
+
+  void writeID(FugueElementID id, BytesBuilder out) {
+    UVarint.write(_indexes[id.replicaID]!, out);
+    UVarint.write(id.counter!, out);
+  }
+
+  void writeStamp(OperationId stamp, BytesBuilder out) {
+    UVarint.write(_indexes[stamp.peerId]!, out);
+    out.add(stamp.hlc.toUint8List());
+  }
+}
+
+typedef _MovableListSeed<T> = ({
+  List<FugueValueNode<FugueElementID>> slots,
+  Map<FugueElementID, _MovableElement<T>> elements,
+  List<FuguePlacement> placements,
+});
 
 /// State of a [CRDTFugueMovableListHandler].
 ///
@@ -895,6 +1029,18 @@ class FugueMovableListState<T> {
     _cachedIdentities = null;
   }
 
+  /// The element [slotID] shows, or `null` when the slot is hidden: its
+  /// [identityID] is deleted, or has moved to another slot.
+  _MovableElement<T>? _elementAt(
+    FugueElementID slotID,
+    FugueElementID identityID,
+  ) {
+    final element = _elements[identityID];
+    return element == null || element.deleted || element.position != slotID
+        ? null
+        : element;
+  }
+
   void _resolveVisible() {
     if (_cachedValues != null &&
         _cachedVisiblePositions != null &&
@@ -907,15 +1053,8 @@ class FugueMovableListState<T> {
     final identities = <FugueElementID>[];
     for (final node in _tree.nodes()) {
       final identity = node.value;
-      final element = _elements[identity];
-
-      if (element == null || element.deleted) {
-        continue;
-      }
-
-      if (element.position != node.id) {
-        // This slot is orphaned (the identity has since moved elsewhere).
-        // There is another node in the tree with the new position
+      final element = _elementAt(node.id, identity);
+      if (element == null) {
         continue;
       }
       values.add(element.value);

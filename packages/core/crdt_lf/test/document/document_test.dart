@@ -1899,6 +1899,95 @@ void main() {
     });
   });
 
+  // The text "BA", where B is the left child of A: version 1 does not say it.
+  group('a Fugue blob of version 1', () {
+    final author = PeerId.parse('00000000-0000-4000-8000-000000000001');
+    final blob1 = Uint8List.fromList([
+      1, // version
+      2, // 2 runs
+      1, ...author.toUint8List(), 1, 1, 1, 1, 66,
+      1, ...author.toUint8List(), 0, 1, 1, 1, 65,
+      0, 0, // no stamps
+      1, ...author.toUint8List(), 1, // floor
+    ]);
+    late CRDTDocument history;
+
+    setUp(() {
+      history = CRDTDocument(peerId: author);
+      CRDTFugueTextHandler(history, 't')
+        ..insert(0, 'A')
+        ..insert(0, 'B');
+    });
+
+    CRDTDocument fromBlob1() => CRDTDocument()
+      ..importSnapshot(
+        Snapshot(
+          id: 'v1',
+          versionVector: history.getVersionVector(),
+          data: {'t': blob1},
+        ),
+      );
+
+    test('is written as version 2 by the next snapshot, edits included', () {
+      final doc = fromBlob1();
+      final text = CRDTFugueTextHandler(doc, 't')
+        ..insert(1, 'xy')
+        ..delete(0, 1);
+
+      final snapshot = doc.takeSnapshot();
+
+      expect(snapshot.data['t']!.first, 2);
+      expect(text.value, 'xyA');
+      final reloaded = CRDTDocument()..importSnapshot(snapshot);
+      expect(CRDTFugueTextHandler(reloaded, 't').value, 'xyA');
+    });
+
+    test('rides on next to a version 2 blob while its handler is closed', () {
+      final doc = fromBlob1();
+      CRDTFugueTextHandler(doc, 'open').insert(0, 'new');
+
+      final snapshot = doc.takeSnapshot();
+
+      expect(snapshot.data['t'], blob1);
+      expect(snapshot.data['open']!.first, 2);
+      final reloaded = CRDTDocument()..importSnapshot(snapshot);
+      expect(CRDTFugueTextHandler(reloaded, 't').value, 'BA');
+      expect(CRDTFugueTextHandler(reloaded, 'open').value, 'new');
+    });
+
+    test('merges with a concurrent snapshot only when both know the links', () {
+      final other = CRDTDocument()..importChanges(history.exportChanges());
+      CRDTFugueTextHandler(other, 't');
+      CRDTFugueTextHandler(other, 'b').insert(0, 'b');
+      final theirs = other.takeSnapshot();
+
+      ({CRDTDocument doc, CRDTFugueTextHandler text, Snapshot held}) compacted(
+        CRDTDocument doc,
+      ) {
+        final text = CRDTFugueTextHandler(doc, 't');
+        CRDTFugueTextHandler(doc, 'a').insert(0, 'a');
+        return (doc: doc, text: text, held: doc.takeSnapshot());
+      }
+
+      final flat = compacted(fromBlob1());
+      expect(flat.held.data['t']!.first, 2);
+      expect(theirs.data['t']!.first, 2);
+      expect(
+        () => flat.doc.mergeSnapshot(theirs),
+        throwsA(isA<ConcurrentSnapshotException>()),
+      );
+      expect(flat.doc.snapshot!.id, flat.held.id);
+      expect(flat.text.value, 'BA');
+
+      final linked = compacted(
+        CRDTDocument()..importChanges(history.exportChanges()),
+      );
+      linked.doc.mergeSnapshot(theirs);
+      expect(linked.text.value, 'BA');
+      expect(CRDTFugueTextHandler(linked.doc, 'b').value, 'b');
+    });
+  });
+
   group('CRDTDocument.deleteHandler', () {
     late CRDTDocument doc;
     late CRDTMapRefHandler root;

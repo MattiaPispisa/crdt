@@ -5,6 +5,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crdt_lf/crdt_lf.dart';
+import 'package:crdt_lf/src/handler/fugue/fugue_snapshot.dart';
 import 'package:hlc_dart/hlc_dart.dart';
 import 'package:test/test.dart';
 
@@ -348,8 +349,7 @@ void main() {
       expect(text.attributesAt(5), isEmpty);
     });
 
-    // Pinned on purpose: a blob without embeds keeps the bytes it had before
-    // embeds existed.
+    // Pinned on purpose: the bytes of a blob without embeds.
     test('a snapshot without embeds keeps its bytes', () {
       final doc = CRDTDocument(
         peerId: peerA,
@@ -365,8 +365,8 @@ void main() {
         doc.takeSnapshot(pruneHistory: false).data['rich'],
         equals([
           // The Fugue part.
-          1, 1, 1, 0, 0, 0, 0, 0, 0, 64, 0, 128,
-          0, 0, 0, 0, 0, 0, 10, 0, 5, 23, 5, 97,
+          2, 1, 1, 0, 0, 0, 0, 0, 0, 64, 0, 128,
+          0, 0, 0, 0, 0, 0, 10, 0, 5, 0, 23, 5, 97,
           98, 10, 99, 100, 0, 0, 1, 0, 0, 0, 0, 0,
           0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 10, 4,
           // The marks section.
@@ -386,6 +386,78 @@ void main() {
           0, 0, 0, 141,
         ]),
       );
+    });
+
+    // The bytes a release up to 5.5 wrote for the state of the test above.
+    test('reads a version 1 blob, marks included', () {
+      final blob = Uint8List.fromList([
+        // The Fugue part.
+        1, 1, 1, 0, 0, 0, 0, 0, 0, 64, 0, 128,
+        0, 0, 0, 0, 0, 0, 10, 0, 5, 23, 5, 97,
+        98, 10, 99, 100, 0, 0, 1, 0, 0, 0, 0, 0,
+        0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 10, 4,
+        // The marks section.
+        1, 2, 0, 0, 0, 0, 0, 0, 64, 0, 128, 0,
+        0, 0, 0, 0, 0, 10, 128, 0, 0, 0, 0, 0,
+        0, 3, 4, 98, 111, 108, 100, 2, 0, 1, 0, 0,
+        0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0,
+        0, 10, 0, 0, 1, 0, 0, 0, 0, 0, 0, 64,
+        0, 128, 0, 0, 0, 0, 0, 0, 10, 2, 0, 0,
+        0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0,
+        0, 10, 128, 0, 0, 0, 0, 0, 0, 5, 6, 104,
+        101, 97, 100, 101, 114, 3, 2, 0, 1, 0, 0, 0,
+        0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0, 0,
+        10, 2, 1, 1, 0, 0, 0, 0, 0, 0, 64, 0,
+        128, 0, 0, 0, 0, 0, 0, 10, 2,
+        // The length of the marks section.
+        0, 0, 0, 141,
+      ]);
+      final doc = CRDTDocument()
+        ..importSnapshot(
+          Snapshot(
+            id: 'v1',
+            versionVector: VersionVector({}),
+            data: {'rich': blob},
+          ),
+        );
+      final text = open(doc);
+
+      expect(_read(text), [
+        _s('ab', {'bold': true}),
+        _s('\n', {'header': 1}),
+        _s('d'),
+      ]);
+      final data = FugueSnapshot.read<String>(blob, decodeRun: text.decodeRun);
+      expect(data.nodes.map((node) => node.value).join(), 'ab\ncd');
+      expect(data.live, [true, true, true, false, true]);
+      expect(data.floor, {peerA: 4});
+    });
+
+    test('a peer that compacts before a concurrent insert reads the same order',
+        () {
+      final a = CRDTDocument(
+        documentId: 'doc',
+        peerId: PeerId.parse('00000000-0000-4000-8000-000000000001'),
+      );
+      final b = CRDTDocument(
+        documentId: 'doc',
+        peerId: PeerId.parse('00000000-0000-4000-8000-000000000002'),
+      );
+      final textA = CRDTFugueRichTextHandler(a, 'rich');
+      final textB = CRDTFugueRichTextHandler(b, 'rich');
+      textA.insert(0, 'A');
+      b.importChanges(a.exportChanges());
+      textA.insert(0, 'B');
+      textB.insert(0, 'C');
+      final fromA = a.exportChanges();
+      final fromB = b.exportChanges();
+
+      b.takeSnapshot();
+      a.importChanges(fromB);
+      b.importChanges(fromA);
+
+      expect(textA.text, 'BCA');
+      expect(textB.text, 'BCA');
     });
 
     group('a redundant mark writes nothing', () {
@@ -684,8 +756,8 @@ void main() {
           );
 
       final blobs = <String, Uint8List Function(Uint8List)>{
-        'Fugue snapshot version 2 is newer': (blob) =>
-            Uint8List.fromList(blob)..[0] = 2,
+        'Fugue snapshot version 3 is newer': (blob) =>
+            Uint8List.fromList(blob)..[0] = 3,
         // Shorter than the trailer.
         'Truncated rich text marks': (blob) => blob.sublist(0, 3),
         'Truncated rich text marks section': (blob) =>

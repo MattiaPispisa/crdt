@@ -46,6 +46,23 @@ void main() {
 
   runHandlerConformanceTests(
     spec: _spec(
+      'loses the Fugue tree links',
+      _LosesLinks.new,
+      CRDTFugueTextHandler.spec.formats,
+    ),
+    read: (text) => text.value,
+    edit: (text, random, token) {
+      final length = text.length;
+      if (length == 0 || random.nextBool()) {
+        text.insert(random.nextInt(length + 1), token);
+      } else {
+        text.delete(random.nextInt(length), 1);
+      }
+    },
+  );
+
+  runHandlerConformanceTests(
+    spec: _spec(
       'forgets pruned ids',
       _ForgetsPrunedIds.new,
       CRDTFugueMovableListHandler.spec<String>('').formats,
@@ -241,14 +258,67 @@ final class _ReissuesSpentIds extends CRDTFugueTextHandler {
   Iterable<FugueElementID> knownElementIds() => const [];
 }
 
-/// Leaves the element id floor out of its snapshots, so a reload hands out
-/// the counters of the elements the snapshot pruned.
+/// Writes every placement of its blob as `0`, so a reload reads one chain of
+/// right children.
+final class _LosesLinks extends CRDTFugueTextHandler {
+  _LosesLinks(super.doc, super.id, this._type);
+
+  final String _type;
+
+  @override
+  String get handlerType => _type;
+
+  @override
+  Uint8List getSnapshotState() {
+    final blob = super.getSnapshotState();
+    final runs = UVarint.read(blob, offset: 1);
+    final out = BytesBuilder()..addByte(blob.first);
+    UVarint.write(runs.value, out);
+
+    var offset = runs.nextOffset;
+    var copied = offset;
+    for (var run = 0; run < runs.value; run++) {
+      final id = FugueElementID.readFromBytes(blob, offset: offset);
+      final length = UVarint.read(blob, offset: id.nextOffset);
+      final placement = UVarint.read(blob, offset: length.nextOffset);
+      out.add(Uint8List.sublistView(blob, copied, length.nextOffset));
+      UVarint.write(0, out);
+      copied = placement.nextOffset;
+      offset = UVarint.readBytes(
+        blob,
+        offset: copied + ((length.value + 7) >> 3),
+        what: 'Fugue snapshot run',
+      ).nextOffset;
+    }
+    out.add(Uint8List.sublistView(blob, copied));
+    return out.toBytes();
+  }
+}
+
+/// Leaves the element id floor out of its snapshots and the ids of the
+/// snapshot out of the known ones, so a reload hands out the counters the
+/// snapshot covers.
 final class _ForgetsPrunedIds extends CRDTFugueMovableListHandler<String> {
   _ForgetsPrunedIds(super.doc, super.id, String type)
       : super(handlerType: type);
 
+  bool _hidesSnapshot = false;
+
   @override
   Map<PeerId, int> elementIdFloorForSnapshot() => const {};
+
+  @override
+  Uint8List? lastSnapshot() => _hidesSnapshot ? null : super.lastSnapshot();
+
+  @override
+  Iterable<FugueElementID> knownElementIds() {
+    _hidesSnapshot = true;
+    try {
+      return super.knownElementIds().toList();
+    } finally {
+      _hidesSnapshot = false;
+    }
+  }
 }
 
 /// Fuses two inserts into the later one, losing the earlier.

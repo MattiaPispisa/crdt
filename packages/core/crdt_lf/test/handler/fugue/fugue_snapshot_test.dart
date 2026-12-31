@@ -41,6 +41,9 @@ void _append(FugueTree<String> tree, PeerId peer, int from, String values) {
 void main() {
   final peerA = PeerId.parse('00000000-0000-4000-8000-00000000000a');
   final peerB = PeerId.parse('00000000-0000-4000-8000-00000000000b');
+  final peerC = PeerId.parse('00000000-0000-4000-8000-00000000000d');
+  // Sorts between B and C.
+  final between = PeerId.parse('00000000-0000-4000-8000-00000000000c');
 
   Uint8List write(FugueTree<String> tree, Map<PeerId, int> floor) =>
       FugueSnapshot.write<String>(
@@ -51,6 +54,26 @@ void main() {
 
   FugueSnapshotData<String> read(Uint8List bytes) =>
       FugueSnapshot.read<String>(bytes, decodeRun: _decodeRun);
+
+  FugueTree<String> restore(FugueSnapshotData<String> data) =>
+      FugueTree<String>.empty()
+        ..bulkSeed(
+          data.nodes,
+          data.stamps,
+          live: data.live,
+          placements: data.placements,
+        );
+
+  // The links and the positional index must both be back.
+  void expectSameTree(FugueTree<String> actual, FugueTree<String> expected) {
+    expect(actual.structuralSequence(), expected.structuralSequence());
+    final indexed = <({FugueElementID id, bool deleted})>[];
+    actual.forEachNode((id, value, {required deleted}) {
+      indexed.add((id: id, deleted: deleted));
+    });
+    expect(indexed, expected.structuralSequence());
+    expect(actual.values(), expected.values());
+  }
 
   group('FugueSnapshot', () {
     test('read ignores the bytes after the element id floor', () {
@@ -180,7 +203,7 @@ void main() {
     // ever read them, so the writer stopped, but the table stayed in the
     // layout — and everything after it is only reachable by stepping over it.
     test('the reader steps over a liveness table an older build wrote', () {
-      final out = BytesBuilder(copy: false)..addByte(FugueSnapshot.version);
+      final out = BytesBuilder(copy: false)..addByte(1);
       UVarint.write(1, out); // one run
       out
         ..add(FugueElementID(peerA, 0).toBytes())
@@ -210,6 +233,156 @@ void main() {
       expect(restored.values(), equals(['a']));
     });
 
+    test('a reloaded tree has the same links', () {
+      final tree = FugueTree<String>.empty();
+      _append(tree, peerA, 0, 'a' * (FugueTree.maxRunLength + 100));
+      void insert(PeerId peer, int counter, int? left, int? right) =>
+          tree.insert(
+            newID: FugueElementID(peer, counter),
+            value: 'b',
+            leftOrigin: left == null
+                ? FugueElementID.nullID()
+                : FugueElementID(peerA, left),
+            rightOrigin: right == null
+                ? FugueElementID.nullID()
+                : FugueElementID(peerA, right),
+          );
+      // Left children of the first element and of two inner ones.
+      insert(peerB, 0, null, 0);
+      insert(peerC, 0, null, 0);
+      insert(peerB, 1, 9, 10);
+      insert(peerC, 1, 9, 10);
+      insert(peerB, 2, 149, 150);
+      // Right siblings of the next element of the run, and of each other.
+      insert(peerB, 3, 40, null);
+      insert(peerC, 2, 40, null);
+      insert(peerB, 4, FugueTree.maxRunLength - 1, null);
+      // Both sides of the root.
+      insert(peerC, 3, 999, null);
+      insert(peerC, 4, null, null);
+      for (final counter in [0, 10, 40, 150]) {
+        tree.delete(FugueElementID(peerA, counter));
+      }
+      tree.delete(FugueElementID(peerC, 1));
+
+      final bytes = write(tree, {});
+      final restored = restore(read(bytes));
+
+      expectSameTree(restored, tree);
+      expect(write(restored, {}), bytes);
+      // Concurrent inserts land between the siblings already there.
+      var counter = 0;
+      for (final (left, right) in [
+        (null, 0),
+        (9, 10),
+        (149, 150),
+        (40, null),
+        (40, 41),
+        (FugueTree.maxRunLength - 1, FugueTree.maxRunLength),
+      ]) {
+        for (final target in [tree, restored]) {
+          target.insert(
+            newID: FugueElementID(between, counter),
+            value: 'z',
+            leftOrigin: left == null
+                ? FugueElementID.nullID()
+                : FugueElementID(peerA, left),
+            rightOrigin: right == null
+                ? FugueElementID.nullID()
+                : FugueElementID(peerA, right),
+          );
+        }
+        counter += 1;
+      }
+      expectSameTree(restored, tree);
+    });
+
+    test('adjacent ids that are no chain keep their links', () {
+      final c0 = FugueElementID(peerA, 0);
+      final c1 = FugueElementID(peerA, 1);
+      final n = FugueElementID(peerB, 0);
+      final tree = FugueTree<String>.empty()
+        ..insert(
+          newID: c0,
+          value: '0',
+          leftOrigin: FugueElementID.nullID(),
+          rightOrigin: FugueElementID.nullID(),
+        )
+        ..insert(
+          newID: n,
+          value: 'N',
+          leftOrigin: c0,
+          rightOrigin: FugueElementID.nullID(),
+        )
+        ..insert(newID: c1, value: '1', leftOrigin: c0, rightOrigin: n);
+      final restored = restore(read(write(tree, {})));
+
+      final first = PeerId.parse('00000000-0000-4000-8000-000000000001');
+      for (final target in [tree, restored]) {
+        target.insert(
+          newID: FugueElementID(first, 0),
+          value: 'x',
+          leftOrigin: c0,
+          rightOrigin: n,
+        );
+      }
+
+      expect(tree.values(), ['0', 'x', '1', 'N']);
+      expectSameTree(restored, tree);
+    });
+
+    // `mergeSnapshot` takes two concurrent blobs of a handler only when their
+    // bytes are equal.
+    test('equal states give equal bytes, whatever order they arrived in', () {
+      const length = FugueTree.maxRunLength + 72;
+      void type(FugueTree<String> tree, int from, int to) {
+        for (var i = from; i < to; i++) {
+          tree.insert(
+            newID: FugueElementID(peerA, i),
+            value: 'a',
+            leftOrigin:
+                i == 0 ? FugueElementID.nullID() : FugueElementID(peerA, i - 1),
+            rightOrigin: FugueElementID.nullID(),
+          );
+        }
+      }
+
+      void branch(FugueTree<String> tree, PeerId peer) => tree.insert(
+            newID: FugueElementID(peer, 0),
+            value: 'b',
+            leftOrigin: FugueElementID(peerA, 63),
+            rightOrigin: FugueElementID.nullID(),
+          );
+      void update(FugueTree<String> tree, PeerId peer) => tree.update(
+            nodeID: FugueElementID(peer, 0),
+            value: 'u',
+            stamp: _stamp(peer, 9),
+          );
+
+      final first = FugueTree<String>.empty();
+      type(first, 0, length);
+      for (final peer in [peerB, peerC]) {
+        branch(first, peer);
+        update(first, peer);
+      }
+      update(first, peerA);
+
+      var second = FugueTree<String>.empty();
+      type(second, 0, 64);
+      update(second, peerA);
+      branch(second, peerC);
+      update(second, peerC);
+      second = restore(read(write(second, {})));
+      type(second, 64, length);
+      branch(second, peerB);
+      update(second, peerB);
+
+      expect(
+        write(second, {peerC: 0, peerA: length - 1, peerB: 0}),
+        write(first, {peerA: length - 1, peerB: 0, peerC: 0}),
+      );
+    });
+
     test('an empty tree round-trips', () {
       final data = read(write(FugueTree<String>.empty(), {}));
       expect(data.nodes, isEmpty);
@@ -232,7 +405,7 @@ void main() {
       });
 
       test('a version this build does not write', () {
-        for (final version in [0, 2, 255]) {
+        for (final version in [0, 3, 255]) {
           final other = Uint8List.fromList(valid)..[0] = version;
           expect(
             () => read(other),
@@ -250,6 +423,18 @@ void main() {
             ),
           );
         }
+      });
+
+      test('a placement that contradicts the sequence', () {
+        // version, run count, id of 18 bytes, length: then the placement.
+        // 3 makes the first element the left child of itself.
+        final broken = Uint8List.fromList(valid)..[21] = 3;
+        expect(() => read(broken), throwsFormatException);
+      });
+
+      test('a run that starts at the root', () {
+        final broken = Uint8List.fromList([2, 1, 0, 1, 0, 1, 1, 97, 0, 0, 0]);
+        expect(() => read(broken), throwsFormatException);
       });
 
       test('a buffer that stops before the floor', () {

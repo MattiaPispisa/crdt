@@ -104,6 +104,14 @@ consecutive ids from the same peer, instead of one entry per element. It also
 carries the deleted elements inside those runs, marked by a bit, so a deletion
 keeps its identity and its place instead of leaving a gap.
 
+Each run also says where it hangs in the Fugue tree. The order of the elements
+alone does not say it, and the tree decides where a concurrent insert lands.
+This is version 2 of the blob, and version 1 is still read.
+
+The blob of `CRDTFugueMovableListHandler` is at version 2 for the same reason.
+It keeps every slot of its tree, the hidden ones included, and lists each peer
+id once, in a table at the start.
+
 ## Changes and blob versions on the wire
 
 Each handler kind states the operation kinds it decodes and the snapshot blob

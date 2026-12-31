@@ -9,9 +9,9 @@ import 'package:crdt_lf/src/peer_id.dart';
 /// The highest element counter each peer has ever used, as recorded in a
 /// snapshot.
 ///
-/// A snapshot only carries the elements that are still **live**. Without this
-/// table, the counters of elements that a peer created and later deleted would
-/// look unused after a reload, and the peer would hand them out a second time.
+/// A snapshot can leave out ids of elements that were deleted. Without this
+/// table, the counters of those ids would look unused after a reload, and the
+/// peer would hand them out a second time.
 /// Two different elements would then share an id, which corrupts the tree of
 /// every peer that still holds the original as a tombstone.
 ///
@@ -24,7 +24,10 @@ class ElementIdFloor {
   /// Appends [floor] to [out].
   static void write(Map<PeerId, int> floor, BytesBuilder out) {
     UVarint.write(floor.length, out);
-    for (final entry in floor.entries) {
+    // Equal states must give equal bytes: `mergeSnapshot` compares them.
+    final entries = floor.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    for (final entry in entries) {
       out.add(entry.key.toUint8List());
       UVarint.write(entry.value, out);
     }

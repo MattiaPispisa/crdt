@@ -106,6 +106,38 @@ void main() {
       expect(slidesA.resolved, ['one-edited', 'zero']);
     });
 
+    test('a peer that compacts keeps the slot a concurrent insert names', () {
+      expect(
+        CRDTMovableListRefHandler.spec.formats.blobVersions,
+        const BlobVersionRange(1, 2),
+      );
+      HandlerRef ref(String id) => HandlerRef(id, 'CRDTFugueTextHandler');
+      final a = CRDTDocument(
+        documentId: 'doc',
+        peerId: PeerId.parse('00000000-0000-4000-8000-00000000000a'),
+      );
+      final b = CRDTDocument(
+        documentId: 'doc',
+        peerId: PeerId.parse('00000000-0000-4000-8000-00000000000b'),
+      );
+      final listA = CRDTMovableListRefHandler(a, 'slides')
+        ..insertAll(0, [ref('1'), ref('2'), ref('3')]);
+      final listB = CRDTMovableListRefHandler(b, 'slides');
+      b.importChanges(a.exportChanges());
+      listA.insert(3, ref('4'));
+      listB.move(2, 0);
+      final fromA = a.exportChanges();
+      final fromB = b.exportChanges();
+
+      b.takeSnapshot();
+      a.importChanges(fromB);
+      b.importChanges(fromA);
+
+      final expected = [ref('3'), ref('1'), ref('2'), ref('4')];
+      expect(listA.value, expected);
+      expect(listB.value, expected);
+    });
+
     test('removeChildAt removes the element and deletes the child', () {
       final child = CRDTFugueTextHandler(doc, doc.newHandlerId());
       slides

@@ -56,6 +56,9 @@ const _mustFail = <String, List<String>>{
   'replays only committed changes': [
     'a recompute inside a transaction sees the edits before it',
   ],
+  'loses the Fugue tree links': [
+    'peers that compact at different moments read the same value',
+  ],
   'forgets pruned ids': [
     'edits after a reload converge with a full-history peer',
   ],

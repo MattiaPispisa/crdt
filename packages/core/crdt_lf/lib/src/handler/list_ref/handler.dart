@@ -89,7 +89,8 @@ base class CRDTListRefHandler extends CRDTFugueListHandler<HandlerRef>
       OperationType.kindDelete,
       OperationType.kindUpdate,
     },
-    blobVersions: BlobVersionRange.single(FugueSnapshot.version),
+    blobVersions:
+        BlobVersionRange(FugueSnapshot.oldestVersion, FugueSnapshot.version),
   );
 
   /// The tag this kind travels under; see [Handler.handlerType].

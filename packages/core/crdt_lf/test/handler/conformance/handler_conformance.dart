@@ -50,7 +50,9 @@ int _pull(CRDTDocument to, CRDTDocument from) => to.importChanges(
 /// write: two concurrent writes never pick the same one by chance.
 ///
 /// The delta group runs when the handler is a [DeltaProvider], the undo group
-/// when it is [Handler.invertible]. [steps] is the length of a random walk.
+/// when it is [Handler.invertible]. The test where peers compact at different
+/// moments runs when [Handler.stateIsOrderIndependent] is `true`. [steps] is
+/// the length of a random walk.
 void runHandlerConformanceTests<H extends Handler<dynamic>, V>({
   required HandlerSpec<H> spec,
   required V Function(H handler) read,
@@ -319,6 +321,51 @@ void runHandlerConformanceTests<H extends Handler<dynamic>, V>({
 
         expect(read(handler), value);
       });
+
+      if (open(document()).stateIsOrderIndependent) {
+        test('peers that compact at different moments read the same value', () {
+          for (var run = 0; run < 20; run++) {
+            final random = Random(seed + run);
+            final docs = [document(), document(1), document(2)];
+            final handlers = docs.map(open).toList();
+
+            for (var round = 0; round < 6; round++) {
+              for (var peer = 0; peer < docs.length; peer++) {
+                for (var step = random.nextInt(6); step >= 0; step--) {
+                  edit(handlers[peer], random, 'p${peer}r${round}s$step');
+                }
+              }
+              final news = [
+                for (final to in docs)
+                  [
+                    for (final from in docs)
+                      if (from != to)
+                        from.exportChanges(
+                          fromVersionVector: to.getVersionVector(),
+                        ),
+                  ],
+              ];
+              for (final doc in docs) {
+                if (random.nextBool()) {
+                  doc.takeSnapshot();
+                }
+              }
+              for (var peer = 0; peer < docs.length; peer++) {
+                news[peer].forEach(docs[peer].importChanges);
+              }
+
+              final value = read(handlers.first);
+              for (var peer = 1; peer < docs.length; peer++) {
+                expect(
+                  read(handlers[peer]),
+                  value,
+                  reason: 'seed ${seed + run}, round $round, peer $peer',
+                );
+              }
+            }
+          }
+        });
+      }
     });
 
     group('transaction', () {
