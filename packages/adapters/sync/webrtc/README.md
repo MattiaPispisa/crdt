@@ -35,7 +35,7 @@ server only introduces the peers. It is built on
 ## Quick start
 
 ```sh
-dart pub add crdt_lf crdt_webrtc_sync dart_webrtc web
+flutter pub add crdt_lf crdt_lf_flutter crdt_webrtc_sync flutter_webrtc
 ```
 
 The signaling server, with `dart:io`. Any document id is a room:
@@ -59,27 +59,25 @@ Future<WebSocketSignalingServer> startServer({int port = defaultPort}) async {
 ```
 <!-- /recipe -->
 
-A browser page that syncs a text with the other peers of its room:
+The client, in a Flutter app. It syncs a note with the other peers of its room:
 
-<!-- recipe:peer-to-peer-text/lib/shared_text.dart#imports,open -->
+<!-- recipe:peer-to-peer-text/lib/open_note.dart#open -->
 ```dart
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_webrtc_sync/crdt_webrtc_sync.dart';
-import 'package:dart_webrtc/dart_webrtc.dart' show createPeerConnection;
-import 'package:web/web.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' show createPeerConnection;
 
-/// Opens [documentId] in memory, syncs it peer to peer through the signaling
-/// server at [url], and binds its text to [textarea]. [status] shows the
-/// connection and the number of linked peers.
-Future<CRDTReplica<WebRtcPeerClient>> openSharedText({
-  required String url,
-  required String documentId,
-  required HTMLTextAreaElement textarea,
-  required HTMLElement status,
+/// Opens the note in memory, and syncs it with the peers that the signaling
+/// server at [url] introduces.
+///
+/// [configuration] is the RTC configuration of each link: the STUN and TURN
+/// servers.
+Future<CRDTReplica<WebRtcPeerClient>> openNote(
+  String url, {
   Map<String, dynamic> configuration = WebRtcPeerConnector.defaultConfiguration,
 }) async {
   final replica = await CRDTReplica.open(
-    documentId: documentId,
+    documentId: 'note',
     sync:
         (document) => WebRtcPeerClient(
           url: url,
@@ -88,25 +86,7 @@ Future<CRDTReplica<WebRtcPeerClient>> openSharedText({
           configuration: configuration,
         ),
   );
-  final client = replica.client!;
-  final text = CRDTFugueTextHandler(replica.document, 'text');
-
-  textarea.onInput.listen((_) {
-    if (!replica.isClosed) {
-      replica.document.runInTransaction(() => text.change(textarea.value));
-    }
-  });
-  replica.document.updates.listen((_) => _show(textarea, text.value));
-
-  void showStatus() {
-    status.textContent =
-        '${client.connectionStatusValue.name}, '
-        '${client.peersValue.length} peer(s) linked';
-  }
-
-  showStatus();
-  client.connectionStatus.listen((_) => showStatus());
-  client.peers.listen((_) => showStatus());
+  CRDTFugueTextHandler(replica.document, 'note');
   return replica;
 }
 ```
@@ -124,7 +104,9 @@ The complete example, tested in CI:
 ## Example
 
 - [`example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/webrtc/example):
-  the signaling server and a pure-Dart web page
+  the signaling server
+- [`flutter_example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/webrtc/flutter_example):
+  a Flutter app that edits one note with the other peers
 
 [crdt_webrtc_sync_badge]: https://img.shields.io/pub/v/crdt_webrtc_sync.svg
 [license_badge]: https://img.shields.io/badge/license-MIT-blue.svg

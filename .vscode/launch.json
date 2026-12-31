@@ -100,11 +100,11 @@
       "program": "${workspaceFolder}/packages/adapters/sync/webrtc/example/bin/server.dart"
     },
     {
-      "name": "[crdt_webrtc_sync] page",
-      "type": "node-terminal",
+      "name": "[crdt_webrtc_sync] flutter_example",
+      "cwd": "packages/adapters/sync/webrtc/flutter_example",
       "request": "launch",
-      "cwd": "${workspaceFolder}/packages/adapters/sync/webrtc/example",
-      "command": "fvm dart run build_runner serve web:8000"
+      "type": "dart",
+      "args": []
     },
     {
       "name": "[crdt_lf_flutter] example",

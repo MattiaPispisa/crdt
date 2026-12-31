@@ -385,9 +385,9 @@ jobs:
       - name: 🧪 Run Tests
         run: melos run test --no-select
 
-  # The page test opens two real WebRTC peers in Chrome, against the
-  # example's signaling server.
-  crdt_webrtc_sync_example:
+  # The signaling server of example/, and the page of flutter_example/ against
+  # it. crdt_webrtc_sync tests the WebRTC links, in Chrome.
+  crdt_webrtc_sync_examples:
     needs: changes
     if: >-
       ${{ needs.changes.outputs.global == 'true'
@@ -395,10 +395,11 @@ jobs:
        || needs.changes.outputs.crdt_lf == 'true'
        || needs.changes.outputs.crdt_lf_persistence == 'true'
        || needs.changes.outputs.crdt_lf_sync == 'true'
-       || needs.changes.outputs.crdt_webrtc_sync == 'true' }}
+       || needs.changes.outputs.crdt_webrtc_sync == 'true'
+       || needs.changes.outputs.crdt_lf_flutter == 'true' }}
     runs-on: ubuntu-latest
     env:
-      MELOS_PACKAGES: crdt_webrtc_sync_example
+      MELOS_PACKAGES: crdt_webrtc_sync_example,crdt_webrtc_sync_flutter_example
     steps:
       - name: 📚 Git Checkout
         uses: actions/checkout@v7
@@ -410,8 +411,8 @@ jobs:
         run: melos run analyze
       - name: 🧪 Run Tests
         run: melos run test --no-select
-      - name: 🌐 Run Tests (Chrome)
-        run: melos run test_chrome --no-select
+      - name: 🧪 Run Tests (Flutter)
+        run: melos run test_flutter --no-select
 
   editor_conformance:
     needs: changes
@@ -655,7 +656,7 @@ jobs:
       - crdt_socket_sync_serverpod
       - crdt_socket_sync_dart_frog_examples
       - crdt_socket_sync_serverpod_examples
-      - crdt_webrtc_sync_example
+      - crdt_webrtc_sync_examples
       - editor_conformance
       - crdt_lf_flutter
       - crdt_lf_devtools_extension

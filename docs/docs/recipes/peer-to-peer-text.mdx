@@ -1,30 +1,24 @@
 ---
 title: "A shared text, peer to peer"
 sidebar_label: "Peer to peer: shared text"
-description: "Browser tabs edit one text over WebRTC, with no server that keeps the data."
+description: "Flutter apps edit one note over WebRTC, with no server that keeps the data."
 ---
 
 import Recipe from '@site/src/components/Recipe';
 
 # A shared text, peer to peer
 
-Two browser tabs edit one text, and the text never passes through a server. A
-small signaling server only introduces the peers. Then each tab sends its
-edits straight to the other over WebRTC.
+Two instances of a Flutter app edit one note, and the text never passes through
+a server. A small signaling server only introduces the peers. Then each app
+sends its edits straight to the other over WebRTC.
 
-The page is built with `build_runner` and `build_web_compilers`, as dev
-dependencies:
-
-```sh
-dart pub add dev:build_runner dev:build_web_compilers
-```
-
-To try it, start the server and serve the page, each in its own terminal.
-Then open `http://localhost:8000` in two tabs and type in either one:
+To try it, start the server and the app, each in its own terminal:
 
 ```sh
 dart run bin/server.dart
-dart run build_runner serve web:8000
+flutter run -d chrome --web-port 8000
 ```
+
+Then open `http://localhost:8000` in a second tab, and type in either one.
 
 <Recipe id="peer-to-peer-text" />
