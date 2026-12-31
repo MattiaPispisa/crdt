@@ -3,7 +3,7 @@
 
 import 'package:crdt_lf_sync/src/common/server/event.dart';
 
-/// The server event types of the server-client mode.
+/// The server event types of the central mode.
 enum CentralServerEventType with ServerEventTypeValue {
   /// A client has requested a snapshot.
   /// The server accepts the request and creates a snapshot.
@@ -13,7 +13,7 @@ enum CentralServerEventType with ServerEventTypeValue {
   clientOutOfSync,
 }
 
-/// Checks for the event types of the server-client mode.
+/// Checks for the event types of the central mode.
 extension CentralServerEventTypeChecks on ServerEventTypeValue {
   /// Whether the event is client document status created
   bool get isClientDocumentStatusCreated =>

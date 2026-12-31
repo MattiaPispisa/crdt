@@ -19,7 +19,7 @@ VersionVector _decodeVersionVector(String value) =>
 ///
 /// - `0-19`: two owners
 ///   - `5-7`: the types every mode shares ([MessageType])
-///   - the rest: server-client protocol
+///   - the rest: central protocol
 /// - `20-39`: relay protocol
 /// - `40-59`: peer protocol
 /// - `60-79`: signaling protocol

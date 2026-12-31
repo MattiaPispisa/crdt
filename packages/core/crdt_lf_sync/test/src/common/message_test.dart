@@ -68,7 +68,7 @@ void main() {
   });
 
   group('Message.fromJson()', () {
-    test('should return null for server-client (sync) type codes', () {
+    test('should return null for central type codes', () {
       // Sync-protocol frames are decoded by CentralMessage.fromJson, not here;
       // Message.fromJson stays chainable by returning null for them.
       for (final type in [

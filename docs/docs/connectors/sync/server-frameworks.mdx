@@ -18,12 +18,12 @@ plain `WebSocketClient` / `WebSocketRelayClient` of `crdt_socket_sync`.
 | | Dart Frog | Serverpod |
 | --- | --- | --- |
 | Package | [`crdt_socket_sync_dart_frog`](https://pub.dev/packages/crdt_socket_sync_dart_frog) | [`crdt_socket_sync_serverpod`](https://pub.dev/packages/crdt_socket_sync_serverpod) |
-| Server–client endpoint | `crdtSyncWebSocketHandler` (+ `crdtSyncHostProvider`) | `CrdtSyncRoute` |
+| Central endpoint | `crdtSyncWebSocketHandler` (+ `crdtSyncHostProvider`) | `CrdtSyncRoute` |
 | Relay endpoint | `crdtRelayWebSocketHandler` (+ `crdtRelayHostProvider`) | `CrdtRelayRoute` |
 | Framework docs | [dart-frog.dev](https://dart-frog.dev) | [docs.serverpod.dev](https://docs.serverpod.dev) |
 
 Each endpoint serves a **session host**: `RelaySessionHost` for the relay,
-`CentralSessionHost` for the server–client mode. The host keeps the rooms,
+`CentralSessionHost` for the central mode. The host keeps the rooms,
 the sessions and the broadcasting; the endpoint only hands it the sockets (see
 [Custom transport](./custom-transport.mdx#hand-connections-to-a-host)).
 
@@ -37,7 +37,7 @@ dart pub add crdt_socket_sync crdt_socket_sync_dart_frog
 ```
 
 ```dart
-// Server–client mode: crdtSyncWebSocketHandler, crdtSyncHostProvider,
+// Central mode: crdtSyncWebSocketHandler, crdtSyncHostProvider,
 // CentralSessionHost
 import 'package:crdt_socket_sync_dart_frog/sync.dart';
 
@@ -54,7 +54,7 @@ dart pub add crdt_socket_sync crdt_socket_sync_serverpod
 ```
 
 ```dart
-// Server–client mode: CrdtSyncRoute, CentralSessionHost
+// Central mode: CrdtSyncRoute, CentralSessionHost
 import 'package:crdt_socket_sync_serverpod/sync.dart';
 
 // Relay mode: CrdtRelayRoute, RelaySessionHost
@@ -96,7 +96,7 @@ Clients connect with `WebSocketRelayClient`, pointed at
 [Dart Frog: relay](../../recipes/dart-frog-relay.mdx) and
 [Serverpod: relay](../../recipes/serverpod-relay.mdx).
 
-## Server–client mode
+## Central mode
 
 The server serves only the documents its registry holds, so the host creates
 them before a client asks. For anything that must survive a restart, use a
@@ -125,8 +125,8 @@ A durable registry is opened asynchronously, so open it in Dart Frog's
 </Tabs>
 
 The complete backends are the recipes
-[Dart Frog: server](../../recipes/dart-frog-server.mdx) and
-[Serverpod: server](../../recipes/serverpod-server.mdx).
+[Dart Frog: central server](../../recipes/dart-frog-server.mdx) and
+[Serverpod: central server](../../recipes/serverpod-server.mdx).
 
 ## Authenticating before the upgrade
 
@@ -188,7 +188,7 @@ before the upgrade: the server recipes read a `token` query parameter.
 client its own empty room.
 
 `start()` is optional: a host with no transport of its own starts on its first
-connection. `dispose()` closes the open sessions and, in server–client mode, the
+connection. `dispose()` closes the open sessions and, in central mode, the
 registry under them. For a durable registry that is where pending writes are
 flushed, so **skipping it loses data**. A `RelayStore` has no close: a durable
 one is yours to close after `dispose()`.
@@ -275,7 +275,7 @@ For both frameworks:
 
 Two runnable servers per framework, one per mode:
 
-| | Server–client (`/sync`, Hive, a token check) | Relay (`/relay`, rooms in memory) | Run |
+| | Central (`/sync`, Hive, a token check) | Relay (`/relay`, rooms in memory) | Run |
 | --- | --- | --- | --- |
 | Dart Frog | [`example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/dart_frog/example) | [`relay_example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/dart_frog/relay_example) | `dart_frog dev` |
 | Serverpod | [`example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/serverpod/example) | [`relay_example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/serverpod/relay_example) | `dart run bin/main.dart` |
@@ -298,9 +298,9 @@ host on it yourself: see [Custom transport](./custom-transport.mdx).
 <NextSteps
   items={[
     {
-      title: 'Server–client mode',
-      to: '/docs/connectors/sync/server-client',
-      description: 'How the CRDT-aware server works.',
+      title: 'Central mode',
+      to: '/docs/connectors/sync/central',
+      description: 'How the central server works.',
     },
     {
       title: 'Relay mode',

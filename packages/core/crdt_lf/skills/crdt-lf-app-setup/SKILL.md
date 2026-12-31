@@ -34,7 +34,7 @@ order. Each rule links the page that explains why.
 2. **Which sync mode.** There are
    [three modes](https://mattiapispisa.it/crdt/docs/connectors/sync#three-modes).
    A relay stores and forwards opaque changes: any backend, rooms on demand. A
-   server–client server holds the documents and merges them. Peer to peer keeps
+   central server holds the documents and merges them. Peer to peer keeps
    the data on the devices: two peers sync only while both are online.
 3. **Which recipe.** Open it and copy its shape:
    - [offline-first-replica](https://mattiapispisa.it/crdt/docs/recipes/offline-first-replica):
@@ -87,9 +87,9 @@ order. Each rule links the page that explains why.
 11. Do not call `takeSnapshot` on a client that syncs: the server or the relay
     chooses when to prune, and a prune drops the undo stacks.
     [Snapshots](https://mattiapispisa.it/crdt/docs/document/snapshots-history)
-12. A server–client server serves only the documents it holds: add each one
+12. A central server serves only the documents it holds: add each one
     (`addDocument`), or its clients are refused. A relay needs nothing.
-    [Server–client mode](https://mattiapispisa.it/crdt/docs/connectors/sync/server-client)
+    [Central mode](https://mattiapispisa.it/crdt/docs/connectors/sync/central)
 
 ## Example
 

@@ -19,7 +19,7 @@ files:
 test: packages/_internal/crdt_lf_recipes/test/offline_first_replica_test.dart
 keyPoints:
   - "Every peer opens the same `documentId`."
-  - "A relay creates a room on demand. A server–client server knows only the documents you register on it."
+  - "A relay creates a room on demand. A central server knows only the documents you register on it."
   - "`CRDTReplica.open` restores the local copy, then connects in the background: it completes with the server down, and the offline edits are sent on the next connection."
   - "With `onStorageError` the app keeps going when the storage cannot be read: the note starts empty, in memory."
   - "`replica.close()` stops the sync, writes what is still waiting, and closes the document and the storage."

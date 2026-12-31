@@ -1,13 +1,13 @@
 ---
 title: Server registry
-description: Where a server–client server keeps its documents — in memory, on disk with any storage adapter, or your own.
+description: Where a central server keeps its documents — in memory, on disk with any storage adapter, or your own.
 ---
 
 import NextSteps from '@site/src/components/NextSteps';
 
 # Server registry
 
-A [server–client](./server-client.mdx) server stores its documents through a
+A [central server](./central.mdx) stores its documents through a
 `CRDTServerRegistry`. Two come with the package:
 
 | Registry | Keeps documents | Use it for |
@@ -94,7 +94,7 @@ final registry = PersistentServerRegistry(
 
 A client that is connected and idle does not count as asking: its pings alone
 do not keep the document in memory. They can with
-[`alignedCompactAfter`](./server-client.mdx#history-pruning) set on the server.
+[`alignedCompactAfter`](./central.mdx#history-pruning) set on the server.
 
 One rule either way: **the document must not be in use.** Releasing disposes
 it, and a caller still holding what an earlier `getDocument` handed back would

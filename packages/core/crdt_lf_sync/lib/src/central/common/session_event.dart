@@ -4,7 +4,7 @@
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
 
-/// Session event types of the CRDT-aware sync protocol (server-client mode).
+/// Session event types of the central protocol.
 enum CentralSessionEventType implements SessionEventTypeValue {
   /// Handshake completed
   handshakeCompleted,
@@ -19,7 +19,7 @@ enum CentralSessionEventType implements SessionEventTypeValue {
   clientOutOfSync,
 }
 
-/// Base class for the server-client (CRDT-aware) session events.
+/// Base class for the session events of the central protocol.
 abstract class CentralSessionEvent extends SessionEvent {
   /// Constructor
   const CentralSessionEvent({

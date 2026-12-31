@@ -37,7 +37,7 @@ and the connection status.
   `CRDTHive.open`, `() => CRDTSqlite.open('notes.db')`, a Drift one.
 - `sync` returns the client of your mode: a `WebSocketRelayClient` for the
   [relay mode](./sync/relay.mdx), a `WebSocketClient` for the
-  [server–client mode](./sync/server-client.mdx), a `WebRtcPeerClient` for
+  [central mode](./sync/central.mdx), a `WebRtcPeerClient` for
   [peer-to-peer](./sync/peer-to-peer.mdx).
 - `onDocument` runs on the new document before the restore. Use it for what
   has to exist first, such as a listener on `events`.
@@ -192,7 +192,7 @@ await client.connect(); // 2. only now
     {
       title: 'Sync',
       to: '/docs/connectors/sync',
-      description: 'Server–client or relay, and the server frameworks.',
+      description: 'Central or relay, and the server frameworks.',
     },
   ]}
 />

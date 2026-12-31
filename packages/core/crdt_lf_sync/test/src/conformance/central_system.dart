@@ -14,7 +14,7 @@ import '../utils/slow_storage.dart';
 import 'server_system.dart';
 import 'sync_conformance.dart';
 
-/// The server–client mode, on an in-memory transport.
+/// The central mode, on an in-memory transport.
 abstract class CentralSystem<R extends SlowRegistryCalls>
     extends ServerSystem<CentralTestHost> {
   CentralSystem() : _dialsUpToAnswer = {};

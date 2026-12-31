@@ -22,7 +22,7 @@ server you already have.
 
 ## Features
 
-- 🐸 **Ready-made handlers**: `crdtSyncWebSocketHandler` (server–client) and `crdtRelayWebSocketHandler` (relay)
+- 🐸 **Ready-made handlers**: `crdtSyncWebSocketHandler` (central) and `crdtRelayWebSocketHandler` (relay)
 - 🧩 **Middleware providers**: one host, built once, shared by every request
 - 🔐 **Your authentication**: check the request, then upgrade
 - 💾 **Persistent rooms**: a `PersistentServerRegistry` on Hive, SQLite or Drift
@@ -95,15 +95,15 @@ Future<Response> onRequest(RequestContext context) async {
 Clients connect with `WebSocketRelayClient`, pointed at `ws://localhost:8080/relay`.
 Complete backends, tested in CI:
 [relay](https://mattiapispisa.it/crdt/docs/recipes/dart-frog-relay) and
-[server–client, with documents on disk](https://mattiapispisa.it/crdt/docs/recipes/dart-frog-server).
+[central server, with documents on disk](https://mattiapispisa.it/crdt/docs/recipes/dart-frog-server).
 
 ## Documentation
 
 - [Server frameworks](https://mattiapispisa.it/crdt/docs/connectors/sync/server-frameworks): both modes,
   authentication, lifecycle, gotchas
-- [Sync overview](https://mattiapispisa.it/crdt/docs/connectors/sync): server–client or relay?
+- [Sync overview](https://mattiapispisa.it/crdt/docs/connectors/sync): central or relay?
 - Runnable servers: [`example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/dart_frog/example)
-  (server–client, Hive) and
+  (central, Hive) and
   [`relay_example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/dart_frog/relay_example)
 
 ## Roadmap

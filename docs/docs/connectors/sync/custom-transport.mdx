@@ -54,10 +54,10 @@ needs nothing else.
 
 A server has two parts:
 
-- a **session host**: `CentralSessionHost` (server–client) or
+- a **session host**: `CentralSessionHost` (central) or
   `RelaySessionHost` (relay). It keeps the registry or the store, the sessions,
   the broadcasting and the `ServerEvent` stream. `CentralSessionHost` can also
-  [prune the history](./server-client.mdx#history-pruning), off by default.
+  [prune the history](./central.mdx#history-pruning), off by default.
   Both extend `SessionHostServer`, which is also in
   `package:crdt_lf_sync/session_host.dart`, with no mode inside.
 - a **transport** that feeds it connections through
@@ -170,7 +170,7 @@ override.
 ## Client
 
 [`TransportCentralClient`](https://pub.dev/documentation/crdt_lf_sync/latest/central_client/TransportCentralClient-class.html)
-(server–client) and
+(central) and
 [`TransportRelayClient`](https://pub.dev/documentation/crdt_lf_sync/latest/relay_client/TransportRelayClient-class.html)
 (relay) are the clients of `crdt_lf_sync`. They take a `TransportConnector`
 where the WebSocket clients take a `url`. `WebSocketClient` and

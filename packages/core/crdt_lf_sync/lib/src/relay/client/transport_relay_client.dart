@@ -198,7 +198,7 @@ class TransportRelayClient extends RelayClient {
     await _syncManager.requestState();
   }
 
-  // Unlike the CRDT-aware protocol, no version vector is reported:
+  // Unlike the central protocol, no version vector is reported:
   // the relay could not interpret it.
   Message _ping() => Message.ping(
         documentId: document.documentId,

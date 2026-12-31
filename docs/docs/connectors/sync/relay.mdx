@@ -16,7 +16,7 @@ server hosts many rooms.
 
 This group has two pages: this one and the
 [relay protocol](./relay-protocol.mdx). Plugins, connection, compatibility and
-the framework adapters work the same in the server–client mode: see
+the framework adapters work the same in the central mode: see
 [Shared topics](./shared.mdx).
 
 Pick it for a backend with **no `crdt_lf` on it**: cheap rooms that scale out,
@@ -116,7 +116,7 @@ everyone else at the next welcome. There is no outbox for your app to keep.
 Two things follow from the same rule. A change of another peer that the relay
 lost is pushed again by whoever still holds it in its history, so a room heals
 itself. And a version vector cannot describe a hole in the middle of one peer's
-sequence, only how far that peer got: the same limit the server–client mode has.
+sequence, only how far that peer got: the same limit the central mode has.
 
 A client that holds some changes **only in a snapshot** cannot send them. This
 happens when it prunes changes it has not sent yet, or when it pruned the

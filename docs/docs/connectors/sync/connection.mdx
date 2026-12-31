@@ -23,7 +23,7 @@ build.
   hears nothing for longer than the ping timeout is treated as dead (a
   half-open connection). A client reconnects, a server closes the session, and a
   peer closes the link.
-- **Reconnection.** The server–client client reconnects on a fixed interval,
+- **Reconnection.** The central client reconnects on a fixed interval,
   with a capped number of attempts. The relay client uses exponential backoff
   with jitter, and retries forever by default. In peer-to-peer mode, the
   signaling connection and the links come back on their own: see
@@ -48,7 +48,7 @@ client does not reconnect for this: the server would send the same state.
 
 | Mode | What still works |
 | --- | --- |
-| Server–client | Nothing is sent or applied. Local edits stay in the document, and are sent once a state goes in. |
+| Central | Nothing is sent or applied. Local edits stay in the document, and are sent once a state goes in. |
 | Relay | Incoming changes are applied when possible. Local edits wait in a queue. |
 
 With a relay, the status can show `connected` for a moment before `error`.

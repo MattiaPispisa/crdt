@@ -7,19 +7,19 @@ import NextSteps from '@site/src/components/NextSteps';
 
 # Shared topics
 
-The three modes, [server–client](./server-client.mdx), [relay](./relay.mdx) and
+The three modes, [central](./central.mdx), [relay](./relay.mdx) and
 [peer-to-peer](./peer-to-peer.mdx), store and merge in different places. Much of
 the rest is the same. This table says which modes each page applies to. The
 parts they share are in [Sync architecture](../../deep-dive/sync-architecture.mdx).
 
 | Page | What it covers | Applies to | Notes per mode |
 | --- | --- | --- | --- |
-| [Server frameworks](./server-frameworks.mdx) | serve the sync from Dart Frog or Serverpod: routes, authentication, lifecycle | server–client, relay | one section per mode: [server–client](./server-frameworks.mdx#serverclient-mode), [relay](./server-frameworks.mdx#relay-mode) |
+| [Server frameworks](./server-frameworks.mdx) | serve the sync from Dart Frog or Serverpod: routes, authentication, lifecycle | central, relay | one section per mode: [central](./server-frameworks.mdx#central-mode), [relay](./server-frameworks.mdx#relay-mode) |
 | [Plugins and awareness](./plugins.mdx) | extend the client and the server; presence and remote cursors | all three | a relay rebroadcasts awareness and stores none of it; peer-to-peer has client plugins only |
 | [Connection and errors](./connection.mdx) | connection status, reconnection, liveness, the data that did not make it in, large messages | all three | each client has its own reconnect policy |
 | [Versions and compatibility](./compatibility.mdx) | the handshake, what it refuses, the wire format | all three | a relay checks the protocol version only |
 | [Compression](./compression.mdx) | plug in a compressor | all three | a relay in another language must decode it too |
-| [Custom transport](./custom-transport.mdx) | the protocol on a transport you do not own, or one the host binds; a client on your own transport | server–client, relay | `CentralSessionHost` and `TransportCentralClient`, or `RelaySessionHost` and `TransportRelayClient` |
+| [Custom transport](./custom-transport.mdx) | the protocol on a transport you do not own, or one the host binds; a client on your own transport | central, relay | `CentralSessionHost` and `TransportCentralClient`, or `RelaySessionHost` and `TransportRelayClient` |
 
 Also shared by all three:
 

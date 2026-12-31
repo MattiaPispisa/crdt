@@ -1,6 +1,6 @@
-# crdt_socket_sync_dart_frog example — server–client mode
+# crdt_socket_sync_dart_frog example — central mode
 
-A Dart Frog backend serving the `crdt_socket_sync` server–client mode on
+A Dart Frog backend serving the `crdt_socket_sync` central mode on
 `/sync`
 
 ```sh

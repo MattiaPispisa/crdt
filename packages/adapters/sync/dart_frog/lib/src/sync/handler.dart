@@ -6,7 +6,7 @@ import 'package:crdt_socket_sync_dart_frog/src/common/web_socket_handler.dart';
 import 'package:dart_frog/dart_frog.dart';
 
 /// A Dart Frog [Handler] that upgrades the request and hands the socket to
-/// [host], the CRDT-aware ([CentralSessionHost]) side of the protocol.
+/// [host], the server side ([CentralSessionHost]) of the central protocol.
 ///
 /// ```dart
 /// // routes/sync.dart

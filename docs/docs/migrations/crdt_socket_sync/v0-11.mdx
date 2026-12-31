@@ -1,6 +1,6 @@
 ---
 title: crdt_socket_sync 0.10.x → 0.11.0
-description: New names, moved server-client values, a generic CRDTReplica, errors that are now reported, pruning off by default. A 0.10.x peer still connects.
+description: New names, moved central values, a generic CRDTReplica, errors that are now reported, pruning off by default. A 0.10.x peer still connects.
 ---
 
 # crdt_socket_sync 0.10.x → 0.11.0
@@ -20,7 +20,7 @@ codes stay the same.
 
 ## History pruning
 
-In 0.10.x a server-client server took a snapshot, and pruned the history, as
+In 0.10.x a central server took a snapshot, and pruned the history, as
 soon as every client was aligned. Now it does that only when you ask, because
 pruning drops the undo history of the clients. To prune, set the size of the log
 that starts it:
@@ -36,11 +36,11 @@ final server = WebSocketServer(
 Without it the log of a document grows. `CentralSessionHost` takes the same
 parameter, so this also holds for the Dart Frog and Serverpod adapters. The
 relay is unchanged. See
-[History pruning](../../connectors/sync/server-client.mdx#history-pruning).
+[History pruning](../../connectors/sync/central.mdx#history-pruning).
 
 A client also no longer drops in silence the changes that only its snapshot
 holds: see
-[Changes only a snapshot holds](../../connectors/sync/server-client.mdx#changes-only-a-snapshot-holds).
+[Changes only a snapshot holds](../../connectors/sync/central.mdx#changes-only-a-snapshot-holds).
 
 ## CRDTReplica
 
@@ -92,8 +92,8 @@ if (client is CRDTSessionClient) {
 ## New names
 
 The old names still work, as deprecated aliases. Move to the new ones when you
-can. `Central*` is the name in code of the server-client mode: the server holds
-the document and merges it.
+can. The central mode, the `Central*` names in code, was called "server–client"
+before.
 
 | 0.10.x | 0.11.0 | Import from `package:crdt_socket_sync/…` |
 | --- | --- | --- |
@@ -115,7 +115,7 @@ the document and merges it.
 
 These have no alias.
 
-### Server-client values
+### Central values
 
 | 0.10.x | 0.11.0 | Import from `package:crdt_socket_sync/…` |
 | --- | --- | --- |
@@ -172,7 +172,7 @@ tells you about a missing value, so check your cases by hand.
 
 ### Capabilities of the client
 
-`capabilities` and `statedCapabilities` belong to the server-client clients
+`capabilities` and `statedCapabilities` belong to the central clients
 (`TransportCentralClient`, so `WebSocketClient`), and no longer to the base
 client. `WebSocketRelayClient` loses them: it never used them.
 

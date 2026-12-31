@@ -15,7 +15,7 @@ import 'package:crdt_lf_sync/src/common/server/client_session.dart';
 import 'package:crdt_lf_sync/src/common/server/client_session_event.dart';
 
 /// {@template central_client_session}
-/// CRDT-aware client session on server.
+/// Client session on a central server.
 ///
 /// Implements the document sync protocol on top of [ClientSession]:
 /// handshake with version vectors, applying incoming changes to the

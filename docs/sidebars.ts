@@ -90,7 +90,7 @@ const sidebars: SidebarsConfig = {
           ]),
         ]),
         section('Sync', 'connectors/sync/index', [
-          section('Server–client mode', 'connectors/sync/server-client', [
+          section('Central mode', 'connectors/sync/central', [
             'connectors/sync/server-registry',
           ]),
           section('Relay mode', 'connectors/sync/relay', [

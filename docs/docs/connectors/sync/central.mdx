@@ -1,21 +1,18 @@
 ---
-title: Server–client mode
+title: Central mode
 description: A server that understands crdt_lf. It validates handshakes, applies changes, broadcasts them and can prune history.
 ---
 
 import NextSteps from '@site/src/components/NextSteps';
 import RecipeSnippet from '@site/src/components/RecipeSnippet';
 
-# Server–client mode
+# Central mode
 
 In this mode the server owns the documents, through a
 [server registry](./server-registry.mdx). It validates each handshake with
 version vectors, applies incoming changes and broadcasts them to the other
 clients. It can also take snapshots to prune the history every client has
 confirmed: see [History pruning](#history-pruning).
-
-In code this mode is called `Central*` (`CentralSessionHost`,
-`CentralMessageType`), because the server holds the document and merges it.
 
 This group has two pages: this one and the
 [server registry](./server-registry.mdx). Plugins, connection, compatibility
@@ -25,7 +22,7 @@ and the framework adapters work the same in the relay mode: see
 ## Quick start
 
 This is the standalone `dart:io` server. In a Dart Frog or Serverpod backend,
-use the [framework adapter](./server-frameworks.mdx#serverclient-mode) instead: the client is the
+use the [framework adapter](./server-frameworks.mdx#central-mode) instead: the client is the
 same.
 
 ### Server

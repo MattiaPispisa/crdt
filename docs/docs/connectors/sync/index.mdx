@@ -1,7 +1,7 @@
 ---
 title: Sync
 sidebar_label: Overview
-description: Send changes between peers over WebSocket — through your own server framework, in server–client or relay mode — or peer to peer over WebRTC.
+description: Send changes between peers over WebSocket — through your own server framework, in central or relay mode — or peer to peer over WebRTC.
 slug: /connectors/sync
 ---
 
@@ -16,7 +16,7 @@ checks. There are [three modes](#three-modes), and the mode decides which
 package you install:
 
 ```sh
-# server–client or relay, over WebSocket
+# central or relay, over WebSocket
 dart pub add crdt_socket_sync
 
 # peer-to-peer, over WebRTC
@@ -49,7 +49,7 @@ client is the same whatever the server: a `WebSocketClient` or a
 The modes differ in **where the CRDT logic lives** and **who carries the
 data**:
 
-| | [Server–client](./server-client.mdx) | [Relay](./relay.mdx) | [Peer-to-peer](./peer-to-peer.mdx) |
+| | [Central](./central.mdx) | [Relay](./relay.mdx) | [Peer-to-peer](./peer-to-peer.mdx) |
 | --- | --- | --- | --- |
 | **Package** | [`crdt_socket_sync`](https://pub.dev/packages/crdt_socket_sync) | [`crdt_socket_sync`](https://pub.dev/packages/crdt_socket_sync) | [`crdt_webrtc_sync`](https://pub.dev/packages/crdt_webrtc_sync) |
 | **The server** | understands `crdt_lf`: holds the documents, applies and merges changes | stores and rebroadcasts **opaque** change blobs; never parses CRDT data | only introduces the peers; no server keeps or forwards the data |
@@ -60,7 +60,7 @@ data**:
 
 ```mermaid
 graph TB
-    subgraph SC["Server–client"]
+    subgraph SC["Central"]
         C1[Client] <-->|changes| S1["Server<br/>CRDTDocument per room"]
         C2[Client] <-->|changes| S1
     end
@@ -85,11 +85,11 @@ graph TB
 Pick a mode with the table above, then read **its** group and the shared one.
 You can skip the groups of the other modes.
 
-### Server–client mode
+### Central mode
 
 A server that holds the documents and merges the changes.
 
-- [Server–client mode](./server-client.mdx): quick start, how the handshake
+- [Central mode](./central.mdx): quick start, how the handshake
   works, how to turn pruning on, the server events.
 - [Server registry](./server-registry.mdx): where the server keeps its
   documents, in memory or on disk with any storage adapter.
@@ -154,7 +154,7 @@ With `crdt_socket_sync`, one library per side and per mode:
 // Either server mode. CRDTReplica: the document, its storage and its client
 import 'package:crdt_socket_sync/replica.dart';
 
-// Server–client mode
+// Central mode
 import 'package:crdt_socket_sync/client.dart'; // client interfaces
 import 'package:crdt_socket_sync/web_socket_client.dart'; // WebSocket client
 import 'package:crdt_socket_sync/server.dart'; // server interfaces, CentralSessionHost (no dart:io)
@@ -175,7 +175,7 @@ import 'package:crdt_webrtc_sync/signaling_server.dart'; // WebSocketSignalingSe
 ```
 
 With `crdt_lf_sync`, `replica.dart`, `relay_client.dart` and
-`relay_server.dart` have the same names. The server–client mode uses
+`relay_server.dart` have the same names. The central mode uses
 `central_client.dart` and `central_server.dart`. The clients of the two server
 modes are `TransportCentralClient` and `TransportRelayClient`. The peer-to-peer
 mode adds `peer.dart`, `signaling.dart` and `signaling_server.dart`.
@@ -190,8 +190,8 @@ Runnable Dart Frog and Serverpod servers, one per mode, are listed in
 <NextSteps
   items={[
     {
-      title: 'Server–client mode',
-      to: '/docs/connectors/sync/server-client',
+      title: 'Central mode',
+      to: '/docs/connectors/sync/central',
       description: 'A server that understands the documents.',
     },
     {

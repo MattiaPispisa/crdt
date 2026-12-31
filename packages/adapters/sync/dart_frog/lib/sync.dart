@@ -1,7 +1,7 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
-/// Server–client mode of `crdt_socket_sync` on a Dart Frog backend.
+/// Central mode of `crdt_socket_sync` on a Dart Frog backend.
 ///
 /// The HTTP server stays Dart Frog's; each upgraded socket is handed to a
 /// [CentralSessionHost], which holds the documents. It takes aligned snapshots

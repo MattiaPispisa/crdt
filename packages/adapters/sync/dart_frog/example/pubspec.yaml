@@ -1,6 +1,6 @@
 name: crdt_socket_sync_dart_frog_example
 description: >-
-  Example Dart Frog backend serving the crdt_socket_sync server–client mode on
+  Example Dart Frog backend serving the crdt_socket_sync central mode on
   /sync, with the documents kept in Hive.
 version: 1.0.0
 publish_to: none

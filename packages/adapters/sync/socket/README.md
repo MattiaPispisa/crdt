@@ -103,15 +103,15 @@ Future<CRDTReplica> openNote(String url) async {
 
 Complete setups, tested in CI:
 [relay rooms](https://mattiapispisa.it/crdt/docs/recipes/relay-rooms),
-[a server and its clients](https://mattiapispisa.it/crdt/docs/recipes/server-client-sync)
-(server–client mode), and
+[a central server and its clients](https://mattiapispisa.it/crdt/docs/recipes/server-client-sync),
+and
 [an offline-first app](https://mattiapispisa.it/crdt/docs/recipes/offline-first-replica).
 
 ## Documentation
 
 - [Sync overview](https://mattiapispisa.it/crdt/docs/connectors/sync): the three modes, compared
 - [Server frameworks](https://mattiapispisa.it/crdt/docs/connectors/sync/server-frameworks): Dart Frog and Serverpod
-- [Server–client mode](https://mattiapispisa.it/crdt/docs/connectors/sync/server-client) and
+- [Central mode](https://mattiapispisa.it/crdt/docs/connectors/sync/central) and
   [server registry](https://mattiapispisa.it/crdt/docs/connectors/sync/server-registry)
 - [Relay mode](https://mattiapispisa.it/crdt/docs/connectors/sync/relay) and
   [relay protocol](https://mattiapispisa.it/crdt/docs/connectors/sync/relay-protocol)

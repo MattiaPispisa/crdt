@@ -47,7 +47,7 @@ its session hosts: you add the connection.
 
 - [Custom transport](https://mattiapispisa.it/crdt/docs/connectors/sync/custom-transport): a server or a
   client on a transport of your own
-- [Sync overview](https://mattiapispisa.it/crdt/docs/connectors/sync): server–client, relay and peer-to-peer
+- [Sync overview](https://mattiapispisa.it/crdt/docs/connectors/sync): central, relay and peer-to-peer
 
 ## Roadmap
 

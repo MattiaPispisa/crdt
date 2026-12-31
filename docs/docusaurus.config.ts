@@ -90,6 +90,7 @@ const config: Config = {
             to,
           })),
           { from: '/docs/connectors/sync/both-modes', to: '/docs/connectors/sync/shared' },
+          { from: '/docs/connectors/sync/server-client', to: '/docs/connectors/sync/central' },
         ],
       },
     ],

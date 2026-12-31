@@ -99,7 +99,7 @@ The complete example, tested in CI:
 
 - [Peer-to-peer](https://mattiapispisa.it/crdt/docs/connectors/sync/peer-to-peer): setup, and what to know
 - [Open a replica](https://mattiapispisa.it/crdt/docs/connectors/replica): the document, its storage and its client together
-- [Sync overview](https://mattiapispisa.it/crdt/docs/connectors/sync): server–client, relay and peer-to-peer
+- [Sync overview](https://mattiapispisa.it/crdt/docs/connectors/sync): central, relay and peer-to-peer
 
 ## Example
 

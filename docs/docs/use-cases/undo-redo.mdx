@@ -138,7 +138,7 @@ open `runInTransaction`. A handler is recorded by one manager at a time:
 A prune drops the undo stacks. That is why
 [persistence](../connectors/persistence/working-with-storage.mdx#growth) never
 compacts on its own: you choose when. On a server, the same holds for
-[`alignedCompactAfter`](../connectors/sync/server-client.mdx#history-pruning)
+[`alignedCompactAfter`](../connectors/sync/central.mdx#history-pruning)
 and for the
 [`compactAfter` of a registry](../connectors/sync/server-registry.mdx#broadcasting-a-compaction):
 both are off until you set them.

@@ -4,7 +4,7 @@
 import 'package:crdt_lf/crdt_lf.dart';
 import 'package:meta/meta.dart';
 
-/// The strings of the faults of the server-client mode.
+/// The strings of the faults of the central mode.
 @internal
 abstract final class CentralClientStrings {
   static const importState = 'Could not import the state the server served';

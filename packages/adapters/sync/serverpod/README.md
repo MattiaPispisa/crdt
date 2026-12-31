@@ -22,7 +22,7 @@ pod you already have.
 
 ## Features
 
-- 🚀 **Ready-made web routes**: `CrdtSyncRoute` (server–client) and `CrdtRelayRoute` (relay)
+- 🚀 **Ready-made web routes**: `CrdtSyncRoute` (central) and `CrdtRelayRoute` (relay)
 - 🔐 **Your authentication**: subclass the route and refuse before the upgrade
 - 🛑 **Clean shutdown**: dispose the host in Serverpod's shutdown tasks
 - 💾 **Persistent rooms**: a `PersistentServerRegistry` on Hive, SQLite or Drift
@@ -96,15 +96,15 @@ Future<Serverpod> startServer(
 Clients connect with `WebSocketRelayClient`, pointed at the web server's `/relay`.
 Complete backends, tested in CI:
 [relay](https://mattiapispisa.it/crdt/docs/recipes/serverpod-relay) and
-[server–client, with documents on disk](https://mattiapispisa.it/crdt/docs/recipes/serverpod-server).
+[central server, with documents on disk](https://mattiapispisa.it/crdt/docs/recipes/serverpod-server).
 
 ## Documentation
 
 - [Server frameworks](https://mattiapispisa.it/crdt/docs/connectors/sync/server-frameworks): both modes,
   authentication, lifecycle, gotchas
-- [Sync overview](https://mattiapispisa.it/crdt/docs/connectors/sync): server–client or relay?
+- [Sync overview](https://mattiapispisa.it/crdt/docs/connectors/sync): central or relay?
 - Runnable servers: [`example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/serverpod/example)
-  (server–client, Hive) and
+  (central, Hive) and
   [`relay_example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/serverpod/relay_example)
 
 ## Roadmap

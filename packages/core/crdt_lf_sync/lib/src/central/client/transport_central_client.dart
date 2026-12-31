@@ -15,7 +15,7 @@ import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/plugin/client.dart';
 import 'package:crdt_lf_sync/src/common/plugin/protocol_codec.dart';
 
-/// The client of the server–client mode, on any transport.
+/// The client of the central mode, on any transport.
 ///
 /// Retries a failed connection up to [CentralProtocol.maxReconnectAttempts]
 /// times, [CentralProtocol.reconnectInterval] apart.

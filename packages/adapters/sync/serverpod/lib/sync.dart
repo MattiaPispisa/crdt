@@ -1,7 +1,7 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
-/// Server–client mode of `crdt_lf_sync` on a Serverpod web server.
+/// Central mode of `crdt_lf_sync` on a Serverpod web server.
 ///
 /// The HTTP server stays Serverpod's; each upgraded socket is handed to a
 /// [CentralSessionHost], which holds the documents. It takes aligned snapshots

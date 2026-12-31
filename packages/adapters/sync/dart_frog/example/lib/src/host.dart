@@ -72,7 +72,7 @@ class ExampleHost {
 
   final CRDTHiveBackend _backend;
 
-  /// The CRDT-aware host behind `/sync`.
+  /// The central host behind `/sync`.
   final CentralSessionHost host;
 
   /// Sends every server event to [log], so the console shows what the

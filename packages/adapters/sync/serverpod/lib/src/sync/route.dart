@@ -8,7 +8,7 @@ import 'package:crdt_socket_sync_serverpod/src/common/web_socket_upgrade.dart';
 import 'package:serverpod/serverpod.dart';
 
 /// A Serverpod [Route] that upgrades the request and hands the socket to
-/// [sessionHost], the CRDT-aware ([CentralSessionHost]) side of the
+/// [sessionHost], the server side ([CentralSessionHost]) of the central
 /// protocol.
 ///
 /// ```dart
