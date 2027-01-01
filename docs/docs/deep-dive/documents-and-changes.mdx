@@ -13,14 +13,9 @@ import NextSteps from '@site/src/components/NextSteps';
 another peer: it sends the **operations** that produced it. Locally, each
 handler (list, text, …) applies the operations to resolve its own state.
 
-Each handler has its own resolution logic, so each one can use the algorithm
-that fits its kind of data: `CRDTListHandler` orders concurrent edits by clock
-alone, the OR handlers pick winners by tag, the Fugue handlers address elements
-by id. The [Use cases](../use-cases/index.mdx) pages describe the rule of each
-handler.
-
-A **snapshot** can give the operations a starting state, so the history does
-not have to grow forever (see [Snapshots](./snapshots.mdx)).
+Each handler can use the algorithm that fits its kind of data: see
+[Merge rules](./merge-rules/index.mdx). A [snapshot](./snapshots.mdx) can give
+the operations a starting state, so the history does not grow forever.
 
 ## The pieces
 
@@ -45,48 +40,24 @@ When a peer writes, its new change depends on the current frontiers. Two changes
 that do not depend on each other (`A·2` and `B·1` above) are **concurrent**: the
 handler's rule decides how they combine.
 
-## Moving changes between peers
+## How peers compare what they have
 
-```dart
-// Everything this document holds.
-final all = docA.exportChanges();
+A change has a name that every peer can read: its `OperationId`. So two peers
+compare **version vectors**, not data. One peer sends its vector, and the other
+answers with the changes that are newer than it. Central and peer-to-peer sync
+work this way: see [Sync architecture](./sync-architecture.mdx).
 
-// Only what a peer is missing, from its version vector.
-final missing = docA.exportChangesNewerThan(theirVersion);
+A change can be applied once its dependencies are present: it is then
+**causally ready**. A change that arrives too early is skipped, and can be
+imported again later. So the graph never has a hole.
 
-// The same, as one compact binary blob.
-final bytes = docA.binaryExportChanges();
+## Two ids
 
-docB.importChanges(all); // returns how many were applied
-docB.binaryImportChanges(bytes);
-```
-
-- **Importing is idempotent.** A change the document already holds is skipped,
-  so sending too much is harmless.
-- **Order does not matter.** `importChanges` sorts the changes by their
-  dependencies. It applies those whose dependencies are present (**causally
-  ready**) and skips the rest. A skipped change can be imported again later,
-  once what it depends on has arrived.
-- `import(snapshot: …, changes: …, merge: …)` imports a snapshot and changes in
-  one call. With `merge: true` the snapshot is merged into what the document
-  already holds, instead of replacing it: that is how a relay client imports a
-  welcome.
-
-The sync packages call these for you. Use them directly to write your own
-transport, or in tests.
-
-## Identity
-
-A `CRDTDocument` has two ids:
-
-- `documentId` identifies the document (the resource): sync and persistence use
-  it for routing and storage. It is not part of operation ids.
-- `peerId` identifies the peer (the author) that writes operations. It is part
-  of every `OperationId`, together with the clock.
-
-Both are generated when you do not pass them. A new `peerId` on every launch
-makes the version vector grow by one peer per session: keep it with the
-[peer id storage](../connectors/persistence/how-it-works.mdx#peer-identity).
+- `documentId` names the document: storage and sync find it by this id. It is
+  not part of the operation ids.
+- `peerId` names the author. It is part of every `OperationId`, so keep the
+  same one on each launch: see
+  [Peer identity](../connectors/persistence/how-it-works.mdx#peer-identity).
 
 <NextSteps
   items={[

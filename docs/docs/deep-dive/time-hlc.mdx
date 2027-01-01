@@ -11,9 +11,8 @@ import RecipeSnippet from '@site/src/components/RecipeSnippet';
 
 Peers that edit offline need to agree on an **order** of events, and they cannot
 trust the wall clock for it: phones drift, users change the time, two edits land
-in the same millisecond. Every change in `crdt_lf` is stamped with a **hybrid
-logical clock** (HLC) from [`hlc_dart`](https://pub.dev/packages/hlc_dart),
-which combines the two kinds of clock:
+in the same millisecond. `crdt_lf` stamps every change with a **hybrid logical
+clock** (HLC), which combines the two kinds of clock:
 
 - like a **logical** clock, it captures causality: if event `e` happened before
   `f`, then `l.e < l.f`;
@@ -47,8 +46,8 @@ events are concurrent. The document keeps a causal graph for that (see
 
 ## Using `hlc_dart` on its own
 
-The clock is a package of its own, with zero dependencies, so you can use it
-outside CRDTs too.
+The clock is [a package of its own](https://pub.dev/packages/hlc_dart), with zero
+dependencies, so you can use it outside CRDTs too.
 
 ```sh
 dart pub add hlc_dart
@@ -56,22 +55,9 @@ dart pub add hlc_dart
 
 <RecipeSnippet id="hybrid-clock" file="main.dart" region="imports,clock" />
 
-`isConcurrentWith` only checks that two timestamps are equal: the clock alone
-cannot tell that two events are concurrent (see the note above).
-
-What it offers:
-
-- local events, and messages exchanged between peers;
-- a total order that respects causality (`compareTo`, `<`, `>`, `max`, `min`);
-- serialization to and from 64-bit integers (`toInt64` / `fromInt64`);
-- a compact 8-byte big-endian form (`toUint8List` / `fromUint8List`), used as a
-  building block of larger binary frames, such as `OperationId` in `crdt_lf`;
-- a full counter moves `l` forward by 1 ms, so the 8-byte form never wraps;
-- drift detection;
-- mutable and immutable methods for every operation.
-
-A [complete example](https://github.com/MattiaPispisa/crdt/blob/main/packages/core/hlc/example/main.dart)
-is in the repository, and so are the
+It also gives the clock as 8 bytes, to put inside a larger message, and it can
+refuse a remote clock that is too far in the future. See the
+[API reference](https://pub.dev/documentation/hlc_dart/latest/) and the
 [benchmarks](../benchmarks/hlc.mdx).
 
 <NextSteps

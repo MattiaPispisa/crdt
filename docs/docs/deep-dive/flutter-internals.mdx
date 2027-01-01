@@ -9,25 +9,19 @@ import NextSteps from '@site/src/components/NextSteps';
 
 ## Document-level widgets
 
-`crdt_lf` exposes a `CRDTDocument.updates` broadcast stream that fires on any
-local edit, applied remote change or snapshot import (see
-[Reactivity](./reactivity.mdx)). `CrdtProvider` exposes the document through
-`provider` and bridges `updates`, so provider dependents (`context.watch` /
-`context.select`, and the widgets built on them) rebuild on their own.
+`CRDTDocument.updates` fires on any local edit, applied remote change or snapshot
+import (see [Reactivity](./reactivity.mdx)). `CrdtProvider` exposes the document
+through `provider` and listens to that stream, so everything that reads the
+document with `context.watch` or `context.select` rebuilds on its own.
 
 ## Handler-scoped widgets
 
-Handler-scoped widgets rebuild only when a per-handler signal changes: the `O(1)`
-`CRDTDocument.revisionForHandler(id)`, a monotonic revision that grows on every
-change applied to the open handler (local or imported), and on snapshot imports
-carrying its state. The widgets find the handler among the open ones, so open
-it before you build them.
+These widgets rebuild only when the revision of their handler changes:
+`CRDTDocument.revisionForHandler(id)`, which costs `O(1)` to read.
 
-With `nested: true`, the ids and revisions of the handler and of the
-descendants its open containers reference (`ContainerHandler.childRefs`) are
-folded into one hash, so structural changes (a child added or removed) are
-detected too. This check visits every descendant it reaches, so its cost grows
-with the tree.
+With `nested: true`, the ids and revisions of the handler and of its descendants
+become one hash, so a child added or removed is detected too. This check visits
+the whole tree, so its cost grows with it.
 
 `CrdtHandlerSelector` does not use the revision. It runs its `selector` on every
 document update and rebuilds when the result changes (`==`), so its cost is the
@@ -41,11 +35,9 @@ subscribe to the handler's own `watch()` stream, which says **what** each change
 did (see [Handler deltas](./handler-deltas.mdx)), and they keep a projection
 instead of reading the value again.
 
-They share one piece of bookkeeping, `HandlerDeltaSubscription`: which handler
-to follow, where the last read sits in the stream, and which events that read
-already covers. A `HandlerReset` means "the base moved, read it again". The read
-comes back with the point of the stream it reflects, so no event is ever applied
-twice.
+They share one piece of bookkeeping, `HandlerDeltaSubscription`: it knows which
+events the last read already covers, so no event is ever applied twice. See
+[How an editor is bound](./editor-binding.mdx).
 
 ## The text field checks itself
 

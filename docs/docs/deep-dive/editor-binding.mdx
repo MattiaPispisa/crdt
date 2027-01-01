@@ -1,105 +1,64 @@
 ---
-title: Editor bindings
-description: The layers between a handler and an editor — subscription, binding, binder.
+title: How an editor is bound
+description: The layers between a handler and an editor, and what happens on a remote change and on a local edit.
 ---
 
 import NextSteps from '@site/src/components/NextSteps';
 
-# Editor bindings
+# How an editor is bound
 
-An editor keeps a document model of its own: a `TextEditingController`, a
-Quill `Document`, the nodes of a block editor. To make it collaborative, that
+An editor keeps a document model of its own: the text of a
+`TextEditingController`, the `Document` of Quill. To make it collaborative, that
 model and a handler must stay in step in both directions. This page shows the
-layers that do it in `crdt_lf_flutter`.
+layers of `crdt_lf_flutter` that do it.
 
 ## The layers
 
 ```mermaid
 graph TB
-    H["<b>Handler</b> — crdt_lf<br/>DeltaProvider#lt;V, D#gt;<br/>value + watch() stream"]
+    H["<b>Handler</b> — crdt_lf<br/>value + watch() stream"]
     S["<b>HandlerDeltaSubscription</b><br/>where the editor is, where the handler is"]
-    B["<b>CrdtEditorBinding#lt;V, D#gt;</b> — pure Dart<br/>onReset · onRemoteDelta · verifyProjection · push"]
-    BI["<b>CrdtEditorBinder</b> — widget<br/>ambient document, lifecycle, delete"]
-    E["<b>TextFieldEngine</b> — private<br/>the loop of a TextEditingController"]
+    B["<b>CrdtEditorBinding</b><br/>the sync protocol"]
+    BI["<b>CrdtEditorBinder</b> — widget<br/>document, lifecycle, delete"]
+    E["<b>TextFieldEngine</b> — private"]
     Q["<b>CrdtQuillBinder</b> + <b>CrdtQuillBinding</b><br/>crdt_lf_quill"]
     TF["<b>CrdtTextFieldBuilder</b><br/><b>CrdtRichTextFieldBuilder</b>"]
     QC[QuillController]
     TC[TextEditingController]
 
-    H -->|HandlerUpdate#lt;D#gt;| S
+    H -->|HandlerUpdate| S
     S --> B
-    B -->|used by| BI
-    B -->|used by| E
+    B --> BI
+    B --> E
     BI --> Q
     E --> TF
     Q --> QC
     TF --> TC
 ```
 
-From the bottom:
+- **The handler** publishes a stream of updates: a **delta** says what one change
+  did, a **reset** says to read the value again. See
+  [Handler deltas](./handler-deltas.mdx).
+- **The subscription** counts how far the editor and the handler are in that
+  stream. A batch of changes is handed out one event at a time, so the editor
+  can be behind for a moment: it is in the middle of a **burst**. A read returns
+  the value together with its point in the stream, so no event is applied twice.
+- **The binding** is the sync protocol. It knows neither widgets nor any
+  specific editor. It gives the editor a whole value (`onReset`) or one change
+  (`onRemoteDelta`), and it takes the local edits (`push`).
+- **The binder** attaches a binding to the document in scope and to the life of
+  a widget. It shows another widget when the handler is deleted. A change of the
+  handler moves the editor through the binding, never through a rebuild.
 
-| Layer | Its job | Knows Flutter? | Knows an editor? |
-| --- | --- | --- | --- |
-| `DeltaProvider<V, D>` | the handler: a value `V`, and a stream of what each change did (`D`) | no | no |
-| `HandlerDeltaSubscription` | follows that stream, and counts where the editor and the handler are | no | no |
-| `CrdtEditorBinding` | the sync protocol: reset, delta, check, echo | no | no |
-| `CrdtEditorBinder` | ties a binding to the document in scope and to the widget lifecycle | yes | no |
-| an adapter | turns the protocol into calls on one editor | yes | yes |
-
-In one sentence each:
-
-- **Binding**: the sync protocol (reset, delta, check, echo), independent of
-  any widget or editor.
-- **Binder**: attaches a binding to the ambient document and to the life of a
-  widget.
-- **Engine**: a complete editor loop for Flutter's `TextEditingController`,
-  built on the binding. Only the two text fields of the package use it.
-
-## The handler and the subscription
-
-A handler that publishes deltas mixes in `DeltaProvider<V, D>`: its `value`,
-and `watch()`, a stream of `HandlerUpdate<D>`. An update is either a
-`HandlerDelta` (one change, with what it did) or a `HandlerReset` (read the
-value again). See [Handler deltas](./handler-deltas.mdx).
-
-`HandlerDeltaSubscription` sits on that stream for one consumer. It keeps two
-numbers:
-
-- `synced`: the last point of the stream the editor accounts for.
-- `publishedSeq`: the last point the handler has published.
-
-A batch of changes publishes at once and is handed out one event at a time,
-so `publishedSeq` can be ahead of `synced` for a moment: the editor is in the
-middle of a burst. `readSynced()` reads the value and moves `synced` to the
-point that value reflects, in one step, so no event is applied twice. The
-subscription decides nothing about what to do with the value: that is the job
-of the layer above.
-
-## The binding: `CrdtEditorBinding<V, D>`
-
-The binding keeps one editor and one handler in step, both ways. It has no
-widget, and it knows no editor. It depends on `crdt_lf` and on the
-subscription only.
-
-Its contract with the editor is three callbacks and one method:
-
-| Member | Direction | What it does |
-| --- | --- | --- |
-| `onReset(value, cause)` | handler → editor | replaces the whole content (`initial`, `deltasMissed`, …) |
-| `onRemoteDelta(event)` | handler → editor | applies one change |
-| `verifyProjection()` | check | a cheap test (a length): on `false` the binding reads the handler and calls `onReset(deltasMissed)` |
-| `push(write, isEcho:, ownStep:)` | editor → handler | writes one local edit |
-
-### A remote change
+## A remote change
 
 ```mermaid
 sequenceDiagram
-    autonumber
     participant H as Handler
     participant B as CrdtEditorBinding
     participant E as Editor
 
-    H->>B: HandlerDelta (seq n)
+    H->>B: HandlerDelta
     B->>E: onRemoteDelta(event)
     B->>E: verifyProjection()
     alt the editor agrees
@@ -111,134 +70,49 @@ sequenceDiagram
     end
 ```
 
-The check runs only once the editor has caught up with the stream: in the
-middle of a burst, a length that does not match yet is not an error.
+The editor is moved by deltas, so the binding checks the result.
+`verifyProjection` is a cheap test, such as a length. It runs only once the
+editor has caught up with the stream: in the middle of a burst, a length that
+does not match yet is normal.
 
-### A local edit: `push`
+## A local edit
 
-`push` is the delicate part. Delta delivery is **synchronous**, so the write
-produces its own echo at once, while it runs. The binding drops every delta
-that arrives during the push: the echo, and also the delayed flush of an outer
-`runInTransaction`. Then it checks three things:
+Delta delivery is **synchronous**, so a write produces its own echo while it
+runs. The binding drops every delta that arrives during the `push`. Then it
+checks that it dropped only the echo:
 
 ```mermaid
 flowchart TD
     P["push(write)"] --> W["run the write<br/>drop every delta it causes"]
-    W --> M["mark the editor as synced<br/>with the handler"]
-    M --> Q1{"was the editor behind<br/>(in a burst)?"}
-    Q1 -->|yes| R["read the handler<br/>onReset(deltasMissed)"]
+    W --> Q1{"was the editor behind<br/>(in a burst)?"}
+    Q1 -->|yes| R["read the handler again<br/>onReset"]
     Q1 -->|no| Q2{"did a reset arrive<br/>during the write?"}
-    Q2 -->|yes| R2["read the handler<br/>onReset(that cause)"]
+    Q2 -->|yes| R
     Q2 -->|no| Q3{"isEcho(dropped):<br/>only my own write?"}
-    Q3 -->|no, someone else's<br/>change was dropped| R
+    Q3 -->|no| R
     Q3 -->|yes| V["verifyProjection()"]
 ```
 
-- **Behind**: the editor was in the middle of a burst, so marking it synced
-  would skip events. It reads the handler instead.
-- **A reset during the write**: a value read in the middle of the write cannot
-  hold the edit, so it reads again after it.
-- **A foreign change**: a watcher can write back from inside your write, and
-  its delta is dropped with your echo. `isEcho` looks at the dropped deltas
-  and says if they are only your write. It catches a foreign change that keeps
-  the length (a format, an embed update), which `verifyProjection` cannot.
+The last question matters because a listener can write back from inside your
+write. Its delta is then dropped with your echo. `isEcho` also catches a change
+that keeps the length, such as a format, which `verifyProjection` cannot see.
 
-`ownStep` makes the write an undo step of its own on a `CRDTUndoManager`,
-apart from the typing around it. Pass it for a format.
+## Two editors on the same binding
 
-## The binder: `CrdtEditorBinder<V, D>`
+**The text fields.** `CrdtTextFieldBuilder` and `CrdtRichTextFieldBuilder` share
+one private engine, which owns a binding and the controller. On a local edit, it
+compares the controller's text with the text it knows, and pushes the
+difference. While an input method (IME) composes a character it writes nothing.
+It writes the text when the composition ends, moved past any remote change that
+came in. On a remote change it applies the delta, then puts the caret and the
+selection back through their Fugue anchors: positions tied to an element, not to
+an index.
 
-The binder runs a binding inside the widget tree. It does not sync anything
-itself.
-
-- In `build` it calls `binding.attach(document, id)`. That covers a new
-  document and a new `id` alike, so there is no `didUpdateWidget`. The first
-  `onReset` runs inside `build`: it must not call `setState`.
-- It rebuilds only when its parent does, or when the handler is deleted. A
-  change of the handler moves the editor through the binding, never through a
-  rebuild.
-- When the handler is deleted, it detaches the binding, shows
-  `deletedBuilder` and clears the selection anchors.
-- With `anchors`, it wraps the editor in a `SelectionAnchorsFocus`, so the
-  anchors of the selection are published only while the focus is inside the
-  editor.
-- It calls the callbacks through `widget`, so they are always the ones of the
-  latest build.
-- It throws inside a `CrdtHistoryScope`: an editor always writes to the live
-  document.
-
-## Two adapters on the same binding
-
-### The text fields: `TextFieldEngine`
-
-`CrdtTextFieldBuilder` and `CrdtRichTextFieldBuilder` share a private engine.
-It owns a `CrdtEditorBinding`, not a binder. The fields create the controller
-during the first reset, and the binder gives the editor to `builder` already
-built, so its scheme does not fit. The fields attach in `build` and handle
-the delete themselves.
-
-The engine holds what both fields share:
-
-- it creates the controller, owns it and listens to it;
-- **local edit**: it diffs the text it knows with the controller's text, puts
-  the edit where the user typed inside a run of equal characters, and calls
-  `push`;
-- **IME**: while a composition is open it writes nothing, and it commits the
-  composition when it ends, rebased over any remote change that came in;
-- **remote change**: it applies the delta to the text it knows instead of
-  reading the whole handler, and puts the caret and the selection back through
-  their Fugue anchors;
-- the embeds (U+FFFC) that a new controller value would overwrite.
-
-What differs (plain text or spans, how to write, how to show formats) it asks
-the field, through a private `TextFieldContent<C, D>` interface.
-
-### Quill: `CrdtQuillBinder` + `CrdtQuillBinding`
-
-Quill has its own controller and model (`Document` and `Delta`), so it uses
-the binder directly, with no engine:
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant Q as QuillController
-    participant A as CrdtQuillBinding
-    participant B as CrdtEditorBinding
-    participant H as CRDTFugueRichTextHandler
-
-    Note over Q,H: local edit
-    Q->>A: compose(delta, local)
-    A->>A: drop what the handler refuses (onUnsupported)
-    A->>B: push(writer.write, isEcho, ownStep if format)
-    B->>H: write the RichTextDelta
-    H-->>B: echo (dropped)
-
-    Note over Q,H: remote change
-    H->>B: HandlerDelta(RichTextDelta)
-    B->>A: onRemoteDelta
-    A->>Q: compose(quill delta, remote)
-```
-
-- `CrdtQuillBinder` is the widget. It builds a
-  `CrdtEditorBinder<List<RichTextSpan>, RichTextDelta>` and passes it the
-  callbacks of `CrdtQuillBinding`.
-- `CrdtQuillBinding` is the adapter. Mind the name: it is **not** a
-  `CrdtEditorBinding`, it holds one.
-  - `onReset` diffs the Quill document with the spans and composes the
-    difference as a silent change, so the selection stays where it is.
-  - `onRemoteDelta` turns the `RichTextDelta` into a Quill `Delta` and
-    composes it as a remote change.
-  - a local edit reaches it through a subclass of Quill's `Document`. It
-    filters out what the handler refuses (`checkEmbed`, `checkAttribute`), turns
-    the rest into a `RichTextDelta`, and pushes it with a `RichTextWriter` and a
-    `RichTextEcho`.
-
-`RichTextWriter` and `RichTextEcho` are public in `crdt_lf_flutter` so that
-another adapter can use them: the first writes a `RichTextDelta` into the
-handler, the second tells the echo of that write apart.
-
-The [API reference](https://pub.dev/documentation/crdt_lf_flutter/latest/crdt_lf_flutter/CrdtEditorBinding-class.html)
-describes the callbacks and the `push` options.
+**Quill.** `CrdtQuillBinder` is the widget, and `CrdtQuillBinding` translates
+between the two delta formats. A remote change becomes a Quill `Delta`, composed
+as a remote change. A local edit is caught in Quill's `Document`: what the
+handler refuses is filtered out, and the rest is pushed as a `RichTextDelta`. A
+reset composes only the difference, so the selection stays where it is.
 
 <NextSteps
   items={[
