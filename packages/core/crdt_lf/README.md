@@ -115,7 +115,7 @@ The program is a [recipe](https://mattiapispisa.it/crdt/docs/recipes/two-peers),
 - [Open a replica](https://mattiapispisa.it/crdt/docs/connectors/replica): document, storage and sync in one call
 - [Deep dive](https://mattiapispisa.it/crdt/docs/deep-dive): transactions, deltas, state cache, snapshots,
   binary format, …
-- [Migrations](https://mattiapispisa.it/crdt/docs/migrations): one guide for each major version
+- [Migrations](https://mattiapispisa.it/crdt/docs/migrations): one guide for each upgrade
 - [Benchmarks](https://mattiapispisa.it/crdt/docs/benchmarks/crdt_lf)
 
 ## Contributing

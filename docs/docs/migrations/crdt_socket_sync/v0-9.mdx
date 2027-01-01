@@ -5,6 +5,9 @@ description: The version and capability handshake; crdt_lf 5.0 is required. A 0.
 
 # crdt_socket_sync 0.8.x → 0.9.0
 
+**Stored documents open as they are:** `crdt_lf` 5.0 keeps the bytes of changes
+and snapshot blobs.
+
 **A 0.8.x peer still connects.** Both handshake fields this release adds are
 optional on read: a frame without them is read as protocol version 1 and as a
 peer that states no capabilities, which is what a 0.8.x peer meant. So the two

@@ -117,7 +117,7 @@ and
 - [Plugins and awareness](https://mattiapispisa.it/crdt/docs/connectors/sync/plugins),
   [connection and errors](https://mattiapispisa.it/crdt/docs/connectors/sync/connection),
   [compatibility](https://mattiapispisa.it/crdt/docs/connectors/sync/compatibility)
-- [Migrations](https://mattiapispisa.it/crdt/docs/migrations): one guide for each major version
+- [Migrations](https://mattiapispisa.it/crdt/docs/migrations): one guide for each upgrade
 
 ## Examples
 

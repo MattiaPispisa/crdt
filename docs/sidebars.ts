@@ -134,7 +134,11 @@ const sidebars: SidebarsConfig = {
       {
         type: 'category',
         label: 'crdt_lf',
-        items: ['migrations/crdt_lf/v5-0', 'migrations/crdt_lf/v4-0'],
+        items: [
+          'migrations/crdt_lf/v5-6',
+          'migrations/crdt_lf/v5-0',
+          'migrations/crdt_lf/v4-0',
+        ],
       },
       {
         type: 'category',
