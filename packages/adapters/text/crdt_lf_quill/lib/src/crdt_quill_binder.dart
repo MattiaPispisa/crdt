@@ -21,7 +21,7 @@ import 'package:flutter_quill/flutter_quill.dart';
 ///
 /// A change that arrives during a build reaches [controller] at the end of
 /// the frame. The [guide](https://mattiapispisa.it/crdt/docs/connectors/flutter/editors/quill)
-/// covers units, attributes, embeds and the last newline.
+/// covers the setup, embeds, undo and remote cursors.
 ///
 /// Throws a `FlutterError` when [id] is not a rich text handler.
 class CrdtQuillBinder extends StatefulWidget {

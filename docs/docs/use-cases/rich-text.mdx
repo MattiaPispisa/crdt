@@ -139,9 +139,8 @@ Two ways to put it on screen, depending on what your users need:
   paints them. See [Text fields](../connectors/flutter/text-fields.mdx#rich-text).
 - **A full editor** (headings, lists, images, a toolbar):
   [`crdt_lf_quill`](../connectors/flutter/editors/quill.mdx) binds a
-  flutter_quill editor to the handler. For another editor, the
-  [editor binding](../connectors/flutter/editors/index.mdx) gives you the
-  sync loop.
+  flutter_quill editor to the handler. For another editor, see
+  [Editors](../connectors/flutter/editors/index.mdx).
 
 ### The flutter_quill example
 
@@ -209,7 +208,7 @@ Type in one editor and make a word bold in the other: both
 pages converge. In an app, replace the two `listen` calls with a
 [sync client](../connectors/sync/index.mdx). The
 [flutter_quill page](../connectors/flutter/editors/quill.mdx) covers
-attributes, embeds, undo and the limits. For one editor that is saved on the
+embeds, undo and remote cursors. For one editor that is saved on the
 device, with undo, copy the
 [flutter_quill recipe](../recipes/quill-editor.mdx).
 

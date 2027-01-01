@@ -53,8 +53,8 @@ The text of `CrdtTextFieldBuilder` is **derived**: it is moved by deltas, not
 read from the handler. So after each change it compares its length with the
 handler's (`O(1)` for Fugue), and reads the handler again on a mismatch. In
 debug builds it also compares the whole value, while
-`debugVerifyCrdtTextFieldProjection` is `true`. The Quill binding does the same
-(see [Projection check](../connectors/flutter/editors/quill.mdx#projection-check)).
+`debugVerifyCrdtTextFieldProjection` is `true`. The Quill binding does the
+same, with the flag `debugVerifyCrdtQuillProjection`.
 
 <NextSteps
   items={[

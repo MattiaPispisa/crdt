@@ -19,7 +19,7 @@ so several peers edit the same page, with bold, links, headings and lists.
 
 </div>
 
-> **📖 The full guide — embeds, undo, remote cursors, limits — is on [mattiapispisa.it/crdt](https://mattiapispisa.it/crdt/docs/connectors/flutter/editors/quill).**
+> **📖 The full guide — embeds, undo, remote cursors — is on [mattiapispisa.it/crdt](https://mattiapispisa.it/crdt/docs/connectors/flutter/editors/quill).**
 
 ## Features
 
@@ -205,7 +205,7 @@ shows two editors on two simulated peers, with each other's cursors.
 ## Documentation
 
 - [flutter_quill guide](https://mattiapispisa.it/crdt/docs/connectors/flutter/editors/quill): usage, embeds,
-  undo, remote cursors, limits
+  undo, remote cursors
 - [Rich text](https://mattiapispisa.it/crdt/docs/use-cases/rich-text): the handler under the editor
 - [Benchmarks](https://mattiapispisa.it/crdt/docs/benchmarks/crdt_lf_quill)
 
