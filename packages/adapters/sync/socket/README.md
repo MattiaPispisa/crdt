@@ -1,6 +1,7 @@
 # CRDT Socket Sync
 
-[![crdt_socket_sync_badge][crdt_socket_sync_badge]](https://pub.dev/packages/crdt_socket_sync) [![pub points][pub_points]][pub_link]
+[![crdt_socket_sync_badge][crdt_socket_sync_badge]](https://pub.dev/packages/crdt_socket_sync)
+[![pub points][pub_points]][pub_link]
 [![pub likes][pub_likes]][pub_link]
 [![codecov][codecov_badge]][codecov_link]
 [![ci_badge][ci_badge]][ci_link]
@@ -25,12 +26,12 @@ server, relay_client, relay_server, replica).
 ## Features
 
 - 🔄 **Two modes**: a server that understands the documents, or a **relay** that only stores and forwards
-- 🧩 **Plugs into your backend**: [Dart Frog](https://pub.dev/packages/crdt_socket_sync_dart_frog), [Serverpod](https://pub.dev/packages/crdt_socket_sync_serverpod), `dart:io`, or a relay in any language
+- 🧩 **Plugs into your backend**: [Dart Frog](https://pub.dev/packages/crdt_socket_sync_dart_frog), [Serverpod](https://pub.dev/packages/crdt_socket_sync_serverpod), or plain `dart:io`
 - 💾 **Offline first**: `CRDTReplica` opens the document, its storage and its client in the right order
 - 📡 **Automatic reconnection**, with ping/pong liveness checks
 - 🗜️ **History pruning**: snapshots that shorten the log; on a server that understands the documents you turn it on
 - 🤝 **Version and capability handshake**: an incompatible client is refused at connect time
-- 👥 **Awareness plugin**: presence and remote cursors; write your own plugins too
+- 👥 **Awareness plugin**: presence and remote cursors
 - 📦 **Pluggable compression**
 - ➕ **…and more**: everything else is in the [documentation][docs_link]
 

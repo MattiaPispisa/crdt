@@ -101,12 +101,33 @@ The complete example, tested in CI:
 - [Open a replica](https://mattiapispisa.it/crdt/docs/connectors/replica): the document, its storage and its client together
 - [Sync overview](https://mattiapispisa.it/crdt/docs/connectors/sync): central, relay and peer-to-peer
 
-## Example
+## Examples
 
 - [`example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/webrtc/example):
   the signaling server
 - [`flutter_example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/webrtc/flutter_example):
   a Flutter app that edits one note with the other peers
+- [Ninja Greyhound](https://github.com/MattiaPispisa/crdt/tree/main/apps/ninja_greyhound):
+  a full peer-to-peer markdown editor, with rooms that have a password
+  ([live](https://mattiapispisa.it/crdt/ninja_greyhound/))
+
+## Roadmap
+
+<div align="center">
+
+[![Roadmap: done, in progress, to do][roadmap_badge]][roadmap_link]
+
+</div>
+
+🗺️ The [project board](https://github.com/users/MattiaPispisa/projects/1) shows what is done, what is in progress and
+what comes next, for this package and the rest of the workspace. Missing something?
+[Open an issue](https://github.com/MattiaPispisa/crdt/issues/new/choose): requests go on the board too.
+
+## Apps
+
+## Packages
+
+Other bricks of the crdt "system" are:
 
 [crdt_webrtc_sync_badge]: https://img.shields.io/pub/v/crdt_webrtc_sync.svg
 [license_badge]: https://img.shields.io/badge/license-MIT-blue.svg
@@ -122,3 +143,5 @@ The complete example, tested in CI:
 [pub_publisher_link]: https://pub.dev/packages?q=publisher%3Amattiapispisa.it
 [docs_badge]: https://img.shields.io/badge/%F0%9F%93%96%20Read%20the%20full%20documentation-mattiapispisa.it%2Fcrdt-d04848?style=for-the-badge
 [docs_link]: https://mattiapispisa.it/crdt/docs/connectors/sync/peer-to-peer
+[roadmap_badge]: https://img.shields.io/badge/%F0%9F%97%BA%EF%B8%8F%20Roadmap-done%20%C2%B7%20in%20progress%20%C2%B7%20to%20do-d04848?style=for-the-badge
+[roadmap_link]: https://github.com/users/MattiaPispisa/projects/1

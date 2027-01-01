@@ -104,7 +104,7 @@ The program is a [recipe](https://mattiapispisa.it/crdt/docs/recipes/two-peers),
 | You want to | Add |
 | --- | --- |
 | keep the document on the device | [`crdt_lf_hive`](https://pub.dev/packages/crdt_lf_hive), [`crdt_lf_sqlite`](https://pub.dev/packages/crdt_lf_sqlite), [`crdt_lf_drift`](https://pub.dev/packages/crdt_lf_drift), … ([all the adapters](https://mattiapispisa.it/crdt/docs/connectors/persistence/adapters)) |
-| sync it with other peers | [`crdt_socket_sync`](https://pub.dev/packages/crdt_socket_sync), served from [Dart Frog](https://pub.dev/packages/crdt_socket_sync_dart_frog) or [Serverpod](https://pub.dev/packages/crdt_socket_sync_serverpod) |
+| sync it with other peers | [`crdt_socket_sync`](https://pub.dev/packages/crdt_socket_sync), served from [Dart Frog](https://pub.dev/packages/crdt_socket_sync_dart_frog) or [Serverpod](https://pub.dev/packages/crdt_socket_sync_serverpod); peer to peer, [`crdt_webrtc_sync`](https://pub.dev/packages/crdt_webrtc_sync) |
 | show it in Flutter | [`crdt_lf_flutter`](https://pub.dev/packages/crdt_lf_flutter), and [`crdt_lf_quill`](https://pub.dev/packages/crdt_lf_quill) for a rich text editor |
 
 ## Documentation

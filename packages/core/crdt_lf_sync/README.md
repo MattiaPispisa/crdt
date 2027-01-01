@@ -12,6 +12,12 @@
 transport you choose.** The sync protocol, its three modes, its plugins and
 its session hosts: you add the connection.
 
+An app installs a ready-to-use package:
+[`crdt_socket_sync`](https://pub.dev/packages/crdt_socket_sync),
+[`crdt_webrtc_sync`](https://pub.dev/packages/crdt_webrtc_sync),
+[`crdt_socket_sync_dart_frog`](https://pub.dev/packages/crdt_socket_sync_dart_frog) or
+[`crdt_socket_sync_serverpod`](https://pub.dev/packages/crdt_socket_sync_serverpod).
+
 <div align="center">
 
 [![Read the full documentation][docs_badge]][docs_link]

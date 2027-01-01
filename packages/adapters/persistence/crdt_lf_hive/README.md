@@ -56,8 +56,9 @@ Every change is written down from there on. This package re-exports the whole
 [`crdt_lf_persistence`](https://pub.dev/packages/crdt_lf_persistence) API, so it
 is the only storage package your `pubspec.yaml` needs.
 
-[Greyhound Markdown](https://mattiapispisa.it/crdt/greyhound_markdown/) keeps its rooms in the browser with this
-adapter.
+[Greyhound Markdown](https://mattiapispisa.it/crdt/greyhound_markdown/) and
+[Ninja Greyhound](https://mattiapispisa.it/crdt/ninja_greyhound/) keep their
+rooms on the device with this adapter.
 
 ## Documentation
 

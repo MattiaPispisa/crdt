@@ -1,16 +1,16 @@
 # CRDT Socket Sync — Serverpod
 
-[![crdt_socket_sync_serverpod_badge][crdt_socket_sync_serverpod_badge]](https://pub.dev/packages/crdt_socket_sync_serverpod) [![pub points][pub_points]][pub_link]
+[![crdt_socket_sync_serverpod_badge][crdt_socket_sync_serverpod_badge]](https://pub.dev/packages/crdt_socket_sync_serverpod)
+[![pub points][pub_points]][pub_link]
 [![pub likes][pub_likes]][pub_link]
 [![codecov][codecov_badge]][codecov_link]
-[![ci_badge]][ci_link]
+[![ci_badge][ci_badge]][ci_link]
 [![License: MIT][license_badge]][license_link]
 [![pub publisher][pub_publisher]][pub_publisher_link]
 
-Serve [`crdt_socket_sync`](https://pub.dev/packages/crdt_socket_sync) sessions
-from a [**Serverpod**](https://serverpod.dev) web server: your
-[`crdt_lf`](https://pub.dev/packages/crdt_lf) documents stay in sync through the
-pod you already have.
+Serve [`crdt_lf`](https://pub.dev/packages/crdt_lf) sync from a
+[**Serverpod**](https://serverpod.dev) web server, in central and relay mode:
+your documents stay in sync through the pod you already have.
 
 <div align="center">
 

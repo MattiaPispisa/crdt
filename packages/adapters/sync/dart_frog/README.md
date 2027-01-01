@@ -1,9 +1,10 @@
 # CRDT Socket Sync — Dart Frog
 
-[![crdt_socket_sync_dart_frog_badge][crdt_socket_sync_dart_frog_badge]](https://pub.dev/packages/crdt_socket_sync_dart_frog) [![pub points][pub_points]][pub_link]
+[![crdt_socket_sync_dart_frog_badge][crdt_socket_sync_dart_frog_badge]](https://pub.dev/packages/crdt_socket_sync_dart_frog)
+[![pub points][pub_points]][pub_link]
 [![pub likes][pub_likes]][pub_link]
 [![codecov][codecov_badge]][codecov_link]
-[![ci_badge]][ci_link]
+[![ci_badge][ci_badge]][ci_link]
 [![License: MIT][license_badge]][license_link]
 [![pub publisher][pub_publisher]][pub_publisher_link]
 
