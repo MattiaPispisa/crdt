@@ -1,7 +1,7 @@
 ---
 title: Handlers in a document
 sidebar_label: Handlers
-description: Open, find, rebuild and delete the handlers of a document.
+description: Open, find and delete the handlers of a document.
 ---
 
 import NextSteps from '@site/src/components/NextSteps';
@@ -12,9 +12,7 @@ A document holds its data in **handlers**. A handler has an **id**, unique in
 the document, and a **kind** (text, list, map, …). Peers find the same data
 through the same id, so every peer must open an id with the same kind.
 
-Which handler fits which data is the subject of
-[Use cases](../use-cases/index.mdx). This page is about how the document keeps
-them.
+To choose a handler, see [Use cases](../use-cases/index.mdx).
 
 ## Open a handler
 
@@ -29,47 +27,30 @@ final note = CRDTFugueTextHandler(doc, 'note');
 final same = doc.handler(CRDTFugueTextHandler.spec, 'note'); // identical(note, same)
 ```
 
-| Call | When the id is already open |
-| --- | --- |
-| a constructor | throws `HandlerAlreadyRegisteredException` |
-| `doc.handler(spec, id)` | returns the open handler; throws when it is open as another kind or with other formats, or deleted |
+On an id that is already open, a constructor throws. `doc.handler` returns the
+open handler, and throws when it is of another kind or was deleted.
 
 A **spec** names a kind: `CRDTFugueTextHandler.spec`, or
 `CRDTListHandler.spec<Todo>('todo-list')` for a generic handler, which needs a
 tag of yours. See [Handler specs](../deep-dive/handler-specs.mdx).
 
-A handler you open is empty until changes reach it. Opening one writes
-nothing, so every peer can open the same ids at startup.
+Opening a handler writes nothing, so every peer can open the same ids at
+startup. It is empty until changes reach it.
 
 ## Find a handler
 
 `doc.handlerById(id)` returns the handler open under an id, or `null`.
 
-In a tree of handlers, `doc.roots()` gives the entry points: the open handlers
-that no container references. `doc.resolveHandler(ref)` follows a reference. It
-opens the handler when needed, and returns `null` when the kind is unknown or
-the handler was deleted (see [Nested data](../use-cases/containers.mdx)).
+In a tree of handlers, `doc.roots()` gives the entry points, and
+`doc.resolveHandler(ref)` follows a reference (see
+[Nested data](../use-cases/containers.mdx)).
 
 ## Kinds a peer has never opened
 
-A peer that receives changes for a handler it never opened can still rebuild
-it, as long as it knows the **kind**. A document knows the kinds of the
-handlers it has opened, plus the ones you declare:
-
-```dart
-doc.register(CRDTMapRefHandler.spec);
-doc.register(CRDTListHandler.spec<Todo>('todo-list'));
-
-doc.reconstruct(); // opens every handler the data names, of a known kind
-```
-
-- `register(spec)` declares a kind without opening a handler. Use it on a peer
-  that only stores and forwards, or that waits for a subtree another peer
-  creates.
-- `reconstruct()` opens every handler of a known kind that the changes and the
-  snapshot name, and they all stay in memory. Reading a tree from a known
-  root, with `child` or `resolved`, works without it and opens only what it
-  reads (see [Nested data](../use-cases/containers.mdx)).
+A peer can receive data of a handler it never opened. It rebuilds that handler
+when it knows the **kind**: it has opened one of that kind, or you declared it
+with `doc.register(CRDTMapRefHandler.spec)`. See
+[The tree on another peer](../use-cases/containers.mdx#the-tree-on-another-peer).
 
 ## Delete a handler
 
@@ -78,14 +59,9 @@ doc.deleteHandler(note); // for every peer
 doc.isDeleted('note'); // true
 ```
 
-- A delete is **final**, and it wins over any concurrent edit. Every handler
-  reachable from the deleted one, through references, is deleted too.
-- A deleted handler is closed: its `watch()` stream ends, a write throws
-  `HandlerDeletedException`, and opening the id again throws.
-- `deleteHandlerRef(ref)` deletes from a reference, also when this peer cannot
-  build the handler.
-- The next snapshot leaves its state out, so a prune frees its data. Undo
-  cannot bring it back.
+A delete is **final**, for every peer, and it includes every handler reachable
+through references. Undo cannot bring it back. See
+[Deleting a child](../use-cases/containers.mdx#deleting-a-child).
 
 <NextSteps
   items={[

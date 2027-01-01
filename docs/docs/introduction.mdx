@@ -24,13 +24,13 @@ again, they merge on their own, and every user sees the same result.
 
 ## The problem
 
-Think of two people who edit the same note at the same time, on two phones.
-Alice adds a sentence at the start. Bob fixes a word at the end. One of them is
-on a train, with no network.
+Alice and Bob edit the same note at the same time, on two phones. Alice adds a
+sentence at the start. Bob fixes a word at the end. One of them is on a train,
+with no network.
 
 A classic app sends every edit to a server and lets the server decide. That
-needs the network for every keystroke, and when two edits collide the server
-usually keeps one and throws the other away.
+needs the network, and when two edits collide, the server usually keeps one and
+throws the other away.
 
 ## What a CRDT does
 
@@ -52,12 +52,10 @@ graph LR
     M --> R["the same note<br/>on both phones"]
 ```
 
-The merge rules depend on the kind of data. Text has to keep the letters of
-two people in a readable order. A set has to decide what happens when one user
-adds an item and another removes it at the same time. That is why this
-workspace has one **handler** per kind of data: you pick the handler that
-matches what your users edit. [Merge rules](./deep-dive/merge-rules/index.mdx)
-shows each rule at work, step by step, and why the result stays readable.
+The merge rules depend on the kind of data, so there is one **handler** for each
+kind: you pick the one that matches what your users edit.
+[Merge rules](./deep-dive/merge-rules/index.mdx) shows each rule at work, step
+by step.
 
 ## What you get
 
@@ -67,13 +65,15 @@ shows each rule at work, step by step, and why the result stays readable.
 | keep it on the device (Hive, SQLite, Drift) | [`crdt_lf_hive`](https://pub.dev/packages/crdt_lf_hive), [`crdt_lf_sqlite`](https://pub.dev/packages/crdt_lf_sqlite), [`crdt_lf_drift`](https://pub.dev/packages/crdt_lf_drift) |
 | send it to other peers over WebSocket | [`crdt_socket_sync`](https://pub.dev/packages/crdt_socket_sync) |
 | send it peer to peer, with no server that keeps it | [`crdt_webrtc_sync`](https://pub.dev/packages/crdt_webrtc_sync) |
-| send it over a transport of your own | [`crdt_lf_sync`](https://pub.dev/packages/crdt_lf_sync) |
 | serve the sync from Dart Frog or Serverpod | [`crdt_socket_sync_dart_frog`](https://pub.dev/packages/crdt_socket_sync_dart_frog), [`crdt_socket_sync_serverpod`](https://pub.dev/packages/crdt_socket_sync_serverpod) |
 | rebuild Flutter widgets when it changes | [`crdt_lf_flutter`](https://pub.dev/packages/crdt_lf_flutter) |
 | edit rich text in flutter_quill | [`crdt_lf_quill`](https://pub.dev/packages/crdt_lf_quill) |
 
-Every package does one job, and you add only the ones you need. The full list
-is on the [Packages](./packages.mdx) page.
+Add only the packages you need. The full list is on the
+[Packages](./packages.mdx) page. To write an adapter for another storage or
+transport, start from
+[`crdt_lf_persistence`](https://pub.dev/packages/crdt_lf_persistence) or
+[`crdt_lf_sync`](https://pub.dev/packages/crdt_lf_sync).
 
 ## See it working
 
@@ -87,26 +87,18 @@ live in the browser.
 
 ## How this documentation is organized
 
-- **[Getting started](./getting-started.mdx)**: install the package and write
-  your first document.
-- **[Can you trust it?](./trust.mdx)**: the promise every package keeps, the
-  tests that check it, and the coverage of each package.
-- **[Recipes](./recipes/index.mdx)**: complete setups to copy, each one run
-  by a test: a note on disk, a Flutter screen, a server and its clients.
-- **[The document](./document/index.mdx)**: what a document holds, and where
-  each task is explained.
-- **[Use cases](./use-cases/index.mdx)**: pick the handler for what your users
-  edit: text, rich text, lists, maps, nested data, aggregates.
-- **[Connectors](./connectors/index.mdx)**: plug the document into storage,
-  Flutter and the network.
-- **[Deep dive](./deep-dive/index.mdx)**: how it works inside: time, merge
-  rules, transactions, deltas, snapshots, the binary format.
-- **[Benchmarks](./benchmarks/index.mdx)**: how fast the hot paths are,
-  package by package.
+- **[Getting started](./getting-started.mdx)**: your first document.
+- **[Can you trust it?](./trust.mdx)**: the promise of the packages, and the
+  tests that check it.
+- **[Recipes](./recipes/index.mdx)**: complete setups to copy.
+- **[The document](./document/index.mdx)**: what a document holds.
+- **[Use cases](./use-cases/index.mdx)**: the handler for what your users edit.
+- **[Connectors](./connectors/index.mdx)**: storage, Flutter and the network.
+- **[Deep dive](./deep-dive/index.mdx)**: how it works inside.
+- **[Benchmarks](./benchmarks/index.mdx)**: how fast it is.
 - **[Migrations](./migrations/index.mdx)**: how to move to a new major version.
 
-The pages explain what to use and when. Every class and member, with its
-arguments, is in the API reference of each package, linked from
+Every class and member is in the API reference of its package, linked from
 [Packages](./packages.mdx).
 
 <NextSteps

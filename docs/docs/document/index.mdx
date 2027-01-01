@@ -16,57 +16,38 @@ the [handlers](../use-cases/index.mdx) live in it, the
 
 ## What it holds
 
-```mermaid
-graph TB
-    U([your code]) -->|insert, set, …| H
-    subgraph D["CRDTDocument"]
-        H["<b>Handlers</b><br/>text, list, map, … one per id"]
-        T["<b>Transaction</b><br/>operations → changes"]
-        C["<b>Clock</b><br/>peer id + HLC"]
-        L["<b>Change graph</b><br/>every change and what it depends on"]
-        S["<b>Snapshot</b><br/>the state the changes are replayed on"]
-        H -->|operations| T
-        C -.->|stamps| T
-        T -->|changes| L
-        S --- L
-    end
-    L <-->|exportChanges / importChanges| P([other peers])
-```
-
 - **Handlers.** Each handler is one value with its own merge rules, under an
   id: `CRDTFugueTextHandler(doc, 'note')`. See [Handlers](./handlers.mdx).
-- **Changes.** Every edit becomes an operation. A transaction turns the
-  operations into **changes**: the unit that peers exchange. See
-  [Changes and sync](./changes.mdx).
-- **The change graph.** Each change points at the changes it depends on. That
-  graph says which changes are concurrent, and what each peer has already seen.
+- **Changes.** Every edit becomes a **change**: the unit that peers exchange.
+  See [Changes and sync](./changes.mdx).
 - **The snapshot.** The state of every handler at one version, so the history
   before it can be dropped. See [Snapshots and history](./snapshots-history.mdx).
 - **The clock.** A [hybrid logical clock](../deep-dive/time-hlc.mdx) plus the
   peer id gives every change a unique, ordered id.
 
+How changes depend on each other, and how peers compare what they have, is in
+[Documents and changes](../deep-dive/documents-and-changes.mdx).
+
 ## Create one
 
 ```dart
 final doc = CRDTDocument(
-  documentId: 'note-42', // the resource: storage and sync route by it
-  peerId: devicePeerId, // the author of the changes written here
+  documentId: 'note-42', // which document this is
+  peerId: devicePeerId, // who writes here
 );
 ```
 
 - `documentId` names the resource: storage and sync route by it, and peers
   that share a document use the same one. Left out, it is random.
-- `peerId` is the author of every change this copy writes. Keep one per device
-  (see [Peer identity](../connectors/persistence/how-it-works.mdx#peer-identity)).
-  Left out, a new one is generated.
+- `peerId` is the author of every change this copy writes. Keep one per device:
+  see [Peer identity](../connectors/persistence/how-it-works.mdx#peer-identity).
 
 In an app you rarely call the constructor yourself:
 [`CRDTReplica.open`](../connectors/replica.mdx) and the
 [persistence adapters](../connectors/persistence/index.mdx) build the document,
 restore it and keep the same `peerId`.
 
-`dispose()` closes the document, the streams of its handlers and its undo
-managers. The events still waiting are delivered first.
+Call `dispose()` on a document you created yourself.
 
 ## Find your way
 
@@ -82,11 +63,8 @@ managers. The events still waiting are delivered first.
 
 `crdt_lf` throws an exception when the problem is in the data or in how it is
 used: the [API reference](https://pub.dev/documentation/crdt_lf/latest/) says
-which ones.
-
-These pages say **when** to use a member. Every member, with its arguments and
-defaults, is in the [API reference of `CRDTDocument`](https://pub.dev/documentation/crdt_lf/latest/crdt_lf/CRDTDocument-class.html).
-How it works inside is in the [deep dive](../deep-dive/index.mdx).
+which ones. Every member of a document is in the
+[reference of `CRDTDocument`](https://pub.dev/documentation/crdt_lf/latest/crdt_lf/CRDTDocument-class.html).
 
 <NextSteps
   items={[

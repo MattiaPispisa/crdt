@@ -7,9 +7,8 @@ import NextSteps from '@site/src/components/NextSteps';
 
 # Changes and sync
 
-Every edit of a handler becomes an **operation**. The document turns the
-operations into **changes**, adds them to its change graph and hands them out.
-A change is what travels to the other peers.
+Every edit of a handler becomes a **change**. Changes are what travels to the
+other peers.
 
 ## Transactions
 
@@ -25,29 +24,20 @@ doc.runInTransaction(() {
 }); // one update for the listeners, one undo step
 ```
 
-- `runInTransaction` returns what the callback returns. A nested call joins the
-  outer transaction.
-- Pass `origin` to tag the writes. The deltas they produce report it, so a
-  listener can skip its own echo (see
-  [Tagging a write](../deep-dive/handler-deltas.mdx#tagging-a-write)).
-- There is no rollback: when the callback throws, what it wrote before the
+- **There is no rollback.** When the callback throws, what it wrote before the
   throw is kept.
+- **Pass `origin` to tag the writes.** A listener can then
+  [skip its own echo](../deep-dive/handler-deltas.mdx#tagging-a-write).
 
-At the end, consecutive operations can be merged into fewer changes: typing a
-word inside one transaction can produce one change, not one per letter. How and when: see
-[Transactions](../deep-dive/transactions.mdx).
+One transaction can also produce fewer changes: a word typed inside it can
+become one change. [Transactions](../deep-dive/transactions.mdx) explains how.
 
 ## Where the document is
 
-- `version` is the **frontiers**: the latest changes, the ones nothing depends
-  on yet.
 - `getVersionVector()` says, for each peer, the newest of its changes this
-  document holds.
-- `revisionForHandler(id)` is a number that grows when the handler may read
-  differently. It is cheap: the signal to rebuild a view on.
-
-A sync layer sends its version vector to ask a peer for the changes it is
-missing.
+  document holds. A peer sends it to ask for the changes it is missing.
+- `revisionForHandler(id)` grows when the handler may read differently: the
+  cheap signal to rebuild a view on.
 
 ## Exchanging changes
 
@@ -63,24 +53,10 @@ bob.importChanges(missing); // returns how many were applied
   so sending too much is harmless.
 - **The order does not matter.** A change whose dependencies are missing is
   skipped, and can be imported again once they arrive.
-- **One change at a time is stricter.** `applyChange` throws a
-  `CausallyNotReadyException` when what the change depends on is missing.
-  `importChanges` skips that change instead, and returns how many it applied.
-- **For a transport of your own**, `localChanges` is the stream of the changes
-  this peer writes, and `binaryExportChanges` / `binaryImportChanges` carry
-  them as one compact blob.
-- **You rarely call these yourself.** A [sync client](../connectors/sync/index.mdx)
-  and a [persistence adapter](../connectors/persistence/index.mdx) do it for
-  you. Use them for a transport of your own, or in tests.
 
-The model behind it (operations, the DAG, frontiers, identity) is in
-[Documents and changes](../deep-dive/documents-and-changes.mdx). The bytes are
-in [Binary format](../deep-dive/binary-format.mdx).
-
-:::note
-`registerOperation`, `createChange` and `prepareMutation` are how a handler
-writes into the document. Your app code goes through the handlers instead.
-:::
+In an app you rarely call these yourself: a
+[sync client](../connectors/sync/index.mdx) and a
+[persistence adapter](../connectors/persistence/index.mdx) do it for you.
 
 <NextSteps
   items={[
@@ -93,6 +69,11 @@ writes into the document. Your app code goes through the handlers instead.
       title: 'Transactions',
       to: '/docs/deep-dive/transactions',
       description: 'How operations become changes.',
+    },
+    {
+      title: 'Documents and changes',
+      to: '/docs/deep-dive/documents-and-changes',
+      description: 'The graph of changes, and how peers compare it.',
     },
   ]}
 />

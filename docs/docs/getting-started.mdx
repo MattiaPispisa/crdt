@@ -67,18 +67,19 @@ Both peers write at the same spot while offline: that is a conflict.
 Nobody resolves the conflict by hand. Each insert stays whole, and the order of
 the two inserts comes from the peer ids, so every peer reads the same text.
 
-Importing the same change twice does nothing, so a peer can send everything it
-has without keeping track of what the other side already saw. In a real app
-[`crdt_socket_sync`](./connectors/sync/index.mdx) does this exchange for you.
+In a real app, a sync package does this exchange for you:
+[`crdt_socket_sync`](./connectors/sync/index.mdx) through a server, or
+[`crdt_webrtc_sync`](./connectors/sync/peer-to-peer.mdx), peer to peer. To see
+why the merge gives this result, read
+[Merge rules](./deep-dive/merge-rules/index.mdx).
 
 ## Live examples
 
 - [**Greyhound Markdown**](https://mattiapispisa.it/crdt/greyhound_markdown/):
   a real-time collaborative markdown editor. Open it on two devices and join the
   same room.
-- [**Ninja Greyhound**](https://mattiapispisa.it/crdt/ninja_greyhound/): the same editor,
-  [peer to peer](./connectors/sync/peer-to-peer.mdx), with rooms that have a
-  password.
+- [**Ninja Greyhound**](https://mattiapispisa.it/crdt/ninja_greyhound/): the same
+  editor, peer to peer.
 - [**Flutter examples**](pathname:///examples/): every handler on two
   simulated peers, in the browser.
 
