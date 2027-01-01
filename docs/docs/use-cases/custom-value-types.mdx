@@ -14,11 +14,9 @@ that it does not change after it is written.
 
 ## Serialization: a `ValueCodec`
 
-A change is sent over the network and written to disk, so every value needs a
-way to become bytes and back. Pass a `ValueCodec<T>` to the handler: its
-`encode(T) → Uint8List` is stored in the operation, and `decode(Uint8List) → T`
-runs on the receiver. A codec can wrap any binary format: raw fixed-width
-fields, protobuf, JSON bytes.
+Pass a `ValueCodec<T>` to the handler: `encode` writes the value to the network
+and to the disk, and `decode` reads it back. A codec can wrap any binary format:
+raw fields, protobuf, JSON bytes.
 
 ```dart
 class MyData {
@@ -61,12 +59,8 @@ final list = CRDTListHandler<MyData>(
 );
 ```
 
-Without a `valueCodec`, the handler uses `JsonValueCodec<T>`, which wraps
-`json.encode` / `json.decode`. It works for JSON-friendly types: `String`,
-numbers, `bool`, lists and maps of these.
-
-The same codec also writes the handler's state into a **snapshot**, so the whole
-path (operation → change → snapshot) stays binary.
+Without a `valueCodec`, the handler uses `JsonValueCodec<T>`. It works for
+JSON-friendly types: `String`, numbers, `bool`, lists and maps of these.
 
 :::warning[The bytes are a contract]
 Every peer, and every stored document, reads the bytes your codec wrote. Change
@@ -77,18 +71,13 @@ which has versions and migrations built in.
 
 ## Immutability
 
-A change captures the value **at the moment it is written**. If you mutate the
-object afterwards, the change still holds the old state, and the document no
-longer matches your object. Treat your values as **immutable**: to modify one,
-create a new instance and write it.
+Treat your values as **immutable**. A change captures the value when it is
+written: if you mutate the object later, the other peers never see it.
 
 ```dart
-// GOOD: a new instance for each change
+// A new instance for each change.
 list.insert(0, const MyData('item1', 1));
 list.update(0, const MyData('item1', 2));
-
-// BAD: mutating an object after it was inserted.
-// The CRDT history never sees it.
 ```
 
 ## Alternative: store raw JSON
@@ -112,9 +101,8 @@ print(myDataList.first.name); // item2
 ## When the value is edited field by field
 
 A value is atomic: two peers that change two fields of the same value at the
-same time keep one of the two edits. If that happens in your app, split the
-value into a small tree of handlers, one per field: see
-[Nested data](./containers.mdx).
+same time keep one of the two edits. If that happens in your app, use one
+handler per field: see [Nested data](./containers.mdx).
 
 <NextSteps
   items={[

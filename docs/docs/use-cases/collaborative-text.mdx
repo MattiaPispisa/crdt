@@ -3,7 +3,6 @@ title: Collaborative text
 description: A text that several peers type into at the same time, from the handler to a Flutter text field.
 ---
 
-import Greyhound from '@site/src/components/Greyhound';
 import MergeTrace from '@site/src/components/MergeTrace';
 import NextSteps from '@site/src/components/NextSteps';
 
@@ -28,29 +27,23 @@ print(note.value); // Hello World
 print(note.length); // 11
 ```
 
-- `insert(index, text)`, `delete(index, count)` and `update(index, text)`
-  take positions in **runes** (Unicode code points), not UTF-16 code units.
-  An emoji is one position. See [Text positions](../deep-dive/text-positions.mdx)
-  before you pass an offset taken from a Flutter `TextField`.
-- `update` overwrites an element **in place**. Two peers that update the same
-  character converge on one of the two values instead of keeping both, and an
-  update loses against a concurrent delete of the same character.
-- `change(newText)` computes the difference from the current text and writes
-  only that. Call it inside `doc.runInTransaction` to write it as one change.
+- Positions count **runes** (Unicode code points), so an emoji is one position.
+  A Flutter `TextField` counts differently: read
+  [Text positions](../deep-dive/text-positions.mdx) before you pass its offsets.
+- `change(newText)` writes only the difference from the current text. Call it
+  inside `doc.runInTransaction` to write it as one change.
 
 ### Two people typing at the same spot
 
-When two peers type at the same spot at the same time, each run of typing
-stays whole, in the same order on every peer.
+Each run of typing stays whole, in the same order on every peer.
 [Fugue](../deep-dive/merge-rules/fugue.mdx) explains how.
 
 <MergeTrace id="fugue-same-spot" />
 
-`CRDTTextHandler` is the simpler option: it orders concurrent edits by their
-clock alone. It is cheaper, but concurrent inserts at the same position can
-interleave. Use it for short strings that are rarely edited together. For a
-value that is never edited together at all, a `CRDTRegisterHandler<String>`
-is enough (see [Maps, sets and values](./maps-sets-values.mdx)).
+`CRDTTextHandler` is cheaper, but concurrent inserts at the same spot can mix
+their letters. Use it for short strings that are rarely edited together. For a
+value that is replaced as a whole, use a
+[register](./maps-sets-values.mdx#a-single-value).
 
 ## Carets that survive other people's edits
 
@@ -65,12 +58,9 @@ final anchor = note.stablePositionAt(5); // serializable
 final index = note.indexOfStablePosition(anchor); // where that place is now
 ```
 
-If the character was deleted, the position resolves to where it used to be.
-The result is `null` for a position this document does not know yet: the
-character it names has not arrived.
-Stable positions are what remote cursors are made of: send them on a presence
-channel (the [awareness plugin](../connectors/sync/plugins.mdx#awareness-plugin)),
-never in the document history.
+Remote cursors are made of stable positions. Send them on a presence channel,
+such as the [awareness plugin](../connectors/sync/plugins.mdx#awareness-plugin),
+never in the document.
 
 ## In Flutter
 
@@ -87,64 +77,17 @@ CrdtProvider.value(
 );
 ```
 
-Local edits go into the handler, remote ones come into the field, and the
-caret stays where the user left it. The field keeps working with IME
-composition (CJK input, autocorrect), and the subtree never rebuilds.
-[Text fields](../connectors/flutter/text-fields.mdx) shows remote cursors and
-the rich text field. The complete app, with the note saved on the device, is
-the [Flutter note recipe](../recipes/flutter-note.mdx).
+[Text fields](../connectors/flutter/text-fields.mdx) shows this field and the
+remote cursors. Complete apps:
 
-## Share it
-
-Put a sync client on the document and every peer in the same room sees the
-text change as it is typed. [Open a replica](../connectors/replica.mdx) does
-storage and sync in one call: see the
-[offline-first recipe](../recipes/offline-first-replica.mdx), and the
-[presence recipe](../recipes/presence-cursors.mdx) for the carets of the other
-peers.
-
-<Greyhound source="greyhound_core/lib/src/widgets/editor_pane.dart">
-
-The markdown editor of Greyhound is one `CRDTFugueTextHandler` in a
-`CrdtTextFieldBuilder`. The anchors of the local selection go to the awareness
-plugin, and the carets of the other peers come back through
-`CrdtTextCursorsOverlay`:
-
-```dart
-CrdtTextFieldBuilder(
-  id: kHandlerId, // 'content': the same id on every peer
-  onSelectionAnchorsChanged: widget.awareness.setLocalCursor,
-  builder: (context, controller) => Column(
-    children: [
-      EditorToolbar(
-        controller: controller,
-        focusNode: _focusNode,
-        undo: widget.undo,
-      ),
-      Expanded(
-        // Presence repaints rebuild the overlay, never the text field.
-        child: ValueListenableBuilder<Map<String, PeerState>>(
-          valueListenable: widget.awareness.peers,
-          builder: (context, peers, child) => CrdtTextCursorsOverlay(
-            id: kHandlerId,
-            cursors: _toCursors(peers),
-            child: child!,
-          ),
-          child: EditorSurface(
-            controller: controller,
-            focusNode: _focusNode,
-          ),
-        ),
-      ),
-    ],
-  ),
-);
-```
-
-Open the same room in two windows and type in the same line: each peer keeps
-its own run of text, and the carets follow.
-
-</Greyhound>
+- the [Flutter note recipe](../recipes/flutter-note.mdx) saves the note on the
+  device;
+- the [offline-first recipe](../recipes/offline-first-replica.mdx) also syncs it;
+- the [presence recipe](../recipes/presence-cursors.mdx) shows the carets of the
+  other peers;
+- the
+  [editor of Greyhound Markdown](https://github.com/MattiaPispisa/crdt/blob/main/apps/greyhound_core/lib/src/widgets/editor_pane.dart)
+  has all of it, with a toolbar and undo.
 
 <NextSteps
   items={[

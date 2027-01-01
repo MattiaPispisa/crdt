@@ -12,13 +12,12 @@ Three list handlers, from the cheapest to the richest:
 
 | Handler | Concurrent inserts at the same spot | Move | Use it for |
 | --- | --- | --- | --- |
-| `CRDTListHandler` | ordered by clock, may interleave | — | short lists, rarely edited together |
-| `CRDTFugueListHandler` | kept apart (Fugue) | — | ordered content: blocks, steps, messages |
-| `CRDTFugueMovableListHandler` | kept apart (Fugue) | `move(from, to)` | drag-to-reorder: todos, slides, layers |
+| `CRDTListHandler` | may interleave | — | short lists, rarely edited together |
+| `CRDTFugueListHandler` | kept apart | — | ordered content: blocks, steps, messages |
+| `CRDTFugueMovableListHandler` | kept apart | `move(from, to)` | drag-to-reorder: todos, slides, layers |
 
-All three are generic, so they need a **`handlerType`**: a name you choose for
-the kind of list. It travels with every change, so pick it once and keep it
-(see [Naming a generic handler](./containers.mdx#naming-a-generic-handler)).
+All three need a **`handlerType`**, a name you choose once and keep: see
+[Naming a generic handler](./containers.mdx#naming-a-generic-handler).
 
 ## An ordered list
 
@@ -39,19 +38,13 @@ print(steps.value); // [Add pasta, Wait 9 minutes]
 
 When two peers insert at the same spot at the same time,
 [Fugue](../deep-dive/merge-rules/fugue.mdx) keeps the items of each peer
-together instead of mixing them. `update` overwrites an item in
-place, so two peers updating the same item converge on one of the two values.
-
-Fugue lists also have **stable positions** (`stablePositionAt` /
-`indexOfStablePosition`): an anchor tied to an item, which still points at it
-after other peers insert or delete around it. See
-[Collaborative text](./collaborative-text.mdx#carets-that-survive-other-peoples-edits).
+together. When two peers update the same item, one of the two values wins.
 
 ## A list you can reorder
 
-Delete-then-insert is a bad way to move an item: if two peers move the same
-item at the same time, each of them inserts a copy, and the list ends up with
-two. `CRDTFugueMovableListHandler` has a real `move`:
+Do not move an item with a delete and an insert: when two peers move the same
+item at the same time, the list ends up with two copies. Use the `move` of
+`CRDTFugueMovableListHandler`:
 
 ```dart
 final todos = CRDTFugueMovableListHandler<String>(
@@ -64,41 +57,28 @@ todos.insertAll(0, ['Buy milk', 'Call Ada', 'Book flights']);
 todos.move(2, 0); // [Book flights, Buy milk, Call Ada]
 ```
 
-An item keeps its identity when it moves, so concurrent moves of the same item
-never duplicate it. [Move](../deep-dive/merge-rules/move.mdx) explains which
-move wins.
+The item then ends in one place. [Move](../deep-dive/merge-rules/move.mdx)
+explains which move wins.
 
 <MergeTrace id="move-concurrent" />
 
 ## Reading a list
 
-The `value` of a list handler is **unmodifiable**, and it stays the same object
-until the next change: two reads are equal when they are `identical`. Copy it
-to edit it (`List.of`).
+The `value` of a list is **unmodifiable**: copy it (`List.of`) to edit it.
 
-The `value` of `CRDTListHandler` shows the current state: a value read before
-a change shows the change too, so copy it to keep what it held. The Fugue lists
-hand out a new object on each change, and an old value keeps what it held.
+The `value` of `CRDTListHandler` is also a **live view**: one that you read
+before a change shows the change too. Copy it to keep what it held. The Fugue
+lists return a new object after each change.
 
 ## Lists of objects
 
-A list can hold your own classes. Give the handler a `ValueCodec`, and treat
-the objects as immutable: see [Your own value types](./custom-value-types.mdx).
+A list can hold your own classes: see
+[Your own value types](./custom-value-types.mdx).
 
-When the items themselves are edited by several peers at the same time (one
-changes the title, another ticks the checkbox), a list of values loses one of
-the two edits. Use a list of **references** instead, so each item is a small
-document of its own: `CRDTListRefHandler` and `CRDTMovableListRefHandler`, on
-the [Nested data](./containers.mdx) page. The
+When several peers edit the same item at the same time (one changes the title,
+another ticks the checkbox), a list of values loses one of the two edits. Use a
+list of **references** instead: see [Nested data](./containers.mdx). The
 [todo list recipe](../recipes/todo-list.mdx) is a complete app built that way.
-
-## In Flutter
-
-`CrdtHandlerBuilder` rebuilds when the list changes. For a long list, or an
-`AnimatedList` that needs to know **where** an item was inserted,
-`CrdtHandlerDeltaListener` hands you each change as a delta. See
-[Flutter](../connectors/flutter/index.mdx) and
-[Delta widgets](../connectors/flutter/delta-widgets.mdx).
 
 <NextSteps
   items={[
@@ -106,6 +86,11 @@ the [Nested data](./containers.mdx) page. The
       title: 'Nested data',
       to: '/docs/use-cases/containers',
       description: 'Lists of items that are edited field by field.',
+    },
+    {
+      title: 'Flutter',
+      to: '/docs/connectors/flutter',
+      description: 'Rebuild a widget when the list changes.',
     },
     {
       title: 'Delta widgets',
