@@ -66,7 +66,7 @@ is the only storage package your `pubspec.yaml` needs.
 ## Documentation
 
 - [Which adapter](https://mattiapispisa.it/crdt/docs/connectors/persistence#which-adapter): Hive, SQLite, Drift, …
-- [Drift: setup and storage details](https://mattiapispisa.it/crdt/docs/connectors/persistence/adapters)
+- [Drift: setup](https://mattiapispisa.it/crdt/docs/connectors/persistence/adapters)
 - [Working with storage](https://mattiapispisa.it/crdt/docs/connectors/persistence/working-with-storage):
   history, backups, compaction, …
 - [Open a replica](https://mattiapispisa.it/crdt/docs/connectors/replica): storage and sync together
