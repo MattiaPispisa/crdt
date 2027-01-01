@@ -40,6 +40,29 @@ When a peer writes, its new change depends on the current frontiers. Two changes
 that do not depend on each other (`A·2` and `B·1` above) are **concurrent**: the
 handler's rule decides how they combine.
 
+## Inside a document
+
+A write goes from a handler to the DAG, and from there to other peers. An
+imported change enters the same DAG, and its handler reads it from there.
+
+```mermaid
+graph TB
+    U([your code]) -->|insert, set, …| H
+    subgraph D["CRDTDocument"]
+        H["<b>Handlers</b><br/>one per id"]
+        T["<b>Transaction</b>"]
+        C["<b>Clock</b><br/>peer id + HLC"]
+        L["<b>Changes</b><br/>and their DAG"]
+        S["<b>Snapshot</b>"]
+        H -->|operations| T
+        C -.->|stamps| T
+        T -->|changes, on commit| L
+        H -.->|starts from| S
+        H -.->|replays| L
+    end
+    L <-->|exportChanges / importChanges| P([other peers])
+```
+
 ## How peers compare what they have
 
 A change has a name that every peer can read: its `OperationId`. So two peers
