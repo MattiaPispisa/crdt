@@ -57,7 +57,7 @@ Client B ──ws──┘                            DO storage: change log + s
 Wire protocol: the `crdt_socket_sync` relay protocol (JSON envelopes typed by
 integer codes, CRDT binary blobs as base64). The server (`server/`)
 speaks hello/welcome, push/ack, changes, snapshotUpload/compaction, ping/pong
-and awareness (100–102) — see
+and awareness (100–102). To set up a relay of your own, see
 [Relay mode](https://mattiapispisa.it/crdt/docs/connectors/sync/relay). Neither side has a hand-written protocol: the client
 drives `WebSocketRelayClient`, and the servers run `RelaySessionHost`.
 

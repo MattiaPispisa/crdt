@@ -1,6 +1,6 @@
 ---
 title: Peer-to-peer
-description: Peers send their changes straight to each other over WebRTC.
+description: Set up peers that send their changes straight to each other over WebRTC, and decide who can join a room.
 ---
 
 import Greyhound from '@site/src/components/Greyhound';
@@ -9,13 +9,12 @@ import RecipeSnippet from '@site/src/components/RecipeSnippet';
 
 # Peer-to-peer
 
-In peer-to-peer mode the peers of a document send their changes straight to
-each other over WebRTC, and a signaling server only introduces them. Two peers
-sync only while both are online. The parts are in
-[Sync architecture](../../deep-dive/sync-architecture.mdx#peer-to-peer).
+In peer-to-peer mode the devices send their changes straight to each other over
+WebRTC. A signaling server only introduces them. Choose it when the data must
+stay on the devices. **Two peers sync only while both are online.**
 
-[`crdt_webrtc_sync`](https://pub.dev/packages/crdt_webrtc_sync) has everything:
-the client, the signaling server and good defaults.
+[`crdt_webrtc_sync`](https://pub.dev/packages/crdt_webrtc_sync) has both the
+client and the signaling server.
 
 ## Quick start
 
@@ -25,82 +24,60 @@ flutter pub add crdt_lf crdt_lf_flutter crdt_webrtc_sync flutter_webrtc
 
 ### Signaling server
 
-A `dart:io` server. Any document id is a room, with no setup:
+A `dart:io` server. The document id is the room, and any id works:
 
 <RecipeSnippet id="peer-to-peer-text" file="lib/server.dart" region="server" />
 
 ### Client
 
-Open the document in a [replica](../replica.mdx), with a `WebRtcPeerClient` as
-its client. In a Flutter app, `createPeerConnection` comes from
-`flutter_webrtc`. A Dart web page without Flutter passes the one of
-`dart_webrtc`.
+Open the document in a [replica](../replica.mdx), with a `WebRtcPeerClient`.
+`createPeerConnection` comes from `flutter_webrtc` in a Flutter app, and from
+`dart_webrtc` in a Dart web page.
 
 <RecipeSnippet id="peer-to-peer-text" file="lib/open_note.dart" region="open" />
 
-`replica.client` is a `WebRtcPeerClient`, so it gives the linked peers too. Its
-status is `connected` once it is in the room, also when it is alone there.
-
-### Two tabs
+The status is `connected` once the client is in the room, also when it is alone
+there. `replica.client!.peers` gives the linked peers.
 
 The [shared text recipe](../../recipes/peer-to-peer-text.mdx) is the complete
-example: the signaling server, a Flutter app with one text field and the number
-of linked peers, and how to run them. Open the app in two tabs and type in
-either one.
+app.
 
-## What to know
+## Keep the data
 
-### The data lives only on the devices
+No server has a copy. To find the document again at the next start, open the
+replica with a [storage](../persistence/index.mdx).
 
-When two peers meet, each sends the other what it lacks, also the edits it got
-from peers that are offline now. To keep a document between two sessions, open
-the replica with a [storage](../persistence/index.mdx).
+**Do not prune the history** of a document that syncs peer to peer: leave
+`compactAfter` off and do not call `takeSnapshot`. Two peers that pruned in
+different ways may no longer sync with each other.
 
-### Presence and plugins
+## Presence and plugins
 
-A peer takes the same client plugins as a `WebSocketClient`, in `plugins`. No
-server plugin is needed: the messages travel on the links between the peers. So
-[`ClientAwarenessPlugin`](./plugins.mdx#awareness-plugin) alone gives presence
-and remote cursors:
+A peer needs no plugin on the server. [`ClientAwarenessPlugin`](./plugins.mdx#awareness-plugin) alone gives
+presence and remote cursors:
 
 ```dart
-final awareness = ClientAwarenessPlugin(
-  initialMetadata: {'name': 'Ada'},
-);
-
 final client = WebRtcPeerClient(
   url: 'wss://signaling.example.com',
   document: document,
   createPeerConnection: createPeerConnection,
-  plugins: [awareness],
+  plugins: [
+    ClientAwarenessPlugin(initialMetadata: {'name': 'Ada'}),
+  ],
 );
 ```
 
-A presence state is not checked against the peer that sent it.
-
-### Do not prune the history
-
-Leave `compactAfter` off, and do not call `takeSnapshot`, on a document that
-syncs peer to peer. The peers do not agree yet on when to prune. When the
-snapshots of two peers cannot be merged, the link between them closes, and the
-client reports a [fault](./connection.mdx#faults-every-error-of-a-client).
-The two peers then stay apart until one of them joins the room again.
-
-### Room size
-
-A room holds 8 peers by default. The next peer cannot join, and tries again
-later. Each peer keeps one link with every other peer, so the cost grows with
-the size of the room. Change the limit with `maxPeers` on the server.
+## Security
 
 ### What each party sees
 
-The signaling server sees the room names (the document ids), the peer ids and
-the IP addresses of the peers. A STUN server sees their IP addresses. The other
-peers see the data and the IP address. WebRTC encrypts the data channel (DTLS).
+- **The signaling server** sees the room names (the document ids), the peer ids
+  and the IP addresses. It never sees the data.
+- **A STUN server** sees the IP addresses.
+- **The other peers** see the data and the IP address.
 
-The peers trust the signaling server: it decides who is in a room, and it
-carries the messages that set up each link. Run your own, and serve it on
-`wss://` behind a proxy that ends TLS.
+The data travels encrypted. The peers trust the signaling server to say who is
+in a room, so run your own, on `wss://` behind a proxy that ends TLS.
 
 ### Who can join a room
 
@@ -109,49 +86,32 @@ room and gets the data. So:
 
 - **Use document ids that are hard to guess**, such as a random UUID.
 - **Check each join on the server.** Pass `authorize` to
-  `WebSocketSignalingServer`: it gets the room, the peer id and the `token` the
-  client sends (the `token` of `WebRtcPeerClient`), and returns `false` to
-  refuse.
-- **Bind the token to the peer id.** A peer that joins with the peer id of a
-  member already in the room replaces it. Accept a token only with the peer id
-  it was issued for.
+  `WebSocketSignalingServer`. It gets the room, the peer id and the `token` of
+  the client, and returns `false` to refuse.
+- **Accept a token only with the peer id you gave it to.** A new connection
+  with the same peer id takes the place of the old one.
 
-`signalingRefusal` on the client says why a join failed, so the app can tell a
-wrong token from a network error. After `JOIN_REFUSED` or `PEER_REPLACED` the
-client stops joining, and its status is `error`. After `ROOM_FULL` it tries
-again.
+`signalingRefusal` on the client says why a join failed. The
+[API reference](https://pub.dev/documentation/crdt_webrtc_sync/latest/) lists
+the reasons.
 
 <Greyhound app="ninja" source="ninja_greyhound/client/lib/room_access.dart">
 
-Each room of Ninja Greyhound has a password. The app derives a code from it with
-a slow function (PBKDF2), and sends the code as `token`:
-
-```dart
-final url = roomUrl(kSignalingUrl, document.documentId);
-
-return WebRtcPeerClient(
-  url: url,
-  document: document,
-  createPeerConnection: createPeerConnection,
-  token: key.token,
-  plugins: plugins,
-  signalingPingInterval: kSignalingPingInterval,
-  signalingPingTimeout: kSignalingPingTimeout,
-);
-```
-
-The signaling server is a Cloudflare Worker that runs `SignalingHost`, compiled
-to JavaScript. The first peer in an empty room sets the code, and the others
-must send the same one. The Worker holds its hash while someone is connected.
-So a stranger who enters an empty room first sets the password. See
-[Before you use it](https://github.com/MattiaPispisa/crdt/blob/main/apps/ninja_greyhound/README.md#before-you-use-it).
+Each room has a password. The app derives a code from it, and sends the code as
+`token`. The signaling server, a Cloudflare Worker, accepts only the peers with
+the same code.
 
 </Greyhound>
 
-### Your own STUN and TURN servers
+## Room size
 
-`configuration` is the RTC configuration of each peer connection. The default
-is Google's public STUN server. Pass your own servers:
+A room holds 8 peers by default: change it with `maxPeers` on the server. Every
+peer has a link with every other one, so a large room costs more on each device.
+
+## Your own STUN and TURN servers
+
+STUN and TURN help two devices reach each other across networks. The default is a public
+STUN server of Google. Pass your own in `configuration`:
 
 ```dart
 WebRtcPeerClient(
@@ -173,26 +133,7 @@ WebRtcPeerClient(
 );
 ```
 
-With `iceTransportPolicy: 'relay'` the data passes through your TURN server,
-still encrypted.
-
-### Limits
-
-- **Large messages** are split and joined back for you. `maxFrameSize` is at
-  most 256 KiB: a data channel refuses a larger message. See
-  [Large messages](./connection.mdx#large-messages).
-- **A hello too large.** The first message of a link, the hello, holds the
-  version vector of a peer. A hello larger than the `maxMessageSize` of the
-  other peer closes the link with `HELLO_TOO_LARGE`. The link stays closed
-  until that peer joins the room again.
-- **The connection to the signaling server** reconnects forever, with backoff,
-  unless the server refuses the peer. The links between peers stay up while it
-  reconnects. `signalingPingInterval` and `signalingPingTimeout` set its
-  liveness checks. The timeout must be longer than the interval: with a long
-  interval, set both.
-- **Platforms.** The package is tested on Chrome. Other browsers are not tested
-  yet. The peers run in a browser or in a Flutter app; the signaling server runs
-  on the Dart VM.
+A TURN server forwards the data, still encrypted. The package is tested on Chrome: try the other browsers you need.
 
 <NextSteps
   items={[
@@ -202,14 +143,14 @@ still encrypted.
       description: 'The complete example, and how to run it.',
     },
     {
-      title: 'Open a replica',
-      to: '/docs/connectors/replica',
-      description: 'The document, its storage and its client together.',
-    },
-    {
       title: 'Connection and errors',
       to: '/docs/connectors/sync/connection',
-      description: 'Status, faults and large messages.',
+      description: 'Show the status, and handle the errors.',
+    },
+    {
+      title: 'Inside peer-to-peer',
+      to: '/docs/deep-dive/sync-architecture#peer-to-peer',
+      description: 'How peers find each other and stay in step.',
     },
   ]}
 />

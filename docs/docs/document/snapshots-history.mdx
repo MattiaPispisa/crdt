@@ -52,8 +52,8 @@ So prune when the history is no longer needed: `pruneHistory: false` takes a
 checkpoint and keeps everything. The persistence adapters never prune on their
 own (see [Growth](../connectors/persistence/working-with-storage.mdx#growth)),
 and the sync layer chooses the moment for you (see
-[Broadcasting a compaction](../connectors/sync/server-registry.mdx#broadcasting-a-compaction)
-and [Log compaction](../connectors/sync/relay.mdx#log-compaction)).
+[History pruning](../connectors/sync/central.mdx#history-pruning) with a central
+server, and [Log compaction](../connectors/sync/relay.mdx#log-compaction)).
 
 ## The document in the past
 

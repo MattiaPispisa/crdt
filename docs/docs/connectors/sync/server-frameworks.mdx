@@ -1,6 +1,6 @@
 ---
 title: Server frameworks
-description: Serve the sync from Dart Frog or Serverpod — install, routes, authentication, lifecycle.
+description: Serve the sync from Dart Frog or Serverpod — install it, add the route, check who connects, stop without losing data.
 ---
 
 import Tabs from '@theme/Tabs';
@@ -10,21 +10,21 @@ import RecipeSnippet from '@site/src/components/RecipeSnippet';
 
 # Server frameworks
 
-The sync protocol runs inside the backend you already have. An adapter gives
-your framework a ready-made endpoint for each [server mode](./index.mdx#three-modes); the
-framework keeps routing, authentication and deployment. Clients connect with the
-plain `WebSocketClient` / `WebSocketRelayClient` of `crdt_socket_sync`.
+The sync runs inside the backend you already have. A package for your framework
+gives you a ready-made route for each [server mode](./index.mdx#three-modes),
+and your framework keeps the routing, the authentication and the deployment.
 
 | | Dart Frog | Serverpod |
 | --- | --- | --- |
 | Package | [`crdt_socket_sync_dart_frog`](https://pub.dev/packages/crdt_socket_sync_dart_frog) | [`crdt_socket_sync_serverpod`](https://pub.dev/packages/crdt_socket_sync_serverpod) |
-| Central endpoint | `crdtSyncWebSocketHandler` (+ `crdtSyncHostProvider`) | `CrdtSyncRoute` |
-| Relay endpoint | `crdtRelayWebSocketHandler` (+ `crdtRelayHostProvider`) | `CrdtRelayRoute` |
-| Framework docs | [dart-frog.dev](https://dart-frog.dev) | [docs.serverpod.dev](https://docs.serverpod.dev) |
+| Relay route | `crdtRelayWebSocketHandler` | `CrdtRelayRoute` |
+| Central route | `crdtSyncWebSocketHandler` | `CrdtSyncRoute` |
 
-Each endpoint serves a **session host**: `RelaySessionHost` for the relay,
-`CentralSessionHost` for the central mode. The host keeps the rooms,
-the sessions and the broadcasting; the endpoint only hands it the sockets.
+The route hands each connection to a **host**, which keeps the rooms:
+`RelaySessionHost` or `CentralSessionHost`. **Create the host once**, outside the
+request. With one host per request, every client is alone in its own room.
+[The server side](../../deep-dive/sync-architecture.mdx#the-server-side) shows
+what a host does with a connection.
 
 ## Install
 
@@ -36,12 +36,10 @@ dart pub add crdt_socket_sync crdt_socket_sync_dart_frog
 ```
 
 ```dart
-// Central mode: crdtSyncWebSocketHandler, crdtSyncHostProvider,
-// CentralSessionHost
+// Central mode
 import 'package:crdt_socket_sync_dart_frog/sync.dart';
 
-// Relay mode: crdtRelayWebSocketHandler, crdtRelayHostProvider,
-// RelaySessionHost
+// Relay mode
 import 'package:crdt_socket_sync_dart_frog/relay.dart';
 ```
 
@@ -53,10 +51,10 @@ dart pub add crdt_socket_sync crdt_socket_sync_serverpod
 ```
 
 ```dart
-// Central mode: CrdtSyncRoute, CentralSessionHost
+// Central mode
 import 'package:crdt_socket_sync_serverpod/sync.dart';
 
-// Relay mode: CrdtRelayRoute, RelaySessionHost
+// Relay mode
 import 'package:crdt_socket_sync_serverpod/relay.dart';
 ```
 
@@ -84,8 +82,8 @@ socket:
 
 <RecipeSnippet id="serverpod-relay" file="bin/main.dart" region="server" />
 
-The route is on the **web server** of Serverpod, so clients connect to the web
-server's port, not to the API server's.
+Clients connect to the port of the **web server** of Serverpod, not to the one
+of the API server.
 
 </TabItem>
 </Tabs>
@@ -97,11 +95,9 @@ Clients connect with `WebSocketRelayClient`, pointed at
 
 ## Central mode
 
-The server serves only the documents its registry holds, so the host creates
-them before a client asks. For anything that must survive a restart, use a
-`PersistentServerRegistry` on one of the
-[storage adapters](../persistence/adapters.mdx), as below with Hive: see
-[Server registry](./server-registry.mdx).
+The server serves only the documents of its registry, so the host adds them
+before a client asks. The examples keep them on disk with Hive: see
+[Server registry](./server-registry.mdx) for the other choices.
 
 <Tabs groupId="framework">
 <TabItem value="dart_frog" label="Dart Frog" default>
@@ -110,8 +106,8 @@ them before a client asks. For anything that must survive a restart, use a
 
 <RecipeSnippet id="dart-frog-server" file="routes/sync.dart" region="route" />
 
-A durable registry is opened asynchronously, so open it in Dart Frog's
-`init()` (see [Lifecycle](#lifecycle)) and keep it in a top-level `late final`.
+Open the host in the `init()` of Dart Frog: see
+[Start and stop](#start-and-stop).
 
 </TabItem>
 <TabItem value="serverpod" label="Serverpod">
@@ -127,183 +123,85 @@ The complete backends are the recipes
 [Dart Frog: central server](../../recipes/dart-frog-server.mdx) and
 [Serverpod: central server](../../recipes/serverpod-server.mdx).
 
-## Authenticating before the upgrade
+## Check who connects
 
-Check the request first, and upgrade only when the check passes. A rejected
-client gets a plain `401` and never reaches the protocol.
+Check the request first, and open the WebSocket only when the check passes. A
+refused client gets a plain `401`. The two central routes above do it: in Dart
+Frog the check comes before the call to the handler, in Serverpod it is in
+`handleCall`, before `super.handleCall`.
 
-<Tabs groupId="framework">
-<TabItem value="dart_frog" label="Dart Frog" default>
-
-The handler is a value, so call it only after the check:
-
-```dart
-Future<Response> onRequest(RequestContext context) async {
-  final token = context.request.headers['authorization'];
-  if (!await isAuthorized(token)) {
-    return Response(statusCode: HttpStatus.unauthorized);
-  }
-  return crdtSyncWebSocketHandler(context.read<CentralSessionHost>())(context);
-}
-```
-
-</TabItem>
-<TabItem value="serverpod" label="Serverpod">
-
-The route upgrades in `handleCall`. Subclass it and refuse first: a `Response`
-is an ordinary HTTP answer, and `super.handleCall` is the upgrade.
-
-```dart
-class AuthSyncRoute extends CrdtSyncRoute {
-  AuthSyncRoute(super.sessionHost);
-
-  @override
-  FutureOr<Result> handleCall(Session session, Request request) {
-    if (!session.isUserSignedIn) {
-      return Response.unauthorized();
-    }
-    return super.handleCall(session, request);
-  }
-}
-```
-
-Serverpod resolves the web route's session from the `Authorization` header,
-through the `authenticationHandler` given to the `Serverpod` constructor. Set
-one: without it, any request that carries the header fails with a `500` before
-`handleCall` runs. A malformed header gets a `400`.
-
-</TabItem>
-</Tabs>
-
-:::tip[Clients send no headers]
-`WebSocketClient` sends no headers, and browsers cannot set them on a
-WebSocket. Send the key in a query parameter or a cookie, and check it yourself
-before the upgrade: the server recipes read a `token` query parameter.
+:::tip[Send the token in the URL]
+`WebSocketClient` sends no headers, and a browser cannot set them on a
+WebSocket. Send the token in a query parameter, as the examples do, or in a
+cookie.
 :::
 
-## Lifecycle
+## Start and stop
 
-**Build the host once, outside the request.** A host per request would give every
-client its own empty room.
-
-`start()` is optional: a host with no transport of its own starts on its first
-connection. `dispose()` closes the open sessions and, in central mode, the
-registry under them. For a durable registry that is where pending writes are
-flushed, so **skipping it loses data**. A `RelayStore` has no close: a durable
-one is yours to close after `dispose()`.
+:::warning[Dispose the host on shutdown]
+`dispose()` closes the connections and, in central mode, writes the changes
+still in memory. **Without it, a durable registry loses data.**
+:::
 
 <Tabs groupId="framework">
 <TabItem value="dart_frog" label="Dart Frog" default>
 
-Dart Frog has no shutdown hook, so signals are the place for it. Start the host
-from a [custom init method](https://dart-frog.dev/advanced/custom-init-method/):
-`init()` runs once, before the handler tree is built. The
-[custom entrypoint](https://dart-frog.dev/advanced/custom-entrypoint/) `run()`
-is called again on every hot reload, so a listener registered there would pile
-up.
+Dart Frog has no shutdown hook: dispose the host when the process gets a stop
+signal. Do it in
+[`init()`](https://dart-frog.dev/advanced/custom-init-method/), which runs once.
+`run()` runs again on every hot reload.
 
-```dart
-// main.dart
-import 'dart:io';
-
-import 'package:dart_frog/dart_frog.dart';
-
-Future<void> init(InternetAddress ip, int port) async {
-  await relayHost.start();
-
-  for (final signal in [ProcessSignal.sigint, ProcessSignal.sigterm]) {
-    signal.watch().listen((_) async {
-      await relayHost.dispose();
-      exit(0);
-    });
-  }
-}
-```
+<RecipeSnippet id="dart-frog-server" file="main.dart" />
 
 </TabItem>
 <TabItem value="serverpod" label="Serverpod">
 
-Serverpod handles `SIGINT` and `SIGTERM` by itself, and runs its shutdown tasks
-after the web server has stopped. That is the place to dispose the host:
-
-```dart
-pod.experimental.shutdownTasks.addTask('crdt_sync', syncHost.dispose);
-```
-
-`shutdownTasks` is part of Serverpod's experimental API, which may change
-between minor versions.
+Serverpod handles the stop signals, then runs its shutdown tasks. Dispose the
+host in one of them, with `shutdownTasks.addTask`: the snippets above do it.
 
 </TabItem>
 </Tabs>
 
-## Gotchas
+## Good to know
 
 <Tabs groupId="framework">
 <TabItem value="dart_frog" label="Dart Frog" default>
 
-- **`Handler` is ambiguous.** `crdt_lf` exports a CRDT `Handler` and `dart_frog`
-  exports a request `Handler`. In a file that needs both, hide one:
+- **Two classes named `Handler`.** `crdt_lf` and `dart_frog` both export one. In
+  a file that needs both packages, hide one:
   `import 'package:crdt_lf/crdt_lf.dart' hide Handler;`.
 
 </TabItem>
 <TabItem value="serverpod" label="Serverpod">
 
-- **The `Session` closes before the socket opens.** Serverpod closes it as soon
-  as `handleCall` returns. Read what you need from it before the upgrade.
-- **An `Authorization` header needs an `authenticationHandler`.** Serverpod's
-  default handler throws, so the request fails with a `500` before the route
-  runs.
-- **Name clashes.** `serverpod` exports Relic's `Handler` and `Message`, which
-  clash with `Handler` from `crdt_lf` and `Message` from `crdt_socket_sync`. In
-  a file that needs both, hide one:
+- **Classes with the same name.** `serverpod` exports a `Handler`, as `crdt_lf`
+  does, and a `Message`, as `crdt_socket_sync` does. In a file that needs both
+  packages, hide one:
   `import 'package:serverpod/serverpod.dart' hide Message;`.
+- **A web app on another origin gets a `403`.** Pass `allowAnyOrigin: true` to the
+  route to accept it.
+- **Read the `Session` before the upgrade.** Serverpod closes it as soon as
+  `handleCall` returns.
+- **A request with an `Authorization` header needs an `authenticationHandler`**
+  on the `Serverpod`. Without one it fails with a `500`.
 
 </TabItem>
 </Tabs>
 
-For both frameworks:
-
-- **One plugin instance per host.** A `ServerSyncPlugin` binds to the host it is
-  given to, once. Handing the same instance to a second host throws a
-  `LateInitializationError` far from the line that caused it.
-- **A refused connection is closed, not rejected.** Once the response is a
-  `101`, there is no status code left to send. A host that is stopped or
-  disposed closes the socket instead, and the client sees its stream end.
-
-## Examples
-
-Two runnable servers per framework, one per mode:
-
-| | Central (`/sync`, Hive, a token check) | Relay (`/relay`, rooms in memory) | Run |
-| --- | --- | --- | --- |
-| Dart Frog | [`example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/dart_frog/example) | [`relay_example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/dart_frog/relay_example) | `dart_frog dev` |
-| Serverpod | [`example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/serverpod/example) | [`relay_example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/serverpod/relay_example) | `dart run bin/main.dart` |
-
-The Serverpod examples build the pod without a database and without generated
-code, to stay small: a real project passes its generated `Protocol()` and
-`Endpoints()`.
-
-[Greyhound Markdown](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown)
-also runs locally against a
-[Dart Frog](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown/server_dart_frog)
-or a
-[Serverpod](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown/server_serverpod)
-relay server.
-
-Your framework is not here? Open an
-[issue](https://github.com/MattiaPispisa/crdt/issues/new/choose).
+**One plugin instance per host.** A plugin belongs to the first host you give it
+to: create a new one for each host.
 
 <NextSteps
   items={[
     {
       title: 'Central mode',
       to: '/docs/connectors/sync/central',
-      description: 'How the central server works.',
+      description: 'Choose when the server prunes the history.',
     },
     {
-      title: 'Relay mode',
-      to: '/docs/connectors/sync/relay',
-      description: 'How the relay works.',
+      title: 'Plugins and awareness',
+      to: '/docs/connectors/sync/plugins',
+      description: 'Show who is online, and their cursors.',
     },
   ]}
 />

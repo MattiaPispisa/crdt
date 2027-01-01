@@ -18,7 +18,7 @@ pod you already have.
 
 </div>
 
-> **📖 The full guide — both modes, authentication, lifecycle, gotchas — is on [mattiapispisa.it/crdt](https://mattiapispisa.it/crdt/docs/connectors/sync/server-frameworks).**
+> **📖 The full guide — both modes, authentication, shutdown — is on [mattiapispisa.it/crdt](https://mattiapispisa.it/crdt/docs/connectors/sync/server-frameworks).**
 
 ## Features
 
@@ -101,7 +101,7 @@ Complete backends, tested in CI:
 ## Documentation
 
 - [Server frameworks](https://mattiapispisa.it/crdt/docs/connectors/sync/server-frameworks): both modes,
-  authentication, lifecycle, gotchas
+  authentication, shutdown
 - [Sync overview](https://mattiapispisa.it/crdt/docs/connectors/sync): central or relay?
 - Runnable servers: [`example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/serverpod/example)
   (central, Hive) and

@@ -1,6 +1,6 @@
 ---
 title: Connection and errors
-description: Connection status, reconnection, liveness, the faults a client reports, and large messages.
+description: Show the connection status to the user, log what goes wrong, and send large messages.
 ---
 
 import NextSteps from '@site/src/components/NextSteps';
@@ -8,62 +8,32 @@ import RecipeSnippet from '@site/src/components/RecipeSnippet';
 
 # Connection and errors
 
+A sync client connects, reconnects and sends what is missing on its own. Your
+app does two things: it shows the status to the user, and it logs the errors.
+Both work the same in all [three modes](./index.mdx#three-modes).
+
 ## Connection status
 
-Every client exposes a `connectionStatus` stream, and recovers on its own. In
-peer-to-peer mode that status is the one of the signaling connection.
+Every client has a `connectionStatus` stream, and `connectionStatusValue` for
+the current one. In peer-to-peer mode it is the status of the connection to the
+signaling server.
 
 <RecipeSnippet id="server-client-sync" file="client.dart" region="status" />
 
-On `unsupported`, `client.incompatibility` says why the server refused this
-build.
+On `unsupported`, ask the user to update the app: see
+[Versions and compatibility](./compatibility.mdx#refusals-are-permanent).
 
-- **Liveness.** Clients and peers send pings, and the other side answers with a
-  pong. Any message that arrives is a sign of life, not only a pong. A side that
-  hears nothing for longer than the ping timeout is treated as dead (a
-  half-open connection). A client reconnects, a server closes the session, and a
-  peer closes the link.
-- **Reconnection.** The central client reconnects on a fixed interval,
-  with a capped number of attempts. The relay client uses exponential backoff
-  with jitter, and retries forever by default. In peer-to-peer mode, the
-  signaling connection and the links come back on their own: see
-  [Sync architecture](../../deep-dive/sync-architecture.mdx#peer-to-peer).
-- **A failed first connect** enters the same reconnect loop. `disconnect` and
-  `dispose` stop it.
-- **Backpressure.** Each connection has a bounded send queue. It notices a slow
-  receiver only when the send of the transport completes once the data has left,
-  as on a WebRTC data channel. A full queue closes the connection, and the two
-  sides sync again on the next one. A WebSocket send completes at once, so a
-  slow receiver goes unnoticed there.
-
-`ConnectionStatus.unsupported` is the one status the client of a server never
-leaves: see [Refusals are permanent](./compatibility.mdx#refusals-are-permanent).
-
-## A first state that cannot be read
-
-The client may fail to import the first state the server sends. `connect()`
-still returns `true`, because the connection is open. The status stays `error`,
-and a [fault](#faults-every-error-of-a-client) of kind `data` says why. The
-client does not reconnect for this: the server would send the same state.
-
-| Mode | What still works |
-| --- | --- |
-| Central | Nothing is sent or applied. Local edits stay in the document, and are sent once a state goes in. |
-| Relay | Incoming changes are applied when possible. Local edits wait in a queue. |
-
-With a relay, the status can show `connected` for a moment before `error`.
-
-To get out of it, fix what the fault reports. The status returns to `connected`
-once a full state goes in:
-
-- `requestSync()` asks for the state again on the same connection;
-- `connect()` opens a new connection.
+A lost connection comes back on its own, and `disconnect` stops the attempts.
+The client of a central server gives up after a few attempts and stays on
+`error`: call `connect()` to start again.
+[Connecting and reconnecting](../../deep-dive/sync-architecture.mdx#connecting-and-reconnecting)
+explains how the status moves.
 
 ## Faults: every error of a client
 
 The status says whether the client is connected. **`client.faults` says what
-went wrong**: one stream for every error, in all three modes. Each error arrives
-once, with its cause.
+went wrong**: one stream for every error, each one reported once, with its
+cause.
 
 ```dart
 client.faults.listen((fault) {
@@ -72,69 +42,45 @@ client.faults.listen((fault) {
 });
 ```
 
-When a server closes a WebSocket, `fault.error` is a `TransportClosedException`
-with the close code and reason.
+A fault of kind `data` is the one to show to the user: something could not be
+read or sent. The
+[API reference](https://pub.dev/documentation/crdt_socket_sync/latest/) lists
+the other kinds.
 
-What the sync handles on its own is not a fault: a send while offline, a missing
-change that the next sync brings, a peer that leaves. Nothing is retried because
-of a fault, so the app decides whether to re-sync or to tell the user.
-
-Do not call `connect()` on every fault. In the two server modes, on a client
-that is not connected it opens a connection at once, with no wait, so a failure
-that comes back makes a tight loop. The client reconnects on its own.
+:::warning[Do not call `connect()` on every fault]
+The client already reconnects, with a pause between the attempts. A `connect()`
+starts at once, so an error that comes back makes a tight loop.
+:::
 
 ## Large messages
 
-A big message passes in all three modes: a change with an image, or the first
-sync of a long history. The sender splits it into pieces and the other side
-joins them back. An older version that cannot join them gets it whole.
+A large message passes in every mode: a change with an image, or the first sync
+of a long history. The sender splits it into pieces, and the other side joins
+them back.
 
-Two parameters of the clients and of the servers set the limits, in bytes:
+`maxMessageSize` is the limit, in bytes. When you change it, **use the same
+value on every client and server**:
 
 ```dart
 final client = WebSocketClient(
   url: 'ws://localhost:8080',
   document: document,
   author: author,
-  // Send pieces of at most 16 KiB.
-  maxFrameSize: 16 * 1024,
-  // Refuse a split message that grows past 8 MiB.
-  maxMessageSize: 8 * 1024 * 1024,
+  maxMessageSize: 128 * 1024 * 1024,
 );
 ```
-
-- **Use the same `maxMessageSize` on every side.**
-- Lower `maxFrameSize` for a transport with a small frame limit.
-- Raise `pingTimeout` for large messages on a slow link: a ping waits behind the
-  upload, and the connection can look dead.
-
-### A message the other side refuses
-
-A side drops a message that grows past its `maxMessageSize`. The connection
-stays up, and the client reports a [fault](#faults-every-error-of-a-client).
-
-- **A refused change blocks the later ones.** Every later edit of that client
-  builds on it, so the other clients cannot apply them until it arrives. The
-  client sends it again on each re-sync or reconnect: raise `maxMessageSize` on
-  both sides to let it through.
-- **A first reply that is too large stops the client**, since every reconnect
-  would download it again. Raise the client's `maxMessageSize`, then call
-  `connect()` again.
-- **Between peers**, a change too large for the other peer is not sent. Raise
-  the `maxMessageSize` of the receiving peer. A hello that is too large closes
-  the link: see [Peer-to-peer limits](./peer-to-peer.mdx#limits).
 
 <NextSteps
   items={[
     {
       title: 'Versions and compatibility',
       to: '/docs/connectors/sync/compatibility',
-      description: 'Why a server refuses a client.',
+      description: 'When a server refuses a client.',
     },
     {
       title: 'Compression',
       to: '/docs/connectors/sync/compression',
-      description: 'Plug in a compressor.',
+      description: 'Make the messages smaller.',
     },
   ]}
 />

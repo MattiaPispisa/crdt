@@ -5,8 +5,8 @@ changes of each room and sends them to the other clients.
 
 It is written in Dart and compiled to JavaScript. It runs `RelaySessionHost` of
 [`crdt_lf_sync`](../../../packages/core/crdt_lf_sync), one Durable Object per
-room, on [`greyhound_worker`](../../greyhound_worker/README.md). The messages
-are those of the [relay mode](https://mattiapispisa.it/crdt/docs/connectors/sync/relay).
+room, on [`greyhound_worker`](../../greyhound_worker/README.md). See
+[Relay mode](https://mattiapispisa.it/crdt/docs/connectors/sync/relay) for what a relay does.
 
 `GET /room/:id` (WebSocket) opens a room. An id has 1 to 128 letters, digits,
 `_` or `-`.

@@ -117,8 +117,8 @@ that lives a long time. Where undo matters more, leave it off and call
 
 :::warning[A document that syncs with a server]
 A client sends changes, never snapshots. A change that compaction prunes before
-it reaches the server is stuck, and the client stops sending: see
-[Changes only a snapshot holds](../sync/central.mdx#changes-only-a-snapshot-holds).
+it reaches the server is stuck: the client stops sending, and reports a
+[fault](../sync/connection.mdx#faults-every-error-of-a-client).
 `compactAfter` also runs while offline, so leave it off there. Call `compact()`
 when the client is connected and has nothing left to send.
 :::

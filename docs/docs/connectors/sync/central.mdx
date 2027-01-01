@@ -1,6 +1,6 @@
 ---
 title: Central mode
-description: A server that understands crdt_lf. It validates handshakes, applies changes, broadcasts them and can prune history.
+description: Set up a server that holds the documents, choose when it prunes the history, and follow its events.
 ---
 
 import NextSteps from '@site/src/components/NextSteps';
@@ -8,173 +8,67 @@ import RecipeSnippet from '@site/src/components/RecipeSnippet';
 
 # Central mode
 
-In this mode the server owns the documents, through a
-[server registry](./server-registry.mdx). It validates each handshake with
-version vectors, applies incoming changes and broadcasts them to the other
-clients. It can also take snapshots to prune the history every client has
-confirmed: see [History pruning](#history-pruning).
-
-This group has two pages: this one and the
-[server registry](./server-registry.mdx). Plugins, connection, compatibility
-and the framework adapters work the same in the relay mode.
+In central mode the server holds the documents. It merges the changes of every
+client and sends them to the others. Choose it when your backend should read
+the data. For a server that never reads it, see [Relay mode](./relay.mdx).
 
 ## Quick start
 
-This is the standalone `dart:io` server. In a Dart Frog or Serverpod backend,
-use the [framework adapter](./server-frameworks.mdx#central-mode) instead: the client is the
+This is a standalone `dart:io` server. In a Dart Frog or Serverpod backend, use
+the [framework adapter](./server-frameworks.mdx#central-mode): the client is the
 same.
 
 ### Server
 
-The server serves only the documents its registry holds: register each one,
-or a client of it is refused with `DOCUMENT_NOT_FOUND`.
+The server accepts clients only for the documents it knows, so add each one to
+its [registry](./server-registry.mdx). A client that asks for another document
+gets the error `DOCUMENT_NOT_FOUND`.
 
 <RecipeSnippet id="server-client-sync" file="server.dart" region="server" />
 
 ### Client
 
-Every client opens the document with the **same `documentId`** the server
-registered:
+Every client opens the document with the **same `documentId`** as the server:
 
 <RecipeSnippet id="server-client-sync" file="client.dart" region="client" />
 
-In an app, open the document through [`CRDTReplica`](../replica.mdx): it
-restores the local copy before it connects.
-
-## How it works
-
-### Connection and handshake
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant C as Client
-    participant S as Server
-
-    Note over C,S: 1. Connection setup
-    C->>S: HTTP GET /sync (Connection: Upgrade)
-    S-->>C: HTTP 101 Switching Protocols
-    Note right of S: WebSocket open
-
-    Note over C,S: 2. Handshake and synchronization
-    C->>S: Handshake message<br/>(author, document info)
-
-    activate S
-    Note right of S: Validates the document and the version.<br/>Must reply within TIMEOUT.
-    S-->>C: Handshake response<br/>(document data)
-    deactivate S
-
-    C->>C: Import data
-
-    alt Client version > server version
-        Note right of C: The client is ahead (local data<br/>missing on the server)
-        C->>S: Push missing data
-        S->>S: Apply data
-    end
-
-    Note over C,S: Connection established
-```
-
-The handshake also checks that the client's build can read what the document
-holds: see [Versions and compatibility](./compatibility.mdx).
-
-### Real-time updates
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant CA as Client A
-    participant S as Server
-    participant CB as Client B (n)
-
-    Note over CA, CB: Standard operation cycle
-
-    CA->>CA: Execute local operation
-    CA->>S: Send change
-
-    activate S
-    S->>S: Apply change
-
-    par Broadcast to others
-        S->>CB: Broadcast change
-    end
-    deactivate S
-
-    CB->>CB: Apply change
-```
-
-### Out-of-sync recovery
-
-When a client receives a change it cannot apply yet (a change it depends on is
-missing), it asks the server for the document again:
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant C as Client
-    participant S as Server
-
-    Note over C, S: Sync issue detected
-
-    C->>S: Request document info
-
-    activate S
-    Note right of S: Same retrieval logic as the handshake
-    S-->>C: Document data response
-    deactivate S
-
-    C->>C: Reconcile document
-    Note right of C: The client is back in sync
-```
+In an app, open the document through a [replica](../replica.mdx): it restores
+the local copy before it connects.
 
 ## History pruning
 
-The server keeps the whole history unless you ask it to prune. Set
-`alignedCompactAfter` on `WebSocketServer` or `CentralSessionHost`:
+The server keeps the whole history until you turn pruning on. There are two
+ways, and both take the number of changes that starts a prune:
+
+- **`alignedCompactAfter`** on the server waits until every connected client has
+  the latest state.
+- **`compactAfter`** on a [durable registry](./server-registry.mdx) does not
+  wait for the clients.
 
 ```dart
-final host = CentralSessionHost(
+final server = WebSocketServer(
+  serverFactory: () => HttpServer.bind('localhost', 8080),
   serverRegistry: registry,
-  // Once the log holds more changes than this.
   alignedCompactAfter: 500,
 );
 ```
 
-Past that size, the server takes a snapshot as soon as every client of the
-document has confirmed its state. It sends the snapshot to them.
+With both, the server sends the snapshot to the connected clients, and they
+prune their history too.
 
 :::warning[Pruning drops the undo history]
-A client that takes in the snapshot prunes its own history, and its
-[undo stacks](../../use-cases/undo-redo.mdx#what-it-does-not-undo) with it. The
-[`compactAfter`](./server-registry.mdx#broadcasting-a-compaction) of a server
-registry does the same.
+The clients lose their undo stacks: see
+[What a prune costs](../../document/snapshots-history.mdx#what-a-prune-costs).
+Leave pruning off where undo matters more than a short log.
 :::
 
-## Changes only a snapshot holds
-
-A client sends changes, never snapshots. A change that was pruned into the
-snapshot of the client, and that the server does not have, cannot be sent any
-more. The client does not drop it in silence:
-
-- it reports a [fault](./connection.mdx#faults-every-error-of-a-client) of kind
-  `data`, and its status is `error`;
-- it sends no edit, also not the ones made later. They stay in the document.
-
-It checks again on every state it receives. It goes back to `connected`, and
-sends what is missing, once the server has those changes, for example from
-another client that still holds them.
-
-Two ways to get there:
-
-- **A snapshot of changes not sent yet.** Do not call `takeSnapshot`, or
-  [compact the storage](../persistence/working-with-storage.mdx#growth), while
-  the client has edits to send.
-- **A server that starts again empty.** A client that pruned its history after
-  an aligned snapshot cannot fill it again on its own.
+On a client, prune only while it is connected and has nothing left to send: see
+[Growth](../persistence/working-with-storage.mdx#growth).
 
 ## Server events
 
-Monitor what happens on the server:
+`serverEvents` reports what happens on the server: clients that connect,
+changes, snapshots and errors. Log at least the errors:
 
 ```dart
 server.serverEvents.listen((event) {
@@ -185,15 +79,8 @@ server.serverEvents.listen((event) {
 });
 ```
 
-Every event has a `type`, a `message` and, for some types, `data`. The types
-are the values of `ServerEventType`: a client that connects, a handshake, a
-change applied, a snapshot taken, an error. This mode adds the values of
-`CentralServerEventType`: a document status sent to a client, and a client out
-of sync.
-
-An `error` event caused by an exception also has `error` and `stackTrace`. One
-failure can give more than one event, for example one of the session and one of
-the broadcast that failed. They carry the same `error` object.
+The [API reference](https://pub.dev/documentation/crdt_socket_sync/latest/)
+lists every type of event.
 
 <NextSteps
   items={[
@@ -205,7 +92,12 @@ the broadcast that failed. They carry the same `error` object.
     {
       title: 'Connection and errors',
       to: '/docs/connectors/sync/connection',
-      description: 'Status, reconnection, faults.',
+      description: 'Show the status, and handle the errors.',
+    },
+    {
+      title: 'Inside the server',
+      to: '/docs/deep-dive/sync-architecture#the-server-side',
+      description: 'The host, its sessions and the registry.',
     },
   ]}
 />
