@@ -20,10 +20,8 @@ delivers it, while a replay walks the history sorted by `(HLC, author)`. It can
 still be folded in when one of two things is true:
 
 - the handler's state is the **same whatever the order** causally ready
-  operations are applied in. The handler declares this with
-  `stateIsOrderIndependent`. The Fugue sequence handlers, for example,
-  address elements by id, and the OR handlers pick winners by tag, so both
-  do;
+  operations are applied in. The Fugue handlers address elements by id, and the
+  OR handlers pick winners by tag, so their state has this property;
 - or the change is the **newest one so far**, so folding it on top is the same
   as replaying with it at the end. This holds for every handler, and covers the
   common case of one peer writing at a time.
@@ -55,20 +53,11 @@ graph TD
     K --> D
 ```
 
-Queued changes are folded in on the **next read**, not on arrival: applying them
-at once would mean decoding every incoming operation, which the apply path
-avoids on purpose. A read never sees a stale value, because reading is what
-drains the queue. (A handler that someone [watches](./handler-deltas.mdx) is
-folded on arrival instead, to publish its deltas.)
-
-Set `useIncrementalCacheUpdate = false` on a handler to turn every incremental
-path off and always replay.
-
-:::warning[For custom handlers]
-A handler that resolves conflicts by replay order must leave
-`stateIsOrderIndependent` at its default `false`. Otherwise two peers that
-receive the same changes in a different order diverge.
-:::
+Queued changes are folded in on the **next read**, not on arrival, so an import
+does not have to decode every operation. A read never sees a stale value,
+because reading empties the queue. A handler that someone
+[watches](./handler-deltas.mdx) is folded on arrival instead, to publish its
+deltas.
 
 <NextSteps
   items={[
@@ -76,11 +65,6 @@ receive the same changes in a different order diverge.
       title: 'Snapshots',
       to: '/docs/deep-dive/snapshots',
       description: 'Where a replay starts from.',
-    },
-    {
-      title: 'Custom handlers',
-      to: '/docs/deep-dive/custom-handlers',
-      description: 'incrementCachedState and friends.',
     },
   ]}
 />

@@ -8,31 +8,48 @@ slug: /packages
 
 Every package does one job. Add only the ones you need: the
 [Connectors](./connectors/index.mdx) pages say which ones go together. The
-**Reference** column opens the API reference of a package: every class and
-member, with its arguments and defaults.
+**Reference** column opens every class and member of a package.
 
 ## Core
 
 | Package | What it does | Docs | Reference |
 | --- | --- | --- | --- |
 | [`crdt_lf`](https://pub.dev/packages/crdt_lf) | the CRDT engine: documents, handlers, changes, snapshots, undo | [Getting started](./getting-started.mdx) | [API](https://pub.dev/documentation/crdt_lf/latest/) |
-| [`hlc_dart`](https://pub.dev/packages/hlc_dart) | the hybrid logical clock | [Time](./deep-dive/time-hlc.mdx) | [API](https://pub.dev/documentation/hlc_dart/latest/) |
-| [`crdt_lf_persistence`](https://pub.dev/packages/crdt_lf_persistence) | the storage contract, and the code that keeps a document on disk | [Persistence](./connectors/persistence/index.mdx) | [API](https://pub.dev/documentation/crdt_lf_persistence/latest/) |
-| [`crdt_lf_sync`](https://pub.dev/packages/crdt_lf_sync) | the sync on the transport you choose, for transport adapters: protocol, hosts, plugins, signaling, and the clients `TransportCentralClient` / `TransportRelayClient` / `TransportPeerClient` | [Custom transport](./connectors/sync/custom-transport.mdx) | [API](https://pub.dev/documentation/crdt_lf_sync/latest/) |
-| [`crdt_socket_sync`](https://pub.dev/packages/crdt_socket_sync) | sync over WebSocket, in server–client or relay mode, with plugins. Built on `crdt_lf_sync` | [Sync](./connectors/sync/index.mdx) | [API](https://pub.dev/documentation/crdt_socket_sync/latest/) |
-| [`crdt_webrtc_sync`](https://pub.dev/packages/crdt_webrtc_sync) | peer-to-peer sync over WebRTC, with a signaling server. Built on `crdt_lf_sync` | [Peer-to-peer](./connectors/sync/peer-to-peer.mdx) | [API](https://pub.dev/documentation/crdt_webrtc_sync/latest/) |
-| [`crdt_lf_flutter`](https://pub.dev/packages/crdt_lf_flutter) | Flutter reactivity, text fields, editor bindings, presence | [Flutter](./connectors/flutter/index.mdx) | [API](https://pub.dev/documentation/crdt_lf_flutter/latest/) |
+| [`crdt_lf_flutter`](https://pub.dev/packages/crdt_lf_flutter) | Flutter widgets that follow the document, text fields, presence | [Flutter](./connectors/flutter/index.mdx) | [API](https://pub.dev/documentation/crdt_lf_flutter/latest/) |
+| [`hlc_dart`](https://pub.dev/packages/hlc_dart) | the hybrid logical clock, also usable alone | [Time](./deep-dive/time-hlc.mdx) | [API](https://pub.dev/documentation/hlc_dart/latest/) |
 
-## Adapters
+## Storage, ready to use
 
 | Package | What it does | Docs | Reference |
 | --- | --- | --- | --- |
 | [`crdt_lf_hive`](https://pub.dev/packages/crdt_lf_hive) | storage on Hive | [Adapters](./connectors/persistence/adapters.mdx) | [API](https://pub.dev/documentation/crdt_lf_hive/latest/) |
 | [`crdt_lf_sqlite`](https://pub.dev/packages/crdt_lf_sqlite) | storage on sqlite3 | [Adapters](./connectors/persistence/adapters.mdx) | [API](https://pub.dev/documentation/crdt_lf_sqlite/latest/) |
 | [`crdt_lf_drift`](https://pub.dev/packages/crdt_lf_drift) | storage on Drift | [Adapters](./connectors/persistence/adapters.mdx) | [API](https://pub.dev/documentation/crdt_lf_drift/latest/) |
+
+## Sync, ready to use
+
+| Package | What it does | Docs | Reference |
+| --- | --- | --- | --- |
+| [`crdt_socket_sync`](https://pub.dev/packages/crdt_socket_sync) | sync over WebSocket, through a central server or a relay | [Sync](./connectors/sync/index.mdx) | [API](https://pub.dev/documentation/crdt_socket_sync/latest/) |
+| [`crdt_webrtc_sync`](https://pub.dev/packages/crdt_webrtc_sync) | sync over WebRTC, peer to peer | [Peer-to-peer](./connectors/sync/peer-to-peer.mdx) | [API](https://pub.dev/documentation/crdt_webrtc_sync/latest/) |
 | [`crdt_socket_sync_dart_frog`](https://pub.dev/packages/crdt_socket_sync_dart_frog) | serves the sync from Dart Frog | [Server frameworks](./connectors/sync/server-frameworks.mdx) | [API](https://pub.dev/documentation/crdt_socket_sync_dart_frog/latest/) |
 | [`crdt_socket_sync_serverpod`](https://pub.dev/packages/crdt_socket_sync_serverpod) | serves the sync from Serverpod | [Server frameworks](./connectors/sync/server-frameworks.mdx) | [API](https://pub.dev/documentation/crdt_socket_sync_serverpod/latest/) |
+
+## Editors
+
+| Package | What it does | Docs | Reference |
+| --- | --- | --- | --- |
 | [`crdt_lf_quill`](https://pub.dev/packages/crdt_lf_quill) | collaborative rich text in flutter_quill | [flutter_quill](./connectors/flutter/editors/quill.mdx) | [API](https://pub.dev/documentation/crdt_lf_quill/latest/) |
+
+## To build an adapter
+
+An app gets these two through the packages above. Install one yourself only to
+support another storage or transport.
+
+| Package | What it does | Docs | Reference |
+| --- | --- | --- | --- |
+| [`crdt_lf_persistence`](https://pub.dev/packages/crdt_lf_persistence) | the base of the storage adapters | [How it works](./connectors/persistence/how-it-works.mdx) | [API](https://pub.dev/documentation/crdt_lf_persistence/latest/) |
+| [`crdt_lf_sync`](https://pub.dev/packages/crdt_lf_sync) | the base of the sync packages | [Sync architecture](./deep-dive/sync-architecture.mdx) | [API](https://pub.dev/documentation/crdt_lf_sync/latest/) |
 
 ## Apps
 

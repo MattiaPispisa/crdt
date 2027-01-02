@@ -1,89 +1,52 @@
 ---
 title: Server registry
-description: Where a server–client server keeps its documents — in memory, on disk with any storage adapter, or your own.
+description: Choose where a central server keeps its documents, how long they stay in memory, and what to do on shutdown.
 ---
 
 import NextSteps from '@site/src/components/NextSteps';
 
 # Server registry
 
-A [server–client](./server-client.mdx) server stores its documents through a
-`CRDTServerRegistry`. Two come with the package:
+A [central server](./central.mdx) keeps its documents in a registry. This page
+helps you choose one, and says what your server must do with it.
 
-| Registry | Keeps documents | Use it for |
+| Registry | Keeps the documents | Use it for |
 | --- | --- | --- |
-| `InMemoryCRDTServerRegistry` | in memory: lost on restart | tests, demos |
-| `PersistentServerRegistry` | on disk, through any [storage adapter](../persistence/index.mdx) | production |
-
-Write your own only if neither fits (see [below](#a-registry-of-your-own)).
+| `InMemoryCRDTServerRegistry` | in memory: a restart loses them | tests, demos |
+| `PersistentServerRegistry` | on disk, with any [storage adapter](../persistence/index.mdx) | production |
 
 ## A durable registry
 
 ```dart
 final registry = PersistentServerRegistry(
   backend: await CRDTHive.open(),
-  // Snapshot a document once its log passes this many changes.
+  // Prune a document once its log passes this many changes.
   compactAfter: 500,
+  onError: (error, stackTrace) => log('Storage error: $error\n$stackTrace'),
 );
+
+await registry.addDocument('notes');
 ```
 
-That is the whole setup. `backend` is a `CRDTStorageBackend`: the one any
-[storage adapter](../persistence/adapters.mdx#install-and-open) opens. It holds
-the documents, their snapshots and the identity the server writes them under.
+- **`backend`** is what your storage adapter
+  [opens](../persistence/adapters.mdx#install-and-open).
+- **`addDocument`** makes a document available to the clients. It does nothing
+  when the document is already on disk, so you can call it at every start.
+- **`compactAfter`** keeps the log short. It drops the undo history of the
+  clients: see [History pruning](./central.mdx#history-pruning).
+- **`onError`** hears of every write that fails. Without it, a failed write is
+  silent.
 
-The registry holds the live documents and routes to them. It never reads or
-writes storage by hand: each document gets a `CRDTDocumentPersistence` (see
-[How persistence works](../persistence/how-it-works.mdx)), which follows the
-document and writes down what moves. So:
+:::warning[Dispose the server on shutdown]
+The registry groups the writes, so the last ones may still be in memory. Call
+`dispose()` on the server, or on the session host, before the process ends. It
+writes them and closes the registry. **Without it, pending writes are lost.**
+:::
 
-- a change applied through `applyChange` is **batched** with the ones around
-  it, instead of costing one write each;
-- a snapshot replaces the one before it, and the prune that follows drops
-  exactly the changes it covered, both inside one transaction where the backend
-  has one;
-- documents open **lazily**, so a document costs nothing until something asks
-  for it.
+## Free the memory
 
-`writeDelay` is how long a change waits for the ones after it. It leaves a
-window where a change is acknowledged but not yet on disk, and that is safe: a
-client reconciles at the next handshake and sends again whatever the server no
-longer has. Pass `Duration.zero` to make the window as small as it gets.
-
-That window is also why a shutdown has to close the registry: what is still
-waiting has to be written before the process ends. `WebSocketServer.dispose`
-(and `CentralSessionHost.dispose`) does it for you. Close the registry by hand
-only for a server that owns one without a host around it:
-
-```dart
-await registry.close();
-```
-
-The registry refuses to open anything after that.
-
-## Letting a document go
-
-A document stays in memory once it has been asked for, so a server that never
-lets go holds every room it has ever served.
-
-```dart
-// When the last client of a room disconnects.
-await registry.releaseDocument(roomId);
-```
-
-`releaseDocument` writes what the document is holding, closes it, and leaves
-the id in the catalog: the room is still served, it is just not in memory, and
-the next `getDocument` reads it back from the storage. `removeDocument` is
-different: it drops the room from the catalog, and with the default catalog it
-deletes it.
-
-When the write fails, the document stays open with what it is holding, and
-`onError` hears of it. The next release tries again, so a room leaves memory
-only once the disk has it. `removeDocument` and `close` do not wait for that:
-they close the document in every case, and what cannot be written is gone from
-the server.
-
-`idleAfter` does the same on a timer, for a server with no natural place to
-call `releaseDocument`:
+A document stays in memory after its first use. On a server with many documents,
+let the registry close the ones that nobody uses:
 
 ```dart
 final registry = PersistentServerRegistry(
@@ -92,150 +55,42 @@ final registry = PersistentServerRegistry(
 );
 ```
 
-A client that is connected and idle does not count as asking: its pings alone
-do not keep the document in memory. They can with
-[`alignedCompactAfter`](./server-client.mdx#history-pruning) set on the server.
-
-One rule either way: **the document must not be in use.** Releasing disposes
-it, and a caller still holding what an earlier `getDocument` handed back would
-write into a disposed document. Every session in this package reads again
-through `getDocument`, so releasing between two requests is safe. That is why
-`idleAfter` should be far longer than a request takes.
-
-## The list of documents
-
-`documentIds`, `hasDocument` and `documentCount` come from a
-`ServerDocumentCatalog`. You do not have to write one: the default is
-`BackendDocumentCatalog`, which asks the backend, because a
-`CRDTStorageBackend` already lists the documents it holds. The server keeps no
-second list that can drift from the first, and it finds its documents again
-after a restart with nothing to configure.
-
-:::warning[`removeDocument` deletes]
-With the default catalog, `removeDocument` **deletes** the document: its
-changes, its snapshots and its identity. To get a document out of memory, use
-`releaseDocument`.
-
-The document does not exist from the call on: an `addDocument` made meanwhile
-waits for the removal, then starts an empty one. If the removal fails, the
-document exists again.
-:::
-
-Pass `InMemoryServerDocumentCatalog` for a server that should start empty every
-time and fill up as clients name their documents, or write the three methods
-over a list you already keep:
+You can also do it yourself, for example when the last client of a document
+leaves:
 
 ```dart
-abstract interface class ServerDocumentCatalog {
-  Future<Set<String>> get documentIds;
-  Future<void> add(String documentId);
-  Future<void> remove(String documentId);
-}
+await registry.releaseDocument('notes');
 ```
 
-## Broadcasting a compaction
+Both save the document first, and the next client opens it again from the disk.
+The document must not be in use when it closes. So keep `idleAfter` much longer
+than a request takes, and call `getDocument` each time instead of keeping the
+document it returns.
 
-A snapshot comes with a prune, so the history it covers leaves the server. A
-client still replaying that history has to be given the snapshot instead.
-There is nothing to wire for it: a `WebSocketServer` or `CentralSessionHost`
-sends each snapshot a document of its registry takes to the clients of that
-document, once the registry has stored it. `PersistentServerRegistry` waits
-until the disk can bring back the version of the snapshot, so a client never
-gets a state the server could lose. The `snapshots` stream of the registry
-reports them too, for logging or metrics.
+:::danger[`removeDocument` deletes]
+`removeDocument` **deletes** the document from the disk: its changes, its
+snapshots and its identity. To free the memory only, use `releaseDocument`.
+:::
 
-A client that takes in such a snapshot prunes its history, and loses its
-[undo stacks](../../use-cases/undo-redo.mdx#what-it-does-not-undo). Leave
-`compactAfter` off where undo on the clients matters.
+## A complete server
 
 The [Dart Frog](../../recipes/dart-frog-server.mdx) and
 [Serverpod](../../recipes/serverpod-server.mdx) recipes are complete servers on
-a `PersistentServerRegistry`. The example server of the package puts all of
-this together too:
-[`registry.dart`](https://github.com/MattiaPispisa/crdt/blob/main/packages/adapters/sync/socket/example/lib/src/registry.dart).
-
-## A registry of your own
-
-Mix in `CRDTServerRegistryDocuments`: it applies changes, takes snapshots and
-counts documents. You say where the documents live. A `DocumentSnapshotFeed`
-reports the snapshots your documents take: track each document you open, and
-untrack it when you let it go. If you store snapshots, pass `onSnapshot` to
-`start`: the feed reports a snapshot once the future it returns completes.
-
-```dart
-class CustomServerRegistry
-    with CRDTServerRegistryDocuments
-    implements CRDTServerRegistry {
-  CustomServerRegistry()
-      : _documents = {},
-        _feed = DocumentSnapshotFeed() {
-    _feed.start();
-  }
-
-  final Map<String, CRDTDocument> _documents;
-  final DocumentSnapshotFeed _feed;
-
-  @override
-  Future<void> addDocument(String documentId, {PeerId? author}) async {
-    final document = _documents[documentId] = CRDTDocument(
-      peerId: author ?? PeerId.generate(),
-      documentId: documentId,
-    );
-    _feed.track(documentId, document);
-  }
-
-  @override
-  Future<CRDTDocument?> getDocument(String documentId) async =>
-      _documents[documentId];
-
-  @override
-  Future<bool> hasDocument(String documentId) async =>
-      _documents.containsKey(documentId);
-
-  @override
-  Future<Set<String>> get documentIds async => _documents.keys.toSet();
-
-  @override
-  Stream<ServerSnapshot> get snapshots => _feed.snapshots;
-
-  // ... removeDocument (with _feed.untrack), getLatestSnapshot, and close
-  //     (with _feed.close).
-}
-```
-
-:::danger[Let errors through]
-`applyChange` returns `false` only for a duplicate, and `false` is silent.
-Every error **must** propagate: the server reports it as an `error` event. On a
-`CausallyNotReadyException` or a `MissingDependencyException` the server also
-asks the client to sync again. On any other error it closes the connection a
-short time later: the client connects again and sends the changes again.
-:::
-
-## The relay is different
-
-The [relay](./relay.mdx) uses none of this. A `RelayStore` keeps opaque blobs
-the relay never decodes, keyed by a sequence number per room. So it is
-deliberately not built on `crdt_lf_persistence`: a relay does not have to be
-written in Dart, let alone know what a CRDT is. On the relay **client** side,
-persistence is the app's own document: open it before `connect()`, and the
-welcome pushes whatever the relay is missing.
+a `PersistentServerRegistry`, with Hive. The
+[API reference](https://pub.dev/documentation/crdt_socket_sync/latest/) has the
+other options.
 
 <NextSteps
   items={[
     {
-      title: 'Relay mode',
-      to: '/docs/connectors/sync/relay',
-      description: 'The CRDT-agnostic alternative.',
-    },
-    {
       title: 'Persistence',
       to: '/docs/connectors/persistence',
-      description: 'Pick the backend for the registry.',
+      description: 'Choose the storage of the registry.',
     },
     {
-      title: 'Shared topics',
-      to: '/docs/connectors/sync/shared',
-      description: 'Frameworks, plugins, connection, compatibility.',
+      title: 'Server frameworks',
+      to: '/docs/connectors/sync/server-frameworks',
+      description: 'Serve it from Dart Frog or Serverpod.',
     },
   ]}
 />

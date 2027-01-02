@@ -1,3 +1,9 @@
+## [0.1.0+1](https://github.com/MattiaPispisa/crdt/tree/crdt_lf_quill-v0.1.0+1/packages/adapters/text/crdt_lf_quill)
+
+**Date:** 2027-01-02
+
+- Documentation release: refreshes the CHANGELOG and docs published on pub.dev. No functional changes since `0.1.0`.
+
 ## [0.1.0](https://github.com/MattiaPispisa/crdt/tree/crdt_lf_quill-v0.1.0/packages/adapters/text/crdt_lf_quill)
 
 **Date:** 2026-11-14

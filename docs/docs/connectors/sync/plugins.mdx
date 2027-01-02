@@ -1,6 +1,6 @@
 ---
 title: Plugins and awareness
-description: Extend the client and the server with plugins, and share presence with the awareness plugin.
+description: Show who is online and where their cursor is, with the awareness plugin.
 ---
 
 import Greyhound from '@site/src/components/Greyhound';
@@ -9,109 +9,45 @@ import RecipeSnippet from '@site/src/components/RecipeSnippet';
 
 # Plugins and awareness
 
-A plugin adds behavior to the client, to the server, or to both. Client plugins
-work in all [three modes](./index.mdx#three-modes). Server plugins work in the
-two server modes: [peer-to-peer](./peer-to-peer.mdx) has no server to extend.
-
-## Writing a plugin
-
-A plugin **extends** `ClientSyncPlugin` or `ServerSyncPlugin`. Extend, do not
-implement: the base class wires the plugin into its client or server. Pass it in
-the `plugins` list of the client or of the server.
-
-- With a server, the plugin gets every message its side decodes, and is told
-  when a connection or a session opens and closes.
-- In peer-to-peer mode, a client plugin gets only plugin messages, with no word
-  on which peer sent them. A message it sends goes to every linked peer.
-  `onConnected` and `onDisconnected` follow the signaling room.
-- A client plugin that also `implements PeerLinkObserver` hears the links of
-  peer-to-peer mode. `onPeerConnected` runs each time a link opens, also one
-  that replaces another. `onPeerDisconnected` runs when no link with that peer
-  remains.
-- A plugin that sends messages of its own gives a `messageCodec` for them. Its
-  messages extend `Message` and use type codes from `100` up (see
-  [Wire format](./compatibility.mdx#wire-format)).
-
-A package with only a plugin can import
-`package:crdt_lf_sync/plugins.dart`: it has the plugin contracts and is not tied
-to one sync mode.
-
-The awareness plugin is the reference to copy: its
-[client](https://github.com/MattiaPispisa/crdt/blob/main/packages/core/crdt_lf_sync/lib/src/plugins/awareness/client/awareness.dart)
-and its
-[server](https://github.com/MattiaPispisa/crdt/blob/main/packages/core/crdt_lf_sync/lib/src/plugins/awareness/server/awareness.dart).
-The members to override are in the
-[API reference](https://pub.dev/documentation/crdt_socket_sync/latest/).
-
-The same plugins work on the relay pair (`WebSocketRelayClient` /
-`WebSocketRelayServer`) unchanged: see
-[Plugins on a relay](./relay.mdx#plugins-on-a-relay). A server plugin instance
-belongs to one host: give each host its own.
+A plugin adds a feature to the sync. The one that comes with the packages is
+**awareness**: it shows who is online, with their name, their color and their
+cursor. It works in all [three modes](./index.mdx#three-modes).
 
 ## Awareness plugin
 
-The awareness plugin shares **presence**: who is in the room, and ephemeral
-state such as their name, their color and where their caret is. With a server,
-it runs on both sides: `ClientAwarenessPlugin` on each client,
-`ServerAwarenessPlugin` on the server. Peer-to-peer mode needs only
-`ClientAwarenessPlugin`: see
-[Presence and plugins](./peer-to-peer.mdx#presence-and-plugins). Awareness state
-is never written into the document history, and a relay rebroadcasts it without
-storing it.
+Each client shares a small state with the others. **It is never saved**: it is
+not part of the document, and it goes away when the client leaves.
 
-On the server, one plugin instance per host:
+### Server
+
+Add `ServerAwarenessPlugin` to the server, central or relay. Use one instance
+for each server:
 
 <RecipeSnippet id="presence-cursors" file="server.dart" region="server" />
 
-The server ignores a query or an update for a document the client has not
-joined, and an update that names another client.
+In [peer-to-peer mode](./peer-to-peer.mdx#presence-and-plugins) skip this step:
+the plugin of the client is enough.
 
-On each client, with what the other peers should know about this one:
+### Client
+
+Give the plugin what the others should know about this user:
 
 <RecipeSnippet id="presence-cursors" file="presence.dart" region="join" />
 
-A `WebSocketServer` and a `WebSocketClient` take the same two plugins, in the
-same `plugins` argument.
+Then send the cursor each time it moves:
 
-This is the channel for the Flutter
-[text cursors](../flutter/text-fields.mdx#remote-text-cursors) and
-[mouse pointers](../flutter/presence.mdx): publish the local caret or pointer
-into the awareness state, and map the other peers' states to cursors. The
-[presence recipe](../../recipes/presence-cursors.mdx) does both, from the
-server to the carets on screen.
+<RecipeSnippet id="presence-cursors" file="presence.dart" region="publish" />
 
-The [server example](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/socket/example)
-and its Flutter client use it to show the active users (name, surname, a random
-color) and their position in the document.
+`awarenessStream` gives the states of the other clients. To draw them in
+Flutter, use the [text cursors](../flutter/text-fields.mdx#remote-text-cursors)
+or the [mouse pointers](../flutter/presence.mdx). The
+[presence recipe](../../recipes/presence-cursors.mdx) is the complete example,
+from the server to the cursors on screen.
 
 <Greyhound source="greyhound_core/lib/src/services/awareness/awareness_service.dart">
 
-Greyhound wraps the plugin in an `AwarenessService`. The name and the color go
-in the first state. The caret is merged in as the user moves it, as two Fugue
-anchors, and `cursor: null` takes it away:
-
-```dart
-final plugin = ClientAwarenessPlugin(
-  throttleDuration: const Duration(milliseconds: 75),
-  initialMetadata: PeerState(name: name, color: color).toJson(),
-);
-
-void setLocalCursor(FugueElementID? base, FugueElementID? extent) {
-  plugin.updateLocalState({
-    'cursor': base == null
-        ? null
-        : {
-            'base': base.toJson(),
-            if (extent != null) 'extent': extent.toJson(),
-          },
-  });
-}
-```
-
-The states of the others come from `plugin.awarenessStream`, and become the
-carets that `CrdtTextCursorsOverlay` paints (see
-[Collaborative text](../../use-cases/collaborative-text.mdx)).
-The relay rebroadcasts them, and stores nothing.
+Greyhound Markdown puts the plugin in a small service: the name and the color go
+in the first state, and the cursor follows as the user moves it.
 
 </Greyhound>
 
@@ -120,12 +56,12 @@ The relay rebroadcasts them, and stores nothing.
     {
       title: 'Text fields',
       to: '/docs/connectors/flutter/text-fields#remote-text-cursors',
-      description: 'Draw the carets that awareness carries.',
+      description: 'Draw the cursors of the other users.',
     },
     {
       title: 'Connection and errors',
       to: '/docs/connectors/sync/connection',
-      description: 'Status, reconnection, faults.',
+      description: 'Show the status, and handle the errors.',
     },
   ]}
 />

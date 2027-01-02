@@ -809,7 +809,7 @@ void main() {
       // only thing the relay's operator ever sees.
       expect(
         events.singleWhere((e) => e.type == SessionEventType.error).message,
-        contains('CRDT-aware'),
+        contains('central sync'),
       );
     });
 

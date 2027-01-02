@@ -52,7 +52,6 @@ const sidebars: SidebarsConfig = {
       'document/handlers',
       'document/changes',
       'document/snapshots-history',
-      'document/errors',
     ]),
     section(
       'Use cases',
@@ -79,7 +78,6 @@ const sidebars: SidebarsConfig = {
           'connectors/persistence/adapters',
           'connectors/persistence/working-with-storage',
           'connectors/persistence/how-it-works',
-          'connectors/persistence/build-your-own',
         ]),
         section('Flutter', 'connectors/flutter/index', [
           'connectors/flutter/delta-widgets',
@@ -90,21 +88,16 @@ const sidebars: SidebarsConfig = {
           ]),
         ]),
         section('Sync', 'connectors/sync/index', [
-          section('Server–client mode', 'connectors/sync/server-client', [
+          section('Central mode', 'connectors/sync/central', [
             'connectors/sync/server-registry',
           ]),
-          section('Relay mode', 'connectors/sync/relay', [
-            'connectors/sync/relay-protocol',
-          ]),
+          'connectors/sync/relay',
           'connectors/sync/peer-to-peer',
-          section('Shared topics', 'connectors/sync/shared', [
-            'connectors/sync/server-frameworks',
-            'connectors/sync/plugins',
-            'connectors/sync/connection',
-            'connectors/sync/compatibility',
-            'connectors/sync/compression',
-            'connectors/sync/custom-transport',
-          ]),
+          'connectors/sync/server-frameworks',
+          'connectors/sync/plugins',
+          'connectors/sync/connection',
+          'connectors/sync/compatibility',
+          'connectors/sync/compression',
         ]),
       ],
       {collapsed: false},
@@ -125,7 +118,6 @@ const sidebars: SidebarsConfig = {
       'deep-dive/binary-format',
       'deep-dive/text-positions',
       'deep-dive/handler-specs',
-      'deep-dive/custom-handlers',
       'deep-dive/flutter-internals',
       'deep-dive/editor-binding',
       'deep-dive/sync-architecture',
@@ -142,7 +134,11 @@ const sidebars: SidebarsConfig = {
       {
         type: 'category',
         label: 'crdt_lf',
-        items: ['migrations/crdt_lf/v5-0', 'migrations/crdt_lf/v4-0'],
+        items: [
+          'migrations/crdt_lf/v5-6',
+          'migrations/crdt_lf/v5-0',
+          'migrations/crdt_lf/v4-0',
+        ],
       },
       {
         type: 'category',

@@ -1,7 +1,7 @@
 ---
 title: Migrations
 sidebar_label: Overview
-description: How to move to a new major version of each package, one page per migration.
+description: How to move to a new version of each package, one page per migration.
 slug: /migrations
 ---
 
@@ -15,20 +15,21 @@ collected here, one page per migration. With a coding agent, the
 
 | Package | From → to | What changes |
 | --- | --- | --- |
-| `crdt_lf` | [4.x → 5.0](./crdt_lf/v5-0.mdx) | generic handlers name their kind (`handlerType`); kinds are registered with a `HandlerSpec`. The bytes do not change |
-| `crdt_lf` | [3.x → 4.0](./crdt_lf/v4-0.mdx) | a 4.0 peer refuses v3 bytes; text handlers count runes; the change id is the tie-break |
-| `crdt_socket_sync` | [0.10.x → 0.11.0](./crdt_socket_sync/v0-11.mdx) | `CRDTReplica<C extends CRDTSyncClient>`: a plain `CRDTReplica` reads only the members every client has. A plugin's `client` is a `PluginClient`. A 0.10.x peer still connects |
-| `crdt_socket_sync` | [0.9.x → 0.10.0](../connectors/sync/server-registry.mdx#a-registry-of-your-own) | a registry of your own that `implements CRDTServerRegistry` adds the `snapshots` getter (`const Stream.empty()` keeps the old behavior). Needs Dart 3.3 and `crdt_lf_persistence` 0.2.0 |
-| `crdt_socket_sync` | [0.8.x → 0.9.0](./crdt_socket_sync/v0-9.mdx) | the version and capability handshake; needs `crdt_lf` 5.0. A 0.8.x peer still connects |
+| `crdt_lf` | [5.5 → 5.6](./crdt_lf/v5-6.mdx) | saved data still reads; older builds cannot read the new Fugue snapshots |
+| `crdt_lf` | [4.x → 5.0](./crdt_lf/v5-0.mdx) | saved data still reads; generic handlers name their kind (`handlerType`) and register a `HandlerSpec` |
+| `crdt_lf` | [3.x → 4.0](./crdt_lf/v4-0.mdx) | **saved v3 data does not read**; text handlers count runes; the change id is the tie-break |
+| `crdt_socket_sync` | [0.10.x → 0.11.0](./crdt_socket_sync/v0-11.mdx) | saved data still reads; brings `crdt_lf` 5.6; Dart API changes. A 0.10.x peer still connects |
+| `crdt_socket_sync` | 0.9.x → 0.10.0 | saved data still reads; a registry of your own that `implements CRDTServerRegistry` adds the `snapshots` getter (`const Stream.empty()` keeps the old behavior). Needs Dart 3.3 and `crdt_lf_persistence` 0.2.0 |
+| `crdt_socket_sync` | [0.8.x → 0.9.0](./crdt_socket_sync/v0-9.mdx) | saved data still reads; the version and capability handshake; needs `crdt_lf` 5.0. A 0.8.x peer still connects |
 
 ## Upgrading peers
 
 A CRDT document is shared, so an upgrade is about **every peer** that holds it,
 not only your code:
 
-- **Read the bytes note first.** Some majors keep the bytes (5.0), some do not
-  (4.0). When they change, peers have to upgrade together, and stored documents
-  are refused by the new version.
+- **Read the page first.** A minor version can change the bytes too: 5.6 writes
+  snapshots that older builds cannot read, so follow its update order. After
+  4.0, peers have to upgrade together, and stored v3 documents are refused.
 - **Upgrade the packages together.** Every package that depends on `crdt_lf` has
   to move to a version that accepts the new major.
 - **Let the handshake protect you.** The sync refuses a client whose build

@@ -1,16 +1,16 @@
 # CRDT Socket Sync — Serverpod
 
-[![crdt_socket_sync_serverpod_badge][crdt_socket_sync_serverpod_badge]](https://pub.dev/packages/crdt_socket_sync_serverpod) [![pub points][pub_points]][pub_link]
+[![crdt_socket_sync_serverpod_badge][crdt_socket_sync_serverpod_badge]](https://pub.dev/packages/crdt_socket_sync_serverpod)
+[![pub points][pub_points]][pub_link]
 [![pub likes][pub_likes]][pub_link]
 [![codecov][codecov_badge]][codecov_link]
-[![ci_badge]][ci_link]
+[![ci_badge][ci_badge]][ci_link]
 [![License: MIT][license_badge]][license_link]
 [![pub publisher][pub_publisher]][pub_publisher_link]
 
-Serve [`crdt_socket_sync`](https://pub.dev/packages/crdt_socket_sync) sessions
-from a [**Serverpod**](https://serverpod.dev) web server: your
-[`crdt_lf`](https://pub.dev/packages/crdt_lf) documents stay in sync through the
-pod you already have.
+Serve [`crdt_lf`](https://pub.dev/packages/crdt_lf) sync from a
+[**Serverpod**](https://serverpod.dev) web server, in central and relay mode:
+your documents stay in sync through the pod you already have.
 
 <div align="center">
 
@@ -18,11 +18,11 @@ pod you already have.
 
 </div>
 
-> **📖 The full guide — both modes, authentication, lifecycle, gotchas — is on [mattiapispisa.it/crdt](https://mattiapispisa.it/crdt/docs/connectors/sync/server-frameworks).**
+> **📖 The full guide — both modes, authentication, shutdown — is on [mattiapispisa.it/crdt](https://mattiapispisa.it/crdt/docs/connectors/sync/server-frameworks).**
 
 ## Features
 
-- 🚀 **Ready-made web routes**: `CrdtSyncRoute` (server–client) and `CrdtRelayRoute` (relay)
+- 🚀 **Ready-made web routes**: `CrdtSyncRoute` (central) and `CrdtRelayRoute` (relay)
 - 🔐 **Your authentication**: subclass the route and refuse before the upgrade
 - 🛑 **Clean shutdown**: dispose the host in Serverpod's shutdown tasks
 - 💾 **Persistent rooms**: a `PersistentServerRegistry` on Hive, SQLite or Drift
@@ -96,15 +96,15 @@ Future<Serverpod> startServer(
 Clients connect with `WebSocketRelayClient`, pointed at the web server's `/relay`.
 Complete backends, tested in CI:
 [relay](https://mattiapispisa.it/crdt/docs/recipes/serverpod-relay) and
-[server–client, with documents on disk](https://mattiapispisa.it/crdt/docs/recipes/serverpod-server).
+[central server, with documents on disk](https://mattiapispisa.it/crdt/docs/recipes/serverpod-server).
 
 ## Documentation
 
 - [Server frameworks](https://mattiapispisa.it/crdt/docs/connectors/sync/server-frameworks): both modes,
-  authentication, lifecycle, gotchas
-- [Sync overview](https://mattiapispisa.it/crdt/docs/connectors/sync): server–client or relay?
+  authentication, shutdown
+- [Sync overview](https://mattiapispisa.it/crdt/docs/connectors/sync): central or relay?
 - Runnable servers: [`example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/serverpod/example)
-  (server–client, Hive) and
+  (central, Hive) and
   [`relay_example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/serverpod/relay_example)
 
 ## Roadmap
@@ -121,7 +121,8 @@ what comes next, for this package and the rest of the workspace. Missing somethi
 
 ## Apps
 
-- [greyhound_markdown](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown) — Real-time collaborative markdown editor built on crdt_lf
+- [greyhound_markdown](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown) — Real-time collaborative markdown editor built on [`crdt_lf`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf), [`crdt_lf_flutter`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf_flutter) and the **relay mode** of [`crdt_socket_sync`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/socket).
+- [ninja_greyhound](https://github.com/MattiaPispisa/crdt/tree/main/apps/ninja_greyhound) — Peer-to-peer collaborative markdown editor built on [`crdt_lf`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf), [`crdt_lf_flutter`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf_flutter) and [`crdt_webrtc_sync`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/webrtc). No account, and no document on a server.
 
 ## Packages
 
@@ -130,12 +131,15 @@ Other bricks of the crdt "system" are:
 - [crdt_lf](https://pub.dev/packages/crdt_lf)
 - [crdt_socket_sync](https://pub.dev/packages/crdt_socket_sync)
 - [crdt_lf_flutter](https://pub.dev/packages/crdt_lf_flutter)
-- [hlc_dart](https://pub.dev/packages/hlc_dart)
 - [crdt_lf_persistence](https://pub.dev/packages/crdt_lf_persistence)
-- [crdt_lf_hive](https://pub.dev/packages/crdt_lf_hive)
+- [crdt_lf_sync](https://pub.dev/packages/crdt_lf_sync)
+- [hlc_dart](https://pub.dev/packages/hlc_dart)
 - [crdt_lf_drift](https://pub.dev/packages/crdt_lf_drift)
+- [crdt_lf_hive](https://pub.dev/packages/crdt_lf_hive)
 - [crdt_lf_sqlite](https://pub.dev/packages/crdt_lf_sqlite)
 - [crdt_socket_sync_dart_frog](https://pub.dev/packages/crdt_socket_sync_dart_frog)
+- [crdt_webrtc_sync](https://pub.dev/packages/crdt_webrtc_sync)
+- [crdt_lf_quill](https://pub.dev/packages/crdt_lf_quill)
 
 [crdt_socket_sync_serverpod_badge]: https://img.shields.io/pub/v/crdt_socket_sync_serverpod.svg
 [license_badge]: https://img.shields.io/badge/license-MIT-blue.svg

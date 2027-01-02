@@ -1,6 +1,6 @@
-# crdt_socket_sync_serverpod example — server–client mode
+# crdt_socket_sync_serverpod example — central mode
 
-A Serverpod backend serving the `crdt_socket_sync` server–client mode on
+A Serverpod backend serving the `crdt_socket_sync` central mode on
 `/sync`
 
 ```sh

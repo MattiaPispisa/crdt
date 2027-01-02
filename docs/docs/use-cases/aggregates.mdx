@@ -10,16 +10,13 @@ import NextSteps from '@site/src/components/NextSteps';
 Some data is best described by **what happened to it**: a car is registered, it
 changes owner, it gets a service. `CRDTAggregateHandler` holds one such object
 (an **aggregate**). The app writes **events**, and a function you write,
-`reduce`, says how each event moves the state.
+`reduce`, says how each event changes the state.
 
 This is model C of [Which handler do you need?](./index.mdx#worked-example-a-todo-list).
 The [todo list recipe](../recipes/todo-aggregate.mdx) is a complete, tested
 aggregate, with undo.
 
 ## Defining an aggregate
-
-A `Car` has an owner, a license plate set once and never changed, and its most
-recent maintenance record:
 
 ```dart
 final class CarAggregate extends AggregateDefinition<Car, CarEvent> {
@@ -56,58 +53,40 @@ car.dispatch(const MaintenanceLogged('Oil change'));
 print(car.value.owner); // Alice
 ```
 
-`CRDTAggregateHandler` replays the events of every peer in the same order,
-`(clock, author)`, through `reduce`. Peers that hold the same events hold the
-same state.
+Every peer replays the same events
+[in the same order](../deep-dive/merge-rules/index.mdx#same-changes-same-result),
+so every peer gets the same state.
 
-## What you get
+- `dispatchAll` writes several events as one change: a peer receives all of them
+  or none.
+- To make the aggregate [undoable](./undo-redo.mdx), extend
+  `InvertibleAggregateDefinition` and write its `invert`.
 
-Compared with a flat value (model A) or a tree of handlers (model B):
+Two concurrent edits of the **same field** do not merge: the later event wins.
+For text that peers type together, keep a
+[`CRDTFugueTextHandler`](./collaborative-text.mdx) next to the aggregate.
 
-- **One handler per aggregate**, with a typed `value`, one `watch()` stream and
-  one `CRDTUndoManager.track`. To make it undoable, extend
-  `InvertibleAggregateDefinition` and give it an `invert`.
-- **Atomic writes.** `dispatchAll` puts its events in one change: a peer
-  receives all of them or none.
-- **Stable identities.** `EventContext.id` is the same on every peer, so an
-  entity that an event creates can keep it, and later events name that entity
-  instead of a position that a concurrent insert may shift. `dispatch` returns
-  that id.
+Keep one aggregate small: a late event makes the next read
+[replay its history](../deep-dive/state-cache.mdx).
 
 ## The rules of `reduce`
 
-These rules are what keep the peers equal:
+These rules keep the peers equal:
 
 - **Pure and deterministic.** No clock, no randomness, no iteration over an
   unordered set. Take the author and the event id from `EventContext`.
-- **Identities, never positions.** When an event creates or targets part of the
-  state (an item in a list, say), address it by the id `EventContext` gives,
-  never by where it sits: a concurrent insert can shift a position, never an
-  id.
-- **A new state for every event.** The handler keeps the state you return and
-  hands it out as its `value`.
-- **An event on a missing target does nothing.** An event addressed to an
-  entity another peer already removed finds nothing, and that is the merged
-  result.
-- **Throw to refuse an event.** `dispatch` then throws the same error and
-  writes nothing. A change whose event throws is skipped whole on every peer,
-  so a batch that a concurrent event made invalid leaves no trace.
-
-## What it does not do
-
-It does not merge two concurrent edits of the **same field**: the event later
-in the replay order wins, for the whole field. For text that peers type
-together, keep a [`CRDTFugueTextHandler`](./collaborative-text.mdx) next to the
-aggregate.
-
-An event that arrives older than the newest one already applied makes the next
-read replay the aggregate's history since the last snapshot. So keep one
-aggregate small, and take snapshots.
+- **Ids, never positions.** A concurrent insert can shift a position. Give a new
+  item the id of its event, `EventContext.id`: it is the same on every peer, and
+  `dispatch` returns it. Later events name the item by that id.
+- **A new state for every event.** Never change the state you receive.
+- **An event on a missing target does nothing.** Another peer may have removed
+  the item.
+- **Throw to refuse an event.** `dispatch` then throws the same error and writes
+  nothing. When a received event throws, every peer skips its whole change.
 
 ## Versions and migrations
 
-Events and the snapshot state are written in the definition's `version`. When
-the bytes of `eventCodec` or `stateCodec` change, or an event takes a new
+When the bytes of `eventCodec` or `stateCodec` change, or an event takes a new
 meaning in `reduce`, raise `version` and add one `AggregateMigration` from the
 previous version:
 
@@ -135,32 +114,24 @@ final class CarAggregate extends AggregateDefinition<Car, CarEvent> {
 }
 ```
 
-The history keeps the bytes each peer wrote, so a migration never rewrites it:
-it runs every time old data is read. Three rules follow:
+The history keeps the bytes each peer wrote, so a migration runs every time old
+data is read:
 
-1. **Pure and deterministic**, like `reduce`.
-2. **Ids never move.** `upEvent` may drop an event or split it into several:
-   the first event keeps the id of the one it came from, and each other one
-   gets an `EventId.part` of its own.
-3. **`upState` agrees with `upEvent`.** The upgraded snapshot has to equal the
-   state the upgraded events replay to. Otherwise a peer that starts from a
-   snapshot diverges from one that replays the history. Keep the bytes an old
-   build wrote as test fixtures, and check both paths.
+- It is **pure and deterministic**, like `reduce`.
+- **`upState` agrees with `upEvent`**: the upgraded snapshot equals the state
+  that the upgraded events give. Otherwise a peer that starts from a snapshot
+  diverges. Keep bytes of the old version as test fixtures, and check both.
 
-Every version travels under its own operation kind and snapshot blob version,
-so a build that meets a newer version refuses it, and the
-[capability check](../connectors/sync/compatibility.mdx) of the sync reports the
-mismatch before that. Peers have to upgrade before they write in a new version.
-A build reads every version its migrations lead up from. A snapshot is always
-written in the current version: once every replica has taken one that pruned
-the old events, drop the migrations below it.
+An older build cannot read a newer version, so upgrade every peer before one
+writes in it (see
+[Versions and compatibility](../connectors/sync/compatibility.mdx)).
 
 <NextSteps
   items={[
     {
       title: 'Undo and redo',
       to: '/docs/use-cases/undo-redo',
-      description: 'Make an aggregate undoable.',
+      description: 'Take back the events of this peer.',
     },
     {
       title: 'Your own value types',

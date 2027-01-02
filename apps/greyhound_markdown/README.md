@@ -57,9 +57,8 @@ Client B ──ws──┘                            DO storage: change log + s
 Wire protocol: the `crdt_socket_sync` relay protocol (JSON envelopes typed by
 integer codes, CRDT binary blobs as base64). The server (`server/`)
 speaks hello/welcome, push/ack, changes, snapshotUpload/compaction, ping/pong
-and awareness (100–102) — see
-[Relay protocol](https://mattiapispisa.it/crdt/docs/connectors/sync/relay-protocol)
-for the message contract. Neither side has a hand-written protocol: the client
+and awareness (100–102). To set up a relay of your own, see
+[Relay mode](https://mattiapispisa.it/crdt/docs/connectors/sync/relay). Neither side has a hand-written protocol: the client
 drives `WebSocketRelayClient`, and the servers run `RelaySessionHost`.
 
 This app shows that the same relay host runs in several places: a Cloudflare
@@ -126,6 +125,10 @@ The e2e test drives two real `WebSocketRelayClient`s through the local server
 (any of the three) and checks convergence, awareness propagation and
 late-joiner catch-up.
 
+## Apps
+
+- [ninja_greyhound](https://github.com/MattiaPispisa/crdt/tree/main/apps/ninja_greyhound) — Peer-to-peer collaborative markdown editor built on [`crdt_lf`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf), [`crdt_lf_flutter`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf_flutter) and [`crdt_webrtc_sync`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/webrtc). No account, and no document on a server.
+
 ## Packages
 
 Other bricks of the crdt "system" are:
@@ -133,10 +136,13 @@ Other bricks of the crdt "system" are:
 - [crdt_lf](https://pub.dev/packages/crdt_lf)
 - [crdt_socket_sync](https://pub.dev/packages/crdt_socket_sync)
 - [crdt_lf_flutter](https://pub.dev/packages/crdt_lf_flutter)
-- [hlc_dart](https://pub.dev/packages/hlc_dart)
 - [crdt_lf_persistence](https://pub.dev/packages/crdt_lf_persistence)
-- [crdt_lf_hive](https://pub.dev/packages/crdt_lf_hive)
+- [crdt_lf_sync](https://pub.dev/packages/crdt_lf_sync)
+- [hlc_dart](https://pub.dev/packages/hlc_dart)
 - [crdt_lf_drift](https://pub.dev/packages/crdt_lf_drift)
+- [crdt_lf_hive](https://pub.dev/packages/crdt_lf_hive)
 - [crdt_lf_sqlite](https://pub.dev/packages/crdt_lf_sqlite)
 - [crdt_socket_sync_dart_frog](https://pub.dev/packages/crdt_socket_sync_dart_frog)
 - [crdt_socket_sync_serverpod](https://pub.dev/packages/crdt_socket_sync_serverpod)
+- [crdt_webrtc_sync](https://pub.dev/packages/crdt_webrtc_sync)
+- [crdt_lf_quill](https://pub.dev/packages/crdt_lf_quill)

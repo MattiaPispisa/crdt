@@ -1,5 +1,5 @@
 name: crdt_socket_sync_serverpod
-description: Serverpod adapter for crdt_socket_sync - serve CRDT sync and relay WebSocket sessions from a Serverpod web server.
+description: Serverpod adapter for crdt_lf sync - serve central and relay WebSocket sessions from a Serverpod web server.
 homepage: https://mattiapispisa.github.io/
 repository: https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/serverpod
 topics: [crdt, sync, websocket, serverpod, server]

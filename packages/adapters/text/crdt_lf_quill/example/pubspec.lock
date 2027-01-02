@@ -70,14 +70,14 @@ packages:
       path: "../../../../core/crdt_lf_flutter"
       relative: true
     source: path
-    version: "0.8.0"
+    version: "0.8.0+1"
   crdt_lf_quill:
     dependency: "direct main"
     description:
       path: ".."
       relative: true
     source: path
-    version: "0.1.0"
+    version: "0.1.0+1"
   cross_file:
     dependency: transitive
     description:
@@ -264,7 +264,7 @@ packages:
       path: "../../../../core/hlc"
       relative: true
     source: path
-    version: "1.2.0+1"
+    version: "1.2.0+2"
   html:
     dependency: transitive
     description:

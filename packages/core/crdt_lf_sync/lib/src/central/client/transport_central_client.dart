@@ -15,7 +15,7 @@ import 'package:crdt_lf_sync/src/common/common/utils.dart';
 import 'package:crdt_lf_sync/src/common/plugin/client.dart';
 import 'package:crdt_lf_sync/src/common/plugin/protocol_codec.dart';
 
-/// The client of the server–client mode, on any transport.
+/// The client of the central mode, on any transport.
 ///
 /// Retries a failed connection up to [CentralProtocol.maxReconnectAttempts]
 /// times, [CentralProtocol.reconnectInterval] apart.
@@ -23,7 +23,7 @@ import 'package:crdt_lf_sync/src/common/plugin/protocol_codec.dart';
 /// {@template transport_client}
 /// Every [connect], and every reconnect, opens a new [TransportConnection]
 /// through the [TransportConnector]. See
-/// [Custom transport](https://mattiapispisa.it/crdt/docs/connectors/sync/custom-transport).
+/// [Sync architecture](https://mattiapispisa.it/crdt/docs/deep-dive/sync-architecture).
 ///
 /// A first [connect] that fails retries the same way as a lost connection.
 /// [disconnect] and [dispose] stop the retries.

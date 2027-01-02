@@ -89,7 +89,8 @@ what comes next, for this package and the rest of the workspace. Missing somethi
 
 ## Apps
 
-- [greyhound_markdown](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown) — Real-time collaborative markdown editor built on crdt_lf
+- [greyhound_markdown](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown) — Real-time collaborative markdown editor built on [`crdt_lf`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf), [`crdt_lf_flutter`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf_flutter) and the **relay mode** of [`crdt_socket_sync`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/socket).
+- [ninja_greyhound](https://github.com/MattiaPispisa/crdt/tree/main/apps/ninja_greyhound) — Peer-to-peer collaborative markdown editor built on [`crdt_lf`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf), [`crdt_lf_flutter`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf_flutter) and [`crdt_webrtc_sync`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/webrtc). No account, and no document on a server.
 
 ## Packages
 
@@ -99,11 +100,14 @@ Other bricks of the crdt "system" are:
 - [crdt_socket_sync](https://pub.dev/packages/crdt_socket_sync)
 - [crdt_lf_flutter](https://pub.dev/packages/crdt_lf_flutter)
 - [crdt_lf_persistence](https://pub.dev/packages/crdt_lf_persistence)
-- [crdt_lf_hive](https://pub.dev/packages/crdt_lf_hive)
+- [crdt_lf_sync](https://pub.dev/packages/crdt_lf_sync)
 - [crdt_lf_drift](https://pub.dev/packages/crdt_lf_drift)
+- [crdt_lf_hive](https://pub.dev/packages/crdt_lf_hive)
 - [crdt_lf_sqlite](https://pub.dev/packages/crdt_lf_sqlite)
 - [crdt_socket_sync_dart_frog](https://pub.dev/packages/crdt_socket_sync_dart_frog)
 - [crdt_socket_sync_serverpod](https://pub.dev/packages/crdt_socket_sync_serverpod)
+- [crdt_webrtc_sync](https://pub.dev/packages/crdt_webrtc_sync)
+- [crdt_lf_quill](https://pub.dev/packages/crdt_lf_quill)
 
 [ci_badge]: https://img.shields.io/github/actions/workflow/status/MattiaPispisa/crdt/main.yaml
 [ci_link]: https://github.com/MattiaPispisa/crdt/actions/workflows/main.yaml

@@ -1,6 +1,6 @@
 ---
 title: Presence
-description: The other peers' mouse pointers over any pane, with your own marker if you want one.
+description: Show the mouse pointers of the other peers over any part of your app.
 ---
 
 import Demo from '@site/src/components/Demo';
@@ -8,15 +8,9 @@ import NextSteps from '@site/src/components/NextSteps';
 
 # Presence
 
-`CrdtAwarenessCursorsOverlay` draws the other peers' **mouse pointers** (an
-arrow and a name bubble) over any pane. It is the presence counterpart of the
-[text cursors](./text-fields.mdx#remote-text-cursors) inside a field.
-
-It does not depend on a transport. You map your presence channel (for example
-the [awareness plugin](../sync/plugins.mdx#awareness-plugin)) to
-`CrdtAwarenessCursor`s, and publish what `onLocalPointer` reports. Positions are
-normalized into `[0, 1]`, so a cursor lands in the same place on any window
-size.
+`CrdtAwarenessCursorsOverlay` draws the **mouse pointers** of the other peers,
+an arrow and a name, over any widget. For the carets inside a text, see
+[Remote text cursors](./text-fields.mdx#remote-text-cursors).
 
 ```dart
 CrdtAwarenessCursorsOverlay(
@@ -27,55 +21,31 @@ CrdtAwarenessCursorsOverlay(
 );
 ```
 
+Send what `onLocalPointer` reports over your presence channel, such as the
+[awareness plugin](../sync/plugins.mdx#awareness-plugin). Positions go from 0 to
+1, so a pointer lands in the same place on any window size.
+
 <Demo
   src="/demos/sync_server_multi_client.gif"
   alt="Several clients on one server, with their pointers and carets"
 />
 
-## Three layers
-
-The overlay is made of three pieces, all exported, so you can use exactly the
-layer you need:
-
-- **`CrdtAwarenessCursorsBuilder`**: positions each pointer over the pane and
-  reports the local pointer, but leaves the look of each cursor to a `builder`.
-  Use it to draw a custom marker (an avatar, a badge, …) for each cursor.
-- **`CrdtAwarenessCursorMarker`**: the default marker (arrow + name bubble) for
-  one cursor, on its own.
-- **`CrdtAwarenessCursorsOverlay`**: the two above, combined.
-
-## Styling
-
-The marker is styled like a `Container`: pass a plain **`color`** for the common
-case, or a full **`CrdtAwarenessCursorStyle`** (its `color`, the label text
-style and the marker sizes) when you need more. Passing both is an error.
-
-Pass a `style` to `CrdtAwarenessCursorsOverlay` to restyle every cursor at once,
-or set `CrdtAwarenessCursor.style` for one peer. In the overlay, the peer's own
-`color` always wins over the style's, so peers keep their identity color.
-
-```dart
-CrdtAwarenessCursorsOverlay(
-  cursors: remotePointers,
-  style: const CrdtAwarenessCursorStyle(
-    pointerSize: 22,
-    labelStyle: TextStyle(fontSize: 12, color: Colors.white),
-  ),
-  child: pane,
-);
-```
+To draw your own marker, such as an avatar, use `CrdtAwarenessCursorsBuilder`.
+The default one is `CrdtAwarenessCursorMarker`, and a
+`CrdtAwarenessCursorStyle` changes its look: see the
+[API reference](https://pub.dev/documentation/crdt_lf_flutter/latest/).
 
 <NextSteps
   items={[
     {
       title: 'Plugins and awareness',
       to: '/docs/connectors/sync/plugins',
-      description: 'The presence channel these cursors read.',
+      description: 'The presence channel these pointers use.',
     },
     {
-      title: 'Editors',
-      to: '/docs/connectors/flutter/editors',
-      description: 'Bind a full editor.',
+      title: 'Text fields',
+      to: '/docs/connectors/flutter/text-fields',
+      description: 'The carets of the other peers in a text.',
     },
   ]}
 />

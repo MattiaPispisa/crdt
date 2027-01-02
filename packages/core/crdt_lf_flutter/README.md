@@ -35,14 +35,13 @@ one handler, and bind text fields and editors to collaborative text. Built on
 
 ## See it live
 
-**Greyhound Markdown** is built with `crdt_lf` and `crdt_lf_flutter`. Open it on
-two devices, join the same room and edit together.
+The same collaborative markdown editor, built with `crdt_lf` and
+`crdt_lf_flutter`, in two versions. Open one on two devices, join the same room
+and type together.
 
-<div align="center">
-
-[![Open the live demo](https://img.shields.io/badge/▶%20Open%20live%20demo-mattiapispisa.it%2Fcrdt%2Fgreyhound_markdown-2ea44f?style=for-the-badge&logo=flutter&logoColor=white)](https://mattiapispisa.it/crdt/greyhound_markdown/)
-
-</div>
+| <img width="96" alt="Greyhound Markdown logo" src="https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/greyhound_markdown_logo_small.png"><br>Greyhound Markdown: **relay** | <img width="96" alt="Ninja Greyhound logo" src="https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/ninja_greyhound_logo_small.png"><br>Ninja Greyhound: **peer-to-peer** |
+| :---: | :---: |
+| [![Open Greyhound Markdown](https://img.shields.io/badge/▶%20Open%20live%20demo-2ea44f?style=for-the-badge&logo=flutter&logoColor=white)](https://mattiapispisa.it/crdt/greyhound_markdown/) | [![Open Ninja Greyhound](https://img.shields.io/badge/▶%20Open%20live%20demo-2ea44f?style=for-the-badge&logo=flutter&logoColor=white)](https://mattiapispisa.it/crdt/ninja_greyhound/) |
 
 The [example app](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf_flutter/example)
 shows every widget on one screen, with a `⟳ rebuilt ×N` badge on each region:
@@ -158,7 +157,8 @@ what comes next, for this package and the rest of the workspace. Missing somethi
 
 ## Apps
 
-- [greyhound_markdown](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown) — Real-time collaborative markdown editor built on crdt_lf
+- [greyhound_markdown](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown) — Real-time collaborative markdown editor built on [`crdt_lf`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf), [`crdt_lf_flutter`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf_flutter) and the **relay mode** of [`crdt_socket_sync`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/socket).
+- [ninja_greyhound](https://github.com/MattiaPispisa/crdt/tree/main/apps/ninja_greyhound) — Peer-to-peer collaborative markdown editor built on [`crdt_lf`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf), [`crdt_lf_flutter`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf_flutter) and [`crdt_webrtc_sync`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/webrtc). No account, and no document on a server.
 
 ## Packages
 
@@ -166,13 +166,16 @@ Other bricks of the crdt "system" are:
 
 - [crdt_lf](https://pub.dev/packages/crdt_lf)
 - [crdt_socket_sync](https://pub.dev/packages/crdt_socket_sync)
-- [hlc_dart](https://pub.dev/packages/hlc_dart)
 - [crdt_lf_persistence](https://pub.dev/packages/crdt_lf_persistence)
-- [crdt_lf_hive](https://pub.dev/packages/crdt_lf_hive)
+- [crdt_lf_sync](https://pub.dev/packages/crdt_lf_sync)
+- [hlc_dart](https://pub.dev/packages/hlc_dart)
 - [crdt_lf_drift](https://pub.dev/packages/crdt_lf_drift)
+- [crdt_lf_hive](https://pub.dev/packages/crdt_lf_hive)
 - [crdt_lf_sqlite](https://pub.dev/packages/crdt_lf_sqlite)
 - [crdt_socket_sync_dart_frog](https://pub.dev/packages/crdt_socket_sync_dart_frog)
 - [crdt_socket_sync_serverpod](https://pub.dev/packages/crdt_socket_sync_serverpod)
+- [crdt_webrtc_sync](https://pub.dev/packages/crdt_webrtc_sync)
+- [crdt_lf_quill](https://pub.dev/packages/crdt_lf_quill)
 
 [license_badge]: https://img.shields.io/badge/license-MIT-blue.svg
 [license_link]: https://opensource.org/licenses/MIT

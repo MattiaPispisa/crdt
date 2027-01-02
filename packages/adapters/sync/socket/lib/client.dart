@@ -4,7 +4,7 @@
 // The aliases are exported from this package.
 // ignore_for_file: deprecated_member_use_from_same_package
 
-/// Client library for CRDT Socket Sync
+/// Central client library for CRDT Socket Sync.
 library;
 
 export 'package:crdt_lf_sync/central_client.dart';

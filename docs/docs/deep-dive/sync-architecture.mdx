@@ -1,42 +1,17 @@
 ---
 title: Sync architecture
-description: The parts of the sync layer — modules, frames, clients, server hosts, peer links — and how a connection starts, breaks and comes back.
+description: The parts of the sync layer, the messages of a central and a relay connection, and how a connection breaks and comes back.
 ---
 
 import NextSteps from '@site/src/components/NextSteps';
 
 # Sync architecture
 
-`crdt_lf_sync` holds the whole sync logic: the protocols, the clients and the
-server side. It opens no connection itself. An adapter gives it a transport,
-and WebSocket and WebRTC are two of them. This page shows the parts and how they
-work together. To set up sync in an app, start from
-[Sync](../connectors/sync/index.mdx).
-
-## The modules
-
-```mermaid
-flowchart TB
-    subgraph MODES["the three modes"]
-        SC["central<br/>(server-client)"]
-        R["relay"]
-        P["peer<br/>+ signaling"]
-    end
-    PL["plugins<br/>(awareness)"] --> C
-    SC --> C["common<br/>transport contract, messages, codecs,<br/>FrameChannel, client and session bases"]
-    R --> C
-    P --> C
-```
-
-An arrow means "imports". The modes share only `common`, so each one can change
-alone. Signaling lives inside `peer`, the only mode that uses it.
-
-The server-client mode is called `Central*` in code, because the server holds
-the document and merges it.
-
-An adapter adds the transport: it implements `TransportConnection`, and the
-connector that opens it. See
-[Custom transport](../connectors/sync/custom-transport.mdx).
+An app uses the ready-to-use packages, and [Sync](../connectors/sync/index.mdx)
+helps you choose one. This page shows what is inside them. The logic lives in
+`crdt_lf_sync`: the protocols, the clients and the server side, for the three
+modes. It opens no connection itself: `crdt_socket_sync` adds WebSocket, and
+`crdt_webrtc_sync` adds WebRTC.
 
 ## From a message to the wire
 
@@ -46,163 +21,167 @@ Every mode, on every side, sends and receives through the same steps:
 flowchart LR
     M["Message"] <--> CO["codec<br/>+ Compressor"]
     CO <-->|"whole frames"| F["FrameChannel<br/>queue, fragments, liveness"]
-    F <-->|"whole frames<br/>or fragments"| T["TransportConnection"]
-    T <--> W["WebSocket,<br/>WebRTC, ..."]
+    F <-->|"whole frames<br/>or fragments"| T["Transport<br/>Connection"]
+    T <--> W["WebSocket,<br/>WebRTC"]
 ```
 
-The codec turns a message into bytes, a **frame**. On the way in, a
-`MessageChannel` runs both steps for one connection. `FrameChannel` is the only
-part that knows a large frame can travel in pieces. There is one for each side
-of a connection, and it has three jobs:
+The codec turns a message into bytes, a **frame**. Each side of a connection has
+one `FrameChannel`, with three jobs:
 
-- **Fragments.** It splits a large frame and joins the pieces that arrive. It
-  splits only when the other side can join them. See
-  [Large messages](../connectors/sync/connection.mdx#large-messages).
+- **Fragments.** It splits a large frame, and joins the pieces that arrive.
 - **Queue.** It bounds what waits to be sent. A ping or a pong goes ahead of the
   rest, also between two pieces of a large frame.
-- **Liveness.** Any incoming data is a sign of life. After a long silence it
-  reports the other side as gone, and the part that owns the connection closes
-  it or connects again.
+- **Liveness.** Any incoming data is a sign of life. After a long silence, the
+  connection counts as lost. A client then connects again, and a server closes
+  the session.
 
 ## The client side
 
-Each mode has its own client. All of them are a `CRDTSyncClient`, the only
-thing a `CRDTReplica` needs. They are also a `PluginClient`, the thing a client
-plugin talks to.
+Every client is a `CRDTSyncClient`, the only thing a `CRDTReplica` needs. The
+clients of the two modes with a server have the same structure:
 
 ```mermaid
 flowchart TB
-    REP["CRDTReplica"] -->|"uses"| I["CRDTSyncClient"]
-    I -.- PLC["PluginClient<br/>plugins, send a message"]
-    PLC -.- SOCK["CRDTSessionClient<br/>status, faults"]
-    PLC -.- PC["TransportPeerClient"]
-    SOCK -.- TC["TransportCentralClient"]
-    SOCK -.- RC["TransportRelayClient"]
-    PC -->|"one per peer"| LK["PeerLink<br/>(see Peer-to-peer)"]
-    TC --> SM["CentralSyncManager"]
-    RC --> RSM["RelaySyncManager<br/>pending changes, log position"]
-    TC --> SL["ServerLink<br/>incoming messages, pings, errors, plugins"]
-    RC --> SL
+    REP["CRDTReplica"] --> C["TransportCentralClient or<br/>TransportRelayClient"]
+    C --> SM["sync manager<br/>what to send, what to apply"]
+    SM <--> DOC["CRDTDocument"]
+    C --> SL["ServerLink<br/>incoming messages, errors, plugins"]
     SL --> CL["ConnectionLifecycle<br/>connect, handshake, ping, reconnect"]
-    SM --> DOC["CRDTDocument"]
-    RSM --> DOC
+    CL -->|"new for each connection"| FC["FrameChannel<br/>+ connection"]
 ```
 
-A dotted line joins a type to the ones that implement it. A client of a server
-joins three parts. The **sync manager** knows the document: it sends the local
-changes and applies the ones that arrive. The **`ServerLink`** reads what comes
-from the server: it answers pings, handles errors, tells the plugins and gives
-the rest to the client. The **`ConnectionLifecycle`** knows the connection, and
-nothing about documents. The last two are the same for both server modes. This
-is what the lifecycle owns:
-
-```mermaid
-flowchart TB
-    CL["ConnectionLifecycle"] -->|"one per connection"| FC["FrameChannel"]
-    CL -->|"one per connection"| TR["Transport"]
-    FC -->|"sends on"| TR
-    TR -->|"asks for a connection"| TCN["TransportConnector"]
-    TCN -->|"opens"| TCO["TransportConnection"]
-    TR --> TCO
-```
-
-Each connect builds a new `FrameChannel` and a new `Transport`, so nothing of a
-broken connection reaches the next one. The sync manager lives as long as the
-client, and so do the relay changes that wait for an answer.
+Only the **sync manager** knows the document, and each mode has its own. The
+**`ConnectionLifecycle`** knows only the connection. Each connect starts with a
+new channel, so nothing of a broken connection reaches the next one. The sync
+manager lives as long as the client, and so do the changes that still wait for
+the relay.
 
 ## The server side
 
-A **host** serves many connections, and gives each one a **session**.
+A **host** serves many connections, and gives each one a **session**:
 
 ```mermaid
 flowchart TB
-    EXT["your server<br/>(dart:io, a framework, a test)"] -->|"acceptConnection(TransportConnection)"| H["SessionHostServer<br/>sessions, broadcast, plugins"]
-    H -->|"one per connection"| S["ClientSession"]
-    S -->|"events"| H
-    S --> FC["FrameChannel"]
-    FC --> TCO["TransportConnection"]
+    EXT["your server<br/>(dart:io, Dart Frog, Serverpod)"] -->|"acceptConnection"| H["host"]
+    H -->|"one per connection"| S["session<br/>+ FrameChannel"]
+    S -->|"new changes"| H
+    S -->|"central"| REG["CRDTServerRegistry<br/>the documents"]
+    S -->|"relay"| ST["RelayStore<br/>snapshot and log, never read"]
 ```
 
-The host has no socket of its own: whoever accepts a connection passes it to
-`acceptConnection`. An adapter can add a host that also listens on a socket, and
-it uses the same entry point.
+The host has no socket: your server accepts the connection and passes it on. A
+session speaks the protocol with one client, and tells the host about new
+changes. The host sends them to the other sessions of the same document.
 
-A session speaks the protocol with one client and reports events to the host.
-The host sends a new change to the other sessions of the same document. Each
-server mode has its own pair, and so has signaling:
+`CentralSessionHost` merges the changes into its documents. `RelaySessionHost`
+stores them as they are. `SignalingHost`, for peer-to-peer, holds no data.
+
+## Central: handshake and updates
 
 ```mermaid
-flowchart LR
-    DH["CentralSessionHost"] -->|"creates"| DS["CentralClientSession"]
-    DH -->|"takes snapshots"| REG["CRDTServerRegistry<br/>holds the documents"]
-    DS -->|"applies changes"| REG
-    RH["RelaySessionHost"] -->|"creates"| RS["RelayClientSession"]
-    RS -->|"appends changes"| ST["RelayStore<br/>opaque log and snapshot"]
-    RS -->|"asks when to compact"| CC["RelayCompactionCoordinator"]
-    SH["SignalingHost"] -->|"creates"| SS["SignalingSession"]
+sequenceDiagram
+    participant A as Client A
+    participant S as Server
+    participant B as Client B
+
+    Note over A,S: handshake
+    A->>S: HandshakeRequest<br/>author, version vector
+    S->>A: HandshakeResponse<br/>version vector, missing changes, snapshot
+    A->>A: merge
+    A->>S: Changes<br/>what the server lacks
+    Note over A,B: live update
+    B->>S: Change
+    S->>S: apply
+    S->>A: Change
 ```
 
-The document host reads and merges the changes. The relay host stores them
-without reading them, so it asks a client for the snapshot that shortens the
-log. The signaling host holds no data: it belongs to the next section.
+The two **version vectors** do the work: each side reads the vector of the other,
+and sends what the other lacks. A reconnect repeats the handshake, so a change lost with the
+connection is sent again. There is no ack for a single change.
+
+The request also says what the client can read. The server refuses a client
+that cannot read the document (see
+[Versions and compatibility](../connectors/sync/compatibility.mdx)).
+
+## Relay: join, push and compaction
+
+A relay cannot compare versions, because it does not read the changes. It gives
+each one a number, **`seq`**, and keeps them in a log:
+
+```mermaid
+sequenceDiagram
+    participant A as Client A
+    participant R as Relay
+    participant B as Client B
+
+    Note over A,R: join
+    A->>R: RelayHello<br/>room, author
+    R->>A: RelayWelcome<br/>snapshot, log, last seq
+    A->>A: merge
+    Note over A,B: push
+    A->>R: RelayPush<br/>changes
+    R->>R: append to the log
+    R->>B: RelayChanges<br/>changes, seq
+    R->>A: RelayAck<br/>seq, compact
+    Note over A,R: compaction, when compact is true
+    A->>A: take a snapshot
+    A->>R: RelaySnapshotUpload<br/>snapshot, upToSeq
+    R->>R: drop the log up to upToSeq
+```
+
+- **Join.** The welcome holds the whole room, so the client knows what the relay
+  lacks, and pushes it.
+- **Push.** A change stays in the queue of the client until its ack. What has no
+  ack is pushed again after the next welcome. A change that arrives twice is
+  harmless.
+- **Compaction.** When the log is long, the relay asks one client at a time, in
+  an ack or in a welcome. The snapshot covers only the `seq` that this client
+  has imported, so the relay never drops a change that no snapshot holds.
 
 ## Peer-to-peer
 
-In peer-to-peer mode the peers of a document send their changes straight to each
-other. **No server stores or forwards the data.** A signaling server only says
-who is in the room, and carries the messages the peers need to open their
-connections.
+The peers of a document send their changes straight to each other. A signaling
+server only says who is in the room, and carries the messages the peers need to
+open their connections.
 
 ```mermaid
 flowchart TB
     SH["SignalingHost<br/>rooms, no data"]
     subgraph A["Peer A"]
-        PA["TransportPeerClient"] -->|"one per peer"| LA["PeerLink<br/>hello, ping, close"]
-        PA <-->|"dial, connections"| CA["PeerConnector"]
+        PA["TransportPeerClient"] -->|"one per peer"| LA["PeerLink"]
         LA --> MA["PeerSyncManager"]
         MA --> DA["CRDTDocument"]
     end
     subgraph B["Peer B"]
-        PB["TransportPeerClient"] -->|"one per peer"| LB["PeerLink<br/>hello, ping, close"]
-        PB <-->|"dial, connections"| CB["PeerConnector"]
+        PB["TransportPeerClient"] -->|"one per peer"| LB["PeerLink"]
         LB --> MB["PeerSyncManager"]
         MB --> DB["CRDTDocument"]
     end
-    SH <-.->|"SignalingChannel"| PA
-    SH <-.->|"SignalingChannel"| PB
+    SH <-.->|"who is here"| PA
+    SH <-.->|"who is here"| PB
     LA <==> W["one connection<br/>changes, both ways"]
     LB <==> W
 ```
 
-- **Finding each other.** `TransportPeerClient` joins the room of its document
-  through a `SignalingChannel`, and learns which peers come and go.
-- **Opening a link.** Of two peers, the one with the lower `PeerId` dials.
-  `PeerConnector`, which the adapter implements, opens the connection. It can
-  use the signaling channel to reach the other peer. Each connection gets a
-  `PeerLink`, with its own `FrameChannel`.
-- **The hello.** Both peers send a hello with their version vector. Each one
-  checks the hello it gets, then sends what the other lacks. A
-  `PeerAuthenticator` can refuse the other peer; the default accepts everyone.
-  Its proof is not bound to the connection: a peer that receives it can use it
-  again. So it is only useful between peers that already trust each other.
-- **Staying in step.** A peer sends its own new changes on every link. It does
+- **Opening a link.** Of two peers, the one with the lower `PeerId` dials. Each
+  connection gets a `PeerLink`.
+- **The hello.** Both peers send their version vector, then each one sends what
+  the other lacks.
+- **Staying in step.** A peer sends its own new changes on every link, and does
   not pass on the ones it receives. Each ping carries a version vector: when it
-  shows a gap, the other peer answers with everything that is missing, also
-  changes written by a third peer.
-- **Losing a link.** A closed link stays closed. The peer that dials tries again
-  while the other one is in the room, and a new connection gets a new link. A
-  refused link waits until the peer joins the room again.
-- **Plugins.** The messages of the client plugins travel on the same links. No
-  server takes part.
+  shows a gap, the other peer sends everything that is missing, also changes
+  written by a third peer.
+- **Losing a link.** The peer that dials tries again while the other one is in
+  the room.
 
 Links and signaling are independent: when the signaling connection drops, the
 open links keep syncing.
 
 ## Connecting and reconnecting
 
-The clients of a server and the signaling client, `TransportSignalingClient`,
-all use `ConnectionLifecycle`. They move through `ConnectionStatus` the same
-way. The status of a `TransportPeerClient` is the one of its signaling channel.
+The clients of a server and the signaling client move through
+`ConnectionStatus` the same way. The status of a peer-to-peer client is the one
+of its signaling connection.
 
 ```mermaid
 stateDiagram-v2
@@ -220,27 +199,14 @@ stateDiagram-v2
     reconnecting --> unsupported: build refused
 ```
 
-The diagram leaves out `disconnect()`: it stops the attempts and leads to
-`disconnected` from every status except `unsupported`.
-
-**`error` is often a passing status.** A lost connection goes through it on the
-way to `reconnecting`. The server can also report an error on a connection that
-still works: the status goes back to `connected` with the next message sent.
-
-The client stays in `error`, and stops trying, in these cases:
-
-- it reached its limit of attempts, when it has one;
-- the first reply of the server is larger than the client accepts;
-- the signaling server refused the peer, or a newer connection took its peer id
-  in the room.
-
-It is still possible to start again: `connect()` makes a new attempt, and goes
-through `reconnecting`.
-
-**`unsupported` is final for the client of a server**: this build and the server
-cannot understand each other, and only an update helps. See
-[Refusals are permanent](../connectors/sync/compatibility.mdx#refusals-are-permanent).
-A signaling client also stops there, but it can join again when the app asks.
+- **`error` is often a passing status.** A lost connection goes through it on
+  the way to `reconnecting`.
+- **The pause between attempts** is fixed in central mode, and the client gives
+  up after a few. In the other modes the pause grows, and the client keeps
+  trying by default.
+- **`unsupported` is final for the client of a server**: only an update of the
+  app helps.
+- `disconnect()` stops the attempts.
 
 <NextSteps
   items={[
@@ -248,11 +214,6 @@ A signaling client also stops there, but it can join again when the app asks.
       title: 'Sync',
       to: '/docs/connectors/sync',
       description: 'Pick a mode and set it up.',
-    },
-    {
-      title: 'Custom transport',
-      to: '/docs/connectors/sync/custom-transport',
-      description: 'Run the same sync over a transport of your own.',
     },
     {
       title: 'Connection and errors',

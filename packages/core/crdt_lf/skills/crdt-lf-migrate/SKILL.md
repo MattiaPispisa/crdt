@@ -22,8 +22,8 @@ between two versions, and in what order to follow them.
    `pubspec.lock` again: it shows every package that moved.
 3. **Peers first.** Read
    [Upgrading peers](https://mattiapispisa.it/crdt/docs/migrations#upgrading-peers).
-   Some major versions change the bytes: then all peers upgrade together, and
-   stored documents can be refused. If your jump includes one, tell the user
+   Major and minor versions can change the bytes: read the update order on the
+   page of each migration in your jump. If the bytes change, tell the user
    before you change code.
 4. **Guides.** Open the table of the
    [migrations](https://mattiapispisa.it/crdt/docs/migrations). For each

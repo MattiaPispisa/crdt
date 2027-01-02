@@ -1,29 +1,31 @@
 ---
 title: crdt_socket_sync 0.10.x → 0.11.0
-description: New names, moved server-client values, a generic CRDTReplica, errors that are now reported, pruning off by default. A 0.10.x peer still connects.
+description: New names, moved central values, a generic CRDTReplica, errors that are now reported, pruning off by default. A 0.10.x peer still connects.
 ---
 
 # crdt_socket_sync 0.10.x → 0.11.0
 
-**A 0.10.x peer still connects.** The new handshake field is optional: a peer
-that does not send it gets every message whole, as before (see
-[Large messages](../../connectors/sync/connection.mdx#large-messages)). So the
-two sides can be upgraded one at a time.
+**Saved data still opens, and a 0.10.x peer still connects.** The Dart API
+changes.
 
-**With a transport of your own**, send frames as binary data, not as text: the
-pieces of a large message are any bytes.
+This upgrade brings `crdt_lf` 5.6, and older builds cannot read its new
+snapshots (see [crdt_lf 5.5 → 5.6](../crdt_lf/v5-6.mdx)). So update in this
+order:
 
-The Dart API changes in three places: `CRDTReplica`, the client of a plugin, and
-[some names and values](#what-breaks). [Errors](#errors) are also reported in a
-new way, and a server [no longer prunes on its own](#history-pruning). The wire
-codes stay the same.
+- With a central server, update the clients before the server.
+- With a relay, update **all the clients of a room**.
+
+The wire codes stay the same. A peer that does not state the new, optional
+handshake field gets every message whole (see
+[Large messages](../../connectors/sync/connection.mdx#large-messages)). What
+needs your work is [what breaks](#what-breaks), the [errors](#errors) and
+[history pruning](#history-pruning).
 
 ## History pruning
 
-In 0.10.x a server-client server took a snapshot, and pruned the history, as
-soon as every client was aligned. Now it does that only when you ask, because
-pruning drops the undo history of the clients. To prune, set the size of the log
-that starts it:
+A central server no longer prunes on its own, because pruning drops the undo
+history of the clients. In 0.10.x it did, as soon as every client was aligned.
+To prune, set the size of the log that starts it:
 
 ```dart
 final server = WebSocketServer(
@@ -34,26 +36,20 @@ final server = WebSocketServer(
 ```
 
 Without it the log of a document grows. `CentralSessionHost` takes the same
-parameter, so this also holds for the Dart Frog and Serverpod adapters. The
-relay is unchanged. See
-[History pruning](../../connectors/sync/server-client.mdx#history-pruning).
-
-A client also no longer drops in silence the changes that only its snapshot
-holds: see
-[Changes only a snapshot holds](../../connectors/sync/server-client.mdx#changes-only-a-snapshot-holds).
+parameter, for the Dart Frog and Serverpod adapters. The relay is unchanged. See
+[History pruning](../../connectors/sync/central.mdx#history-pruning).
 
 ## CRDTReplica
 
-`CRDTReplica` is now
-`CRDTReplica<C extends CRDTSyncClient>`, and `replica.client` is a `C?`.
-`CRDTSyncClient` is what every client has: the document, the connection
-status, the faults, `connect`, `disconnect` and `dispose`.
+`CRDTReplica` is now `CRDTReplica<C extends CRDTSyncClient>`, and
+`replica.client` is a `C?`. `CRDTSyncClient` has what every client has: the
+document, the connection status, the faults, `connect`, `disconnect` and
+`dispose`.
 
 `CRDTReplica.open` takes `C` from what `sync` returns, so most code compiles as
-it is. What breaks is a plain `CRDTReplica`, written with no type argument, that
-reads a member only the WebSocket clients have (`sessionId`, `author`,
-`plugins`, `sendMessage`, `pendingChangesCount`, …), or that passes `client` where a
-`CRDTSessionClient` is expected. Name the client type:
+it is. A plain `CRDTReplica`, with no type argument, breaks when it reads a
+member only the WebSocket clients have (`sessionId`, `plugins`, …), or passes
+`client` as a `CRDTSessionClient`. Name the client type:
 
 ```dart
 // 0.10.x
@@ -63,19 +59,17 @@ Future<CRDTReplica> openNote(String url) async { ... }
 Future<CRDTReplica<WebSocketRelayClient>> openNote(String url) async { ... }
 ```
 
-A widget that only shows the connection can take a `CRDTSyncClient` instead of
-a `CRDTSessionClient`: then it works with every client.
+A widget that only shows the connection can take a `CRDTSyncClient`: then it
+works with every client.
 
 `replica.dart` now also exports `CRDTSyncClient`, `ConnectionStatus`,
-`SyncFault` and `SyncIncompatibility`. A file that imports `client.dart` or
-`relay_client.dart` next to it only for these types gets an
-`unnecessary_import` hint: remove that import.
+`SyncFault` and `SyncIncompatibility`. If you import `client.dart` or
+`relay_client.dart` only for these, remove that import.
 
 ## The client of a plugin
 
 `ClientSyncPlugin.client` is now a `PluginClient`, because a plugin also runs in
-peer-to-peer mode. It has `document`, `sessionId`, `sendMessage`, the
-connection status and the faults. A plugin that uses other members must check
+peer-to-peer mode. A plugin that uses members outside `PluginClient` must check
 the type of the client:
 
 ```dart
@@ -91,9 +85,8 @@ if (client is CRDTSessionClient) {
 
 ## New names
 
-The old names still work, as deprecated aliases. Move to the new ones when you
-can. `Central*` is the name in code of the server-client mode: the server holds
-the document and merges it.
+The old names still work, as deprecated aliases. The central mode, `Central*` in
+code, was called "server–client" before.
 
 | 0.10.x | 0.11.0 | Import from `package:crdt_socket_sync/…` |
 | --- | --- | --- |
@@ -113,9 +106,10 @@ the document and merges it.
 
 ## What breaks
 
-These have no alias.
+These have no alias. Also, a transport of your own now sends frames as binary
+data, not as text.
 
-### Server-client values
+### Central values
 
 | 0.10.x | 0.11.0 | Import from `package:crdt_socket_sync/…` |
 | --- | --- | --- |
@@ -134,8 +128,7 @@ bool isChange(Message message) => message.type == MessageType.change;
 bool isChange(Message message) => message.type == CentralMessageType.change;
 ```
 
-**Relay code.** `relay_client.dart` and `relay_server.dart` do not export the
-`Central*` types. A relay file that reads one also imports `client.dart` or
+A relay file that reads a `Central*` type also imports `client.dart` or
 `server.dart`.
 
 ### The type of a server event
@@ -172,7 +165,7 @@ tells you about a missing value, so check your cases by hand.
 
 ### Capabilities of the client
 
-`capabilities` and `statedCapabilities` belong to the server-client clients
+`capabilities` and `statedCapabilities` belong to the central clients
 (`TransportCentralClient`, so `WebSocketClient`), and no longer to the base
 client. `WebSocketRelayClient` loses them: it never used them.
 
@@ -205,10 +198,11 @@ returns `null`, without throwing, for a `type` that is not its own.
 
 - `crdt_socket_sync_dart_frog` 0.2.0 needs this version. `DocumentSessionHost`
   is deprecated: use `CentralSessionHost`.
-- `crdt_socket_sync_serverpod` 0.2.0 has no alias: `sync.dart` exports
-  `CentralSessionHost` in place of `DocumentSessionHost`.
-- In both, `relay.dart` no longer reaches `isClientOutOfSync` and
-  `isClientDocumentStatusCreated`. They were always `false` there.
+- `crdt_socket_sync_serverpod` 0.2.0 exports `CentralSessionHost` from
+  `sync.dart` in place of `DocumentSessionHost`, with no alias. If you also
+  import `crdt_socket_sync`, use `>=0.11.0`.
+- In both, `relay.dart` no longer has `isClientOutOfSync` and
+  `isClientDocumentStatusCreated`, which were always `false` there.
 
 ## Everything else
 

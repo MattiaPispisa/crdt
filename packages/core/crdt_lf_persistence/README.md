@@ -17,7 +17,7 @@ persistence adapters, and the code that keeps a document on disk as it changes.
 
 </div>
 
-> **📖 The full persistence guide — choosing an adapter, history, backups, compaction, writing an adapter — is on [mattiapispisa.it/crdt](https://mattiapispisa.it/crdt/docs/connectors/persistence).**
+> **📖 The full persistence guide — choosing an adapter, history, backups, compaction — is on [mattiapispisa.it/crdt](https://mattiapispisa.it/crdt/docs/connectors/persistence).**
 
 > ⚠️ **Do not put this package in your `pubspec.yaml`.** Pick an adapter: it
 > re-exports this whole API.
@@ -27,7 +27,7 @@ persistence adapters, and the code that keeps a document on disk as it changes.
 | [`crdt_lf_hive`](https://pub.dev/packages/crdt_lf_hive) | Hive (NoSQL, runs on the web with no setup) |
 | [`crdt_lf_sqlite`](https://pub.dev/packages/crdt_lf_sqlite) | sqlite3 (SQL, synchronous) |
 | [`crdt_lf_drift`](https://pub.dev/packages/crdt_lf_drift) | Drift (SQL, asynchronous, web through a web executor) |
-| … | [all the adapters](https://mattiapispisa.it/crdt/docs/connectors/persistence/adapters), or [build your own](https://mattiapispisa.it/crdt/docs/connectors/persistence/build-your-own) |
+| … | [all the adapters](https://mattiapispisa.it/crdt/docs/connectors/persistence/adapters), or build your own on the [storage contract](https://pub.dev/documentation/crdt_lf_persistence/latest/) |
 
 ## Features
 
@@ -73,8 +73,7 @@ Run it again and the text is there. The complete program, tested in CI, is the
   history, backups, compaction, …
 - [How it works](https://mattiapispisa.it/crdt/docs/connectors/persistence/how-it-works): batching, retries,
   durability, peer identity
-- [Build your own adapter](https://mattiapispisa.it/crdt/docs/connectors/persistence/build-your-own): the
-  contract and the conformance suite
+- [API reference](https://pub.dev/documentation/crdt_lf_persistence/latest/): the storage contract
 
 ## Roadmap
 
@@ -90,7 +89,8 @@ what comes next, for this package and the rest of the workspace. Missing somethi
 
 ## Apps
 
-- [greyhound_markdown](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown) — Real-time collaborative markdown editor built on crdt_lf
+- [greyhound_markdown](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown) — Real-time collaborative markdown editor built on [`crdt_lf`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf), [`crdt_lf_flutter`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf_flutter) and the **relay mode** of [`crdt_socket_sync`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/socket).
+- [ninja_greyhound](https://github.com/MattiaPispisa/crdt/tree/main/apps/ninja_greyhound) — Peer-to-peer collaborative markdown editor built on [`crdt_lf`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf), [`crdt_lf_flutter`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf_flutter) and [`crdt_webrtc_sync`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/webrtc). No account, and no document on a server.
 
 ## Packages
 
@@ -99,12 +99,15 @@ Other bricks of the crdt "system" are:
 - [crdt_lf](https://pub.dev/packages/crdt_lf)
 - [crdt_socket_sync](https://pub.dev/packages/crdt_socket_sync)
 - [crdt_lf_flutter](https://pub.dev/packages/crdt_lf_flutter)
+- [crdt_lf_sync](https://pub.dev/packages/crdt_lf_sync)
 - [hlc_dart](https://pub.dev/packages/hlc_dart)
-- [crdt_lf_hive](https://pub.dev/packages/crdt_lf_hive)
 - [crdt_lf_drift](https://pub.dev/packages/crdt_lf_drift)
+- [crdt_lf_hive](https://pub.dev/packages/crdt_lf_hive)
 - [crdt_lf_sqlite](https://pub.dev/packages/crdt_lf_sqlite)
 - [crdt_socket_sync_dart_frog](https://pub.dev/packages/crdt_socket_sync_dart_frog)
 - [crdt_socket_sync_serverpod](https://pub.dev/packages/crdt_socket_sync_serverpod)
+- [crdt_webrtc_sync](https://pub.dev/packages/crdt_webrtc_sync)
+- [crdt_lf_quill](https://pub.dev/packages/crdt_lf_quill)
 
 [crdt_lf_persistence_badge]: https://img.shields.io/pub/v/crdt_lf_persistence.svg
 [license_badge]: https://img.shields.io/badge/license-MIT-blue.svg

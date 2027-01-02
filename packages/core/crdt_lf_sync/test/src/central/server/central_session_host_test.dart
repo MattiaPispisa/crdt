@@ -18,7 +18,7 @@ import '../../utils/scripted_connector.dart';
 import '../../utils/slow_calls.dart';
 import '../../utils/slow_registry.dart';
 
-/// The CRDT-aware host, driven entirely through `acceptConnection`.
+/// The central host, driven entirely through `acceptConnection`.
 ///
 /// No `HttpServer`, no upgrade, no `dart:io` — which is the point: it proves
 /// the document protocol, snapshot alignment included, is transport-free and

@@ -87,7 +87,7 @@ class RelayClientSession extends ClientSession {
     final type = Message.getTypeOrNull(data);
 
     // Core-protocol frames (below the relay range) reaching a relay server are
-    // almost always a CRDT-aware sync client connected to the wrong server.
+    // almost always a central client connected to the wrong server.
     // The relay does not decode them (they carry no relay semantics), so they
     // surface here as undecodable — answer with a diagnostic instead of a
     // silent drop. A ping, pong or error here is one of ours, corrupted.

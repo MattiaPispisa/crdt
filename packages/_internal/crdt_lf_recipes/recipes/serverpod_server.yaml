@@ -1,9 +1,9 @@
 # A recipe: what the docs site shows for it. Paths are relative to the
 # repository root, so a recipe can show any tested file of the repository.
 id: serverpod-server
-title: A Serverpod server with documents on disk
+title: A Serverpod central server with documents on disk
 description: >-
-  A Serverpod web route in server–client mode: the server holds the documents,
+  A Serverpod web route in central mode: the server holds the documents,
   stores them with Hive, and refuses a caller without the token before the
   WebSocket opens.
 platforms: [Dart VM]

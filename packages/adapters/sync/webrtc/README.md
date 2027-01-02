@@ -20,7 +20,7 @@ server only introduces the peers. It is built on
 
 </div>
 
-> **📖 The full guide — setup, room access, STUN and TURN, limits — is on [mattiapispisa.it/crdt](https://mattiapispisa.it/crdt/docs/connectors/sync/peer-to-peer).**
+> **📖 The full guide — setup, room access, STUN and TURN — is on [mattiapispisa.it/crdt](https://mattiapispisa.it/crdt/docs/connectors/sync/peer-to-peer).**
 
 ## Features
 
@@ -99,14 +99,51 @@ The complete example, tested in CI:
 
 - [Peer-to-peer](https://mattiapispisa.it/crdt/docs/connectors/sync/peer-to-peer): setup, and what to know
 - [Open a replica](https://mattiapispisa.it/crdt/docs/connectors/replica): the document, its storage and its client together
-- [Sync overview](https://mattiapispisa.it/crdt/docs/connectors/sync): server–client, relay and peer-to-peer
+- [Sync overview](https://mattiapispisa.it/crdt/docs/connectors/sync): central, relay and peer-to-peer
 
-## Example
+## Examples
 
 - [`example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/webrtc/example):
   the signaling server
 - [`flutter_example/`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/webrtc/flutter_example):
   a Flutter app that edits one note with the other peers
+- [Ninja Greyhound](https://github.com/MattiaPispisa/crdt/tree/main/apps/ninja_greyhound):
+  a full peer-to-peer markdown editor, with rooms that have a password
+  ([live](https://mattiapispisa.it/crdt/ninja_greyhound/))
+
+## Roadmap
+
+<div align="center">
+
+[![Roadmap: done, in progress, to do][roadmap_badge]][roadmap_link]
+
+</div>
+
+🗺️ The [project board](https://github.com/users/MattiaPispisa/projects/1) shows what is done, what is in progress and
+what comes next, for this package and the rest of the workspace. Missing something?
+[Open an issue](https://github.com/MattiaPispisa/crdt/issues/new/choose): requests go on the board too.
+
+## Apps
+
+- [greyhound_markdown](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown) — Real-time collaborative markdown editor built on [`crdt_lf`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf), [`crdt_lf_flutter`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf_flutter) and the **relay mode** of [`crdt_socket_sync`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/socket).
+- [ninja_greyhound](https://github.com/MattiaPispisa/crdt/tree/main/apps/ninja_greyhound) — Peer-to-peer collaborative markdown editor built on [`crdt_lf`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf), [`crdt_lf_flutter`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf_flutter) and [`crdt_webrtc_sync`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/webrtc). No account, and no document on a server.
+
+## Packages
+
+Other bricks of the crdt "system" are:
+
+- [crdt_lf](https://pub.dev/packages/crdt_lf)
+- [crdt_socket_sync](https://pub.dev/packages/crdt_socket_sync)
+- [crdt_lf_flutter](https://pub.dev/packages/crdt_lf_flutter)
+- [crdt_lf_persistence](https://pub.dev/packages/crdt_lf_persistence)
+- [crdt_lf_sync](https://pub.dev/packages/crdt_lf_sync)
+- [hlc_dart](https://pub.dev/packages/hlc_dart)
+- [crdt_lf_drift](https://pub.dev/packages/crdt_lf_drift)
+- [crdt_lf_hive](https://pub.dev/packages/crdt_lf_hive)
+- [crdt_lf_sqlite](https://pub.dev/packages/crdt_lf_sqlite)
+- [crdt_socket_sync_dart_frog](https://pub.dev/packages/crdt_socket_sync_dart_frog)
+- [crdt_socket_sync_serverpod](https://pub.dev/packages/crdt_socket_sync_serverpod)
+- [crdt_lf_quill](https://pub.dev/packages/crdt_lf_quill)
 
 [crdt_webrtc_sync_badge]: https://img.shields.io/pub/v/crdt_webrtc_sync.svg
 [license_badge]: https://img.shields.io/badge/license-MIT-blue.svg
@@ -122,3 +159,5 @@ The complete example, tested in CI:
 [pub_publisher_link]: https://pub.dev/packages?q=publisher%3Amattiapispisa.it
 [docs_badge]: https://img.shields.io/badge/%F0%9F%93%96%20Read%20the%20full%20documentation-mattiapispisa.it%2Fcrdt-d04848?style=for-the-badge
 [docs_link]: https://mattiapispisa.it/crdt/docs/connectors/sync/peer-to-peer
+[roadmap_badge]: https://img.shields.io/badge/%F0%9F%97%BA%EF%B8%8F%20Roadmap-done%20%C2%B7%20in%20progress%20%C2%B7%20to%20do-d04848?style=for-the-badge
+[roadmap_link]: https://github.com/users/MattiaPispisa/projects/1

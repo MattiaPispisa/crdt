@@ -29,7 +29,7 @@ String _encodeSnapshot(Snapshot snapshot) => base64Encode(snapshot.toBytes());
 Snapshot _decodeSnapshot(String value) =>
     Snapshot.fromBytes(base64Decode(value));
 
-/// The message types of the server-client mode.
+/// The message types of the central mode.
 ///
 /// They use the codes `0-19` that [MessageType] leaves free.
 enum CentralMessageType implements MessageTypeValue {
@@ -57,7 +57,7 @@ enum CentralMessageType implements MessageTypeValue {
   final int value;
 }
 
-/// Base class for the CRDT-aware sync protocol messages (server-client mode).
+/// Base class for the messages of the central protocol.
 ///
 /// These messages carry decoded CRDT payloads (`Change`, `Snapshot`,
 /// `VersionVector`) and use the codes of [CentralMessageType].

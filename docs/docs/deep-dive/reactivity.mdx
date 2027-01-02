@@ -20,23 +20,14 @@ None of them replays history to answer, so polling any of them is cheap.
 
 ## revision
 
-`document.revisionForHandler(handlerId)` is a per-handler, monotonically
-increasing `int`. It moves every time the observable state of that handler
-**may have changed**: a local or imported change is applied to it while it is
-open, a snapshot carrying its state is imported or merged, or it (or a handler
-it references) is deleted.
+`document.revisionForHandler(id)` is an `int` that grows every time the handler
+**may read differently**: after a local or an imported change, after a snapshot,
+or when the handler, or one it references, is deleted.
 
-An imported change to a **closed** handler leaves its revision as it is. Open
-the handler (`doc.handler`, `child`, `getRef`) before you watch it.
-
-It never decreases, pruning included, so two equal readings of an open handler
-guarantee its state did not change in between. **This is the signal a reactive
-binding should watch.**
-
-Deleting a handler that a container references bumps the container's revision
-(its *resolved* view now reads differently) without touching its cached raw
-value: the container still holds the same `HandlerRef`s, only one of them no
-longer resolves to anything.
+It never decreases, also after a prune. So two equal readings guarantee that the
+state of an open handler did not change in between. **This is the signal to
+rebuild a view on.** An imported change leaves the revision of a **closed**
+handler as it is, so open the handler before you watch it.
 
 <Greyhound source="greyhound_core/lib/src/widgets/preview_pane.dart">
 
@@ -59,15 +50,11 @@ CrdtHandlerBuilder<CRDTFugueTextHandler>(
 
 ## updates
 
-`document.updates` is a `Stream<void>`: one coarse "something changed, read
-again" signal, with no detail on what changed or where. It fires after every
-change this document applies (local or imported; inside a transaction only
-once, at the commit), and after every snapshot import or merge.
+`document.updates` says "something changed, read again", with no detail. It fires
+after every change, after every snapshot, and once for a whole transaction.
 
-This is the pair [`crdt_lf_flutter`](../connectors/flutter/index.mdx) builds its
-reactivity on: `updates` says *when to check*, `revisionForHandler` says *what
-actually moved*. A widget compares two revisions instead of re-reading and
-diffing the value on every tick:
+[`crdt_lf_flutter`](../connectors/flutter/index.mdx) builds its reactivity on
+this pair: `updates` says *when to check*, and the revision says *what moved*:
 
 ```dart
 int _lastRevision = -1;
@@ -84,14 +71,9 @@ document.updates.listen((_) {
 
 ## events
 
-`document.events` is a `Stream<CRDTDocumentEvent>`: a typed stream for a
-consumer that needs what `updates` throws away. `DocumentChangesApplied`,
-`DocumentSnapshotUpdated`, `DocumentHistoryPruned` and the other
-`CRDTDocumentEvent` subclasses say *what* happened, not just that something did.
-
-This is how [persistence](../connectors/persistence/how-it-works.mdx) keeps a
-document on disk: it listens once on `events`, and writes down exactly what each
-variant says happened, without reading any handler.
+`document.events` is the typed stream: each `CRDTDocumentEvent` says *what*
+happened. [Persistence](../connectors/persistence/how-it-works.mdx) keeps a
+document on disk this way, without reading any handler:
 
 ```dart
 document.events.listen((event) {

@@ -47,7 +47,7 @@ const features: Omit<Card, "to">[] = [
     icon: "🧩",
     title: "Plugs into your stack",
     description:
-      "Hive, SQLite or Drift on the device. Dart Frog, Serverpod or a relay on the server.",
+      "Hive, SQLite or Drift on the device. Sync with Dart Frog, Serverpod, a relay or peer-to-peer.",
   },
   {
     icon: "🎯",
@@ -112,7 +112,7 @@ const connectors: Card[] = [
   {
     icon: "🔌",
     title: "Sync",
-    description: "Dart Frog · Serverpod · relay",
+    description: "Dart Frog · Serverpod · relay · peer-to-peer",
     to: "/docs/connectors/sync",
   },
 ];
@@ -260,49 +260,94 @@ function Trust() {
   );
 }
 
-function Demo() {
+const demoApps = [
+  {
+    name: "Greyhound Markdown",
+    mode: "relay",
+    description: "A server stores and forwards the edits, without reading them.",
+    urlField: "greyhoundUrl",
+    screenshot: "/images/greyhound_editor.png",
+    logo: "/images/greyhound_markdown_logo_small.png",
+  },
+  {
+    name: "Ninja Greyhound",
+    mode: "peer-to-peer",
+    description: "No account, and no document on a server.",
+    moreUrl: "/docs/connectors/sync/peer-to-peer#what-each-party-sees",
+    moreLabel: "What others see",
+    urlField: "ninjaGreyhoundUrl",
+    screenshot: "/images/ninja_greyhound_editor.png",
+    logo: "/images/ninja_greyhound_logo_small.png",
+  },
+];
+
+function DemoApp({ app }: { app: (typeof demoApps)[number] }) {
   const { siteConfig } = useDocusaurusContext();
-  const greyhoundUrl = siteConfig.customFields?.greyhoundUrl as string;
-  const ninjaGreyhoundUrl = siteConfig.customFields
-    ?.ninjaGreyhoundUrl as string;
-  const examplesUrl = siteConfig.customFields?.examplesUrl as string;
-  const screenshot = useBaseUrl("/images/greyhound_home_screen.png");
+  const url = siteConfig.customFields?.[app.urlField] as string;
   return (
-    <section className={clsx(styles.section, styles.sectionAlt)}>
-      <div className={clsx("container", styles.demo)}>
-        <div className={styles.demoText}>
-          <Heading as="h2">See it working</Heading>
-          <p>
-            <strong>Greyhound Markdown</strong> is a real-time collaborative
-            markdown editor built on these packages. Open it on two devices,
-            join the same room and type together: no install needed.
-          </p>
-          <p>
-            <strong>Ninja Greyhound</strong> is the same editor peer to peer,
-            with no account and no document on a server.{" "}
-            <Link to="/docs/connectors/sync/peer-to-peer#what-each-party-sees">
-              What others see
-            </Link>
-            .
-          </p>
-          <div className={styles.heroButtons}>
-            <Link className="button button--primary" href={greyhoundUrl}>
-              Open Greyhound Markdown
-            </Link>
-            <Link className="button button--secondary" href={ninjaGreyhoundUrl}>
-              Open Ninja Greyhound
-            </Link>
-            <Link className="button button--secondary" href={examplesUrl}>
-              Flutter examples
-            </Link>
-          </div>
-        </div>
+    <div className={styles.demoApp}>
+      <img
+        className={styles.demoImage}
+        src={useBaseUrl(app.screenshot)}
+        alt={`${app.name} editor with its preview`}
+        width={900}
+        height={800}
+        loading="lazy"
+      />
+      <div className={styles.demoName}>
         <img
-          className={styles.demoImage}
-          src={screenshot}
-          alt="Greyhound Markdown home screen"
+          src={useBaseUrl(app.logo)}
+          alt=""
+          width={96}
+          height={96}
           loading="lazy"
         />
+        <div>
+          <Heading as="h3" className={styles.cardTitle}>
+            {app.name}
+          </Heading>
+          <span className={styles.demoMode}>{app.mode}</span>
+        </div>
+      </div>
+      <p className={styles.cardDescription}>
+        {app.description}
+        {app.moreUrl && (
+          <>
+            {" "}
+            <Link to={app.moreUrl}>{app.moreLabel}</Link>.
+          </>
+        )}
+      </p>
+      <Link className="button button--primary" href={url}>
+        Open {app.name}
+      </Link>
+    </div>
+  );
+}
+
+function Demo() {
+  const { siteConfig } = useDocusaurusContext();
+  const examplesUrl = siteConfig.customFields?.examplesUrl as string;
+  return (
+    <section className={clsx(styles.section, styles.sectionAlt)}>
+      <div className="container">
+        <Heading as="h2" className={styles.sectionTitle}>
+          See it working
+        </Heading>
+        <p className={styles.sectionSubtitle}>
+          The same collaborative markdown editor, in two versions. Open one on
+          two devices, join the same room and type together: no install needed.
+        </p>
+        <div className={styles.demo}>
+          {demoApps.map((app) => (
+            <DemoApp key={app.name} app={app} />
+          ))}
+        </div>
+        <div className={styles.demoMore}>
+          <Link className="button button--secondary" href={examplesUrl}>
+            Flutter examples
+          </Link>
+        </div>
       </div>
     </section>
   );

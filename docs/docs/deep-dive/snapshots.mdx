@@ -1,6 +1,6 @@
 ---
 title: Snapshots
-description: The compact state a document can start from, what it keeps, and the reserved entries inside it.
+description: The compact state a document can start from, when two can merge, and what is inside one.
 ---
 
 import NextSteps from '@site/src/components/NextSteps';
@@ -8,93 +8,64 @@ import NextSteps from '@site/src/components/NextSteps';
 # Snapshots
 
 A **snapshot** is the state of a document at a version, without the history that
-produced it. A document replays its changes **on top of** its snapshot, so a
-snapshot lets the history be **pruned**: the changes it covers can be deleted.
+produced it. A document replays its changes **on top of** its snapshot, so the
+changes that the snapshot covers can be **pruned**.
 
-How to take, import and merge one, and what a prune costs, is in
-[Snapshots and history](../document/snapshots-history.mdx). This page is about
-what a snapshot holds.
+To take and import one, and for what a prune costs, see
+[Snapshots and history](../document/snapshots-history.mdx).
 
 ## Merging two snapshots
 
-`importSnapshot` applies a snapshot only when it is newer than, or equal to,
-the one the document holds. `mergeSnapshot` also takes an older one.
+`importSnapshot` takes only a snapshot that is newer than, or equal to, the one
+the document holds. `mergeSnapshot` also takes an older one.
 
-`mergeSnapshot` throws a `ConcurrentSnapshotException` when the two sides hold
-snapshots of **concurrent** histories with different bytes for the same handler:
-a snapshot has no history to merge them with. Between two concurrent histories,
-exchange changes instead.
-
-Two peers can read the same value and still hold different bytes, when one of
-them loaded it from a snapshot written before `crdt_lf` 5.6.0. `mergeSnapshot`
-refuses such a pair too if their histories are concurrent, and leaves the
-document as it was. This ends when one snapshot covers the other.
-
-## Snapshots written before 5.6.0
-
-The Fugue handlers (text, list, rich text, movable list and their `_ref` forms)
-can read a snapshot written before `crdt_lf` 5.6.0. That snapshot does not have
-the links of the Fugue tree. So concurrent edits in that part can still order
-differently on two peers.
-
-A build older than 5.6.0 cannot read the new snapshots:
-
-- With a central server, update the clients before the server.
-- With a [relay](../connectors/sync/relay.mdx), update **all the clients of a
-  room**. There the clients write the snapshots, and an old client throws a
-  `FormatException` when it reads one.
+Two snapshots of **concurrent** histories are different. When they hold
+different bytes for the same handler, `mergeSnapshot` throws a
+`ConcurrentSnapshotException` and leaves the document as it was. A snapshot has
+no history, so nothing says how to combine the two states. Between two
+concurrent histories, peers exchange changes instead.
 
 ## What is inside
 
-`Snapshot.data` is a `Map<String, Uint8List>` with one blob per entry. Two kinds
-of entry live in it: one handler's own state, keyed by its id, and a few
-reserved entries, keyed by a `crdt_lf/`-prefixed name, that describe the
-document as a whole.
+```mermaid
+graph TB
+    S["Snapshot<br/>version vector + entries"]
+    S --> H["one blob per handler<br/>its state, under its id"]
+    S --> R["reserved entries<br/>crdt_lf/…"]
+    R --> D["deleted-handlers"]
+    R --> M["handler-manifest"]
+    R --> C["capabilities"]
+    R --> U["unfolded-changes"]
+```
 
-### One handler's state
+### The state of each handler
 
-`takeSnapshot` keeps the state of **every** handler the document holds data
-for, open or not, so a prune never loses what another peer can still read:
+A snapshot keeps the state of **every** handler the document holds data for,
+open or not. So a prune never loses what another peer can still read:
 
-- an open handler writes its blob;
-- a closed handler of a kind the document knows (see `register`) is built for
-  the time of the snapshot, writes its blob, and stays closed;
-- a handler with no change since the last snapshot keeps the blob it had;
-- a handler of a kind the document does not know keeps its blob, and the
-  changes it got since ride inside the reserved unfolded-changes entry (see
-  below). The first peer that knows the kind folds them into a new blob when it
-  takes its own snapshot.
+- **An open handler** writes its blob.
+- **A closed handler** of a known kind is built for the time of the snapshot,
+  writes its blob, and stays closed.
+- **A handler without new changes** keeps the blob it had.
+- **A handler of an unknown kind** keeps its blob, and its new changes are
+  carried next to it as they are. The first peer that knows the kind turns them
+  into a blob. See [What a peer can rebuild](./handler-specs.mdx#what-a-peer-can-rebuild).
 
-So a server or a relay that opens no handler can still take snapshots and prune
-its history.
+So a server that opens no handler can still take snapshots and prune its
+history.
 
-The **deletions registry**, under the reserved `crdt_lf/deleted-handlers` id, is
-one such entry: an OR-Set of every id `deleteHandler` / `deleteHandlerRef` ever
-deleted, on this peer or on a peer whose changes this document holds. It is a
-handler like any other, so it follows the same rules and needs no special case.
-A document that never deletes a handler never opens it: a snapshot without this
-entry is a document that has never seen a delete.
+### The reserved entries
 
-### Reserved whole-document entries
+They describe the whole document. Once the history is pruned, nothing else
+remembers what they say:
 
-- `crdt_lf/handler-manifest`: `{handlerId: handlerType}` for every handler the
-  snapshot names. The history a closed handler is rebuilt from is pruned once
-  it has a blob, so after that the manifest is the only record left of what
-  type its id is. It is needed to resolve a reference to it, or to read its
-  changes back for a later snapshot (see `doc.reconstruct()` in
-  [Nested data](../use-cases/containers.mdx#the-tree-on-another-peer)).
-- `crdt_lf/capabilities`: `{handlerType: (operation kinds, blob versions)}`
-  that this build read or wrote into the snapshot. Without it, a peer that
-  reloads a pruned document has no changes left to infer requirements from,
-  and would report that it needs nothing (see
-  [Versions and compatibility](../connectors/sync/compatibility.mdx)).
-- `crdt_lf/unfolded-changes`: the changes of a handler of an unknown kind, one
-  entry per handler, that no blob could take in. A snapshot that carries one
-  needs `crdt_lf` 5.2.0 or later to be read. Carried changes are kept per
-  handler: if a newer build wrote them in a form this one cannot read, only that
-  handler fails to read, and the snapshot passes them on unchanged. Once that
-  handler gets new changes, `takeSnapshot` throws a `FormatException` instead
-  of losing them.
+- **`deleted-handlers`**: the id of every handler deleted for all the peers. It
+  is a set that only grows, so a late change cannot bring a handler back.
+- **`handler-manifest`**: the kind of each handler id. A document needs it to
+  build the handlers again after a prune.
+- **`capabilities`**: the formats the data is written in. A peer that loads a
+  pruned document can then still say what is needed to read it.
+- **`unfolded-changes`**: the changes of the handlers of an unknown kind.
 
 <NextSteps
   items={[
@@ -104,9 +75,9 @@ entry is a document that has never seen a delete.
       description: 'How a snapshot is written as bytes.',
     },
     {
-      title: 'Working with storage',
+      title: 'Growth',
       to: '/docs/connectors/persistence/working-with-storage#growth',
-      description: 'When persistence takes snapshots.',
+      description: 'When a storage takes snapshots.',
     },
   ]}
 />

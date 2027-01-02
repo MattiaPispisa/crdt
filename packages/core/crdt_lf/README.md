@@ -36,18 +36,13 @@ copy converges to the same state.
 
 ## See it live
 
-**Greyhound Markdown**, a real-time collaborative markdown editor built on
-`crdt_lf`. Open it on two devices, join the same room and type together.
+The same collaborative markdown editor, built on `crdt_lf`, in two versions.
+Open one on two devices, join the same room and type together.
 
-<div align="center">
-
-[![Open the live demo](https://img.shields.io/badge/▶%20Open%20live%20demo-mattiapispisa.it%2Fcrdt%2Fgreyhound_markdown-2ea44f?style=for-the-badge&logo=flutter&logoColor=white)](https://mattiapispisa.it/crdt/greyhound_markdown/)
-
-</div>
-
-<div align="center">
-  <img width="360" alt="Greyhound Markdown home screen" src="https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/greyhound_home_screen.png">
-</div>
+| <img width="96" alt="Greyhound Markdown logo" src="https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/greyhound_markdown_logo_small.png"><br>Greyhound Markdown: **relay** | <img width="96" alt="Ninja Greyhound logo" src="https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/ninja_greyhound_logo_small.png"><br>Ninja Greyhound: **peer-to-peer** |
+| :---: | :---: |
+| [![Open Greyhound Markdown](https://img.shields.io/badge/▶%20Open%20live%20demo-2ea44f?style=for-the-badge&logo=flutter&logoColor=white)](https://mattiapispisa.it/crdt/greyhound_markdown/) | [![Open Ninja Greyhound](https://img.shields.io/badge/▶%20Open%20live%20demo-2ea44f?style=for-the-badge&logo=flutter&logoColor=white)](https://mattiapispisa.it/crdt/ninja_greyhound/) |
+| <img width="360" alt="Greyhound Markdown editor with its preview" src="https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/greyhound_editor.png"> | <img width="360" alt="Ninja Greyhound editor with its preview" src="https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/ninja_greyhound_editor.png"> |
 
 Every handler on two simulated peers, in the browser:
 [**live Flutter examples**](https://mattiapispisa.it/crdt/examples/).
@@ -104,7 +99,7 @@ The program is a [recipe](https://mattiapispisa.it/crdt/docs/recipes/two-peers),
 | You want to | Add |
 | --- | --- |
 | keep the document on the device | [`crdt_lf_hive`](https://pub.dev/packages/crdt_lf_hive), [`crdt_lf_sqlite`](https://pub.dev/packages/crdt_lf_sqlite), [`crdt_lf_drift`](https://pub.dev/packages/crdt_lf_drift), … ([all the adapters](https://mattiapispisa.it/crdt/docs/connectors/persistence/adapters)) |
-| sync it with other peers | [`crdt_socket_sync`](https://pub.dev/packages/crdt_socket_sync), served from [Dart Frog](https://pub.dev/packages/crdt_socket_sync_dart_frog) or [Serverpod](https://pub.dev/packages/crdt_socket_sync_serverpod) |
+| sync it with other peers | [`crdt_socket_sync`](https://pub.dev/packages/crdt_socket_sync), served from [Dart Frog](https://pub.dev/packages/crdt_socket_sync_dart_frog) or [Serverpod](https://pub.dev/packages/crdt_socket_sync_serverpod); peer to peer, [`crdt_webrtc_sync`](https://pub.dev/packages/crdt_webrtc_sync) |
 | show it in Flutter | [`crdt_lf_flutter`](https://pub.dev/packages/crdt_lf_flutter), and [`crdt_lf_quill`](https://pub.dev/packages/crdt_lf_quill) for a rich text editor |
 
 ## Documentation
@@ -114,8 +109,8 @@ The program is a [recipe](https://mattiapispisa.it/crdt/docs/recipes/two-peers),
   maps and sets, nested data, aggregates, undo, history, …
 - [Open a replica](https://mattiapispisa.it/crdt/docs/connectors/replica): document, storage and sync in one call
 - [Deep dive](https://mattiapispisa.it/crdt/docs/deep-dive): transactions, deltas, state cache, snapshots,
-  binary format, custom handlers, …
-- [Migrations](https://mattiapispisa.it/crdt/docs/migrations): one guide for each major version
+  binary format, …
+- [Migrations](https://mattiapispisa.it/crdt/docs/migrations): one guide for each upgrade
 - [Benchmarks](https://mattiapispisa.it/crdt/docs/benchmarks/crdt_lf)
 
 ## Contributing
@@ -138,7 +133,8 @@ what comes next, for this package and the rest of the workspace. Missing somethi
 
 ## Apps
 
-- [greyhound_markdown](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown) — Real-time collaborative markdown editor built on crdt_lf
+- [greyhound_markdown](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown) — Real-time collaborative markdown editor built on [`crdt_lf`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf), [`crdt_lf_flutter`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf_flutter) and the **relay mode** of [`crdt_socket_sync`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/socket).
+- [ninja_greyhound](https://github.com/MattiaPispisa/crdt/tree/main/apps/ninja_greyhound) — Peer-to-peer collaborative markdown editor built on [`crdt_lf`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf), [`crdt_lf_flutter`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf_flutter) and [`crdt_webrtc_sync`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/webrtc). No account, and no document on a server.
 
 ## Packages
 
@@ -146,13 +142,16 @@ Other bricks of the crdt "system" are:
 
 - [crdt_socket_sync](https://pub.dev/packages/crdt_socket_sync)
 - [crdt_lf_flutter](https://pub.dev/packages/crdt_lf_flutter)
-- [hlc_dart](https://pub.dev/packages/hlc_dart)
 - [crdt_lf_persistence](https://pub.dev/packages/crdt_lf_persistence)
-- [crdt_lf_hive](https://pub.dev/packages/crdt_lf_hive)
+- [crdt_lf_sync](https://pub.dev/packages/crdt_lf_sync)
+- [hlc_dart](https://pub.dev/packages/hlc_dart)
 - [crdt_lf_drift](https://pub.dev/packages/crdt_lf_drift)
+- [crdt_lf_hive](https://pub.dev/packages/crdt_lf_hive)
 - [crdt_lf_sqlite](https://pub.dev/packages/crdt_lf_sqlite)
 - [crdt_socket_sync_dart_frog](https://pub.dev/packages/crdt_socket_sync_dart_frog)
 - [crdt_socket_sync_serverpod](https://pub.dev/packages/crdt_socket_sync_serverpod)
+- [crdt_webrtc_sync](https://pub.dev/packages/crdt_webrtc_sync)
+- [crdt_lf_quill](https://pub.dev/packages/crdt_lf_quill)
 
 [license_badge]: https://img.shields.io/badge/license-MIT-blue.svg
 [license_link]: https://opensource.org/licenses/MIT

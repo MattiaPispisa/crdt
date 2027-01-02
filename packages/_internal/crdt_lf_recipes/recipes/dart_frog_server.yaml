@@ -1,9 +1,9 @@
 # A recipe: what the docs site shows for it. Paths are relative to the
 # repository root, so a recipe can show any tested file of the repository.
 id: dart-frog-server
-title: A Dart Frog server with documents on disk
+title: A Dart Frog central server with documents on disk
 description: >-
-  A Dart Frog route in server–client mode: the server holds the documents,
+  A Dart Frog route in central mode: the server holds the documents,
   stores them with Hive, and refuses a caller without the token before the
   WebSocket opens.
 platforms: [Dart VM]

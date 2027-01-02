@@ -1,3 +1,9 @@
+## [0.5.3+1](https://github.com/MattiaPispisa/crdt/tree/crdt_lf_hive-v0.5.3+1/packages/adapters/persistence/crdt_lf_hive)
+
+**Date:** 2027-01-02
+
+- Documentation release: refreshes the CHANGELOG and docs published on pub.dev. No functional changes since `0.5.3`.
+
 ## [0.5.3](https://github.com/MattiaPispisa/crdt/tree/crdt_lf_hive-v0.5.3/packages/adapters/persistence/crdt_lf_hive)
 
 **Date:** 2026-11-14

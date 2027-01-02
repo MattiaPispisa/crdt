@@ -1,0 +1,103 @@
+---
+title: Central mode
+description: Set up a server that holds the documents, choose when it prunes the history, and follow its events.
+---
+
+import NextSteps from '@site/src/components/NextSteps';
+import RecipeSnippet from '@site/src/components/RecipeSnippet';
+
+# Central mode
+
+In central mode the server holds the documents. It merges the changes of every
+client and sends them to the others. Choose it when your backend should read
+the data. For a server that never reads it, see [Relay mode](./relay.mdx).
+
+## Quick start
+
+This is a standalone `dart:io` server. In a Dart Frog or Serverpod backend, use
+the [framework adapter](./server-frameworks.mdx#central-mode): the client is the
+same.
+
+### Server
+
+The server accepts clients only for the documents it knows, so add each one to
+its [registry](./server-registry.mdx). A client that asks for another document
+gets the error `DOCUMENT_NOT_FOUND`.
+
+<RecipeSnippet id="server-client-sync" file="server.dart" region="server" />
+
+### Client
+
+Every client opens the document with the **same `documentId`** as the server:
+
+<RecipeSnippet id="server-client-sync" file="client.dart" region="client" />
+
+In an app, open the document through a [replica](../replica.mdx): it restores
+the local copy before it connects.
+
+## History pruning
+
+The server keeps the whole history until you turn pruning on. There are two
+ways, and both take the number of changes that starts a prune:
+
+- **`alignedCompactAfter`** on the server waits until every connected client has
+  the latest state.
+- **`compactAfter`** on a [durable registry](./server-registry.mdx) does not
+  wait for the clients.
+
+```dart
+final server = WebSocketServer(
+  serverFactory: () => HttpServer.bind('localhost', 8080),
+  serverRegistry: registry,
+  alignedCompactAfter: 500,
+);
+```
+
+With both, the server sends the snapshot to the connected clients, and they
+prune their history too.
+
+:::warning[Pruning drops the undo history]
+The clients lose their undo stacks: see
+[What a prune costs](../../document/snapshots-history.mdx#what-a-prune-costs).
+Leave pruning off where undo matters more than a short log.
+:::
+
+On a client, prune only while it is connected and has nothing left to send: see
+[Growth](../persistence/working-with-storage.mdx#growth).
+
+## Server events
+
+`serverEvents` reports what happens on the server: clients that connect,
+changes, snapshots and errors. Log at least the errors:
+
+```dart
+server.serverEvents.listen((event) {
+  if (event.type == ServerEventType.error) {
+    log('Sync error: ${event.message}');
+    log('${event.error}\n${event.stackTrace}');
+  }
+});
+```
+
+The [API reference](https://pub.dev/documentation/crdt_socket_sync/latest/)
+lists every type of event.
+
+<NextSteps
+  items={[
+    {
+      title: 'Server registry',
+      to: '/docs/connectors/sync/server-registry',
+      description: 'Where the server keeps its documents.',
+    },
+    {
+      title: 'Connection and errors',
+      to: '/docs/connectors/sync/connection',
+      description: 'Show the status, and handle the errors.',
+    },
+    {
+      title: 'Inside the server',
+      to: '/docs/deep-dive/sync-architecture#central-handshake-and-updates',
+      description: 'The messages between a client and the server.',
+    },
+  ]}
+/>

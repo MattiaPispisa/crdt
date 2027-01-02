@@ -1,0 +1,36 @@
+---
+title: crdt_lf 5.5 → 5.6
+description: Saved documents still open. Older builds cannot read the new snapshots, so the order of the update matters.
+---
+
+# crdt_lf 5.5 → 5.6
+
+**Saved documents and snapshots still open.** **Older builds cannot read the new
+snapshots**, also a build that you roll back to.
+
+## Update order
+
+The Fugue text, list, rich text and movable list handlers, `_ref` forms
+included, write the new snapshots.
+
+- With a central server, update the clients before the server.
+- With a [relay](../../connectors/sync/relay.mdx), update **all the clients of a
+  room**. There the clients write the snapshots.
+
+Some movable lists can show a new order after the update, so update all peers.
+
+## Older snapshots
+
+A snapshot written before 5.6 does not have the links of the Fugue tree.
+Concurrent edits in that part can still order differently on two peers. Those
+peers can also hold different bytes for the same value. Then `mergeSnapshot`
+refuses the two snapshots if their histories are concurrent: exchange changes
+instead.
+
+## In your code
+
+- **A tag stands for one format.** A handler that brings other formats under a
+  tag already in use now throws `HandlerAlreadyRegisteredException`, in release
+  builds too. Give it its own tag.
+- **`takeSnapshot` no longer opens the children of open containers.** Before you
+  read a child by its id, open it with `child`, `getRef` or `reconstruct`.

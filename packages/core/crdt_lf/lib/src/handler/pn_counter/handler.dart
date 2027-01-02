@@ -74,10 +74,9 @@ base class CRDTPNCounterHandler extends Handler<int>
   /// The number of decimal digits of one unit: [value] is units × 10^-scale.
   ///
   /// Every change and snapshot carries it, and a read of one written in
-  /// another scale throws. A sync server refuses a client that cannot read the
-  /// scale its document holds; see
-  /// [Versions and compatibility](https://mattiapispisa.it/crdt/docs/connectors/sync/compatibility)
-  /// for what that check leaves out.
+  /// another scale throws. A central sync server refuses a client that cannot
+  /// read the scale its document holds. See
+  /// [Versions and compatibility](https://mattiapispisa.it/crdt/docs/connectors/sync/compatibility).
   final int scale;
 
   /// The largest [scale] a counter takes: one whole unit, 10^15 units, is

@@ -8,10 +8,8 @@ import NextSteps from '@site/src/components/NextSteps';
 # Text positions
 
 `CRDTTextHandler`, `CRDTFugueTextHandler` and `CRDTFugueRichTextHandler` count
-positions in **runes** (Unicode code points), not in UTF-16 code units. `insert`,
-`delete`, `update`, `length`, the rich text handler's `format` and
-`attributesAt`, and the Fugue handlers' `stablePositionAt` /
-`indexOfStablePosition` all agree on this: **one element is one rune**.
+positions in **runes** (Unicode code points), not in UTF-16 code units. Every
+method that takes or returns a position agrees: **one element is one rune**.
 
 For ASCII and most Latin text, a rune and a UTF-16 code unit are the same thing.
 They differ for emoji and other characters outside the Basic Multilingual Plane:

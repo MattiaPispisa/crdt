@@ -2,138 +2,77 @@
 
 **Date:** --
 
-[compare to previous release](https://github.com/MattiaPispisa/crdt/compare/crdt_socket_sync-v0.10.3...crdt_socket_sync-v0.11.0)
+[compare to previous release](https://github.com/MattiaPispisa/crdt/compare/crdt_socket_sync-v0.10.2+1...crdt_socket_sync-v0.11.0)
+
+Stored data can still be read, and a 0.10.x peer still connects. But this version brings `crdt_lf` 5.6,
+and older builds cannot read its new snapshots. For the order to update your peers in, see
+[Migrating to 0.11.0](https://mattiapispisa.it/crdt/docs/migrations/crdt_socket_sync/v0-11).
 
 ### Breaking
 
-- `CRDTReplica` is generic over its client: a `CRDTReplica` with no type argument reads only
-  `CRDTSyncClient` members. Write `CRDTReplica<WebSocketClient>` (or `<WebSocketRelayClient>`) to read
-  the others. See [Migrating to 0.11.0](https://mattiapispisa.it/crdt/docs/migrations/crdt_socket_sync/v0-11). [225](https://github.com/MattiaPispisa/crdt/issues/225)
+- `CRDTReplica` is generic over its client: write `CRDTReplica<WebSocketClient>` to read more than the
+  members of `CRDTSyncClient`. [225](https://github.com/MattiaPispisa/crdt/issues/225)
 - `ClientSyncPlugin.client` is a `PluginClient`: a plugin that uses other members checks the type of
-  the client. See the same guide. [225](https://github.com/MattiaPispisa/crdt/issues/225)
-- Server–client values moved out of the shared types, to `CentralMessageType`, `CentralServerEventType`
-  and `CentralProtocol`, in `client.dart` and `server.dart`. The relay libraries do not export them.
-  See [What breaks](https://mattiapispisa.it/crdt/docs/migrations/crdt_socket_sync/v0-11#what-breaks).
-- `ServerEvent.type` is a `ServerEventTypeValue`: a `switch` expression on it needs a wildcard case.
-  `isClientOutOfSync` and `isClientDocumentStatusCreated` need `server.dart`.
-- `capabilities` and `statedCapabilities` moved from the base client to `TransportCentralClient`:
-  `WebSocketRelayClient` loses them, and it never used them.
-- `client.faults` also reports connection errors, refusals and plugin errors. Filter on
-  `SyncFaultKind.data` for the old behavior. See [Errors](https://mattiapispisa.it/crdt/docs/migrations/crdt_socket_sync/v0-11#errors).
-- `applyChange` of a server registry throws on a failed change: `false` means only a duplicate, which
-  no longer gives an `error` event.
-- `PluginAwareMessageCodec.decode` throws when a codec fails: the codec of a plugin returns `null` for
-  a `type` that is not its own.
-- A server no longer prunes on its own: aligned snapshots need `alignedCompactAfter`. See
-  [History pruning](https://mattiapispisa.it/crdt/docs/migrations/crdt_socket_sync/v0-11#history-pruning).
+  the client. [225](https://github.com/MattiaPispisa/crdt/issues/225)
+- Central values moved to `CentralMessageType`, `CentralServerEventType` and `CentralProtocol`;
+  `ServerEvent.type` is a `ServerEventTypeValue`; only central clients have `capabilities`. [153](https://github.com/MattiaPispisa/crdt/issues/153)
+- `client.faults` also reports connection errors, refusals and plugin errors: filter on
+  `SyncFaultKind.data` for the old behavior. [225](https://github.com/MattiaPispisa/crdt/issues/225)
+- `applyChange` of a server registry and `PluginAwareMessageCodec.decode` throw on a failure. Before,
+  they returned `false` and `null`. [225](https://github.com/MattiaPispisa/crdt/issues/225)
+- A central server no longer prunes on its own: pass `alignedCompactAfter` to turn aligned snapshots
+  on. [153](https://github.com/MattiaPispisa/crdt/issues/153)
 
 ### Added
 
-- `alignedCompactAfter` on `WebSocketServer` and `CentralSessionHost`: aligned snapshots once the log
-  holds more changes than this.
+- `alignedCompactAfter` on `WebSocketServer` and `CentralSessionHost`: how many changes the log holds
+  before an aligned snapshot. [153](https://github.com/MattiaPispisa/crdt/issues/153)
+- [Large messages](https://mattiapispisa.it/crdt/docs/connectors/sync/connection#large-messages) pass in both modes:
+  the clients and the servers take `maxFrameSize` and `maxMessageSize`. [225](https://github.com/MattiaPispisa/crdt/issues/225)
+- Errors say more: `SyncFault.kind`, `error` and `stackTrace` on the server and session events, and the
+  close code in `TransportClosedException`. [225](https://github.com/MattiaPispisa/crdt/issues/225)
 
-- Large messages pass in both modes: `WebSocketClient`, `WebSocketRelayClient`, `WebSocketServer` and
-  `WebSocketRelayServer` take `maxFrameSize` and `maxMessageSize` (a larger opening reply stops the
-  client with a `SyncFault`). See [Large messages](https://mattiapispisa.it/crdt/docs/connectors/sync/connection#large-messages). [225](https://github.com/MattiaPispisa/crdt/issues/225)
-- `SyncFault.kind`: what sort of failure a fault is. See
-  [Faults](https://mattiapispisa.it/crdt/docs/connectors/sync/connection#faults-every-error-of-a-client).
-- `ServerEvent` and `SessionEventGeneric` carry the `error` and `stackTrace` of an exception.
-- `TransportClosedException`: a client fault for a lost connection gives the WebSocket close code and
-  reason.
+### Changed
+
+- Built on the new `crdt_lf_sync`, which holds the protocol. The client libraries also export
+  `TransportCentralClient` and `TransportRelayClient`. [153](https://github.com/MattiaPispisa/crdt/issues/153)
+- `connect()` after `dispose()` returns `false` and opens nothing. [153](https://github.com/MattiaPispisa/crdt/issues/153)
+- A relay client keeps syncing after a snapshot it cannot merge, when it already holds all the changes
+  in it. [153](https://github.com/MattiaPispisa/crdt/issues/153)
+- Server `error` events no longer print the content of a message, and a relay reports a corrupt ping,
+  pong or error as unreadable. The server example exits when it cannot start. [153](https://github.com/MattiaPispisa/crdt/issues/153), [225](https://github.com/MattiaPispisa/crdt/issues/225)
 
 ### Deprecated
 
 - The old names (`CRDTSocketClient`, `CRDTSocketServer`, `SyncManager`, `DocumentSessionHost`, …) are
-  aliases of the new ones. See [New names](https://mattiapispisa.it/crdt/docs/migrations/crdt_socket_sync/v0-11#new-names).
+  aliases of the new ones. [153](https://github.com/MattiaPispisa/crdt/issues/153)
 
 ### Fixed
 
-- A handshake that timed out no longer blocks the next `connect()`: `WebSocketClient` and
-  `WebSocketRelayClient` try again instead of hanging. [225](https://github.com/MattiaPispisa/crdt/issues/225)
-- On the web, a `WebSocketRelayClient` `reconnectBaseDelay` of 4096 ms or more no longer turns the
-  reconnect backoff into 0 ms. [225](https://github.com/MattiaPispisa/crdt/issues/225)
-- Server errors no longer end up as uncaught errors in the zone: they are `error` events.
-- Two server `error` events no longer print the content of a message or of a frame.
-- `connectionStatus` also emits the final `disconnected` when a connected client is disposed.
-- A successful `connect()` and a `disconnect()` give back every reconnect attempt, so a later lost
-  connection is retried again.
-- A served state that cannot be imported leaves the status on `error`: a ping or a send no longer
-  turns it into `connected`.
-- A lost connection stops the pings of the client.
-- A connection lost again while a reconnect waits no longer stays `connected`.
-- The last connection is closed when the reconnect attempts run out.
-- `connect()` after `dispose()` returns `false` and opens nothing.
-- A client whose document has a newer snapshot than the server's merges the state: it no longer drops
-  the changes of others in silence.
-- A client whose snapshot holds changes the server or relay lacks reports a `data` fault and stops
-  sending, so they are no longer lost in silence. A relay client also finds those a later snapshot hides.
-- A change that a snapshot already covers is no longer applied twice, on the server or on the client.
-- A relay client asks for the room state when a change depends on one it lacks, and no longer uploads
-  a snapshot that covers it. This also holds after a relay starts again empty.
-- A change saved twice in a relay room no longer stops the next client from joining.
-- A change the server saves reaches the other clients, also when its sender disconnects at once.
-- A relay that cannot save a push or read a room closes the connection 10 seconds later, so the client
-  sends its changes again.
-- A relay client no longer gets a partial room when a snapshot is saved while the relay reads it.
-- A change that reaches a relay client while it joins no longer hides older changes of the same author.
-- A relay client no longer stops on a snapshot it cannot merge when it already holds all the changes in it.
-- A stopped relay client holds back the changes that follow a snapshot it cannot merge, and asks for the
-  room state again: they no longer hide the changes in the snapshot.
-- A relay server no longer answers a corrupt ping, pong or error as a message of the wrong protocol.
-- A connection lost while it opens is a failed connect: `connect()` returns `false` and it is retried.
-- `disconnect()` cancels the pending handshake, so the next `connect()` opens a new connection.
-- Overlapping `connect()` calls share one connection and one result: a second connection no longer
-  opens and stays open after `disconnect()`.
-- A `disconnect()` or `dispose()` while a connection opens closes it, with no uncaught error.
-- A send that ends after its connection is lost no longer sets the status back to `connected`.
-- A send on a lost connection fails: it no longer opens a second connection with no handshake.
-- A relay server ignores a snapshot older than the stored one, or past its last `seq`: log entries are
-  no longer lost.
-- Overlapping `start()` and `stop()` calls on a server open one server, and `stop()` closes it.
-- A server that stops or is disposed no longer keeps or loses a session, nor fails on a late event.
-- The end of a session no longer removes a new session with the same id.
-- `PersistentServerRegistry` closes a document even when its storage fails to close.
-- `CRDTReplica.close` closes the backend even when the storage fails to close.
-- `CRDTReplica.open` rethrows the error of `sync` also when the clean-up fails.
-- `PersistentServerRegistry` opens a document again after its release failed.
-- `PersistentServerRegistry.releaseDocument` keeps a document open when its last write fails, and the
-  next release tries again: the write was lost.
-- `PersistentServerRegistry.removeDocument`: an edit that arrives during the removal no longer brings the
-  document back, and `addDocument` waits for the removal.
-- A client that joins while `PersistentServerRegistry` writes a snapshot gets that snapshot: it no longer
-  misses the changes the snapshot pruned.
-- A `WebSocketServer` whose registry fails on a change or on a status request closes the session 10
-  seconds later, so the client sends again: the change was lost, or asked for again without a pause.
-- `InMemoryCRDTServerRegistry.addDocument` keeps a document it already has.
-- `InMemoryCRDTServerRegistry` serves the snapshot a document got by import: a client saw an empty document.
-- With `alignedCompactAfter`, the aligned snapshot is taken again when only some authors wrote, and
-  once when two pings align together.
-- A server handles the changes of a client in order: a slow storage no longer drops one as out of sync.
-- A client whose change is refused as out of sync checks again what the server lacks, before it sends
-  more: a pruned edit is no longer lost in silence.
-- A request for a document that is removed meanwhile gets a "document not found" reply.
-- A session that ends while it joins is no longer registered with the plugins.
-- A slow client no longer holds up the broadcasts to the others, or the close of their sessions.
-- A `messageBroadcasted` event lists only the clients that got the message.
-- A server `dispose()` closes everything also when `onStop` throws, and runs once.
-- `isConnected` of a connection is `false` after its `close()`.
-- The server example exits when it cannot start.
-- `ServerAwarenessPlugin` ignores a query or an update for a document the session has not joined, and
-  an update that names another client. No presence stays behind a session that ended.
-- After an automatic reconnect, `ClientAwarenessPlugin` no longer shows the client a second time, under
-  the id of its old session.
-- `ClientAwareness` and `DocumentAwareness` compare by content, with a matching `hashCode`.
-
-## [0.10.3](https://github.com/MattiaPispisa/crdt/tree/crdt_socket_sync-v0.10.3/packages/core/crdt_socket_sync)
-
-**Date:** --
-
-[compare to previous release](https://github.com/MattiaPispisa/crdt/compare/crdt_socket_sync-v0.10.2+1...crdt_socket_sync-v0.10.3)
-
-### Changed
-
-- Built on the new `crdt_lf_sync`, which now holds the protocol: no change for users, every library
-  keeps its API. It also exports `TransportCentralClient` and `TransportRelayClient`. [153](https://github.com/MattiaPispisa/crdt/issues/153)
+- A client connects again after a handshake that timed out, was cancelled or lost its connection, and
+  a success gives back every reconnect attempt. [153](https://github.com/MattiaPispisa/crdt/issues/153), [225](https://github.com/MattiaPispisa/crdt/issues/225)
+- On the web, a relay client keeps its reconnect backoff with a `reconnectBaseDelay` of 4096 ms or
+  more. [225](https://github.com/MattiaPispisa/crdt/issues/225)
+- Overlapping `connect()` and `disconnect()` calls, or a send on a lost connection, no longer leave an
+  extra connection open. `isConnected` is `false` after `close()`. [153](https://github.com/MattiaPispisa/crdt/issues/153)
+- `connectionStatus` no longer says `connected` on a lost connection or after a failed import, and it
+  emits the last `disconnected` on `dispose()`. [153](https://github.com/MattiaPispisa/crdt/issues/153), [225](https://github.com/MattiaPispisa/crdt/issues/225)
+- Changes are no longer lost in silence when the client has a snapshot the server lacks: the client
+  merges the state, or reports a `data` fault and stops sending. [153](https://github.com/MattiaPispisa/crdt/issues/153)
+- A client of a relay room no longer misses changes after a double save, an old snapshot, a snapshot
+  saved while it joins, or a change it cannot apply yet. [153](https://github.com/MattiaPispisa/crdt/issues/153)
+- A server that cannot save a change closes the session, so the client sends it again. A saved change
+  reaches the other clients also when its sender leaves at once. [153](https://github.com/MattiaPispisa/crdt/issues/153)
+- `PersistentServerRegistry` loses no edit on a failed release, a removal or a join during a snapshot.
+  `InMemoryCRDTServerRegistry` keeps a document added twice and serves imported snapshots. [153](https://github.com/MattiaPispisa/crdt/issues/153)
+- A server and a `CRDTReplica` close everything they hold also when one part fails, and overlapping
+  `start()` and `stop()` calls leave no server or session behind. [153](https://github.com/MattiaPispisa/crdt/issues/153)
+- A server applies the changes of a client in order, never applies one twice after a snapshot, and
+  answers `DOCUMENT_NOT_FOUND` for a document removed meanwhile. [153](https://github.com/MattiaPispisa/crdt/issues/153)
+- Server errors are `error` events, not uncaught errors. A slow client no longer holds up the others,
+  and `messageBroadcasted` lists only the clients reached. [153](https://github.com/MattiaPispisa/crdt/issues/153), [225](https://github.com/MattiaPispisa/crdt/issues/225)
+- Awareness shows each client once, and nobody whose session ended. `ClientAwareness` and
+  `DocumentAwareness` compare by content. [153](https://github.com/MattiaPispisa/crdt/issues/153)
 
 ## [0.10.2+1](https://github.com/MattiaPispisa/crdt/tree/crdt_socket_sync-v0.10.2+1/packages/core/crdt_socket_sync)
 

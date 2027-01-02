@@ -136,7 +136,7 @@ class RelaySyncManager {
   ///
   /// {@template relay_import_fault}
   /// A relay checks the protocol version and nothing else, so it is this path,
-  /// not the CRDT-aware one, that meets unreadable state most often.
+  /// not the central one, that meets unreadable state most often.
   /// {@endtemplate}
   Future<bool> onWelcome(RelayWelcomeMessage message) async {
     final room = _room..requests.onState();

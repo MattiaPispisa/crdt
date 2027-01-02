@@ -3,7 +3,7 @@
 
 import 'package:meta/meta.dart';
 
-/// The strings of the server events and error replies of the server-client
+/// The strings of the server events and error replies of the central
 /// mode.
 @internal
 abstract final class CentralServerStrings {

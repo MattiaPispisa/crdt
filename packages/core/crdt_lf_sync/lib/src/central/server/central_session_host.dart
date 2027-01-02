@@ -18,11 +18,8 @@ import 'package:crdt_lf_sync/src/common/server/session_host.dart';
 import 'package:meta/meta.dart';
 
 /// {@template central_session_host}
-/// CRDT-aware session host: the server half of the document sync protocol,
-/// with no transport of its own.
-///
-/// `Central` is the name in code of the server-client mode: the server holds
-/// the document and merges it.
+/// Session host of the central mode: the server half of the document sync
+/// protocol, with no transport of its own.
 ///
 /// It keeps the [CRDTServerRegistry], turns accepted connections into
 /// [CentralClientSession]s and rebroadcasts applied changes. With

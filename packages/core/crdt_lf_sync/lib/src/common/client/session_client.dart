@@ -17,7 +17,7 @@ import 'package:meta/meta.dart';
 
 /// The client of a session host.
 ///
-/// The base of the clients of the server-client and relay modes.
+/// The base of the clients of the central and relay modes.
 abstract class CRDTSessionClient implements PluginClient {
   /// Creates a client, with [plugins] attached to it.
   ///

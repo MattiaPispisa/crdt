@@ -1,6 +1,7 @@
 # CRDT Socket Sync
 
-[![crdt_socket_sync_badge][crdt_socket_sync_badge]](https://pub.dev/packages/crdt_socket_sync) [![pub points][pub_points]][pub_link]
+[![crdt_socket_sync_badge][crdt_socket_sync_badge]](https://pub.dev/packages/crdt_socket_sync)
+[![pub points][pub_points]][pub_link]
 [![pub likes][pub_likes]][pub_link]
 [![codecov][codecov_badge]][codecov_link]
 [![ci_badge][ci_badge]][ci_link]
@@ -25,12 +26,12 @@ server, relay_client, relay_server, replica).
 ## Features
 
 - 🔄 **Two modes**: a server that understands the documents, or a **relay** that only stores and forwards
-- 🧩 **Plugs into your backend**: [Dart Frog](https://pub.dev/packages/crdt_socket_sync_dart_frog), [Serverpod](https://pub.dev/packages/crdt_socket_sync_serverpod), `dart:io`, or a relay in any language
+- 🧩 **Plugs into your backend**: [Dart Frog](https://pub.dev/packages/crdt_socket_sync_dart_frog), [Serverpod](https://pub.dev/packages/crdt_socket_sync_serverpod), or plain `dart:io`
 - 💾 **Offline first**: `CRDTReplica` opens the document, its storage and its client in the right order
 - 📡 **Automatic reconnection**, with ping/pong liveness checks
 - 🗜️ **History pruning**: snapshots that shorten the log; on a server that understands the documents you turn it on
 - 🤝 **Version and capability handshake**: an incompatible client is refused at connect time
-- 👥 **Awareness plugin**: presence and remote cursors; write your own plugins too
+- 👥 **Awareness plugin**: presence and remote cursors
 - 📦 **Pluggable compression**
 - ➕ **…and more**: everything else is in the [documentation][docs_link]
 
@@ -103,22 +104,21 @@ Future<CRDTReplica> openNote(String url) async {
 
 Complete setups, tested in CI:
 [relay rooms](https://mattiapispisa.it/crdt/docs/recipes/relay-rooms),
-[a server and its clients](https://mattiapispisa.it/crdt/docs/recipes/server-client-sync)
-(server–client mode), and
+[a central server and its clients](https://mattiapispisa.it/crdt/docs/recipes/server-client-sync),
+and
 [an offline-first app](https://mattiapispisa.it/crdt/docs/recipes/offline-first-replica).
 
 ## Documentation
 
 - [Sync overview](https://mattiapispisa.it/crdt/docs/connectors/sync): the three modes, compared
 - [Server frameworks](https://mattiapispisa.it/crdt/docs/connectors/sync/server-frameworks): Dart Frog and Serverpod
-- [Server–client mode](https://mattiapispisa.it/crdt/docs/connectors/sync/server-client) and
+- [Central mode](https://mattiapispisa.it/crdt/docs/connectors/sync/central) and
   [server registry](https://mattiapispisa.it/crdt/docs/connectors/sync/server-registry)
-- [Relay mode](https://mattiapispisa.it/crdt/docs/connectors/sync/relay) and
-  [relay protocol](https://mattiapispisa.it/crdt/docs/connectors/sync/relay-protocol)
+- [Relay mode](https://mattiapispisa.it/crdt/docs/connectors/sync/relay)
 - [Plugins and awareness](https://mattiapispisa.it/crdt/docs/connectors/sync/plugins),
   [connection and errors](https://mattiapispisa.it/crdt/docs/connectors/sync/connection),
   [compatibility](https://mattiapispisa.it/crdt/docs/connectors/sync/compatibility)
-- [Migrations](https://mattiapispisa.it/crdt/docs/migrations): one guide for each major version
+- [Migrations](https://mattiapispisa.it/crdt/docs/migrations): one guide for each upgrade
 
 ## Examples
 
@@ -143,7 +143,8 @@ what comes next, for this package and the rest of the workspace. Missing somethi
 
 ## Apps
 
-- [greyhound_markdown](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown) — Real-time collaborative markdown editor built on crdt_lf
+- [greyhound_markdown](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown) — Real-time collaborative markdown editor built on [`crdt_lf`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf), [`crdt_lf_flutter`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf_flutter) and the **relay mode** of [`crdt_socket_sync`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/socket).
+- [ninja_greyhound](https://github.com/MattiaPispisa/crdt/tree/main/apps/ninja_greyhound) — Peer-to-peer collaborative markdown editor built on [`crdt_lf`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf), [`crdt_lf_flutter`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf_flutter) and [`crdt_webrtc_sync`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/webrtc). No account, and no document on a server.
 
 ## Packages
 
@@ -151,13 +152,16 @@ Other bricks of the crdt "system" are:
 
 - [crdt_lf](https://pub.dev/packages/crdt_lf)
 - [crdt_lf_flutter](https://pub.dev/packages/crdt_lf_flutter)
-- [hlc_dart](https://pub.dev/packages/hlc_dart)
 - [crdt_lf_persistence](https://pub.dev/packages/crdt_lf_persistence)
-- [crdt_lf_hive](https://pub.dev/packages/crdt_lf_hive)
+- [crdt_lf_sync](https://pub.dev/packages/crdt_lf_sync)
+- [hlc_dart](https://pub.dev/packages/hlc_dart)
 - [crdt_lf_drift](https://pub.dev/packages/crdt_lf_drift)
+- [crdt_lf_hive](https://pub.dev/packages/crdt_lf_hive)
 - [crdt_lf_sqlite](https://pub.dev/packages/crdt_lf_sqlite)
 - [crdt_socket_sync_dart_frog](https://pub.dev/packages/crdt_socket_sync_dart_frog)
 - [crdt_socket_sync_serverpod](https://pub.dev/packages/crdt_socket_sync_serverpod)
+- [crdt_webrtc_sync](https://pub.dev/packages/crdt_webrtc_sync)
+- [crdt_lf_quill](https://pub.dev/packages/crdt_lf_quill)
 
 [crdt_socket_sync_badge]: https://img.shields.io/pub/v/crdt_socket_sync.svg
 [license_badge]: https://img.shields.io/badge/license-MIT-blue.svg

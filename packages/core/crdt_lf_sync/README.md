@@ -12,13 +12,19 @@
 transport you choose.** The sync protocol, its three modes, its plugins and
 its session hosts: you add the connection.
 
+An app installs a ready-to-use package:
+[`crdt_socket_sync`](https://pub.dev/packages/crdt_socket_sync),
+[`crdt_webrtc_sync`](https://pub.dev/packages/crdt_webrtc_sync),
+[`crdt_socket_sync_dart_frog`](https://pub.dev/packages/crdt_socket_sync_dart_frog) or
+[`crdt_socket_sync_serverpod`](https://pub.dev/packages/crdt_socket_sync_serverpod).
+
 <div align="center">
 
 [![Read the full documentation][docs_badge]][docs_link]
 
 </div>
 
-> **📖 How to put the sync on your own transport is on [mattiapispisa.it/crdt](https://mattiapispisa.it/crdt/docs/connectors/sync/custom-transport).**
+> **📖 How the sync layer works is on [mattiapispisa.it/crdt](https://mattiapispisa.it/crdt/docs/deep-dive/sync-architecture).**
 
 ## Who it is for
 
@@ -45,9 +51,9 @@ its session hosts: you add the connection.
 
 ## Documentation
 
-- [Custom transport](https://mattiapispisa.it/crdt/docs/connectors/sync/custom-transport): a server or a
-  client on a transport of your own
-- [Sync overview](https://mattiapispisa.it/crdt/docs/connectors/sync): server–client, relay and peer-to-peer
+- [Sync architecture](https://mattiapispisa.it/crdt/docs/deep-dive/sync-architecture): the parts, and how a
+  connection starts and comes back
+- [Sync overview](https://mattiapispisa.it/crdt/docs/connectors/sync): central, relay and peer-to-peer
 
 ## Roadmap
 
@@ -63,7 +69,8 @@ what comes next, for this package and the rest of the workspace. Missing somethi
 
 ## Apps
 
-- [greyhound_markdown](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown) — Real-time collaborative markdown editor built on crdt_lf
+- [greyhound_markdown](https://github.com/MattiaPispisa/crdt/tree/main/apps/greyhound_markdown) — Real-time collaborative markdown editor built on [`crdt_lf`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf), [`crdt_lf_flutter`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf_flutter) and the **relay mode** of [`crdt_socket_sync`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/socket).
+- [ninja_greyhound](https://github.com/MattiaPispisa/crdt/tree/main/apps/ninja_greyhound) — Peer-to-peer collaborative markdown editor built on [`crdt_lf`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf), [`crdt_lf_flutter`](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf_flutter) and [`crdt_webrtc_sync`](https://github.com/MattiaPispisa/crdt/tree/main/packages/adapters/sync/webrtc). No account, and no document on a server.
 
 ## Packages
 
@@ -79,6 +86,7 @@ Other bricks of the crdt "system" are:
 - [crdt_lf_sqlite](https://pub.dev/packages/crdt_lf_sqlite)
 - [crdt_socket_sync_dart_frog](https://pub.dev/packages/crdt_socket_sync_dart_frog)
 - [crdt_socket_sync_serverpod](https://pub.dev/packages/crdt_socket_sync_serverpod)
+- [crdt_webrtc_sync](https://pub.dev/packages/crdt_webrtc_sync)
 - [crdt_lf_quill](https://pub.dev/packages/crdt_lf_quill)
 
 [crdt_lf_sync_badge]: https://img.shields.io/pub/v/crdt_lf_sync.svg
@@ -94,6 +102,6 @@ Other bricks of the crdt "system" are:
 [pub_publisher]: https://img.shields.io/pub/publisher/crdt_lf_sync
 [pub_publisher_link]: https://pub.dev/packages?q=publisher%3Amattiapispisa.it
 [docs_badge]: https://img.shields.io/badge/%F0%9F%93%96%20Read%20the%20full%20documentation-mattiapispisa.it%2Fcrdt-d04848?style=for-the-badge
-[docs_link]: https://mattiapispisa.it/crdt/docs/connectors/sync/custom-transport
+[docs_link]: https://mattiapispisa.it/crdt/docs/deep-dive/sync-architecture
 [roadmap_badge]: https://img.shields.io/badge/%F0%9F%97%BA%EF%B8%8F%20Roadmap-done%20%C2%B7%20in%20progress%20%C2%B7%20to%20do-d04848?style=for-the-badge
 [roadmap_link]: https://github.com/users/MattiaPispisa/projects/1

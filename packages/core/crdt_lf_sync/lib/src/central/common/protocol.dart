@@ -1,7 +1,7 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
-/// Constants of the server-client protocol.
+/// Constants of the central protocol.
 class CentralProtocol {
   /// Maximum reconnect attempts
   static const int maxReconnectAttempts = 5;

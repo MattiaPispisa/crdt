@@ -1,7 +1,7 @@
 // Copyright 2025 Mattia Pispisa
 // SPDX-License-Identifier: MIT
 
-/// Server library for CRDT Web Socket Sync
+/// WebSocket central server library for CRDT Socket Sync.
 library;
 
 export 'server.dart';

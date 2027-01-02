@@ -39,18 +39,30 @@
 
 - [hlc](./packages/core/hlc/README.md)
 - [crdt_lf](./packages/core/crdt_lf/README.md)
-- [crdt_lf_sync](./packages/core/crdt_lf_sync/README.md)
+- [crdt_lf_flutter](./packages/core/crdt_lf_flutter/README.md)
+- [crdt_lf_devtools_extension](./packages/core/crdt_lf_devtools_extension/README.md)
+
+**Sync**
+
 - [crdt_socket_sync](./packages/adapters/sync/socket/README.md)
 - [crdt_webrtc_sync](./packages/adapters/sync/webrtc/README.md)
-- [crdt_lf_flutter](./packages/core/crdt_lf_flutter/README.md)
-- [crdt_lf_persistence](./packages/core/crdt_lf_persistence/README.md)
-- [crdt_lf_devtools_extension](./packages/core/crdt_lf_devtools_extension/README.md)
+- [crdt_socket_sync_dart_frog](./packages/adapters/sync/dart_frog/README.md)
+- [crdt_socket_sync_serverpod](./packages/adapters/sync/serverpod/README.md)
+
+**Storage**
+
 - [crdt_lf_hive](./packages/adapters/persistence/crdt_lf_hive/README.md)
 - [crdt_lf_sqlite](./packages/adapters/persistence/crdt_lf_sqlite/README.md)
 - [crdt_lf_drift](./packages/adapters/persistence/crdt_lf_drift/README.md)
-- [crdt_socket_sync_dart_frog](./packages/adapters/sync/dart_frog/README.md)
-- [crdt_socket_sync_serverpod](./packages/adapters/sync/serverpod/README.md)
+
+**Text editors**
+
 - [crdt_lf_quill](./packages/adapters/text/crdt_lf_quill/README.md)
+
+**Bases for adapters** (an app gets them through an adapter)
+
+- [crdt_lf_sync](./packages/core/crdt_lf_sync/README.md)
+- [crdt_lf_persistence](./packages/core/crdt_lf_persistence/README.md)
 
 ## Workspace structure
 This repository is a workspace that contains multiple packages and apps.
@@ -128,9 +140,7 @@ workspace/
 │   │   │   └── webrtc/
 │   │   └── text/ # rich text editor bindings
 │   │       └── crdt_lf_quill/
-│   └── _internal/ # private, unpublished packages
-│       ├── benchmark_infrastructure/
-│       └── shared_examples_infrastructure/
+│   └── _internal/ # private, unpublished helpers: see the packages/_internal folder
 ├── apps/ # contains the applications built on top of the packages
 │   ├── greyhound_core/ # UI and logic of both apps
 │   ├── greyhound_worker/ # code of the Cloudflare Workers of both apps
