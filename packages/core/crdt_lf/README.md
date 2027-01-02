@@ -36,18 +36,13 @@ copy converges to the same state.
 
 ## See it live
 
-**Greyhound Markdown**, a real-time collaborative markdown editor built on
-`crdt_lf`. Open it on two devices, join the same room and type together.
+The same collaborative markdown editor, built on `crdt_lf`, in two versions.
+Open one on two devices, join the same room and type together.
 
-<div align="center">
-
-[![Open the live demo](https://img.shields.io/badge/▶%20Open%20live%20demo-mattiapispisa.it%2Fcrdt%2Fgreyhound_markdown-2ea44f?style=for-the-badge&logo=flutter&logoColor=white)](https://mattiapispisa.it/crdt/greyhound_markdown/)
-
-</div>
-
-<div align="center">
-  <img width="360" alt="Greyhound Markdown home screen" src="https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/greyhound_home_screen.png">
-</div>
+| <img width="96" alt="Greyhound Markdown logo" src="https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/greyhound_markdown_logo_small.png"><br>Greyhound Markdown: **relay** | <img width="96" alt="Ninja Greyhound logo" src="https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/ninja_greyhound_logo_small.png"><br>Ninja Greyhound: **peer-to-peer** |
+| :---: | :---: |
+| [![Open Greyhound Markdown](https://img.shields.io/badge/▶%20Open%20live%20demo-2ea44f?style=for-the-badge&logo=flutter&logoColor=white)](https://mattiapispisa.it/crdt/greyhound_markdown/) | [![Open Ninja Greyhound](https://img.shields.io/badge/▶%20Open%20live%20demo-2ea44f?style=for-the-badge&logo=flutter&logoColor=white)](https://mattiapispisa.it/crdt/ninja_greyhound/) |
+| <img width="360" alt="Greyhound Markdown editor with its preview" src="https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/greyhound_editor.png"> | <img width="360" alt="Ninja Greyhound editor with its preview" src="https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/ninja_greyhound_editor.png"> |
 
 Every handler on two simulated peers, in the browser:
 [**live Flutter examples**](https://mattiapispisa.it/crdt/examples/).

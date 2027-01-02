@@ -35,14 +35,13 @@ one handler, and bind text fields and editors to collaborative text. Built on
 
 ## See it live
 
-**Greyhound Markdown** is built with `crdt_lf` and `crdt_lf_flutter`. Open it on
-two devices, join the same room and edit together.
+The same collaborative markdown editor, built with `crdt_lf` and
+`crdt_lf_flutter`, in two versions. Open one on two devices, join the same room
+and type together.
 
-<div align="center">
-
-[![Open the live demo](https://img.shields.io/badge/▶%20Open%20live%20demo-mattiapispisa.it%2Fcrdt%2Fgreyhound_markdown-2ea44f?style=for-the-badge&logo=flutter&logoColor=white)](https://mattiapispisa.it/crdt/greyhound_markdown/)
-
-</div>
+| <img width="96" alt="Greyhound Markdown logo" src="https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/greyhound_markdown_logo_small.png"><br>Greyhound Markdown: **relay** | <img width="96" alt="Ninja Greyhound logo" src="https://raw.githubusercontent.com/MattiaPispisa/crdt/main/assets/images/ninja_greyhound_logo_small.png"><br>Ninja Greyhound: **peer-to-peer** |
+| :---: | :---: |
+| [![Open Greyhound Markdown](https://img.shields.io/badge/▶%20Open%20live%20demo-2ea44f?style=for-the-badge&logo=flutter&logoColor=white)](https://mattiapispisa.it/crdt/greyhound_markdown/) | [![Open Ninja Greyhound](https://img.shields.io/badge/▶%20Open%20live%20demo-2ea44f?style=for-the-badge&logo=flutter&logoColor=white)](https://mattiapispisa.it/crdt/ninja_greyhound/) |
 
 The [example app](https://github.com/MattiaPispisa/crdt/tree/main/packages/core/crdt_lf_flutter/example)
 shows every widget on one screen, with a `⟳ rebuilt ×N` badge on each region:
