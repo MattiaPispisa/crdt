@@ -34,6 +34,7 @@ jobs:
       crdt_lf_recipes: ${{ steps.filter.outputs.crdt_lf_recipes }}
       ninja_greyhound: ${{ steps.filter.outputs.ninja_greyhound }}
       greyhound_workers: ${{ steps.filter.outputs.greyhound_workers }}
+      docs: ${{ steps.filter.outputs.docs }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
@@ -95,6 +96,16 @@ jobs:
               - 'apps/greyhound_markdown/server/**'
               - 'apps/ninja_greyhound/server/**'
               - 'apps/greyhound_worker/**'
+            # What the build of the docs site reads.
+            docs:
+              - 'docs/**'
+              - 'assets/**'
+              - 'CONTRIBUTING.md'
+              - 'packages/**/benchmarks/results.md'
+              - 'packages/_internal/crdt_lf_recipes/{recipes,lib,test,traces}/**'
+              - 'packages/adapters/sync/{dart_frog,serverpod}/{example,relay_example}/**'
+              - 'packages/adapters/sync/webrtc/{example,flutter_example}/**'
+              - '.github/workflows/main.yaml'
 
   hlc:
     needs: changes
@@ -620,6 +631,30 @@ jobs:
       - name: 🧠 Check the agent skills
         run: melos run skills_check
 
+  # The docs site: a broken link or anchor fails the build.
+  docs_build:
+    needs: changes
+    if: ${{ needs.changes.outputs.docs == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📚 Git Checkout
+        uses: actions/checkout@v7
+      # The build reads files only: no package needs its dependencies.
+      - name: 🧰 Setup Flutter and melos
+        uses: ./.github/actions/setup
+        with:
+          bootstrap: 'false'
+      - name: ⚙️ Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+      - name: 🧰 Bootstrap docs
+        run: dart run scripts/docs_bs.dart --ci
+      - name: 📖 Build docs
+        run: melos run docs_build
+
   license_check:
     runs-on: ubuntu-latest
     steps:
@@ -641,6 +676,7 @@ jobs:
       - license_check
       - recipes_check
       - skills_check
+      - docs_build
       - hlc
       - crdt_lf
       - crdt_lf_persistence

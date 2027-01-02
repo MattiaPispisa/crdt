@@ -28,8 +28,8 @@
 // manifest names a `test` that exists. It also checks that every `<Recipe>` and
 // `<RecipeSnippet>` of a page in `docs/docs` names a recipe, a file and a
 // region that exist, and that every `<MergeTrace>` names a trace in
-// `crdt_lf_recipes/traces`: the site build fails on them too, but it runs only
-// on a deploy.
+// `crdt_lf_recipes/traces`: the site build fails on them too, but in CI it
+// runs only for a pull request that changes what the site reads.
 import 'dart:io' as io;
 
 import 'package:path/path.dart' as path;
