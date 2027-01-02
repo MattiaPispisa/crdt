@@ -1,3 +1,9 @@
+## [0.2.1+1](https://github.com/MattiaPispisa/crdt/tree/crdt_lf_persistence-v0.2.1+1/packages/core/crdt_lf_persistence)
+
+**Date:** 2027-01-02
+
+- Documentation release: refreshes the CHANGELOG and docs published on pub.dev. No functional changes since `0.2.1`.
+
 ## [0.2.1](https://github.com/MattiaPispisa/crdt/tree/crdt_lf_persistence-v0.2.1/packages/core/crdt_lf_persistence)
 
 **Date:** 2026-11-14

@@ -1,3 +1,9 @@
+## [1.2.0+2](https://github.com/MattiaPispisa/crdt/tree/hlc_dart-v1.2.0+2/packages/core/hlc)
+
+**Date:** 2027-01-02
+
+- Documentation release: refreshes the CHANGELOG and docs published on pub.dev. No functional changes since `1.2.0`.
+
 ## [1.2.0+1](https://github.com/MattiaPispisa/crdt/tree/hlc_dart-v1.2.0+1/packages/core/hlc)
 
 **Date:** 2026-11-14

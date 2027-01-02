@@ -102,7 +102,7 @@ packages:
       path: "../../../packages/core/crdt_lf_persistence"
       relative: true
     source: path
-    version: "0.2.1"
+    version: "0.2.1+1"
   crdt_lf_sync:
     dependency: "direct main"
     description:
@@ -179,7 +179,7 @@ packages:
       path: "../../../packages/core/hlc"
       relative: true
     source: path
-    version: "1.2.0+1"
+    version: "1.2.0+2"
   http_multi_server:
     dependency: transitive
     description:

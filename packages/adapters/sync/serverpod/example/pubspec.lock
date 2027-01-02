@@ -134,14 +134,14 @@ packages:
       path: "../../../persistence/crdt_lf_hive"
       relative: true
     source: path
-    version: "0.5.3"
+    version: "0.5.3+1"
   crdt_lf_persistence:
     dependency: "direct overridden"
     description:
       path: "../../../../core/crdt_lf_persistence"
       relative: true
     source: path
-    version: "0.2.1"
+    version: "0.2.1+1"
   crdt_lf_sync:
     dependency: "direct overridden"
     description:
@@ -241,7 +241,7 @@ packages:
       path: "../../../../core/hlc"
       relative: true
     source: path
-    version: "1.2.0+1"
+    version: "1.2.0+2"
   hooks:
     dependency: transitive
     description:

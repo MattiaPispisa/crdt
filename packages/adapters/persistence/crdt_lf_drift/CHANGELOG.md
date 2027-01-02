@@ -1,3 +1,9 @@
+## [0.3.3+1](https://github.com/MattiaPispisa/crdt/tree/crdt_lf_drift-v0.3.3+1/packages/adapters/persistence/crdt_lf_drift)
+
+**Date:** 2027-01-02
+
+- Documentation release: refreshes the CHANGELOG and docs published on pub.dev. No functional changes since `0.3.3`.
+
 ## [0.3.3](https://github.com/MattiaPispisa/crdt/tree/crdt_lf_drift-v0.3.3/packages/adapters/persistence/crdt_lf_drift)
 
 **Date:** 2026-11-14

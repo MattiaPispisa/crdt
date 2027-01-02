@@ -102,7 +102,7 @@ packages:
       path: "../crdt_lf_persistence"
       relative: true
     source: path
-    version: "0.2.1"
+    version: "0.2.1+1"
   crypto:
     dependency: transitive
     description:
@@ -165,7 +165,7 @@ packages:
       path: "../hlc"
       relative: true
     source: path
-    version: "1.2.0+1"
+    version: "1.2.0+2"
   http_multi_server:
     dependency: transitive
     description:

@@ -1,3 +1,9 @@
+## [0.8.0+1](https://github.com/MattiaPispisa/crdt/tree/crdt_lf_flutter-v0.8.0+1/packages/core/crdt_lf_flutter)
+
+**Date:** 2027-01-02
+
+- Documentation release: refreshes the CHANGELOG and docs published on pub.dev. No functional changes since `0.8.0`.
+
 ## [0.8.0](https://github.com/MattiaPispisa/crdt/tree/crdt_lf_flutter-v0.8.0/packages/core/crdt_lf_flutter)
 
 **Date:** 2026-11-14
